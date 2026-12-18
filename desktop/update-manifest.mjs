@@ -71,9 +71,6 @@ export function compareVersions(a, b) {
   return 0
 }
 
-/** Automatic apply waits until a release is at least this old. */
-export const SOAK_MS = 24 * 60 * 60_000
-
 const PUBLISHED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/
 
 /**
@@ -81,7 +78,8 @@ const PUBLISHED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})
  * Only a full UTC timestamp counts: `YYYY-MM-DDTHH:MM:SSZ`, optionally with
  * one to three fractional digits. A bare date (what release tooling wrote
  * before this field mattered), a zone offset or any other shape is refused,
- * so the soak never runs off a value that could be a day out.
+ * so a time that could be a day out is never taken as the release time. It is
+ * informative: nothing is decided from it.
  */
 export function parsePublished(value) {
   if (typeof value !== 'string') return undefined
@@ -111,11 +109,12 @@ export function manifestPolicy(bytes) {
   }
 }
 
-/** Whether a release may be applied automatically at `now` (ms): the flag is
- *  on and the signed release time is a valid time, not in the future, and at
- *  least `soakMs` old by this machine's clock. */
-export function mayApplyAutomatically({ applyWhenIdle, publishedMs }, now, soakMs = SOAK_MS) {
-  return applyWhenIdle === true && Number.isFinite(publishedMs) && publishedMs <= now && now - publishedMs >= soakMs
+/** Whether a release may be applied automatically: the signed flag is the
+ *  boolean true. There is no age requirement and the release time plays no
+ *  part. The arguments after the first are ignored (older callers passed a
+ *  clock). The rule is the same on every platform. */
+export function mayApplyAutomatically({ applyWhenIdle } = {}) {
+  return applyWhenIdle === true
 }
 
 /** The release a manifest is for: `version` (desktop) or `versionName` (Android). */

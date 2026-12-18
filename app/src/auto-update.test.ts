@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
-  COUNTDOWN_SECONDS, QUIET_MS, RETRY_AFTER_REFUSAL_MS, SNOOZE_MS, SOAK_MS,
-  automaticBlockReason, countdownBlockReason, createAutoApply, inputActive, mayApplyAutomatically, parseBuildTime, readPolicy, snoozeStore,
+  COUNTDOWN_SECONDS, QUIET_MS, RETRY_AFTER_REFUSAL_MS, SNOOZE_MS,
+  automaticBlockReason, countdownBlockReason, createAutoApply, inputActive, mayApplyAutomatically, readPolicy, snoozeStore,
   type AutoApply, type AutomaticFacts, type CountdownView, type UpdatePolicy,
 } from './auto-update.js'
 
@@ -40,26 +40,15 @@ describe('what stops an automatic update', () => {
 })
 
 describe('what the build says about applying', () => {
-  it('reads only a full UTC time', () => {
-    expect(parseBuildTime('2026-12-18T09:30:00Z')).toBe(Date.UTC(2026, 11, 18, 9, 30))
-    expect(parseBuildTime('2026-12-18T09:30:00.250Z')).toBe(Date.UTC(2026, 11, 18, 9, 30, 0, 250))
-    for (const bad of ['2026-12-18', '2026-12-18T09:30:00', '2026-12-18T09:30:00+01:00', '2026-02-30T00:00:00Z', 1, null, undefined]) {
-      expect(parseBuildTime(bad)).toBeUndefined()
-    }
-  })
-
-  it('only the boolean true switches it on, and the time must be a day old', () => {
-    const built = Date.UTC(2026, 11, 18, 9, 30)
-    expect(readPolicy({ applyWhenIdle: 'true', builtAt: '2026-12-18T09:30:00Z' })).toEqual({ applyWhenIdle: false, builtAtMs: built })
-    expect(readPolicy({ builtAt: '2026-12-18T09:30:00Z' })?.applyWhenIdle).toBe(false)
+  it('only the boolean true switches it on, and nothing about age matters', () => {
+    expect(readPolicy({ applyWhenIdle: 'true' })).toEqual({ applyWhenIdle: false })
+    expect(readPolicy({ applyWhenIdle: 1 })).toEqual({ applyWhenIdle: false })
+    expect(readPolicy({})?.applyWhenIdle).toBe(false)
+    expect(readPolicy({ applyWhenIdle: true, builtAt: '2026-12-18T09:30:00Z' })).toEqual({ applyWhenIdle: true })
     expect(readPolicy(undefined)).toBeUndefined()
-    const on: UpdatePolicy = { applyWhenIdle: true, builtAtMs: built }
-    expect(mayApplyAutomatically(on, built + SOAK_MS)).toBe(true)
-    expect(mayApplyAutomatically(on, built + SOAK_MS - 1)).toBe(false)
-    expect(mayApplyAutomatically(on, built - 1)).toBe(false)
-    expect(mayApplyAutomatically({ applyWhenIdle: false, builtAtMs: built }, built + 9 * SOAK_MS)).toBe(false)
-    expect(mayApplyAutomatically({ applyWhenIdle: true, builtAtMs: undefined }, built + 9 * SOAK_MS)).toBe(false)
-    expect(mayApplyAutomatically(undefined, built + 9 * SOAK_MS)).toBe(false)
+    expect(mayApplyAutomatically({ applyWhenIdle: true })).toBe(true)
+    expect(mayApplyAutomatically({ applyWhenIdle: false })).toBe(false)
+    expect(mayApplyAutomatically(undefined)).toBe(false)
   })
 })
 
@@ -67,7 +56,7 @@ describe('the countdown', () => {
   beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-20T12:00:00Z')) })
   afterEach(() => { vi.useRealTimers() })
 
-  const oldBuild: UpdatePolicy = { applyWhenIdle: true, builtAtMs: Date.UTC(2026, 11, 18, 9, 30) }
+  const oldBuild: UpdatePolicy = { applyWhenIdle: true }
 
   interface Tab { apply: AutoApply; facts: AutomaticFacts; views: CountdownView[]; reloads: number; activations: number }
   function tab(shared = { snoozedUntil: 0 }, extra: Partial<{
@@ -207,16 +196,14 @@ describe('the countdown', () => {
     expect(countdowns()).toBe(2)
   })
 
-  it('the notice only, with no countdown, when the build is not marked, is a day too young, or the window is hidden', async () => {
-    const off = tab(undefined, { policy: { applyWhenIdle: false, builtAtMs: oldBuild.builtAtMs } })
+  it('the notice only, with no countdown, when the build is not marked, has no policy, or the window is hidden', async () => {
+    const off = tab(undefined, { policy: { applyWhenIdle: false } })
     off.apply.ready('release-1'); off.apply.consider(); await flush()
-    const young = tab(undefined, { policy: { applyWhenIdle: true, builtAtMs: Date.now() - SOAK_MS + 1 } })
-    young.apply.ready('release-1'); young.apply.consider(); await flush()
     const noPolicy = tab(undefined, { policy: undefined })
     noPolicy.apply.ready('release-1'); noPolicy.apply.consider(); await flush()
     const hidden = tab(undefined, { visible: false })
     hidden.apply.ready('release-1'); hidden.apply.consider(); await flush()
-    for (const view of [off, young, noPolicy, hidden]) {
+    for (const view of [off, noPolicy, hidden]) {
       await run(COUNTDOWN_SECONDS + 1)
       expect(view.views).toEqual([])
       expect(view.reloads).toBe(0)

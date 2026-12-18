@@ -337,7 +337,7 @@ function keepListening({ startedHidden = false } = {}) {
 }
 function showAbout() {
   void dialog.showMessageBox(win, {
-    message: `KithMoot desktop ${app.getVersion()}`, detail: 'Desktop preview. Signed Mac updates download quietly and wait for you to approve a safe restart. On Windows and the Linux tar.gz, an update that is a day old can restart KithMoot by itself after a countdown, only when nothing could be lost, and never while your call relay is running; on Debian and Ubuntu, updates arrive with your system updates and offer the same restart. Sign in here using your Nostr account or remote signer; browser extensions are not available. Calls, messages and room sync use the same KithMoot protocol.',
+    message: `KithMoot desktop ${app.getVersion()}`, detail: 'Desktop preview. Signed Mac updates download quietly and wait for you to approve a safe restart. On Windows and the Linux tar.gz, an update can restart KithMoot by itself after a countdown, only when nothing could be lost, and never while your call relay is running; on Debian and Ubuntu, updates arrive with your system updates and offer the same restart. Sign in here using your Nostr account or remote signer; browser extensions are not available. Calls, messages and room sync use the same KithMoot protocol.',
   })
 }
 async function openTorOnly() {
@@ -866,7 +866,7 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
       if (!updateSender(event) || process.platform === 'darwin') return undefined
       const { staged, policy } = await stagedPolicy()
       if (!policy || policy.version !== staged) return undefined
-      return { applyWhenIdle: policy.applyWhenIdle, publishedMs: policy.publishedMs ?? null }
+      return { applyWhenIdle: policy.applyWhenIdle }
     })
     // Would the main process apply this now? 'later' for things that pass (the
     // window behind another, a relay in use), 'never' for this release otherwise.

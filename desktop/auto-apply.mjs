@@ -73,7 +73,7 @@ export function decideAutomaticApply(facts) {
   if (typeof staged !== 'string' || !staged) return no('nothing-staged')
   if (attempted?.has(staged)) return no('already-attempted')
   if (!policy || policy.version !== staged) return no('manifest-does-not-name-staged')
-  if (!mayApplyAutomatically({ applyWhenIdle: policy.applyWhenIdle, publishedMs: policy.publishedMs }, now)) return no('manifest-does-not-allow')
+  if (!mayApplyAutomatically(policy)) return no('manifest-does-not-allow')
   if (callActive) return no('call')
   if (suspended || quitting) return no('closing')
   if (!window?.exists) return no('no-window')

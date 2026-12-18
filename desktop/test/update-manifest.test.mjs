@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { createPublicKey, verify } from 'node:crypto'
-import { MANIFESTS, SOAK_MS, UPDATE_KEYS, boundedDigest, compareVersions, desktopUpdate, manifestPolicy, mayApplyAutomatically, parsePublished, stampPublished, verifyManifest } from '../update-manifest.mjs'
+import { MANIFESTS, UPDATE_KEYS, boundedDigest, compareVersions, desktopUpdate, manifestPolicy, mayApplyAutomatically, parsePublished, stampPublished, verifyManifest } from '../update-manifest.mjs'
 
 const site = relative => readFile(new URL(`../../site/${relative}`, import.meta.url))
 const vectors = JSON.parse(await readFile(new URL('../../vectors/update-manifest.json', import.meta.url), 'utf8'))
@@ -75,6 +75,7 @@ test('a bounded digest stops at the declared size', () => {
 
 test('the policy vectors read as recorded', () => {
   assert.ok(vectors.policyCases.length >= 14)
+  assert.ok(vectors.policyCases.every(v => v.mayApply === v.applyWhenIdle), 'the flag alone decides')
   for (const v of vectors.policyCases) {
     const policy = manifestPolicy(Buffer.from(v.manifest, 'utf8'))
     assert.equal(policy.applyWhenIdle, v.applyWhenIdle, v.description)
@@ -119,15 +120,16 @@ test('only a full UTC timestamp is a release time', () => {
   }
 })
 
-test('the soak is 24 hours and the flag must be exactly true', () => {
-  assert.equal(SOAK_MS, 24 * 3600_000)
+test('the flag must be exactly true, and the release time never matters', () => {
   const published = Date.UTC(2026, 11, 18, 9, 30)
-  assert.equal(mayApplyAutomatically({ applyWhenIdle: true, publishedMs: published }, published + SOAK_MS), true)
-  assert.equal(mayApplyAutomatically({ applyWhenIdle: true, publishedMs: published }, published + SOAK_MS - 1), false)
-  assert.equal(mayApplyAutomatically({ applyWhenIdle: true, publishedMs: published }, published - 1), false)
-  assert.equal(mayApplyAutomatically({ applyWhenIdle: false, publishedMs: published }, published + 9 * SOAK_MS), false)
-  assert.equal(mayApplyAutomatically({ applyWhenIdle: true, publishedMs: undefined }, published + 9 * SOAK_MS), false)
-  assert.equal(mayApplyAutomatically({ applyWhenIdle: 'true', publishedMs: published }, published + 9 * SOAK_MS), false)
+  for (const publishedMs of [published, undefined, published + 9 * 86_400_000, null]) {
+    assert.equal(mayApplyAutomatically({ applyWhenIdle: true, publishedMs }, published - 1), true)
+    assert.equal(mayApplyAutomatically({ applyWhenIdle: false, publishedMs }), false)
+    assert.equal(mayApplyAutomatically({ applyWhenIdle: 'true', publishedMs }), false)
+    assert.equal(mayApplyAutomatically({ applyWhenIdle: 1, publishedMs }), false)
+    assert.equal(mayApplyAutomatically({ publishedMs }), false)
+  }
+  assert.equal(mayApplyAutomatically(undefined), false)
 })
 
 test('signing stamps the release time, never carries it from the previous release, and never moves it for the same one', () => {

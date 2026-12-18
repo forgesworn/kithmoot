@@ -1,6 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
 import { releaseWorkerSource } from './update-worker-source.js'
-import { SOAK_MS } from './auto-update.js'
 
 type Listener = (event: { data: unknown; ports: unknown[]; waitUntil(promise: Promise<unknown>): void }) => void
 
@@ -39,8 +38,7 @@ const answering = (id: string, answer: unknown, extra: Partial<FakeClient> = {})
   postMessage: (message, ports) => { if ((message as { type?: string }).type === 'KITHMOOT_UPDATE_IDLE_PROBE') ports[0]!.postMessage(answer) },
 })
 const idle = { idle: true, snoozed: false }
-const builtLongAgo = '2020-01-01T00:00:00Z'
-const on = { applyWhenIdle: true, builtAt: builtLongAgo }
+const on = { applyWhenIdle: true }
 
 describe('the release worker script', () => {
   it('keeps the notes reply first and on one line, which the acceptance test swaps in place', async () => {
@@ -50,25 +48,25 @@ describe('the release worker script', () => {
     expect(swapped).not.toBe(source)
     const worker = load(swapped, [])
     expect(await worker.send({ type: 'KITHMOOT_RELEASE_NOTES' })).toEqual([{ id: 'offered' }])
-    expect(await worker.send({ type: 'KITHMOOT_UPDATE_POLICY' })).toEqual([{ applyWhenIdle: true, builtAt: builtLongAgo }])
+    expect(await worker.send({ type: 'KITHMOOT_UPDATE_POLICY' })).toEqual([{ applyWhenIdle: true }])
   })
 
   it('reports the notes and the policy to the page', async () => {
     const worker = load(releaseWorkerSource({ id: 'x' }, on), [])
     expect(await worker.send({ type: 'KITHMOOT_RELEASE_NOTES' })).toEqual([{ id: 'x' }])
-    expect(await worker.send({ type: 'KITHMOOT_UPDATE_POLICY' })).toEqual([{ applyWhenIdle: true, builtAt: builtLongAgo }])
+    expect(await worker.send({ type: 'KITHMOOT_UPDATE_POLICY' })).toEqual([{ applyWhenIdle: true }])
   })
 
-  it('is off by default, and records no time when it is off', async () => {
-    const worker = load(releaseWorkerSource({ id: 'x' }, { applyWhenIdle: false, builtAt: '2026-12-18T09:30:00Z' }), [answering('a', idle)])
-    expect(await worker.send({ type: 'KITHMOOT_UPDATE_POLICY' })).toEqual([{ applyWhenIdle: false, builtAt: null }])
+  it('built with the flag off it answers off and never activates', async () => {
+    const worker = load(releaseWorkerSource({ id: 'x' }, { applyWhenIdle: false }), [answering('a', idle)])
+    expect(await worker.send({ type: 'KITHMOOT_UPDATE_POLICY' })).toEqual([{ applyWhenIdle: false }])
     expect(await worker.send({ type: 'KITHMOOT_ACTIVATE_IF_ALL_IDLE' })).toEqual([{ activated: false }])
     expect(worker.skipped).toEqual([])
   })
 
-  it('an unreadable build time switches it off rather than guessing', async () => {
-    const worker = load(releaseWorkerSource({ id: 'x' }, { applyWhenIdle: true, builtAt: '2026-12-18' }), [answering('a', idle)])
-    expect(await worker.send({ type: 'KITHMOOT_UPDATE_POLICY' })).toEqual([{ applyWhenIdle: false, builtAt: null }])
+  it('anything but the boolean true in the build input is off', async () => {
+    const worker = load(releaseWorkerSource({ id: 'x' }, { applyWhenIdle: 'true' as unknown as boolean }), [answering('a', idle)])
+    expect(await worker.send({ type: 'KITHMOOT_UPDATE_POLICY' })).toEqual([{ applyWhenIdle: false }])
   })
 
   it('activates only when every window says idle and not snoozed', async () => {
@@ -93,18 +91,11 @@ describe('the release worker script', () => {
     expect(await mixed.send({ type: 'KITHMOOT_ACTIVATE_IF_ALL_IDLE' })).toEqual([{ activated: true }])
   })
 
-  it('the worker enforces the one-day soak itself', async () => {
-    vi.useFakeTimers()
-    try {
-      vi.setSystemTime(new Date('2026-12-18T09:30:00Z'))
-      const young = new Date(Date.now() - SOAK_MS + 1000).toISOString().replace(/\.\d{3}Z$/, 'Z')
-      const worker = load(releaseWorkerSource({ id: 'x' }, { applyWhenIdle: true, builtAt: young }), [answering('a', idle)])
-      expect(await worker.send({ type: 'KITHMOOT_ACTIVATE_IF_ALL_IDLE' })).toEqual([{ activated: false }])
-      const future = load(releaseWorkerSource({ id: 'x' }, { applyWhenIdle: true, builtAt: '2027-01-01T00:00:00Z' }), [answering('a', idle)])
-      expect(await future.send({ type: 'KITHMOOT_ACTIVATE_IF_ALL_IDLE' })).toEqual([{ activated: false }])
-      vi.setSystemTime(new Date(Date.now() + 2000))
-      expect(await worker.send({ type: 'KITHMOOT_ACTIVATE_IF_ALL_IDLE' })).toEqual([{ activated: true }])
-    } finally { vi.useRealTimers() }
+  it('there is no waiting period: a release built a moment ago applies, and the flag off never does', async () => {
+    const worker = load(releaseWorkerSource({ id: 'x' }, { applyWhenIdle: true }), [answering('a', idle)])
+    expect(await worker.send({ type: 'KITHMOOT_ACTIVATE_IF_ALL_IDLE' })).toEqual([{ activated: true }])
+    const off = load(releaseWorkerSource({ id: 'x' }, { applyWhenIdle: false }), [answering('a', idle)])
+    expect(await off.send({ type: 'KITHMOOT_ACTIVATE_IF_ALL_IDLE' })).toEqual([{ activated: false }])
   })
 
   it('a window that opens while it is asking has not been asked, so nothing activates', async () => {

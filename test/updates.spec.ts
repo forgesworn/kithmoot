@@ -65,8 +65,8 @@ async function releaseServer(options: { beforeWorkerResponse?: () => Promise<voi
       }
       if (notesPath !== relative) {
         body = body.toString().replace(/postMessage\(.*\)/, () => `postMessage(${JSON.stringify(offeredNotes)})`)
-        // A build made with KITHMOOT_APPLY_WHEN_IDLE=true a long time ago.
-        if (options.applyWhenIdle) body = body.toString().replace(/const POLICY = .*/, 'const POLICY = {"applyWhenIdle":true,"builtAt":"2020-01-01T00:00:00Z"}')
+        // A build made with KITHMOOT_APPLY_WHEN_IDLE=true.
+        if (options.applyWhenIdle) body = body.toString().replace(/const POLICY = .*/, 'const POLICY = {"applyWhenIdle":true}')
       }
       if (relative === 'whats-new.json') body = JSON.stringify({ ...offeredNotes, title: 'Later release on the server' })
       res.writeHead(200, { 'content-type': mime[extname(file)] ?? 'application/octet-stream', 'cache-control': 'no-store' })
@@ -479,7 +479,7 @@ test('reading offered release notes does not activate the waiting update', async
   } finally { await context.close(); await release.close() }
 })
 
-test('a day-old release marked for idle applies itself after a countdown, and Cancel holds it off for an hour', async ({ browser }) => {
+test('a release marked for idle applies itself after a countdown, and Cancel holds it off for an hour', async ({ browser }) => {
   const release = await releaseServer({ applyWhenIdle: true })
   const context = await browser.newContext({ serviceWorkers: 'allow' })
   await context.routeWebSocket(/.*/, ws => ws.close())

@@ -17,7 +17,7 @@ const facts = (change = {}) => ({
   suspended: false, quitting: false, window: { exists: true, visible: true, focused: true }, attempted: new Set(), ...change,
 })
 
-test('an idle, focused window with a signed, soaked manifest for the staged version may apply', () => {
+test('an idle, focused window with a signed manifest for the staged version may apply, whatever its age', () => {
   assert.deepEqual(decideAutomaticApply(facts()), { ok: true, restore: { visible: true, hosting: false } })
 })
 
@@ -29,8 +29,7 @@ test('each refusal, by reason', () => {
     ['manifest-does-not-name-staged', { policy: undefined }],
     ['manifest-does-not-name-staged', { policy: { ...policy, version: '0.2.1' } }],
     ['manifest-does-not-allow', { policy: { ...policy, applyWhenIdle: false } }],
-    ['manifest-does-not-allow', { policy: { ...policy, publishedMs: now - day + 1 } }],
-    ['manifest-does-not-allow', { policy: { ...policy, publishedMs: undefined } }],
+    ['manifest-does-not-allow', { policy: { ...policy, applyWhenIdle: 'true' } }],
     ['call', { callActive: true }],
     ['closing', { suspended: true }],
     ['closing', { quitting: true }],
@@ -42,6 +41,12 @@ test('each refusal, by reason', () => {
     ['relay-busy', { relay: { available: true, status: 'stopping' } }],
   ]
   for (const [reason, change] of cases) assert.deepEqual(decideAutomaticApply(facts(change)), { ok: false, reason }, JSON.stringify(change))
+})
+
+test('the release time plays no part: just published, in the future or absent still applies', () => {
+  for (const publishedMs of [now, now + day, undefined, null]) {
+    assert.deepEqual(decideAutomaticApply(facts({ policy: { ...policy, publishedMs } })), { ok: true, restore: { visible: true, hosting: false } })
+  }
 })
 
 test('hidden in the tray and idle applies, and says it was hidden', () => {

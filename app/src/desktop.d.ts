@@ -53,7 +53,7 @@ declare global {
       updateState(): Promise<{ phase: 'disabled' | 'idle' | 'checking' | 'downloading' | 'ready' | 'error'; version?: string; message?: string; unverified?: boolean; interrupted?: boolean; otherCopy?: boolean }>
       installUpdate(): Promise<boolean>
       /** What the signed manifest says about applying the staged update; undefined on the Mac or when it cannot be read. Absent before the automatic updates. */
-      updatePolicy?(): Promise<{ applyWhenIdle: boolean; publishedMs: number | null } | undefined>
+      updatePolicy?(): Promise<{ applyWhenIdle: boolean } | undefined>
       /** Asks the main process to apply the staged update now: it decides again from the window, the relay and the signed manifest. */
       installUpdateAutomatically?(): Promise<boolean>
       /** Whether the main process would apply the staged update now: 'later' (the window is behind another, the relay is in use) or 'never' for this release. */

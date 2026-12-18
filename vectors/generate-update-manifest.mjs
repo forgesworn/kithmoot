@@ -42,28 +42,28 @@ for (const [label, text] of [['downloads/release.json', desktopPolicy], ['androi
     { description: `${label}: applyWhenIdle removed after signing (the server cannot switch it off either)`, label, manifest: tampered(text, '  "applyWhenIdle": true,\n', ''), signature: good, valid: false },
   )
 }
-// What a client reads from a verified manifest. `now` is the client clock.
-// published: the exact forms are YYYY-MM-DDTHH:MM:SSZ or the same with one to
-// three fractional digits; anything else, including a bare date, is "no valid
-// release time" and never allows an automatic apply.
+// What a client reads from a verified manifest. The one rule: automatic apply
+// is allowed when `applyWhenIdle` is exactly the boolean true, and for no other
+// reason. `published` is signed and informative; its age, absence or form never
+// changes the answer. `now` (the client clock) is recorded to show that.
 const policy = (description, manifest, now, expected) => ({ description, manifest: JSON.stringify(manifest), now, ...expected })
 const day = 24 * 3600 * 1000
 const t0 = Date.parse('2026-12-18T09:30:00Z')
 const policyCases = [
-  policy('flag on, 24 h old to the second', { version: '0.2.0', published: '2026-12-18T09:30:00Z', applyWhenIdle: true }, t0 + day, { applyWhenIdle: true, publishedMs: t0, mayApply: true }),
-  policy('flag on, one millisecond short of 24 h', { version: '0.2.0', published: '2026-12-18T09:30:00Z', applyWhenIdle: true }, t0 + day - 1, { applyWhenIdle: true, publishedMs: t0, mayApply: false }),
-  policy('fractional seconds are accepted', { version: '0.2.0', published: '2026-12-18T09:30:00.250Z', applyWhenIdle: true }, t0 + 250 + day, { applyWhenIdle: true, publishedMs: t0 + 250, mayApply: true }),
+  policy('flag on, published a second ago', { version: '0.2.0', published: '2026-12-18T09:30:00Z', applyWhenIdle: true }, t0 + 1000, { applyWhenIdle: true, publishedMs: t0, mayApply: true }),
+  policy('flag on, published a day ago', { version: '0.2.0', published: '2026-12-18T09:30:00Z', applyWhenIdle: true }, t0 + day, { applyWhenIdle: true, publishedMs: t0, mayApply: true }),
+  policy('flag on, published in the future by the client clock', { version: '0.2.0', published: '2026-12-18T09:30:00Z', applyWhenIdle: true }, t0 - day, { applyWhenIdle: true, publishedMs: t0, mayApply: true }),
+  policy('fractional seconds are read', { version: '0.2.0', published: '2026-12-18T09:30:00.250Z', applyWhenIdle: true }, t0 + 250, { applyWhenIdle: true, publishedMs: t0 + 250, mayApply: true }),
+  policy('flag on, published absent', { version: '0.2.0', applyWhenIdle: true }, t0, { applyWhenIdle: true, publishedMs: null, mayApply: true }),
+  policy('flag on, published is a bare date', { version: '0.2.0', published: '2026-12-18', applyWhenIdle: true }, t0, { applyWhenIdle: true, publishedMs: null, mayApply: true }),
+  policy('flag on, published has a zone offset', { version: '0.2.0', published: '2026-12-18T09:30:00+00:00', applyWhenIdle: true }, t0, { applyWhenIdle: true, publishedMs: null, mayApply: true }),
+  policy('flag on, published is not a real day', { version: '0.2.0', published: '2026-02-31T09:30:00Z', applyWhenIdle: true }, t0, { applyWhenIdle: true, publishedMs: null, mayApply: true }),
+  policy('flag on, published is a number', { version: '0.2.0', published: t0, applyWhenIdle: true }, t0, { applyWhenIdle: true, publishedMs: null, mayApply: true }),
   policy('flag false', { version: '0.2.0', published: '2026-12-18T09:30:00Z', applyWhenIdle: false }, t0 + 9 * day, { applyWhenIdle: false, publishedMs: t0, mayApply: false }),
   policy('flag absent (a manifest from before the fields)', { version: '0.2.0' }, t0 + 9 * day, { applyWhenIdle: false, publishedMs: null, mayApply: false }),
   policy('flag is the string "true", not the boolean', { version: '0.2.0', published: '2026-12-18T09:30:00Z', applyWhenIdle: 'true' }, t0 + 9 * day, { applyWhenIdle: false, publishedMs: t0, mayApply: false }),
   policy('flag is 1, not the boolean', { version: '0.2.0', published: '2026-12-18T09:30:00Z', applyWhenIdle: 1 }, t0 + 9 * day, { applyWhenIdle: false, publishedMs: t0, mayApply: false }),
-  policy('published absent', { version: '0.2.0', applyWhenIdle: true }, t0 + 9 * day, { applyWhenIdle: true, publishedMs: null, mayApply: false }),
-  policy('published is a bare date', { version: '0.2.0', published: '2026-12-18', applyWhenIdle: true }, t0 + 9 * day, { applyWhenIdle: true, publishedMs: null, mayApply: false }),
-  policy('published has a zone offset', { version: '0.2.0', published: '2026-12-18T09:30:00+00:00', applyWhenIdle: true }, t0 + 9 * day, { applyWhenIdle: true, publishedMs: null, mayApply: false }),
-  policy('published has no zone', { version: '0.2.0', published: '2026-12-18T09:30:00', applyWhenIdle: true }, t0 + 9 * day, { applyWhenIdle: true, publishedMs: null, mayApply: false }),
-  policy('published is not a real day', { version: '0.2.0', published: '2026-02-31T09:30:00Z', applyWhenIdle: true }, t0 + 99 * day, { applyWhenIdle: true, publishedMs: null, mayApply: false }),
-  policy('published is a number', { version: '0.2.0', published: t0, applyWhenIdle: true }, t0 + 9 * day, { applyWhenIdle: true, publishedMs: null, mayApply: false }),
-  policy('published is in the future', { version: '0.2.0', published: '2026-12-18T09:30:00Z', applyWhenIdle: true }, t0 - day, { applyWhenIdle: true, publishedMs: t0, mayApply: false }),
+  policy('flag is null', { version: '0.2.0', published: '2026-12-18T09:30:00Z', applyWhenIdle: null }, t0 + 9 * day, { applyWhenIdle: false, publishedMs: t0, mayApply: false }),
 ]
 writeFileSync(new URL('./update-manifest.json', import.meta.url), JSON.stringify({
   description: 'Signed update manifests: Ed25519 over "kithmoot/v1/update-manifest\\n" + label + "\\n" + the manifest bytes, signature base64 in the .sig file. See docs/updates.md.',

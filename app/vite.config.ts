@@ -2,7 +2,6 @@ import { admin2ProductCandidate } from './admin2-product-candidate.js'
 import { accountNetworkDefault } from './src/account-network.js'
 import { desktopNotesFor, webNotesFor } from './src/release-notes-data.js'
 import { releaseWorkerSource } from './src/update-worker-source.js'
-import { parseBuildTime } from './src/auto-update.js'
 import { createHash } from 'node:crypto'
 import { createReadStream, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -44,13 +43,10 @@ const bundledNotes = desktop ? desktopNotesFor(desktopNotes, desktopVersion) : r
 if (!bundledNotes) throw new Error(`Add one summary for Desktop ${desktopVersion} to app/src/desktop-release-notes.json`)
 // Older web clients read the top-level fields. Never label those as a desktop release.
 const notesSource = JSON.stringify(desktop ? bundledNotes : { ...releaseNotes, desktop: desktopNotes })
-// Off unless the build says otherwise: this release's worker then carries
-// the one-day soak's start. KITHMOOT_BUILD_TIME is a full UTC time; unset, the
-// time of the build is used. See docs/updates.md.
+// Off unless the build says otherwise: this release's worker then only ever
+// shows the notice. See docs/updates.md.
 const applyWhenIdle = !desktop && process.env.KITHMOOT_APPLY_WHEN_IDLE === 'true'
-const builtAt = applyWhenIdle ? (process.env.KITHMOOT_BUILD_TIME ?? new Date().toISOString().replace(/\.\d{3}Z$/, 'Z')) : null
-if (applyWhenIdle && parseBuildTime(builtAt) === undefined) throw new Error('KITHMOOT_BUILD_TIME must be a full UTC time, such as 2026-12-18T09:30:00Z')
-const notesWorker = releaseWorkerSource(releaseNotes, { applyWhenIdle, builtAt })
+const notesWorker = releaseWorkerSource(releaseNotes, { applyWhenIdle })
 const notesScript = `release-notes-${createHash('sha256').update(notesWorker).digest('hex').slice(0, 16)}.js`
 const whatsNew = (): Plugin => ({
   name: 'kithmoot-release-notes',

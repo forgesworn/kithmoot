@@ -68,7 +68,7 @@ const ask = <T>(worker: ServiceWorker, message: unknown, timeoutMs: number): Pro
  * page reloads itself, and only when the person pressed Update now, or when
  * the countdown in auto-update.ts ran out with nothing in the way: no
  * unsaved work, no call, a sign-in and a room that come back by themselves,
- * every other tab idle too, and a build that allows it and is a day old.
+ * every other tab idle too, and a build that allows it.
  * The automatic path never runs a blocker's own action (leave a call, drop a
  * draft). Cancel holds it off for an hour in every tab.
  *
@@ -206,7 +206,7 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
         // The signed manifest as the main process just read it; the main process decides again before it applies.
         policy: async (): Promise<UpdatePolicy | undefined> => {
           const policy = await desktop.updatePolicy!()
-          return policy ? { applyWhenIdle: policy.applyWhenIdle === true, builtAtMs: typeof policy.publishedMs === 'number' ? policy.publishedMs : undefined } : undefined
+          return policy ? { applyWhenIdle: policy.applyWhenIdle === true } : undefined
         },
         block: automatic.block,
         blockWhileCounting: automatic.blockWhileCounting,

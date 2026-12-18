@@ -64,10 +64,11 @@ whole file:
   tooling must not copy it from the previous release. A client treats anything
   else as "no release time".
 - `applyWhenIdle`: boolean. Only `true` lets a client apply the release
-  without being asked, and only once `published` is at least 24 hours old by
-  the client's own clock and not in the future. Absent or `false` (or any
-  other value) means the notice only, so re-signing a manifest without the
-  flag stops automatic applies.
+  without being asked. Absent or `false` (or any other value) means the
+  notice only, so re-signing a manifest without the flag stops automatic
+  applies. This flag is the whole rule on every platform: `published` is
+  signed and informative, and its age, absence or form never changes the
+  answer. There is no waiting period.
 
 The message construction did not change: copies deployed before these fields
 existed verify new manifests and ignore the fields. `vectors/update-manifest.json`
@@ -150,13 +151,11 @@ sign with the new key.
 
 From desktop 0.1.280 and a web build made for it, a ready update can install
 itself when nothing could be lost. Nothing changes unless the release says so:
-the signed manifest must carry `applyWhenIdle: true` and a `published` time at
-least 24 hours old (client clock), or, for the web, the build must have been
-made with `KITHMOOT_APPLY_WHEN_IDLE=true` (and optionally
-`KITHMOOT_BUILD_TIME`, a full UTC time; it defaults to the build time) and be a
-day old. Removing the flag from a re-signed manifest, or building the web app
-without the variable, stops it: the notice only. The web build records no
-time and the flag off by default, so an ordinary build is unchanged.
+the signed manifest must carry `applyWhenIdle: true`, or, for the web, the
+build must have been made with `KITHMOOT_APPLY_WHEN_IDLE=true`. There is no
+waiting period. Removing the flag from a re-signed manifest, or building the
+web app without the variable, stops it: the notice only. The web build is off
+unless the variable is set, so an ordinary build is unchanged.
 
 - **Rule.** The page shows "Updating in 10 s · Cancel" and counts down 10 seconds
   (the numbers are hidden from screen readers, which are told at the start and
@@ -172,14 +171,14 @@ time and the flag off by default, so an ordinary build is unchanged.
 - **Web.** Before the worker activates, it asks every window of the origin
   whether it is idle and not snoozed; one that says no, or does not answer,
   keeps the old release. The release's worker also enforces the flag and the
-  day itself. Another tab's activation still never reloads a page. A sibling
+  flag itself. Another tab's activation still never reloads a page. A sibling
   tab left on the old release shows the notice and keeps using the old
   release's files until it is reloaded; lazy imports it has not yet made can
   fail until then (`deploy/deploy.sh` keeps only `kept/` between releases).
 - **Desktop (Windows ZIP, Linux tar.gz and Debian).** The page asks; the main
   process decides from the window, the call relay and the signed manifest read
   again just before applying (`desktop/auto-apply.mjs`): the manifest must name
-  the staged version, carry the flag and be a day old. A window that is hidden
+  the staged version, carry the flag. A window that is hidden
   in the tray applies; one that is visible waits until it is in front. The
   relay must be stopped or unavailable: a running, starting or stopping relay
   holds the update whatever it is carrying, and an automatic update never stops

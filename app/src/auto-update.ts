@@ -1,21 +1,20 @@
 // Applying a ready web update without being asked, only when nothing can be
 // lost. The decisions live here, away from the page, so each blocker can be
 // tested: `automaticBlockReason` says whether anything is in the way,
-// `createAutoApply` runs the countdown, the snooze, the soak and the one
+// `createAutoApply` runs the countdown, the snooze and the one
 // attempt per release. updates.ts does the page work; main.ts supplies the
 // facts.
 //
 // What this never does: run a blocker's own action (leave a call, discard a
 // draft), reload a tab other than the one that counted down, or apply a
-// release the build did not mark `applyWhenIdle` and that is not yet a day old.
+// release the build did not mark `applyWhenIdle`. That flag is the whole of
+// the release's say, on every platform; there is no waiting period.
 
 export const COUNTDOWN_SECONDS = 10
 /** Cancel holds the countdown off for this long, in every tab. */
 export const SNOOZE_MS = 60 * 60_000
 /** Nothing typed, clicked, touched or scrolled for this long. */
 export const QUIET_MS = 60_000
-/** A release this young is offered with the notice only. */
-export const SOAK_MS = 24 * 60 * 60_000
 /** After another tab turns the offer down, ask again no sooner than this. */
 export const RETRY_AFTER_REFUSAL_MS = 60_000
 
@@ -79,33 +78,17 @@ export function inputActive(f: AutomaticFacts): boolean {
   return f.editableFocused || !(f.msSinceInput >= INPUT_PAUSE_MS)
 }
 
-const BUILD_TIME = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/
-
-/** A build time as a full UTC timestamp, in milliseconds; anything else is undefined. */
-export function parseBuildTime(value: unknown): number | undefined {
-  if (typeof value !== 'string') return undefined
-  const parts = BUILD_TIME.exec(value)
-  if (!parts) return undefined
-  const ms = Date.parse(value)
-  if (!Number.isFinite(ms)) return undefined
-  const date = new Date(ms)
-  const [year, month, day, hour, minute, second] = parts.slice(1).map(Number)
-  return date.getUTCFullYear() === year && date.getUTCMonth() + 1 === month && date.getUTCDate() === day
-    && date.getUTCHours() === hour && date.getUTCMinutes() === minute && date.getUTCSeconds() === second ? ms : undefined
-}
-
 /** What the waiting worker says about itself. Only `applyWhenIdle === true` counts as on. */
-export interface UpdatePolicy { applyWhenIdle: boolean; builtAtMs: number | undefined }
+export interface UpdatePolicy { applyWhenIdle: boolean }
 
 export function readPolicy(value: unknown): UpdatePolicy | undefined {
   if (!value || typeof value !== 'object') return undefined
-  const { applyWhenIdle, builtAt } = value as { applyWhenIdle?: unknown; builtAt?: unknown }
-  return { applyWhenIdle: applyWhenIdle === true, builtAtMs: parseBuildTime(builtAt) }
+  return { applyWhenIdle: (value as { applyWhenIdle?: unknown }).applyWhenIdle === true }
 }
 
-/** Whether this release may be applied without being asked, now. */
-export function mayApplyAutomatically(policy: UpdatePolicy | undefined, now: number, soakMs = SOAK_MS): boolean {
-  return !!policy && policy.applyWhenIdle && policy.builtAtMs !== undefined && policy.builtAtMs <= now && now - policy.builtAtMs >= soakMs
+/** Whether this release may be applied without being asked: the flag is on. Nothing about its age. */
+export function mayApplyAutomatically(policy: UpdatePolicy | undefined): boolean {
+  return policy?.applyWhenIdle === true
 }
 
 export type CountdownView =
@@ -232,7 +215,7 @@ export function createAutoApply(options: AutoApplyOptions): AutoApply {
       }, () => { policyAsked = false; notBefore = now() + RETRY_AFTER_REFUSAL_MS })
       return
     }
-    if (!mayApplyAutomatically(policy, now())) return
+    if (!mayApplyAutomatically(policy)) return
     if (options.block()) return
     if (!options.preflight) { begin(); return }
     if (preflighting) return
