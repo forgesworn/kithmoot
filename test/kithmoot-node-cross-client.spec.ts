@@ -206,34 +206,32 @@ test('browser keeper and native guest sustain local relay video both ways and re
       return values
     })
     const pcsAtStart = await page.evaluate(() => ((window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []).length)
-    let previous = await videoCounters(), totalFrames = 0
+    let previous = await videoCounters(), totalFrames = 0, best = 0
     const started = performance.now()
     const intervals = sustain / 30
     for (let i = 0; i < intervals; i++) {
-      await page.waitForTimeout(30_000)
-      const received = await page.evaluate(inbound)
-      const counters = await videoCounters()
-      // libwebrtc can reset a counter while keeping its stats id and SSRC
-      // during renegotiation. Count fresh frames in the new counter epoch.
-      const resets = Object.entries(counters).filter(([key, frames]) => previous[key] !== undefined && frames < previous[key]).length
-      const newFrames = Object.entries(counters).reduce((sum, [key, frames]) => {
-        const before = previous[key] ?? 0
-        return sum + (frames < before ? frames : frames - before)
-      }, 0)
-      expect(newFrames, 'video must arrive in every 30 second interval, including after ICE renewal').toBeGreaterThan(0)
-      previous = counters; totalFrames += newFrames
-      samples.push({ seconds: Math.floor((performance.now() - started) / 1000), ...received, newFrames, counterResets: resets, cumulativeNewFrames: totalFrames })
-      // Packets without frames is a receiver waiting for a keyframe; no packets is a sender that stopped.
-      const video = await page.evaluate(async () => {
-        const rows: string[] = []
-        for (const [index, peer] of ((window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []).entries()) {
-          const stats = await peer.getStats().catch(() => null)
-          stats?.forEach(row => { if (row.type === 'inbound-rtp' && row.kind === 'video' && row.packetsReceived)
-            rows.push(`${index}/${row.ssrc}: packets=${row.packetsReceived} frames=${row.framesDecoded ?? 0} keyframes=${row.keyFramesDecoded ?? 0} pli=${row.pliCount ?? 0} dropped=${row.framesDropped ?? 0}`) })
+      // Chrome restarts its inbound counters whenever the selected candidate pair
+      // changes, which every ICE restart does. Sum short deltas so two resets
+      // inside one interval (one per side's renewal) cannot hide the frames
+      // decoded between them; a reset loses at most one tick.
+      let newFrames = 0, resets = 0
+      for (let tick = 0; tick < 15; tick++) {
+        await page.waitForTimeout(2_000)
+        const counters = await videoCounters()
+        for (const [key, frames] of Object.entries(counters)) {
+          const before = previous[key] ?? 0
+          if (frames < before) resets++
+          newFrames += frames < before ? frames : frames - before
         }
-        return rows.join('; ')
-      })
-      console.log(`Browser/native media sample ${i + 1}/${intervals} at ${new Date().toISOString()}: ${received.framesDecoded} browser frames, ${newFrames} new, ${resets} counter resets; ${video}`)
+        previous = counters
+      }
+      const received = await page.evaluate(inbound)
+      expect(newFrames, 'video must arrive in every 30 second interval, including after ICE renewal').toBeGreaterThan(0)
+      // A renewal may cost a tick, never most of an interval.
+      if (i > 0) expect(newFrames, `interval ${i + 1} frames against the best interval`).toBeGreaterThanOrEqual(Math.floor(best / 2))
+      best = Math.max(best, newFrames); totalFrames += newFrames
+      samples.push({ seconds: Math.floor((performance.now() - started) / 1000), ...received, newFrames, counterResets: resets, cumulativeNewFrames: totalFrames })
+      console.log(`Browser/native media sample ${i + 1}/${intervals} at ${new Date().toISOString()}: ${newFrames} new browser frames, ${resets} counter resets`)
     }
     await expect(page.locator('#chatLog')).toContainText(`Native guest completed ${sustain} seconds of browser video`, { timeout: 45_000 })
     const rotation = await page.evaluate(() => (window as unknown as { __kithmootNodeRotation?: () => { kept: number; fellBack: number } | undefined }).__kithmootNodeRotation?.())
