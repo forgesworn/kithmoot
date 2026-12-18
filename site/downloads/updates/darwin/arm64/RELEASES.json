@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.280",
+  "currentRelease": "0.1.281",
   "releases": [
     {
-      "version": "0.1.280",
+      "version": "0.1.281",
       "updateTo": {
-        "version": "0.1.280",
-        "name": "0.1.280",
-        "pub_date": "2026-12-18T15:03:27Z",
-        "notes": "If a visible camera picture stays frozen for 15 seconds while packets keep arriving, KithMoot can restart that picture while the sound continues. On Mac, KithMoot keeps the bottom of its window above the Dock. Close Stats with its × button, press Stats again or click outside the panel. Detailed call diagnostics now show recent packet and frame counts, freezes reported by the browser and repeated connections. They also explain when this device has no microphone, camera or screen track.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.280/KithMoot-0.1.280-mac-arm64.zip",
-        "sha256": "d3645a6ccf082790016135835f051858b708b3401464dc1ce560cac1f5355a08",
-        "size": 213468030
+        "version": "0.1.281",
+        "name": "0.1.281",
+        "pub_date": "2026-12-18T22:48:42Z",
+        "notes": "If video freezes, open Diagnostics in the room during the call and choose Copy diagnostics. The report shows how many frames this device sent, received, decoded and counted on the video tile in the last few seconds. You can see when KithMoot paused your camera to keep speech clear. These extra details stay on this device unless you share the copy. In a two-person call, both voice meters line up when your preview is in a bottom corner. On narrow calls, the controls switch to icons so labels stay clear of neighbouring buttons.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.281/KithMoot-0.1.281-mac-arm64.zip",
+        "sha256": "273e073f57f0ce16b2073b1f9eadb875da064cbab6d4e9f988c09159df95b51c",
+        "size": 213469222
       }
     }
   ]
