@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.277",
+  "currentRelease": "0.1.278",
   "releases": [
     {
-      "version": "0.1.277",
+      "version": "0.1.278",
       "updateTo": {
-        "version": "0.1.277",
-        "name": "0.1.277",
-        "pub_date": "2026-12-18T04:41:48Z",
-        "notes": "If your call switches to a standby relay while you’re muted, other people can hear you sooner when you unmute. Your microphone stays muted throughout the switch. Audio from a shared window keeps its own controls.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.277/KithMoot-0.1.277-mac-arm64.zip",
-        "sha256": "6d30f91499e7a5d8ae4c2a970486973728e95b133d3a1d188d2743860d3a612b",
-        "size": 213462320
+        "version": "0.1.278",
+        "name": "0.1.278",
+        "pub_date": "2026-12-18T06:29:46Z",
+        "notes": "If your primary call relay stops responding, KithMoot can switch to your approved standby relay sooner. When both callers connect at once through a relay with a standby, KithMoot can start a fresh connection to avoid one-way sound. Unmuting now discards the first small block of microphone input in case it includes sound from just before the click.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.278/KithMoot-0.1.278-mac-arm64.zip",
+        "sha256": "7767a15c80137d3751c8afe5dcce98e298f1ee021dcf519a78578fec1db67708",
+        "size": 213463304
       }
     }
   ]
