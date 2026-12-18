@@ -177,6 +177,7 @@ class ListeningMarkerProcessor extends AudioWorkletProcessor {
     this.bands = processorOptions.bands.map(pair => pair.map(frequency => ({
       coefficient: 2 * Math.cos(2 * Math.PI * frequency / sampleRate), previous: 0, earlier: 0
     })))
+    this.reportWindows = processorOptions.reportWindows
     this.bursts = this.bands.map(() => ({ start: null, end: 0 }))
     this.windowFrames = Math.round(sampleRate * 0.020)
     this.frames = 0
@@ -203,6 +204,7 @@ class ListeningMarkerProcessor extends AudioWorkletProcessor {
       const meanSquare = this.energy / this.frames
       if (meanSquare >= 0.0001) this.signalWindows++
       this.peakRms = Math.max(this.peakRms, Math.sqrt(meanSquare))
+      let mask = 0
       for (let index = 0; index < this.bands.length; index++) {
         const pair = this.bands[index]
         const detected = pair.every(band => {
@@ -213,6 +215,7 @@ class ListeningMarkerProcessor extends AudioWorkletProcessor {
         for (const band of pair) band.previous = band.earlier = 0
         const burst = this.bursts[index]
         if (detected) {
+          mask |= 1 << index
           burst.start ??= end - 20
           burst.end = end
         } else if (burst.start !== null && end - burst.end >= 60) {
@@ -221,6 +224,8 @@ class ListeningMarkerProcessor extends AudioWorkletProcessor {
           burst.start = null
         }
       }
+      // Mute checks must see even a single window, including uninterrupted tones.
+      if (this.reportWindows) this.port.postMessage({ end, mask, signal: meanSquare >= 0.0001 })
       this.frames = 0
       this.energy = 0
       if (end >= this.nextReport) {

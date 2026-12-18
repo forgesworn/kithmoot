@@ -2,6 +2,7 @@ import { test, expect, type Page } from '@playwright/test'
 import type { CallRelay, CallRelayLogin } from '../app/src/call-relay.js'
 import { syntheticSource } from './browser-protected-share-fixture.js'
 import { chooseCallMore, closeSettings, createRoom, joinWithMedia, newDeviceContext, openCallSettings, SYNTHETIC_MIC } from './browser.js'
+import { listenForMute, muteReadings, muteReport, pressMic, receiverTime } from './mute-listening.js'
 import { mediaFailureSnapshot } from './performance-sample.js'
 
 const api = 'http://127.0.0.1:' + (process.env.E2E_SPRY_FAILOVER_PORT ?? 7797)
@@ -53,10 +54,52 @@ async function selectedMedia(page: Page, login: CallRelayLogin) {
         if (stat.kind === 'video') frames += stat.framesDecoded ?? 0
         if (stat.kind === 'audio') audioEnergy += stat.totalAudioEnergy ?? 0
       }
-      return { allocation: local.url + '/' + local.address + ':' + local.port, epoch: index + '/' + streams.sort().join('/'), frames, audioEnergy }
+      return { connection: index, allocation: local.url + '/' + local.address + ':' + local.port, epoch: index + '/' + streams.sort().join('/'), frames, audioEnergy }
     }
     return undefined
   }, login)
+}
+
+// Only this fixture has exactly one audio stream in each direction. Keep
+// identifiers in memory so a replacement cannot look like a counter jump.
+async function audioSample(page: Page, sending: boolean) {
+  return page.evaluate(async sending => {
+    const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+    const peers = pcs.filter(pc => pc.connectionState === 'connected')
+    if (peers.length !== 1) return
+    const report = await peers[0].getStats()
+    const streams = [...report.values()].filter(r => r.kind === 'audio' &&
+      r.type === (sending ? 'outbound-rtp' : 'inbound-rtp'))
+    if (streams.length !== 1) return
+    const [r] = streams
+    const source = sending ? report.get(r.mediaSourceId) : r
+    return {
+      series: pcs.indexOf(peers[0]) + '/' + r.id + '/' + r.mediaSourceId,
+      energy: source?.totalAudioEnergy as number | undefined,
+      packets: (sending ? r.packetsSent : r.packetsReceived) as number,
+      emitted: r.jitterBufferEmittedCount as number | undefined,
+      delay: r.jitterBufferDelay as number | undefined,
+    }
+  }, sending)
+}
+
+// Sample through the first observed audio and video advance. Silence is
+// packetised too, so only the listening worklet can confirm the first word.
+async function unmuteSample(sender: Page, listener: Page) {
+  return Promise.all([audioSample(sender, true), audioSample(listener, false)])
+}
+
+type Sample = Awaited<ReturnType<typeof unmuteSample>>
+function audioProgress([s0, r0]: Sample, [s1, r1]: Sample, elapsedMs: number) {
+  if (!s0 || !s1 || !r0 || !r1 || s0.series !== s1.series || r0.series !== r1.series ||
+      s1.packets < s0.packets || r1.packets < r0.packets) return null
+  const bufferMs = r0.emitted !== undefined && r1.emitted !== undefined && r1.emitted > r0.emitted &&
+    r0.delay !== undefined && r1.delay !== undefined && r1.delay >= r0.delay
+    ? Math.round(1000 * (r1.delay - r0.delay) / (r1.emitted - r0.emitted)) : null
+  return {
+    elapsedMs, sent: s1.packets - s0.packets, received: r1.packets - r0.packets, bufferMs,
+    sourceAdvanced: s0.energy !== undefined && s1.energy !== undefined ? s1.energy > s0.energy : null,
+  }
 }
 
 async function waitForMedia(page: Page, login: CallRelayLogin, since: number, audio: boolean, stage: string) {
@@ -85,7 +128,7 @@ async function waitForMedia(page: Page, login: CallRelayLogin, since: number, au
     freshVideo: true,
     ...(audio ? { freshAudio: true } : {}),
   })
-  return { allocation, videoMs, audioMs }
+  return { allocation, videoMs, audioMs, connection: baseline!.connection }
 }
 
 // A few packets immediately after selection can hide a sender that goes
@@ -131,6 +174,13 @@ async function expectMutedVideo(page: Page, login: CallRelayLogin): Promise<void
     intervals: [100, 200, 300],
     message: 'Rowan receives fresh standby video while Ada stays muted',
   }).toBe(true)
+}
+
+async function freshCamera(page: Page) {
+  const camera = page.locator('#room .participant[data-self="false"] video:not(.screenPreview)').first()
+  const frames = () => camera.evaluate((video: HTMLVideoElement) => video.getVideoPlaybackQuality().totalVideoFrames)
+  const before = await frames()
+  await expect.poll(frames, { message: 'Remote camera keeps advancing independently of the share' }).toBeGreaterThan(before + 2)
 }
 
 async function chat(sender: Page, receiver: Page, message: string): Promise<void> {
@@ -224,6 +274,7 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
       const link = await createRoom(ada, baseURL!)
       await joinWithMedia(ada, link, 'Ada')
       await joinWithMedia(rowan, link, 'Rowan')
+      await listenForMute(ada)
       const primary = await Promise.all(pages.map((page, index) =>
         waitForMedia(page, profiles[index], performance.now(), true,
           `${names[index]} receives media on the primary relay`)))
@@ -235,17 +286,47 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
           expect(payload.includes(credential) || payload.includes(urls[0]), 'room link contains a device relay login').toBe(false)
         }
       }
+      // Listen in the continuously speaking direction too. Queued audio
+      // can advance the receiver's energy counter after the outage.
+      await expect.poll(async () => (await muteReadings(ada)).filter(r => r.mask & 1).length).toBeGreaterThan(10)
       await startProtectedShare(ada)
       await expectProtectedShare(rowan)
+      if (fault === 'stop') {
+        // A brief interruption must clear on the existing allocations.
+        await fixture('/brief', 'POST')
+        const resumed = await Promise.all(pages.map((page, index) =>
+          waitForMedia(page, profiles[index], performance.now(), true, 'Primary survives a brief interruption')))
+        expect(resumed.map(r => r.allocation)).toEqual(primary.map(r => r.allocation))
+      }
       const muted = fault === 'blackhole'
+      let mute = 0, unmute = 0
       if (muted) {
-        await ada.locator('#toggleMic').click()
+        await listenForMute(rowan)
+        await expect.poll(async () => (await muteReadings(rowan)).filter(r => r.mask & 1).length).toBeGreaterThan(10)
+        if (delayed) await fixture('/queue', 'POST')
+        mute = await receiverTime(rowan)
+        await pressMic(ada, true)
         await expect(ada.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+        // The primary still has packets in flight. Measure their tail before
+        // requiring stable silence. Keep the standby check strict from selection.
+        await expect.poll(async () => {
+          const samples = await muteReadings(rowan)
+          return muteReport(samples, mute, samples.at(-1)!.end).silenceMs
+        }).toBeDefined()
+        await Promise.all([
+          freshCamera(rowan), expectProtectedShare(rowan),
+          waitForMedia(ada, profiles[0], performance.now(), true, 'Rowan remains audible while Ada is muted'),
+        ])
       }
       expect((await fixture<FixtureStats>('/stats')).connections[1]).toBe(0)
 
+      const cut = await receiverTime(ada)
       const failedAt = performance.now()
       await fixture('/' + fault, 'POST')
+      await rowan.evaluate(() => {
+        const { ctx, osc } = (window as unknown as { __syntheticMic: { ctx: AudioContext; osc: OscillatorNode } }).__syntheticMic
+        osc.frequency.setValueAtTime(2150, ctx.currentTime)
+      })
       const recovered = Promise.all(pages.map((page, index) =>
         waitForMedia(page, profiles[index].standby, failedAt, !muted || index === 0,
           `${names[index]} receives media on the standby relay after ${fault}`)))
@@ -256,6 +337,7 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
       expect(stats.connections[1]).toBeGreaterThanOrEqual(2)
       await expectProtectedShare(rowan)
       let unmuteAudioMs: number | undefined
+      let progress: ReturnType<typeof audioProgress> | undefined
       if (muted) {
         await expect(ada.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
         expect(await ada.evaluate(() =>
@@ -264,12 +346,48 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
             .every(pc => pc.getSenders().every(({ track }) => track?.kind !== 'audio' || !track.enabled)),
         )).toBe(true)
         await expectMutedVideo(rowan, profiles[1].standby)
+        await freshCamera(rowan)
+        // A replacement peer starts on standby without the old backlog.
+        // On the original peer the muted microphone must stop encoding.
+        const switched = await selectedMedia(ada, profiles[0].standby)
+        expect(switched).toBeDefined()
+        if (switched?.connection === primary[0].connection) {
+          expect(await ada.evaluate(index => {
+            const pc = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs[index]
+            return pc.getSenders().filter(s => s.track?.kind === 'audio')
+              .map(sender => sender.getParameters().encodings.map(e => e.active))
+          }, switched.connection)).toEqual([[false]])
+        }
+        const before = await unmuteSample(ada, rowan)
+        unmute = await receiverTime(rowan)
         const unmutedAt = performance.now()
-        await ada.locator('#toggleMic').click()
+        await pressMic(ada, false)
         await expect(ada.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
         unmuteAudioMs = (await waitForMedia(rowan, profiles[1].standby, unmutedAt, true, 'Rowan receives audio and video after Ada unmutes')).audioMs
+        const after = await unmuteSample(ada, rowan)
+        progress = audioProgress(before, after, Math.ceil(performance.now() - unmutedAt))
       }
       const sustainedMs = await sustainedMedia(pages, profiles)
+      const fresh = (await muteReadings(ada)).filter(r => r.end > cut && (r.mask & 4))
+      expect(fresh.length, 'Ada hears the new sound from Rowan on standby').toBeGreaterThan(400)
+      const outageToSoundMs = Math.round(fresh[0]!.end - cut)
+      const tones = muted ? muteReport(await muteReadings(rowan), mute, unmute) : undefined
+      if (tones) {
+        console.log('Mute receiver', JSON.stringify(tones))
+        expect(tones).toMatchObject({ mutedWindows: 0, replayedWindows: 0, unexpectedSound: 0, gaps: 0 })
+        expect(tones.before).toBeGreaterThan(10)
+        expect(tones.silenceMs).toBeLessThan(1000)
+        // Report playout latency separately from the privacy and first-word
+        // checks. Chromium can retain a long jitter buffer after a TCP stall.
+        if (tones.firstFreshMs !== null && tones.firstFreshMs >= 500) {
+          test.info().annotations.push({ type: 'slow unmute', description: tones.firstFreshMs + ' ms' })
+        }
+        expect(tones.firstFreshMs).not.toBeNull()
+        expect(tones.firstWordWindows).toBeGreaterThanOrEqual(10)
+        expect(tones.followingWindows).toBeGreaterThan(400)
+        expect(tones.heardThroughMs).toBeGreaterThan(10_000)
+        await freshCamera(rowan)
+      }
       const connections = await Promise.all(pages.map(page => page.evaluate(() =>
         (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.length)))
       await expectProtectedShare(rowan)
@@ -290,7 +408,7 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
       }
       expect([...denied]).toEqual([])
       const recovery = standby.map(({ audioMs, videoMs }) => ({ audioMs, videoMs }))
-      const evidence = { fault, delayed, connections, spryBinarySha256: stats.binarySha256, recovery, muteDuringOutage: muted, unmuteAudioMs, sustainedMs }
+      const evidence = { fault, delayed, connections, outageToSoundMs, spryBinarySha256: stats.binarySha256, recovery, muteDuringOutage: muted, tones, progress, unmuteAudioMs, sustainedMs }
       await test.info().attach('spry-failover', { contentType: 'application/json', body: JSON.stringify(evidence) })
       console.log('Local Spry failover', JSON.stringify(evidence))
     } catch (error) {

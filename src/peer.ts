@@ -276,6 +276,9 @@ export interface PeerFactory {
   /** Opt in to bounded media overlap during replacement. The signalling
    * owner still closes the old connection; suppress its connectivity repairs. */
   onRetiring?: (peer: RTCPeerConnectionLike) => void
+  /** A relay-only call can answer crossed first audio offers on a new
+   * connection on the same route before any media is established. */
+  freshRelayAnswer?: boolean
   /** Override the disconnection grace for a connection with a known recovery path. */
   iceRestartGraceMs?: (peer: RTCPeerConnectionLike) => number | undefined
   /** Own ICE recovery when credentials must be refreshed first. Either
@@ -291,8 +294,9 @@ export interface PeerFactory {
    * credential owner can then initiate recovery without bypassing signalling.
    * `settled` ends a restart episode the owner has proven complete on a
    * connection that never left `connected`, so the next disconnection gets
-   * its usual grace restart. */
-  onIceRestartReady?: (peer: RTCPeerConnectionLike, restart: () => void, settled?: () => void) => void
+   * its usual grace restart. Mesh endpoints pass the same optional
+   * silent-sender repair callback as for a browser-triggered restart. */
+  onIceRestartReady?: (peer: RTCPeerConnectionLike, restart: () => void, settled?: () => void, rebuild?: () => void) => void
 }
 
 /**
@@ -833,7 +837,7 @@ export class Peer implements NegotiatingPeer {
     opts.factory.onIceRestartReady?.(this.#pc, () => { if (!this.#closed && this.#pc.signalingState !== 'closed') this.#restartIce(true) }, () => {
       if (this.#closed || this.#pc.connectionState !== 'connected') return
       this.#clearRestartTimers(); this.#restarted = false
-    })
+    }, opts.onRebuild)
   }
 
   #armAudioSenderStartCheck(): void {
@@ -1628,8 +1632,12 @@ export class Peer implements NegotiatingPeer {
     // WebKit has no RTP extension control. After the first offers cross, it
     // can remember incompatible IDs even after rollback. Its first answer can
     // use a fresh connection on the same route before this pair carries media.
+    // Chromium can also report decoded sound while its rolled-back
+    // receiver stays muted. A standby can't help a broken receiver.
+    const crossedAudio = this.#opts.factory.freshRelayAnswer && !this.#everConnected &&
+      pending.some(t => t.sender.track?.kind === 'audio') && /^m=audio /m.test(sdp ?? '')
     if (!this.#remoteSession && this.#opts.onRemoteRestart &&
-        firstOffersNeedFreshConnection(this.#pc.localDescription?.sdp, sdp, pending)) {
+        (crossedAudio || firstOffersNeedFreshConnection(this.#pc.localDescription?.sdp, sdp, pending))) {
       this.#handOnRemoteRestart(sdp, seq, true)
       return
     }

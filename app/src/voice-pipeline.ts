@@ -262,14 +262,42 @@ export class MicPipeline {
       if (raw) raw.enabled = false
       for (const track of this.#destination?.stream.getAudioTracks() ?? []) track.enabled = false
       this.#fallback = null
-    } else this.#fallback = raw ?? null
+    } else {
+      if (raw && this.#destination?.stream.getAudioTracks()[0]?.enabled === false) raw.enabled = false
+      this.#fallback = raw ?? null
+    }
     this.#setStatus('degraded')
+  }
+
+  /** Disabling the published track alone leaves the capture queue and
+   * mask full of private audio. Keep the local meter alive, but feed silence
+   * into the destination until a fresh graph is connected on unmute. */
+  setMuted(muted: boolean): void {
+    const track = this.track
+    if (!track || this.#stopped || this.#blocked || track.enabled === !muted) return
+    if (muted) {
+      track.enabled = false
+      this.#node?.port.postMessage({ type: 'mute' })
+      return
+    }
+    if (!this.#fallback) {
+      if (!this.#context || !this.#stream) throw new Error('The microphone is unavailable.')
+      try {
+        this.#source?.disconnect()
+        this.#source = this.#context.createMediaStreamSource(this.#stream)
+        this.#connectProcessor(false, true)
+      } catch (error) {
+        this.#fail(error instanceof Error ? error.message : String(error))
+        throw error
+      }
+    }
+    track.enabled = true
   }
 
   /** Configure the first render through processorOptions. Replacing only the
    * processor discards the old preset's buffered samples before reconnecting;
    * the published destination track stays the same. */
-  #connectProcessor(): void {
+  #connectProcessor(muted = this.track?.enabled === false, unmuting = false): void {
     const context = this.#context
     if (!context || !this.#source || !this.#destination) throw new Error('the audio graph is unavailable')
     this.#source.disconnect()
@@ -277,7 +305,7 @@ export class MicPipeline {
     this.#node?.port.postMessage({ type: 'stop' })
     this.#node?.port.close()
     const node = new AudioWorkletNode(context, WORKLET_NAME, {
-      processorOptions: { settings: VOICE_PRESETS[this.#preset], gate: this.#noiseGate, meter: !!this.#meter },
+      processorOptions: { settings: VOICE_PRESETS[this.#preset], gate: this.#noiseGate, meter: !!this.#meter, muted, unmuting },
     })
     this.#node = node
     this.#rendered = 0

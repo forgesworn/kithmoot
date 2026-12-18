@@ -1,5 +1,41 @@
 [
   {
+    "desktopVersion": "0.1.279",
+    "date": "18 December 2026",
+    "title": "Screen drawings fade away together",
+    "changes": [
+      "The last mark and its author’s name now disappear from both the preview and the expanded view when a screen drawing fades."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.278",
+    "date": "18 December 2026",
+    "title": "Recover sooner when a call relay goes quiet",
+    "changes": [
+      "If your primary call relay stops responding, KithMoot can switch to your approved standby relay sooner.",
+      "When both callers connect at once through a relay with a standby, KithMoot can start a fresh connection to avoid one-way sound.",
+      "Unmuting now discards the first small block of microphone input in case it includes sound from just before the click."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.277",
+    "date": "18 December 2026",
+    "title": "Speak sooner after switching relays",
+    "changes": [
+      "If your call switches to a standby relay while you’re muted, other people can hear you sooner when you unmute.",
+      "Your microphone stays muted throughout the switch. Audio from a shared window keeps its own controls."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.276",
+    "date": "18 December 2026",
+    "title": "Fresh audio when you unmute",
+    "changes": [
+      "Unmuting now clears queued microphone audio so a brief sound from while you were muted doesn't play into the call.",
+      "You can still check your microphone level while muted. Your chosen voice effect stays in place when you start speaking again."
+    ]
+  },
+  {
     "desktopVersion": "0.1.275",
     "date": "17 December 2026",
     "title": "Steadier node calls",

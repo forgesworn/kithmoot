@@ -1,6 +1,246 @@
 {
   "desktop": [
     {
+      "version": "0.1.279",
+      "published": "2026-12-18",
+      "files": [
+        {
+          "os": "mac",
+          "arch": "arm64",
+          "kind": "app",
+          "filename": "KithMoot-0.1.279-mac-arm64.zip",
+          "url": "/apk/desktop/0.1.279/KithMoot-0.1.279-mac-arm64.zip",
+          "bytes": 213463287,
+          "sha256": "1424e5eee79f45bc8292b9f9b2c6d01c9cd500e8c667afb131ef479fbf5b5b41"
+        },
+        {
+          "os": "windows",
+          "arch": "x64",
+          "kind": "portable",
+          "filename": "KithMoot-0.1.279-windows-x64.zip",
+          "url": "/apk/desktop/0.1.279/KithMoot-0.1.279-windows-x64.zip",
+          "bytes": 242024045,
+          "sha256": "99e21e15e775f65dfb4ba8a569c009ff230940f695bd39957541d66cce4e8b55"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.279_arm64.deb",
+          "url": "/apk/desktop/0.1.279/kithmoot_0.1.279_arm64.deb",
+          "bytes": 172961208,
+          "sha256": "5e58be891b4bc49944b4adc98452268a456240a45bb82f7d8534298089001b90"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.279_amd64.deb",
+          "url": "/apk/desktop/0.1.279/kithmoot_0.1.279_amd64.deb",
+          "bytes": 177956556,
+          "sha256": "84c7e70e62ab6a40cbe6c8d47c4a4c9b5024d16a674c262dd37f351f1cce62aa"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.279-linux-arm64.tar.gz",
+          "url": "/apk/desktop/0.1.279/KithMoot-0.1.279-linux-arm64.tar.gz",
+          "bytes": 207735745,
+          "sha256": "6cd3f7a52e199468e10b698418eb29e55b41be4325db822781d8048d2adf830f"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.279-linux-x64.tar.gz",
+          "url": "/apk/desktop/0.1.279/KithMoot-0.1.279-linux-x64.tar.gz",
+          "bytes": 206900923,
+          "sha256": "f5d8aab664a2d74215a9ea8aa44b9b84e150d572e8e48701baac6d365a1ebb10"
+        }
+      ]
+    },
+    {
+      "version": "0.1.278",
+      "published": "2026-12-18",
+      "files": [
+        {
+          "os": "mac",
+          "arch": "arm64",
+          "kind": "app",
+          "filename": "KithMoot-0.1.278-mac-arm64.zip",
+          "url": "/apk/desktop/0.1.278/KithMoot-0.1.278-mac-arm64.zip",
+          "bytes": 213463304,
+          "sha256": "7767a15c80137d3751c8afe5dcce98e298f1ee021dcf519a78578fec1db67708"
+        },
+        {
+          "os": "windows",
+          "arch": "x64",
+          "kind": "portable",
+          "filename": "KithMoot-0.1.278-windows-x64.zip",
+          "url": "/apk/desktop/0.1.278/KithMoot-0.1.278-windows-x64.zip",
+          "bytes": 242024496,
+          "sha256": "48e8b09070456e8185236b8845738d99a0b2efc64b1d088f28fc3c5c7b66349e"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.278_arm64.deb",
+          "url": "/apk/desktop/0.1.278/kithmoot_0.1.278_arm64.deb",
+          "bytes": 172962792,
+          "sha256": "816846137c736463dbfa272304a788949ded3931c2a13c7b0477220f5038d385"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.278_amd64.deb",
+          "url": "/apk/desktop/0.1.278/kithmoot_0.1.278_amd64.deb",
+          "bytes": 177957456,
+          "sha256": "8fbe1ea2174524f041e8c6dec80cf0d85175c53ec223b70960ce1a1a64aec646"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.278-linux-arm64.tar.gz",
+          "url": "/apk/desktop/0.1.278/KithMoot-0.1.278-linux-arm64.tar.gz",
+          "bytes": 207734783,
+          "sha256": "36f04031b381dcaaf6197d508758d06701a739d0b4ebcbd0302c58eb2402f2be"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.278-linux-x64.tar.gz",
+          "url": "/apk/desktop/0.1.278/KithMoot-0.1.278-linux-x64.tar.gz",
+          "bytes": 206900417,
+          "sha256": "97f3f52c8b8637c6450d3c174b151d4f6a6c638c78c6184428f2910b81ce8871"
+        }
+      ]
+    },
+    {
+      "version": "0.1.277",
+      "published": "2026-12-18",
+      "files": [
+        {
+          "os": "mac",
+          "arch": "arm64",
+          "kind": "app",
+          "filename": "KithMoot-0.1.277-mac-arm64.zip",
+          "url": "/apk/desktop/0.1.277/KithMoot-0.1.277-mac-arm64.zip",
+          "bytes": 213462320,
+          "sha256": "6d30f91499e7a5d8ae4c2a970486973728e95b133d3a1d188d2743860d3a612b"
+        },
+        {
+          "os": "windows",
+          "arch": "x64",
+          "kind": "portable",
+          "filename": "KithMoot-0.1.277-windows-x64.zip",
+          "url": "/apk/desktop/0.1.277/KithMoot-0.1.277-windows-x64.zip",
+          "bytes": 242025930,
+          "sha256": "587efd88edb91b8d3a5fbf5802989645ac2046a3aec912682d3abdafb044f9dd"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.277_arm64.deb",
+          "url": "/apk/desktop/0.1.277/kithmoot_0.1.277_arm64.deb",
+          "bytes": 172957552,
+          "sha256": "fd52c9a1922211b7ba6d7938a5b496461e25c56f54fa01c2d77e422d52e3f002"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.277_amd64.deb",
+          "url": "/apk/desktop/0.1.277/kithmoot_0.1.277_amd64.deb",
+          "bytes": 177955136,
+          "sha256": "e4c4ef549197502b3c9ca4b9601c3141bbe72ecaf1cdba34d6c30765f004fade"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.277-linux-arm64.tar.gz",
+          "url": "/apk/desktop/0.1.277/KithMoot-0.1.277-linux-arm64.tar.gz",
+          "bytes": 207731138,
+          "sha256": "a3db7fa8028ac0d6371693b67cd4e3b860303792b456c9fcc27e13efffd04f81"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.277-linux-x64.tar.gz",
+          "url": "/apk/desktop/0.1.277/KithMoot-0.1.277-linux-x64.tar.gz",
+          "bytes": 206898379,
+          "sha256": "71e4600fa4cdee2943005b0f8af07bd95f871c777abe220fb4174c285aada9e0"
+        }
+      ]
+    },
+    {
+      "version": "0.1.276",
+      "published": "2026-12-18",
+      "files": [
+        {
+          "os": "mac",
+          "arch": "arm64",
+          "kind": "app",
+          "filename": "KithMoot-0.1.276-mac-arm64.zip",
+          "url": "/apk/desktop/0.1.276/KithMoot-0.1.276-mac-arm64.zip",
+          "bytes": 213462134,
+          "sha256": "658b636dd99ad7d0621519fb5b3117a648a3f7d3bf4beed3603ec421b31d25a4"
+        },
+        {
+          "os": "windows",
+          "arch": "x64",
+          "kind": "portable",
+          "filename": "KithMoot-0.1.276-windows-x64.zip",
+          "url": "/apk/desktop/0.1.276/KithMoot-0.1.276-windows-x64.zip",
+          "bytes": 242023305,
+          "sha256": "ad71a3c45c86098278bdb9d61f0f6b7a5fcd374b9be30fb4bef5daaebea5bb27"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.276_arm64.deb",
+          "url": "/apk/desktop/0.1.276/kithmoot_0.1.276_arm64.deb",
+          "bytes": 172957164,
+          "sha256": "0066d879e4fa3260797a5cbd365aa7ab38eb658deaeda2ba393c55dc4293e845"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "deb",
+          "filename": "kithmoot_0.1.276_amd64.deb",
+          "url": "/apk/desktop/0.1.276/kithmoot_0.1.276_amd64.deb",
+          "bytes": 177955260,
+          "sha256": "0471ee5bc1d20d8be2c6e3f241441226025d04e712e233da7fbd7ed7dc04f937"
+        },
+        {
+          "os": "linux",
+          "arch": "arm64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.276-linux-arm64.tar.gz",
+          "url": "/apk/desktop/0.1.276/KithMoot-0.1.276-linux-arm64.tar.gz",
+          "bytes": 207729250,
+          "sha256": "4fea1a636ca8d7d2b384d87c13e9d46319f80e19a33dd061ff32ecedfa06232a"
+        },
+        {
+          "os": "linux",
+          "arch": "x64",
+          "kind": "tarball",
+          "filename": "KithMoot-0.1.276-linux-x64.tar.gz",
+          "url": "/apk/desktop/0.1.276/KithMoot-0.1.276-linux-x64.tar.gz",
+          "bytes": 206895527,
+          "sha256": "575bef94faa9dd936cd696428ea96dba2b7adcd42fb75cabe95c5bb34eeaa840"
+        }
+      ]
+    },
+    {
       "version": "0.1.275",
       "published": "2026-12-18",
       "files": [
@@ -5978,6 +6218,21 @@
     }
   ],
   "android": [
+    {
+      "version": "0.6.256",
+      "published": "2026-12-18",
+      "files": [
+        {
+          "os": "android",
+          "arch": "any",
+          "kind": "production",
+          "filename": "kithmoot-0.6.256-production.apk",
+          "url": "/apk/kithmoot-0.6.256-production.apk",
+          "bytes": 85963607,
+          "sha256": "99342fec4f3ee5c6409d904b57d85fe94386f8571056972570dc1a05887b4d14"
+        }
+      ]
+    },
     {
       "version": "0.6.255",
       "published": "2026-12-17",

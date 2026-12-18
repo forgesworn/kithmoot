@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.255",
-  "versionCode": 278,
+  "versionName": "0.6.256",
+  "versionCode": 279,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85955415,
-  "apkSha256": "cfa02245817e8271bfaddf209d6881c31050f7c12c4e44366107b71776f30db1",
+  "apkBytes": 85963607,
+  "apkSha256": "99342fec4f3ee5c6409d904b57d85fe94386f8571056972570dc1a05887b4d14",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,9 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.255-production.apk",
+  "downloadFilename": "kithmoot-0.6.256-production.apk",
   "releaseNotes": [
-    "Joined without microphone permission? Grant it and turn your mic back on in the same call.",
-    "Lost call access in a node room while KithMoot was in the background? Tap Join to get fresh access without restarting the app."
+    "Calls in node rooms now usually keep their connection when call access renews every four minutes, instead of rebuilding the call.",
+    "Video and sound drop out less often in long node-room calls."
   ]
 }

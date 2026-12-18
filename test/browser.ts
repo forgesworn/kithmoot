@@ -202,7 +202,7 @@ export const SYNTHETIC_SCREEN_WITH_AUDIO = () => {
 /** Reaches every RTCPeerConnection the app builds without the app having to
  *  expose one. Installed before any page script runs. */
 export const INSTRUMENT = () => {
-  const win = window as unknown as { __pcs: RTCPeerConnection[] }
+  const win = window as unknown as { __pcs: RTCPeerConnection[]; __observePeer?: (pc: RTCPeerConnection) => void }
   win.__pcs = []
   const Original = window.RTCPeerConnection
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -210,6 +210,7 @@ export const INSTRUMENT = () => {
     constructor(...args: any[]) {
       super(...(args as [RTCConfiguration?]))
       win.__pcs.push(this)
+      win.__observePeer?.(this)
     }
   } as unknown as typeof RTCPeerConnection
 }

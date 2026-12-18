@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.275",
+  "currentRelease": "0.1.279",
   "releases": [
     {
-      "version": "0.1.275",
+      "version": "0.1.279",
       "updateTo": {
-        "version": "0.1.275",
-        "name": "0.1.275",
-        "pub_date": "2026-12-18T00:08:09Z",
-        "notes": "Calls in a room on a KithMoot node try to renew their relay login on the existing connections instead of rebuilding them every few minutes. Rebuilds caused video to drop out or turn blocky. A device still on an older version keeps rebuilding its own connections. If a connection cannot be shown to have moved to the new login, it is replaced before the old login ends, as before.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.275/KithMoot-0.1.275-mac-arm64.zip",
-        "sha256": "70eb8763c915fcddcc4ce0bf4e68d23c3e0954f845e54a0ad86601cdd6191868",
-        "size": 213461681
+        "version": "0.1.279",
+        "name": "0.1.279",
+        "pub_date": "2026-12-18T08:19:29Z",
+        "notes": "The last mark and its author’s name now disappear from both the preview and the expanded view when a screen drawing fades.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.279/KithMoot-0.1.279-mac-arm64.zip",
+        "sha256": "1424e5eee79f45bc8292b9f9b2c6d01c9cd500e8c667afb131ef479fbf5b5b41",
+        "size": 213463287
       }
     }
   ]

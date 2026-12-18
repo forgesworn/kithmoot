@@ -40,6 +40,51 @@ function setup() {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('microphone interruption recovery', () => {
+  it('drops buffered input and mask state on unmute without changing the device or sender', async () => {
+    const fake = setup()
+    const pipeline = new MicPipeline({ preset: 'off' })
+    const published = await pipeline.start()
+    pipeline.setMuted(true)
+    expect(published.enabled).toBe(false)
+    expect(fake.nodes[0]!.port.postMessage).toHaveBeenCalledWith({ type: 'mute' })
+    pipeline.setPreset('deep')
+    expect(fake.nodes[1]!.options?.processorOptions.muted).toBe(true)
+    pipeline.setMuted(false)
+    expect(fake.context.createMediaStreamSource).toHaveBeenCalledTimes(2)
+    expect(fake.nodes[1]!.port.close).toHaveBeenCalled()
+    expect(fake.nodes[2]!.options?.processorOptions).toMatchObject({ muted: false, unmuting: true, settings: { semitones: -8 } })
+    expect(fake.capture).toHaveBeenCalledOnce()
+    expect(pipeline.track).toBe(published)
+    expect(published.enabled).toBe(true)
+    pipeline.stop()
+  })
+
+  it('preserves mute during an Off fallback and requires a new press to speak', async () => {
+    const fake = setup()
+    const pipeline = new MicPipeline({ preset: 'off' })
+    await pipeline.start()
+    pipeline.setMuted(true)
+    fake.nodes[0]!.dispatchEvent(new Event('processorerror'))
+    expect(pipeline.track).toBe(fake.raw)
+    expect(fake.raw.enabled).toBe(false)
+    pipeline.setMuted(false)
+    expect(fake.raw.enabled).toBe(true)
+    pipeline.stop()
+  })
+
+  it('keeps the microphone muted if the new masked graph cannot start', async () => {
+    const fake = setup()
+    const pipeline = new MicPipeline({ preset: 'deep' })
+    const published = await pipeline.start()
+    pipeline.setMuted(true)
+    fake.context.createMediaStreamSource.mockImplementationOnce(() => { throw new Error('device lost') })
+    expect(() => pipeline.setMuted(false)).toThrow('device lost')
+    expect(published.enabled).toBe(false)
+    expect(fake.raw.enabled).toBe(false)
+    expect(pipeline.state.blocked).toBe(true)
+    pipeline.stop()
+  })
+
   it('reopens the selected headset with noise processing and the same muted publication', async () => {
     const fake = setup()
     fake.raw.deviceId = 'headset'
