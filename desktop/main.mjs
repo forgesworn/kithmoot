@@ -4,7 +4,8 @@ import { Redaction, BOX_WINDOW, boxId } from './redaction.mjs'
 import { MarksOverlay, MARKS_URL, MARKS_WINDOW, MARKS_TOOLS_URL, MARKS_TOOLS_WINDOW } from './marks-overlay.mjs'
 import { createDesktopUpdater, macCopiesRunning } from './updater.mjs'
 import { createPackageUpdater, packageVersionFile, readPackageVersion } from './package-updater.mjs'
-import { createArchiveUpdater } from './archive-updater.mjs'
+import { UPDATE_ORIGIN, createArchiveUpdater } from './archive-updater.mjs'
+import { clearRestoreMarker, consumeRestoreMarker, createPolicyReader, decideAutomaticApply, writeRestoreMarker } from './auto-apply.mjs'
 import { buildContextMenuTemplate } from './context-menu.mjs'
 import { buildAppMenuTemplate, sanitiseRoomMenuState, MENU_COMMANDS, EMPTY_STATE } from './app-menu.mjs'
 import { createRelayHost, createHostingQuitGuard, relayEnabled } from './relay-host.mjs'
@@ -148,6 +149,13 @@ const updates = packageManaged
       relaunch: execPath => { app.relaunch({ execPath, args: process.argv.slice(1) }); app.quit() },
       notify: updateNotify, log: updateLog,
     })
+// Applying a ready update without being asked: the page says the person is
+// idle, this process decides from the window, the relay and the signed
+// manifest as it stands (desktop/auto-apply.mjs). The Mac stays on the notice.
+const updateRestoreFile = join(app.getPath('userData'), 'update-restore.json')
+const restoredAfterUpdate = consumeRestoreMarker(updateRestoreFile, { currentVersion: app.getVersion() })
+const policyReader = createPolicyReader({ fetch: (url, options) => net.fetch(url, options), origin: UPDATE_ORIGIN })
+const automaticAttempts = new Set()
 const shareArea = new ShareArea(() => win, areaMode)
 // Redaction boxes need a window placed on the real screen, which Wayland
 // forbids: there the preview area share is the way to keep things private.
@@ -298,13 +306,13 @@ function mainWindowShown() {
   applyUnreadBadge()
   applyAppMenu()
 }
-function canKeepListening(relayState) {
-  return Boolean(win && !win.isDestroyed() && win.isVisible() && !win.webContents.isCrashed()
+function canKeepListening(relayState, { startedHidden = false } = {}) {
+  return Boolean(win && !win.isDestroyed() && (startedHidden || win.isVisible()) && !win.webContents.isCrashed()
     && !callActive && !suspended && !hostingQuit.quitting && !relayState.wanted
     && !['starting', 'running', 'stopping'].includes(relayState.status))
 }
-function keepListening() {
-  if (backgroundTray || !canKeepListening(hosting.state())) return
+function keepListening({ startedHidden = false } = {}) {
+  if (backgroundTray || !canKeepListening(hosting.state(), { startedHidden })) return
   try {
     const icon = nativeImage.createFromPath(join(here, 'web/pwa-512x512.png')).resize({ width: 18, height: 18 })
     if (icon.isEmpty()) throw new Error('Missing tray icon')
@@ -318,7 +326,9 @@ function keepListening() {
   } catch (error) {
     clearBackgroundTray()
     console.warn('Background call tray unavailable:', error.message)
-    dialog.showErrorBox('Could not keep listening in the background', 'Keep KithMoot open or minimise it to receive calls.')
+    // An update that restarted a hidden copy must not leave it with no way back.
+    if (startedHidden) revealMainWindow()
+    else dialog.showErrorBox('Could not keep listening in the background', 'Keep KithMoot open or minimise it to receive calls.')
     return
   }
   // The existing room watchers stay in this window, with background throttling off.
@@ -370,7 +380,7 @@ async function desktopStartupFailed(error) {
   try { await hosting.stop({ block: true }) } finally { app.exit(1) }
 }
 
-async function createWindow() {
+async function createWindow({ startHidden = false } = {}) {
   const ses = session.fromPartition(DESKTOP_PARTITION)
   if (!ses.__kithmootConfigured) {
     ses.__kithmootConfigured = true
@@ -512,7 +522,7 @@ async function createWindow() {
     // Follows the OS rather than always dark: the two --bg values from
     // app/src/style.css, so a light-mode launch shows no dark flash before
     // the first paint (finding 17).
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1215' : '#ffffff', show: !testProfile,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1215' : '#ffffff', show: !testProfile && !startHidden,
     webPreferences: {
       session: ses, preload: join(here, 'preload.cjs'), additionalArguments: mainPreloadArguments,
       nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true,
@@ -833,6 +843,40 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
       if (!installed && !suspended && !hostingQuit.quitting) await hosting.resume({ restart: true })
       return installed
     })
+    const updateSender = event => trusted(event.sender) && event.senderFrame === win?.webContents.mainFrame
+    // What the signed manifest says about applying this staged update, for the page's countdown.
+    ipcMain.handle('desktop:update-policy', async event => {
+      if (!updateSender(event) || process.platform === 'darwin') return undefined
+      const state = updates.state()
+      if (state.phase !== 'ready') return undefined
+      const policy = await policyReader()
+      if (!policy || policy.version !== state.version) return undefined
+      return { applyWhenIdle: policy.applyWhenIdle, publishedMs: policy.publishedMs ?? null }
+    })
+    // Apply without being asked. The signed manifest is fetched again right
+    // now, and the relay, call and window are read at the moment of deciding.
+    ipcMain.handle('desktop:update-install-automatic', async event => {
+      if (!updateSender(event)) return false
+      const state = updates.state()
+      const staged = state.phase === 'ready' ? state.version : undefined
+      const policy = staged ? await policyReader() : undefined
+      if (!updateSender(event)) return false
+      const decision = decideAutomaticApply({
+        platform: process.platform, staged, policy, now: Date.now(), relay: hosting.state(), callActive, suspended,
+        quitting: hostingQuit.quitting, window: { exists: Boolean(win && !win.isDestroyed()), visible: win?.isVisible() === true, focused: win?.isFocused() === true },
+        attempted: automaticAttempts,
+      })
+      if (!decision.ok) return false
+      // One automatic attempt per version per launch, whatever happens next.
+      automaticAttempts.add(staged)
+      const resume = async () => { if (!suspended && !hostingQuit.quitting) await hosting.resume({ restart: true }) }
+      if (!await hosting.stop({ block: true })) { await resume(); return false }
+      if (!updateSender(event) || callActive || suspended || hostingQuit.quitting) { await resume(); return false }
+      try { writeRestoreMarker(updateRestoreFile, { version: staged, ...decision.restore }) } catch { /* the restart still works; the relay stays as the person last set it */ }
+      const installed = await updates.install()
+      if (!installed) { clearRestoreMarker(updateRestoreFile); await resume() }
+      return installed
+    })
     ipcMain.handle('desktop:redaction-begin', event => {
       if (!trusted(event.sender) || !redaction) return null
       redaction.begin()
@@ -961,7 +1005,15 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     // a development run or an automation profile, which would take the
     // scheme away from the real installation.
     if (app.isPackaged && !testProfile) app.setAsDefaultProtocolClient('kithmoot')
-    await createWindow()
+    // After an automatic update: back into the tray if it was there, and the
+    // relay on again if it was on. Neither happens after any other launch.
+    const startHidden = restoredAfterUpdate?.visible === false
+    await createWindow({ startHidden })
+    if (startHidden) {
+      keepListening({ startedHidden: true })
+      if (!backgroundTray) revealMainWindow()
+    }
+    if (restoredAfterUpdate?.hosting) hosting.restore?.()
     updates.start()
     // On a Mac the app outlives its window, and closing the window stopped the
     // relay: a relay the person had on starts again when the window is back.
