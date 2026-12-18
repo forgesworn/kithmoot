@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.275",
+  "currentRelease": "0.1.276",
   "releases": [
     {
-      "version": "0.1.275",
+      "version": "0.1.276",
       "updateTo": {
-        "version": "0.1.275",
-        "name": "0.1.275",
-        "pub_date": "2026-12-18T00:08:09Z",
-        "notes": "Calls in a room on a KithMoot node try to renew their relay login on the existing connections instead of rebuilding them every few minutes. Rebuilds caused video to drop out or turn blocky. A device still on an older version keeps rebuilding its own connections. If a connection cannot be shown to have moved to the new login, it is replaced before the old login ends, as before.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.275/KithMoot-0.1.275-mac-arm64.zip",
-        "sha256": "70eb8763c915fcddcc4ce0bf4e68d23c3e0954f845e54a0ad86601cdd6191868",
-        "size": 213461681
+        "version": "0.1.276",
+        "name": "0.1.276",
+        "pub_date": "2026-12-18T02:00:24Z",
+        "notes": "Unmuting now clears queued microphone audio so a brief sound from while you were muted doesn't play into the call. You can still check your microphone level while muted. Your chosen voice effect stays in place when you start speaking again.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.276/KithMoot-0.1.276-mac-arm64.zip",
+        "sha256": "658b636dd99ad7d0621519fb5b3117a648a3f7d3bf4beed3603ec421b31d25a4",
+        "size": 213462134
       }
     }
   ]
