@@ -836,7 +836,7 @@ forgesworn/kithmoot#1326 at `69fec170`, draft forgesworn/kithmoot-android#602
 at `3af6cb5a`, spry-turn `v0.4.1` (`8db0f6e`) and draft
 forgesworn/spry-turn#93 at `88be488a`; the code was read, not built or run.
 *Updated 19 December 2026:* the three pull requests are merged (kithmoot
-`adf427d4`, kithmoot-android `⟦KA602⟧`, spry-turn `e1ef2a3f`, released as
+`adf427d4`, kithmoot-android `7191e59c`, spry-turn `e1ef2a3f`, released as
 spry-turn 0.5.3), and the file references below are to those commits. The law is
 jurisdiction-kit's GB online-services note: verified 28 September 2026,
 partial updates 23 and 25 October 2026, review by 28 March 2027; its status
@@ -1014,7 +1014,7 @@ lifetime and vouching are unchanged to 0.5.3 (`crates/spry-access/src/lib.rs`
 ### 19 December 2026: the apps move to spry-turn 0.5.3
 
 Draft, 19 December 2026. Not legal advice; not reviewed by a lawyer.
-Prepared against kithmoot `adf427d4`, kithmoot-android `⟦KA602⟧` and
+Prepared against kithmoot `adf427d4`, kithmoot-android `7191e59c` and
 spry-turn `v0.5.3` (`e1ef2a3f`). The law note's status is as in the 15
 December section; no watch item was rechecked.
 
