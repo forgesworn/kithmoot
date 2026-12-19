@@ -998,7 +998,7 @@ confirms, and the `spry:` residual), a paragraph on the Spry pairing and
 its encrypted account sync (a gap before this change), the records and
 markers in section 4.6, and the date. It names the versions that keep a
 request: desktop 0.1.283, Android 0.6.259 and the web app from its
-⟦WEBDATE⟧ update (the web app runs no relay). `site/report/index.html` is
+19 December 2026 update (the web app runs no relay). `site/report/index.html` is
 updated in source (owner, 15 December 2026): stopping sharing ends access
 already given only once the relay confirms it, and stopping the relay ends
 all use at once.
