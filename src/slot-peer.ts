@@ -532,6 +532,11 @@ export class SlotPeer implements NegotiatingPeer {
     this.#opts.factory.onIceRestartReady?.(pc, () => { if (!this.#closed && this.#pc === pc && pc.signalingState !== 'closed') this.#restartIce(true) }, () => {
       if (this.#closed || this.#pc !== pc || pc.connectionState !== 'connected') return
       this.#clearRestartTimers(); this.#restarted = false
+    }, () => {
+      void this.#enqueue(async () => {
+        if (this.#closed || this.#pc !== pc || pc.signalingState === 'closed') return
+        await this.#openGeneration(nextGeneration(this.#gen, this.#lastRemoteGen))
+      }).catch(() => {})
     })
     return pc
   }
@@ -685,6 +690,13 @@ export class SlotPeer implements NegotiatingPeer {
           else await this.#answer(this.#gen, body)
           return
         case 'rollback': {
+          // Crossed signed restarts cannot roll back a numbered offer that
+          // the other end ignored. Its answer would sit behind that missing
+          // sequence forever. The polite side opens a fresh channel instead.
+          if (this.#media && body.restart && body.conn === this.#channel.peerConn && this.#outstanding() === 'in-generation') {
+            await this.#openGeneration(nextGeneration(this.#gen, this.#lastRemoteGen))
+            return
+          }
           // In-generation glare. Nothing was created for our offer, so
           // A1's reason to discard the connection does not apply and an
           // ordinary rollback is both correct and far cheaper than throwing

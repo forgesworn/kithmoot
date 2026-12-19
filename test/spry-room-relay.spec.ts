@@ -263,6 +263,62 @@ test('an unpaired guest joins by link and calls through the creator\'s Spry node
   } finally { await Promise.all([a, b].map(d => d.context.close())) }
 })
 
+test('Fleetwing negotiates renewed Spry logins on both relay-only connections', async ({ browser, baseURL, request }) => {
+  // Exercise the real five-minute TURN lifetime on the local node. A login
+  // in getConfiguration alone does not mean a restart reached the other end.
+  test.setTimeout(450_000)
+  const settings = { 'kithmoot.call.fleetwing.v1': 'on' }
+  const [a, b] = await Promise.all([device(browser, baseURL!, true, settings), device(browser, baseURL!, true, settings)])
+  try {
+    expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
+    await pairThisBrowser(a.page, baseURL!, request)
+    const link = await createRoom(a.page, baseURL!)
+    await turnOnMedia(a.page)
+    await open(b.page, link, 'Rowan')
+    await join(b.page)
+    await Promise.all([answerRelayChoice(b.page, 'Ada'), turnOnMedia(b.page)])
+
+    await Promise.all([a, b].map(async ({ page, denied }) => {
+      const [first] = await movingRelayedMedia(page, 1)
+      const username = first!.servers[0]!.username!
+      expect(username).toMatch(SPRY_USERNAME)
+      const transport = () => page.evaluate(async peer => {
+        const pc = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs[peer]!
+        if (pc.signalingState !== 'stable' || pc.connectionState !== 'connected') return
+        const slots = pc.getTransceivers()
+        const stats = await pc.getStats()
+        const transport = [...stats.values()].find(s => s.type === 'transport' && s.selectedCandidatePairId)
+        const pair = stats.get(transport?.selectedCandidatePairId)
+        const local = stats.get(pair?.localCandidateId)
+        return {
+          fragment: local?.usernameFragment,
+          port: local?.port,
+          signed: slots.length === 4 && slots.every(t => t.sender.transform && t.receiver.transform),
+        }
+      }, first!.peer)
+      const start = await transport()
+      expect(!!start?.fragment, 'selected local ICE generation').toBe(true)
+      expect(!!start?.port, 'selected local allocation').toBe(true)
+      expect(start?.signed, 'four protected slots').toBe(true)
+      await expect.poll(async () => {
+        const [current] = await sample(page)
+        const fresh = current?.servers[0]?.username
+        if (!fresh || fresh === username || !SPRY_USERNAME.test(fresh) || current?.peer !== first!.peer) return false
+        const next = await transport()
+        return !!next?.signed && !!next.fragment && next.fragment !== start!.fragment && !!next.port && next.port !== start!.port
+      }, { timeout: 300_000, intervals: [1000, 3000], message: 'a new login must negotiate a new ICE generation and select a fresh allocation' }).toBe(true)
+      // Wait past the previous login's expiry and check new inbound samples.
+      await page.waitForTimeout(Math.max(0, Number(username.split(':')[0]) * 1000 + 5000 - Date.now()))
+      const [after] = await movingRelayedMedia(page, 1)
+      expect(after!.peer).toBe(first!.peer)
+      expect([after!.policy, after!.local, after!.remote]).toEqual(['relay', 'relay', 'relay'])
+      expect(after!.url).toMatch(TURN_URL)
+      await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+      expect(denied).toEqual([])
+    }))
+  } finally { await Promise.all([a, b].map(d => d.context.close())) }
+})
+
 /**
  * A room whose Spry offer a guest can no longer redeem. The first guest proves
  * the offer worked; then the node loses the grant (the owner removes the

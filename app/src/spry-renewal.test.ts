@@ -1,0 +1,78 @@
+import { afterEach, expect, it, vi } from 'vitest'
+import type { RTCPeerConnectionLike } from '../../src/peer.js'
+import { ROTATION_PROOF_MAX_MS } from '../../src/node-call-rotation.js'
+import { SpryRenewals } from './spry-renewal.js'
+
+function fixture() {
+  vi.useFakeTimers()
+  const renewals = new SpryRenewals()
+  const selected = { id: 'local', type: 'local-candidate', candidateType: 'relay', usernameFragment: 'old' }
+  const pc = Object.assign(new EventTarget(), {
+    localDescription: { sdp: 'a=ice-ufrag:old' },
+    currentRemoteDescription: {},
+    signalingState: 'stable', connectionState: 'connected',
+    getStats: async () => [
+      { id: 'transport', type: 'transport', selectedCandidatePairId: 'pair' },
+      { id: 'pair', type: 'candidate-pair', localCandidateId: selected.id },
+      selected,
+    ],
+  })
+  const restart = vi.fn(), settled = vi.fn(), rebuild = vi.fn()
+  renewals.register(pc as unknown as RTCPeerConnectionLike, restart, settled, rebuild)
+  const renew = (defer = false) => renewals.renew(pc as unknown as RTCPeerConnection, defer)
+  const signal = (state: string) => {
+    pc.signalingState = state
+    pc.dispatchEvent(new Event('signalingstatechange'))
+  }
+  return { pc, selected, restart, settled, rebuild, signal, renew }
+}
+
+afterEach(() => { vi.useRealTimers() })
+
+it('waits for stable signalling, then rearms recovery only on the new selected relay', async () => {
+  const f = fixture()
+  f.signal('have-local-offer')
+  expect(f.renew()).toBe(true)
+  await vi.advanceTimersByTimeAsync(1500)
+  expect(f.restart).not.toHaveBeenCalled()
+  f.signal('stable')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(f.restart).toHaveBeenCalledOnce()
+  f.pc.localDescription.sdp = 'a=ice-ufrag:new'
+  f.signal('stable')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(f.settled).not.toHaveBeenCalled()
+  f.selected.usernameFragment = 'new'
+  await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
+  expect(f.settled).toHaveBeenCalledOnce()
+  expect(f.rebuild).not.toHaveBeenCalled()
+})
+
+it('accepts a proven remote restart during the stagger without sending a second offer', async () => {
+  const f = fixture()
+  f.renew(true)
+  f.pc.localDescription.sdp = 'a=ice-ufrag:new'
+  f.signal('stable')
+  f.selected.usernameFragment = 'new'
+  await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
+  expect(f.restart).not.toHaveBeenCalled()
+  expect(f.settled).toHaveBeenCalledOnce()
+  expect(f.rebuild).not.toHaveBeenCalled()
+})
+
+it('replaces a stranded connection once and cancels superseded or closed work', async () => {
+  const f = fixture()
+  f.renew()
+  f.renew()
+  f.selected.candidateType = 'host'
+  f.pc.localDescription.sdp = 'a=ice-ufrag:new'
+  f.selected.usernameFragment = 'new'
+  await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
+  expect(f.settled).not.toHaveBeenCalled()
+  expect(f.rebuild).toHaveBeenCalledOnce()
+  f.renew()
+  f.signal('closed')
+  await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
+  expect(f.rebuild).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
