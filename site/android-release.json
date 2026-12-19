@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.257",
-  "versionCode": 280,
+  "versionName": "0.6.258",
+  "versionCode": 281,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85992279,
-  "apkSha256": "0c4d9e24aad3a0083a841f92b7ba2618ee1d9777388050fd3921cf092e255494",
+  "apkBytes": 87864310,
+  "apkSha256": "2e9c4eb4d44a334aac46a8f5823dec6d2a71889f3875e219265ad9c7fef8576f",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.257-production.apk",
+  "downloadFilename": "kithmoot-0.6.258-production.apk",
   "releaseNotes": [
-    "KithMoot checks for updates when it opens, when you come back to it and about every 30 minutes.",
-    "On Wi-Fi it downloads quietly once allowed to install apps, then installs when you are idle after \"Updating in 10 s\" with Cancel.",
-    "Copies from Zapstore still update through Zapstore. Turn off Update automatically in Settings to choose when to update."
+    "Try signed audio, video and screen sharing with Fleetwing in Settings → Calls. The experimental switch starts off.",
+    "Match the setting on every device and reopen the room. Devices with different settings can still chat but cannot exchange media.",
+    "To switch back, turn it off on each device and reopen the room. Your relay and IP privacy settings stay the same."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-19T01:06:40Z"
+  "published": "2026-12-19T09:03:47Z"
 }
