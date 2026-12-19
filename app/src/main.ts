@@ -288,6 +288,7 @@ import { MetadataPanel } from './metadata-panel.js'
 import { metadataConnection } from './metadata-connection.js'
 import { cleanAttachment } from './attachment-metadata.js'
 import { describeShareError, isSystemRefusal } from './share-error.js'
+import { fourMemberPolicy, maySendNamedInvite } from './named-room.js'
 import { inviteLinks, shortLinkPageFor } from './share-link.js'
 import { describeFailure as describeFailureForPerson, isNetworkFailure, isRetryableNodeFailure, nodeCreateRetryDelay, nodeRetryCopy, NODE_CREATE_ATTEMPTS, PersonError,
   NODE_CALLS_FULL_COPY, NODE_CALLS_FULL_GRACE_MS, refuseNodeCallStart, showNodeCallsFull } from './error-copy.js'
@@ -3297,6 +3298,12 @@ const renderWeeklyEditor = weeklyMeetingEditor(() => {
  * form, while its QR keeps the long link (`inviteLinks`). Kept, synced and
  * address-bar copies go through `encodeRoomUrl` and stay long. */
 function setShareLink(): void {
+  if (roomPolicy?.members?.length) {
+    shareLinks = undefined
+    ;($('shareUrl') as HTMLInputElement).value = ''
+    renderWeeklyEditor()
+    return
+  }
   shareLinks = inviteLinks(SHORT_NODE_LINKS ? shortLinkPageFor(joinLinkBase()) : undefined, nodeRoom?.node.event, nowSeconds(), encodeRoomUrl(joinLinkBase(), relays, iceUrls))
   ;($('shareUrl') as HTMLInputElement).value = shareLinks.shown
   renderWeeklyEditor()
@@ -4392,7 +4399,7 @@ function openInviteToRoom(participant: string, name: string | undefined): void {
   invitingPeer = { participant, ...(name ? { name } : {}) }
   const title = $('inviteToRoomTitle')
   title.textContent = name ? `Invite ${name} to a room` : 'Invite to a room'
-  const rooms = contactPageRooms().sort((a, b) => b.openedAt - a.openedAt)
+  const rooms = contactPageRooms().filter(room => mayInviteFromHere(room, participant)).sort((a, b) => b.openedAt - a.openedAt)
   // The day an invite went: from the private chat with the person, and from
   // this room, where an invite sent from a member's sheet is a message too.
   const days = new Map<string, number>()
@@ -4469,6 +4476,24 @@ function openInviteToRoom(participant: string, name: string | undefined): void {
   ;(search.closest('[hidden]') ? list.querySelector<HTMLInputElement>('input:not(:disabled)') : search)?.focus()
 }
 
+/** A sealed invitation still gives its recipient the complete room link.
+ * Check the saved room again after the signer or an outbox wait. */
+function mayInviteFromHere(room: KnownRoom, recipient: string): boolean {
+  if (roomIsEnded(room)) return false
+  const node = nodeRoomOfLink(room)
+  if (node) return !node.existing?.policy?.members?.length
+  try {
+    const { invitation, policy } = parseRoomLink(room.link)
+    if (!policy?.members) return true
+    const stored = knownRoom(roomStore(), room.roomId)
+    if (!stored || stored.link !== room.link || roomIsEnded(stored)) return false
+    if (!invitation?.persistent || !session || session.participant !== nostrSession?.pubkey) return false
+    const held = loadInvitationOwner(invitation)
+    const owns = !!held && deriveRoom(held.roomSecret).roomId === room.roomId && getPublicKey(held.inviterSk) === invitation.inviter
+    return maySendNamedInvite(policy, session.participant, recipient, owns, dmPeer(roomPolicy, session.participant))
+  } catch { return false }
+}
+
 async function sendRoomInvite(room: KnownRoom): Promise<void> {
   const s = session
   const peer = invitingPeer
@@ -4477,7 +4502,7 @@ async function sendRoomInvite(room: KnownRoom): Promise<void> {
   const error = $('inviteToRoomError')
   const fail = (message: string): void => { error.textContent = message; error.hidden = false }
   error.hidden = true
-  if (!s || !peer || contactIsBlocked(peer.participant)) { fail('This invitation is no longer allowed.'); return }
+  if (!s || !peer || contactIsBlocked(peer.participant) || !mayInviteFromHere(room, peer.participant)) { fail('This invitation is no longer allowed.'); return }
   const who = peer.name ?? 'Somebody'
   const crypt = peerCrypt()
   if (!crypt) {
@@ -4493,10 +4518,10 @@ async function sendRoomInvite(room: KnownRoom): Promise<void> {
   try {
     const invite = await sealInvite(room.link, { to: peer.participant, room: room.roomId, crypt })
     const text = 'Invited you to a room.'
-    if (session !== s || contactIsBlocked(peer.participant)) throw new Error('The room or contact permission changed.')
+    if (session !== s || contactIsBlocked(peer.participant) || !mayInviteFromHere(room, peer.participant)) throw new Error('The room or contact permission changed.')
     const prepared = await prepareFresh(s, () => s.chat.prepare(text, { invite }))
     await queueSend(prepared, 'Chat', { publish: async () => {
-      if (session !== s || contactIsBlocked(peer.participant)) throw new Error('This room invitation is no longer allowed.')
+      if (session !== s || contactIsBlocked(peer.participant) || !mayInviteFromHere(room, peer.participant)) throw new Error('This room invitation is no longer allowed.')
       await prepared.publish()
     } })
     noteInvited(room.roomId, peer.participant)
@@ -8381,7 +8406,28 @@ function initialModerationKey(room: string): string {
   return `kithmoot.pending-moderation.${room}`
 }
 
-async function startNewRoom(moderated: boolean): Promise<void> {
+function namedGroupPolicy(): RoomPolicy | undefined {
+  if (!($('namedGroup') as HTMLInputElement).checked) return
+  const account = nostrSession
+  if (!account?.signer.nip44 || !account.signer.capabilities.canSignEvents ||
+      ($('namedOwner') as HTMLInputElement).value !== npubEncode(account.pubkey)) {
+    throw new PersonError('Reconnect the account that will own this room and reopen New room.')
+  }
+  if (($('roomOnNode') as HTMLInputElement).checked || ($('roomAsk') as HTMLInputElement).checked ||
+      ($('roomEnds') as HTMLSelectElement).value !== '0' || !($('roomCallOpen') as HTMLInputElement).checked) {
+    throw new PersonError('Check the room options. A named group uses Open call and never expires.')
+  }
+  return fourMemberPolicy(account.pubkey, ($('namedPeers') as HTMLTextAreaElement).value, contactIsBlocked)
+}
+
+async function startNewRoom(moderated: boolean, named: RoomPolicy | undefined): Promise<void> {
+  const account = nostrSession
+  const checkForm = () => {
+    if (account !== nostrSession || !newRoomDialog.open || JSON.stringify(named) !== JSON.stringify(namedGroupPolicy())) {
+      throw new PersonError('The account or members changed. Check the room and try again.')
+    }
+  }
+  checkForm()
   if (($('roomOnNode') as HTMLInputElement).checked) {
     const owner = nostrSession?.signer, pair = owner && loadPairedNode(deviceStore, owner.pubkey)
     if (!owner || !pair) throw new PersonError('Pair your node under Settings → Calls → Your KithMoot node first.')
@@ -8455,6 +8501,7 @@ async function startNewRoom(moderated: boolean): Promise<void> {
     // usable and never offers a link whose asynchronous admission was not saved.
     storeInvitationOwner(created.invitation, secret, created.inviterSk, endsAt, destruct)
     if (persistent) await publishGroupInvitation(created.invitation, secret, created.inviterSk, RELAYS, { endsAt, destruct, roomRelays })
+    if (named || ($('namedGroup') as HTMLInputElement).checked) checkForm()
     if (moderated) deviceStore.set(initialModerationKey(deriveRoom(secret).roomId), String(Date.now()))
     startedHere = true
     admittedRoom = undefined
@@ -8462,7 +8509,7 @@ async function startNewRoom(moderated: boolean): Promise<void> {
     roomDestruct = destruct
     roomStartsAt = nowSeconds()
     expectedEpoch = 0
-    roomPolicy = undefined
+    roomPolicy = named
     roomSecret = secret
     roomInvitationCapability = created.invitation
     invitationAuthoritySk = created.inviterSk
@@ -9606,6 +9653,14 @@ function renderRoomInfo(): void {
   const me = meParticipant || currentParticipant()
   const peer = me ? dmPeer(roomPolicy, me) : undefined
   $('infoName').textContent = currentRoomLabel()
+  const named = roomPolicy?.members ?? []
+  $('namedRoster').hidden = named.length < 3
+  $('namedRosterList').replaceChildren(...(named.length < 3 ? [] : named.map(key => {
+    const row = document.createElement('li')
+    row.textContent = npubEncode(key)
+    row.style.overflowWrap = 'anywhere'
+    return row
+  })))
   const views = session?.participants() ?? []
   const agents = views.filter(view => view.agent).length
   const people = views.length - agents
@@ -17396,7 +17451,7 @@ function renderInvites(): void {
   // agents' conversation was open, which after the move would have meant
   // switching to that conversation - closing the sheet - and opening the
   // sheet again to find this.
-  if (!session || nodeRoom) {
+  if (!session || nodeRoom || roomPolicy?.members?.length) {
     box.hidden = true
     return
   }
@@ -24164,6 +24219,16 @@ function openKnownRoomNearby(room: KnownRoom, label: string): void {
   })
 }
 
+/** Named invitations belong in a sealed conversation, never on the clipboard
+ * or in a project distributed to a separate set of members. */
+function mayShareRoomLink(room: KnownRoom): boolean {
+  try { return !parseRoomLink(room.link).policy?.members?.length }
+  catch {
+    const node = nodeRoomOfLink(room)
+    return !!node && !node.existing?.policy?.members?.length
+  }
+}
+
 /** The row's `⋯` menu, on the shared menu helper (app/src/menu.ts): a native
  *  popover with the full keyboard model. Copy invite link is here because
  *  getting a friend in is one of the five stranger-test tasks and the link
@@ -24182,7 +24247,8 @@ function roomRowMenu(room: KnownRoom, label: string): [HTMLButtonElement, HTMLDi
   menu.className = 'rowMenuPopover'
 
   menuItem(menu, 'Mark as read', () => markRoomRead(room), { action: 'mark-read' })
-  menuItem(menu, 'Copy invite link', () => {
+  const canShare = mayShareRoomLink(room)
+  if (canShare) menuItem(menu, 'Copy invite link', () => {
     navigator.clipboard.writeText(room.link)
       .then(() => setStatus('Invite link copied.'))
       .catch((err) => setStatus(describeError(err)))
@@ -24201,7 +24267,7 @@ function roomRowMenu(room: KnownRoom, label: string): [HTMLButtonElement, HTMLDi
     $('roomList').querySelector<HTMLElement>(`[data-room="${room.roomId}"] .rowMenu`)?.focus({ preventScroll: false })
   }, { action: 'pin' })
   if (chatLayout()) menuItem(menu, 'Move to group…', () => { void moveChatToGroup(room) }, { action: 'chat-group' })
-  menuItem(menu, 'Add to a project', () => openProjectEditor(room, opener))
+  if (canShare) menuItem(menu, 'Add to a project', () => openProjectEditor(room, opener))
   menuItem(menu, roomProject(deviceStore, nostrSession?.pubkey, room.roomId) ? 'Change local group' : 'Group on this browser', () => openLocalGroupEditor(room, opener))
   // The room on screen is left first; forgetting it from under the person would strand the conversation they are reading.
   if (room.roomId !== currentRoomId()) menuItem(menu, 'Forget this room', () => forgetKnownRoom(room), { danger: true, action: 'forget' })
@@ -24343,7 +24409,7 @@ function projectButton(room: KnownRoom): HTMLButtonElement {
   button.type = 'button'
   button.className = 'quiet organiseRoom'
   button.dataset.action = 'project'
-  const shared = !!nostrSession?.signer.nip44
+  const shared = !!nostrSession?.signer.nip44 && mayShareRoomLink(room)
   button.textContent = shared ? 'Project' : 'Local group'
   button.setAttribute('aria-label', shared ? `Add ${knownRoomLabel(room)} to a project` : `Set local group for ${knownRoomLabel(room)}`)
   button.addEventListener('click', () => shared ? openProjectEditor(room, button) : openLocalGroupEditor(room, button))
@@ -25935,10 +26001,10 @@ function roomMenuModel(): RoomMenuModel {
     open: Boolean(session && roomId) && !$('roomArea').hidden,
     room, peer,
     invite: !peer && !roomPolicy?.members?.length,
-    agent: Boolean(session) && !peer && !nodeRoom,
+    agent: Boolean(session) && !peer && !nodeRoom && !roomPolicy?.members?.length,
     polls: Boolean(veilPollRoom()),
     task: Boolean(session),
-    project: Boolean(room) && !peer,
+    project: Boolean(room) && !peer && !roomPolicy?.members?.length,
     end: canEndRoom(),
     pinned: Boolean(room) && chatPinned(room!.roomId),
     notify: roomId ? notificationMode(deviceStore, nostrSession?.pubkey, { kind: 'room', id: roomId }) : undefined,
@@ -29031,6 +29097,7 @@ $('createRoomForm').addEventListener('submit', async event => {
       return
     }
     if (!($('roomOnNode') as HTMLInputElement).checked && !requireNostrFeature()) return
+    const named = namedGroupPolicy()
     const left = await leaveRoomForNewOne()
     if (left === 'stayed') return
     if (left === 'busy') {
@@ -29038,7 +29105,7 @@ $('createRoomForm').addEventListener('submit', async event => {
       $('createError').hidden = false
       return
     }
-    await startNewRoom(moderated)
+    await startNewRoom(moderated, named)
     if (liveAudio) newAudioRoom = currentRoomId()
     // The sheet that asked for the room has done its job. The creator goes
     // straight in under the name they have, unless they have a real choice to
@@ -29271,7 +29338,38 @@ $('roomOnNode').addEventListener('change', () => {
   if (on) ($('roomWhenEnds') as HTMLSelectElement).value = 'destruct'
   nodeRoomGroups.render(on)
 })
+function renderNamedGroup(): void {
+  const on = ($('namedGroup') as HTMLInputElement).checked
+  $('namedGroupFields').hidden = !on
+  const node = $('roomOnNode') as HTMLInputElement
+  const ask = $('roomAsk') as HTMLInputElement
+  const ends = $('roomEnds') as HTMLSelectElement
+  if (!on) ($('namedPeers') as HTMLTextAreaElement).value = ''
+  if (on) {
+    node.checked = false
+    ask.checked = false
+    ends.value = '0'
+    ;($('roomCallOpen') as HTMLInputElement).checked = true
+    node.dispatchEvent(new Event('change'))
+    ends.dispatchEvent(new Event('change'))
+  }
+  node.disabled = on
+  ask.disabled = on || node.checked
+  ends.disabled = on
+  ;($('roomCallMode') as HTMLFieldSetElement).disabled = on
+}
+
+$('namedGroup').addEventListener('change', renderNamedGroup)
+newRoomDialog.addEventListener('close', () => {
+  ;($('namedOwner') as HTMLInputElement).value = ''
+  ;($('namedPeers') as HTMLTextAreaElement).value = ''
+})
+
 function openNewRoom(): void {
+  ;($('namedGroup') as HTMLInputElement).checked = false
+  ;($('namedOwner') as HTMLInputElement).value = nostrSession ? npubEncode(nostrSession.pubkey) : ''
+  $('namedGroupRow').hidden = !nostrSession?.signer.nip44 || !nostrSession.signer.capabilities.canSignEvents
+  renderNamedGroup()
   ;($('roomCallOpen') as HTMLInputElement).checked = true
   const owner = nostrSession?.pubkey, paired = owner && loadPairedNode(deviceStore, owner)
   $('roomOnNodeRow').hidden = !paired

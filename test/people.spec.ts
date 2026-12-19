@@ -5,9 +5,10 @@ import { wrapEvent } from 'nostr-tools/nip59'
 import { NostrRelayPool } from '../src/relay-pool.js'
 import { encodeRoomLink, parseRoomLink } from '../src/link.js'
 import { deriveRoom, generateRoomSecret } from '../src/room.js'
+import { deriveInvitationId } from '../src/invitation.js'
 import { dmPolicy } from '../src/dm.js'
 import { accountDevice, configureAccountTestRelay, signInAccount } from './nostr-account.js'
-import { TEST_RELAY_WS, openNewRoomForm, openRoomDetails, openSettings, openProfileSettings, closeProfileSettings } from './browser.js'
+import { TEST_RELAY_HTTP, TEST_RELAY_WS, switchToRoom, openNewRoomForm, openRoomDetails, openSettings, openProfileSettings, closeProfileSettings } from './browser.js'
 
 /** These Following journeys start with a deliberate public-profile opt-in. */
 async function accountWithProfiles(...args: Parameters<typeof accountDevice>) {
@@ -830,4 +831,95 @@ test('public profiles start on, the Settings switch rules People, and People off
     await expect(alice.locator('#peopleRows li[data-section="Following"] .note')).toHaveText('Public profiles are paused while Nostr networking is off.')
     await expect(turnOn).toBeHidden()
   } finally { publisher.close(); await ac.close() }
+})
+
+test('a four-account room checks the roster before starting and seals the invitation to a listed account', async ({ browser, baseURL, request }) => {
+  const keys = Array.from({ length: 5 }, () => generateSecretKey())
+  const [owner, invited, second, third, outsider] = keys.map(k => getPublicKey(k))
+  const roster = [owner, invited, second, third].sort()
+  const peers = [invited, second, third].map(k => npubEncode(k))
+  const publisher = new NostrRelayPool([TEST_RELAY_WS])
+  const a = await accountWithProfiles(browser, baseURL!, keys[0])
+  const b = await accountWithProfiles(browser, baseURL!, keys[1])
+  try {
+    await seed(publisher, baseURL!, { account: keys[0], peers: [keys[1], keys[4]] },
+      [invited, outsider], new Map([[invited, 'Listed'], [outsider, 'Unlisted']]))
+    const host = await a.newPage()
+    await host.setViewportSize({ width: 1280, height: 900 })
+    await configureAccountTestRelay(host, baseURL!)
+    await signInAccount(host, baseURL!)
+    await openNewRoomForm(host)
+    await host.locator('#roomName').fill('Committee')
+    if (await host.locator('#newRoomYourName').isVisible()) await host.locator('#newRoomYourName').fill('Creator')
+    await host.locator('#namedGroup').check()
+    await expect(host.locator('#namedOwner')).toHaveValue(npubEncode(owner))
+    await expect(host.locator('#roomAsk')).toBeDisabled()
+    await expect(host.locator('#roomEnds')).toHaveValue('0')
+    await expect(host.locator('#roomCallOpen')).toBeChecked()
+    await host.locator('#namedPeers').fill([peers[0], peers[0], peers[2]].join('\n'))
+    await host.locator('#create').click()
+    await expect(host.locator('#createError')).toContainText('different')
+    await host.locator('#namedPeers').fill(peers.join('\n'))
+    await host.locator('#create').click()
+    await expect(host.locator('#roomArea')).toBeVisible()
+    await expect(host.locator('#namedPeers')).toHaveValue('')
+    const link = parseRoomLink(host.url())
+    expect(link.policy?.members).toEqual(roster)
+    expect(link.invitation?.persistent).toBe(true)
+    await openRoomDetails(host)
+    await expect(host.locator('#infoInvite')).toBeHidden()
+    await expect(host.locator('#infoWho')).toContainText('Only members can join')
+    await host.locator('#namedRoster summary').click()
+    await expect(host.locator('#namedRosterList li')).toHaveText(roster.map(k => npubEncode(k)))
+    await expect(host.locator('#inviteAgents')).toBeHidden()
+    await expect(host.locator('#shareUrl')).toHaveValue('')
+    await host.locator('#roomSheetClose').click()
+    await host.getByRole('button', { name: 'More for Committee', exact: true }).click()
+    await expect(host.getByRole('menuitem', { name: 'Mark as read' })).toBeVisible()
+    await expect(host.getByRole('menuitem', { name: /Copy invite link|Add to a project/ })).toHaveCount(0)
+    await host.keyboard.press('Escape')
+
+    for (const name of ['Unlisted', 'Listed']) {
+      await openPeople(host)
+      await host.locator('#peopleRows').getByRole('button', { name: new RegExp('^' + name) }).click()
+      await host.locator('#peopleInvite').click()
+      await host.getByRole('menuitem', { name: /^A room/ }).click()
+      await expect(host.locator('#inviteToRoom')).toBeVisible()
+      const choice = host.locator('#inviteToRoomList').getByRole('radio', { name: /^Committee/ })
+      if (name === 'Unlisted') {
+        await expect(choice).toHaveCount(0)
+        await host.locator('#inviteToRoomClose').click()
+      } else {
+        await choice.check()
+        await host.locator('#inviteToRoomSend').click()
+        await expect(host.locator('#inviteToRoom')).toBeHidden()
+        await expect(host.locator('#chatLog')).toContainText('You invited Listed to Committee.')
+      }
+    }
+    const member = await b.newPage()
+    await member.setViewportSize({ width: 1280, height: 900 })
+    await configureAccountTestRelay(member, baseURL!)
+    await signInAccount(member, baseURL!)
+    await reviewPrivateChatInvitation(member)
+    await member.locator('#chatInvitations li[data-invitation]').getByRole('button', { name: /Accept private chat/ }).click()
+    await expect(member.locator('#chatLog')).toContainText('invited you to Committee.')
+    await member.locator('#roomList').getByRole('button', { name: 'Open Committee', exact: true }).click()
+    await expect(member.locator('#roomTitle')).toHaveText('Committee')
+    expect(parseRoomLink(member.url()).policy?.members).toEqual(roster)
+
+    // Only this invitation is forgotten. A member with local access can
+    // still return before the owner, without relying on relay retention.
+    await member.locator('#chatInput').fill('Before closing')
+    await member.locator('#chatInput').press('Enter')
+    await expect(member.locator('#chatLog')).toContainText('Before closing')
+    await Promise.all([host.close(), member.close()])
+    const stored = `${TEST_RELAY_HTTP}/__stored?kind=1463&d=${deriveInvitationId(link.invitation!)}`
+    expect((await (await request.get(stored)).json()).count).toBeGreaterThan(0)
+    expect((await (await request.delete(stored)).json()).count).toBe(0)
+    const again = await b.newPage()
+    await again.goto(baseURL!)
+    await switchToRoom(again, 'Committee')
+    await expect(again.locator('#chatLog')).toContainText('Before closing')
+    expect(parseRoomLink(again.url()).policy?.members).toEqual(roster)
+  } finally { publisher.close(); await a.close(); await b.close() }
 })
