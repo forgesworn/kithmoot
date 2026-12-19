@@ -163,8 +163,10 @@ const registeredOnNode = async (request: APIRequestContext, key: string) =>
   (await (await request.get(`${FACADE}/fixture/registered?k=${key}`)).json()).registered as boolean
 /** The room's grant token, as a device that holds it saved it. */
 const savedToken = (page: Page) => page.evaluate(() => {
-  const offers = JSON.parse(localStorage.getItem('kithmoot.spry-rooms.v1') ?? '{}') as Record<string, { token: string }>
-  return Object.values(offers)[0]?.token
+  // Saved as `{v:2, offer, pairing}`; an older bare offer is the offer itself.
+  const offers = JSON.parse(localStorage.getItem('kithmoot.spry-rooms.v1') ?? '{}') as Record<string, { token?: string, offer?: { token: string } }>
+  const saved = Object.values(offers)[0]
+  return saved?.offer?.token ?? saved?.token
 })
 const credentialSigner = (d: Device) => [...(d.signers.get('/v1/credentials') ?? [])][0]
 const seenByNode = async (request: APIRequestContext, username: string) =>
@@ -488,7 +490,7 @@ test('in a room they did not make, paired members call through their own relays,
     expect(paired.spryPosts.get('/v1/grants') ?? 0).toBe(grantsBefore + 1)
     expect((await fixtureStats(request)).removeRequests, 'one removal').toBe(1)
     await expect(toggle).toHaveAttribute('aria-pressed', 'false')
-    await expect(paired.page.locator('#status')).toContainText('Your call relay is no longer shared in this room.')
+    await expect(paired.page.locator('#status')).toContainText('Your call relay is no longer shared in this room from this device. Anyone using it loses it within five minutes, unless another of your devices still shares it here.')
     expect(await paired.page.evaluate(() => localStorage.getItem('kithmoot.spry-share.v1'))).toBeNull()
     expect([...maker.denied, ...paired.denied, ...other.denied]).toEqual([])
   } finally { await Promise.all([maker, paired, other].map(d => d.context.close())) }

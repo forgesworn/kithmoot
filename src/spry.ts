@@ -1,6 +1,6 @@
 import { finalizeEvent, generateSecretKey, type Event } from 'nostr-tools/pure'
-import { parseSpryControl, spryControlRequest, spryNodeCard, spryStandardCard, SpryRequestError } from './spry-link.js'
-export { SpryRequestError } from './spry-link.js'
+import { parseSpryControl, spryControlRequest, spryNodeCard, spryRefusal, spryStandardCard, SpryRequestError, type SpryRefusal } from './spry-link.js'
+export { SpryRequestError, spryRefusal, type SpryRefusal, type SpryLegacyRefusal } from './spry-link.js'
 import { sha256 } from '@noble/hashes/sha256'
 import { bytesToHex } from '@noble/hashes/utils'
 import { hmac } from '@noble/hashes/hmac'
@@ -117,25 +117,37 @@ export async function spryRequest(endpoint: string, path: string, data: object, 
   const event = finalizeEvent({ kind: 27235, created_at: now, content: '',
     tags: [['u', url], ['method', 'POST'], ['payload', spryHash(body)], ['nonce', nonce]] },
   Uint8Array.from(secretKey.match(/../g)!.map(value => parseInt(value, 16))))
-  let status = 0
+  let status = 0, refusal: SpryRefusal = {}
   try {
     const response = await fetcher(url, { method: 'POST', headers: { 'Content-Type': 'application/json', Authorization: `Nostr ${btoa(JSON.stringify(event))}` },
       body, credentials: 'omit', redirect: 'error', referrerPolicy: 'no-referrer', cache: 'no-store', signal: AbortSignal.timeout(6000) })
-    if (!response.ok) { status = response.status; throw new Error('refused') }
-    // Read incrementally: an untrusted operator cannot make a client buffer an unbounded response.
-    const reader = response.body?.getReader()
-    if (!reader) throw new Error('Spry did not answer.')
-    const chunks: Uint8Array[] = []; let length = 0
-    try {
-      for (;;) { const { done, value } = await reader.read(); if (done) break; length += value.length
-        if (length > 8192) throw new Error('Invalid Spry answer.'); chunks.push(value) }
-    } finally { await reader.cancel().catch(() => {}) }
-    const bytes = new Uint8Array(length); let offset = 0
-    for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length }
-    const result: unknown = JSON.parse(new TextDecoder().decode(bytes))
+    if (!response.ok) {
+      status = response.status
+      // A refusal body is the node's only when it is exactly JSON and short:
+      // a proxy or captive portal in front of the node answers in HTML.
+      if (response.headers.get('content-type') === 'application/json') refusal = spryRefusal(await readJson(response, 512).catch(() => undefined))
+      else await response.body?.cancel().catch(() => {})
+      throw new Error('refused')
+    }
+    const result = await readJson(response, 8192)
     if (!result || typeof result !== 'object' || Array.isArray(result)) throw new Error('Invalid Spry answer.')
     return result as Record<string, unknown>
-  } catch { throw new SpryRequestError(status >= 400 && status <= 599 ? status : 0) }
+  } catch { throw new SpryRequestError(status >= 400 && status <= 599 ? status : 0, undefined, status >= 400 && status <= 599 ? refusal : {}) }
+}
+
+/** Read incrementally: an untrusted operator cannot make a client buffer an
+ *  unbounded response. Throws past `most` bytes. */
+async function readJson(response: Response, most: number): Promise<unknown> {
+  const reader = response.body?.getReader()
+  if (!reader) throw new Error('Spry did not answer.')
+  const chunks: Uint8Array[] = []; let length = 0
+  try {
+    for (;;) { const { done, value } = await reader.read(); if (done) break; length += value.length
+      if (length > most) throw new Error('Invalid Spry answer.'); chunks.push(value) }
+  } finally { await reader.cancel().catch(() => {}) }
+  const bytes = new Uint8Array(length); let offset = 0
+  for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length }
+  return JSON.parse(new TextDecoder().decode(bytes))
 }
 
 export async function claimSpryPairing(link: ReturnType<typeof parseSpryPairingLink>, fetcher: typeof fetch = fetch): Promise<SpryPairing> {
@@ -145,7 +157,7 @@ export async function claimSpryPairing(link: ReturnType<typeof parseSpryPairingL
   return { v: 1, endpoint: link.endpoint, id: result.id as string, secretKey }
 }
 
-const opaqueScope = (pair: SpryPairing, scope: string): string =>
+export const opaqueScope = (pair: SpryPairing, scope: string): string =>
   bytesToHex(hmac(sha256, Uint8Array.from(pair.secretKey.match(/../g)!.map(value => parseInt(value, 16))), encoder.encode(`spry-scope-v1:${scope}`)))
 
 export async function spryGrant(pair: SpryPairing, scope: string, fetcher: typeof fetch = fetch): Promise<SpryOffer> {
@@ -265,11 +277,67 @@ export async function spryVouch(offer: SpryOffer, secretKey: string, add: readon
 }
 
 /** Drop this pairing's grant and every key registered on it, so a token
- *  already shared stops working within five minutes. */
-export async function spryRemoveGrant(pair: SpryPairing, offer: SpryOffer, fetcher: typeof fetch = fetch): Promise<void> {
+ *  already shared stops working within five minutes. Resolves `removed`, or
+ *  `none-held` when the node says it holds no such pairing (`pairing-unknown`);
+ *  any other refusal throws, classified by `spryRemovalRefusal`. */
+export async function spryRemoveGrant(pair: SpryPairing, offer: SpryOffer, fetcher: typeof fetch = fetch): Promise<'removed' | 'none-held'> {
   if (offer.endpoint !== pair.endpoint) throw new Error('Invalid Spry request.')
-  const value = await spryRequest(pair.endpoint, '/v1/grants/remove', { pairing: pair.id, grant: offer.token }, pair.secretKey, fetcher)
-  if (value.removed !== true) throw new SpryRequestError(0, 'Invalid Spry answer.')
+  let value: Record<string, unknown>
+  try { value = await spryRequest(pair.endpoint, '/v1/grants/remove', { pairing: pair.id, grant: offer.token }, pair.secretKey, fetcher) }
+  catch (error) {
+    if (error instanceof SpryRequestError && error.code === 'pairing-unknown') return 'none-held'
+    throw error
+  }
+  // A 200 that does not say so is a plain retry: never "unanswered", which
+  // could take a new node into an old node's seal-out.
+  if (value.removed !== true) throw new Error('Invalid Spry answer.')
+  return 'removed'
+}
+
+/**
+ * What a refused grant removal means. Only a node's own refusal counts: a
+ * code, or an old node's exact text in a 403.
+ * - `verify`: the node did not remove it and gave no reason to think it holds
+ *   none (`grant-other-pairing`, or an old node's "Approval required."). Ask
+ *   `/v1/grants` what it holds. Never settled on this answer alone.
+ * - `unanswered`: no answer, or 404 (an old node without the path).
+ * - `retry`: anything else, including busy, a proxy's page and a keeper's
+ *   refusal.
+ */
+export function spryRemovalRefusal(error: unknown): 'verify' | 'unanswered' | 'retry' {
+  if (!(error instanceof SpryRequestError)) return 'retry'
+  if (error.code === 'grant-other-pairing' || error.status === 403 && error.legacy === 1) return 'verify'
+  if (error.status === 0 || error.status === 404) return 'unanswered'
+  return 'retry'
+}
+
+/**
+ * Whether a refused `/v1/grants` shows the node holds no grant for this
+ * pairing: it does not know the pairing (`pairing-unknown`, or an old node's
+ * "Spry is no longer paired. Pair it again."), or it is full
+ * (`grants-full`, or "Spry is already helping too many calls."): a node
+ * renews an existing grant before it checks the cap, so a full answer means
+ * none exists. A relay's own "Too many requests" is none of these.
+ */
+export function spryHoldsNoGrant(error: unknown): boolean {
+  return error instanceof SpryRequestError && (error.code === 'pairing-unknown' || error.code === 'grants-full' ||
+    error.legacy === 2 || error.legacy === 3)
+}
+
+/**
+ * Remove this pairing from its node (`/v1/pairings/remove-self`). Resolves
+ * `removed`, or `none-held` when the node refuses because it no longer holds
+ * the pairing: `pairing-unknown`, or an old node's "Approval required." in a
+ * 403. Only this path reads a 403 as done. Anything else throws, and the
+ * pairing is kept.
+ */
+export async function spryUnpair(pair: SpryPairing, fetcher: typeof fetch = fetch): Promise<'removed' | 'none-held'> {
+  try { await spryRequest(pair.endpoint, '/v1/pairings/remove-self', { id: pair.id }, pair.secretKey, fetcher) }
+  catch (error) {
+    if (error instanceof SpryRequestError && (error.code === 'pairing-unknown' || error.status === 403 && error.legacy === 1)) return 'none-held'
+    throw error
+  }
+  return 'removed'
 }
 
 /** Tell only the paired node which signed room peers may receive packets. */

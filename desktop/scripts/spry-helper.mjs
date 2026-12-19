@@ -1,8 +1,9 @@
 // Fetches the built-in call relay's helper (`spry-node`) from the pinned
 // spry-turn release, checks the archive and the binary against
 // scripts/spry-release.json, and stages it for the packagers at
-// artifacts/spry/<platform>-<arch>/spry/. No runtime download: the app ships
-// the helper it was built with (docs/design/2026-10-28-built-in-relay.md, 1.2).
+// artifacts/spry/<platform>-<arch>/spry/, with Spry's licence, notice and
+// third-party licences from the same archive. No runtime download: the app
+// ships the helper it was built with (docs/design/2026-10-28-built-in-relay.md, 1.2).
 //
 //   node scripts/spry-helper.mjs [darwin-arm64 linux-x64 linux-arm64 win32-x64]
 import { createHash } from 'node:crypto'
@@ -15,6 +16,9 @@ import { SPRY_MANIFEST } from '../spry-bundle.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const HEX64 = /^[0-9a-f]{64}$/
+/** Spry's own notices, beside `bin/` in every release archive; each ships
+ *  next to the helper in resources/spry. */
+export const SPRY_NOTICES = ['LICENSE', 'NOTICE', 'THIRD_PARTY_LICENSES.txt']
 
 export const sha256 = bytes => createHash('sha256').update(bytes).digest('hex')
 
@@ -54,19 +58,22 @@ async function download(url) {
 
 /**
  * Stage the pinned helper for `key` (for example `darwin-arm64`). Extracts
- * only the one binary, freshly every time, so a helper signed by an earlier
- * run is never reused. Returns the staged directory (copied to
- * `resources/spry`), the binary's path and its SHA-256 as staged.
+ * only the one binary and Spry's notices, freshly every time, so a helper
+ * signed by an earlier run is never reused. The archive's hash covers the
+ * notices. Returns the staged directory (copied to `resources/spry`), the
+ * binary's path and its SHA-256 as staged.
  */
 export async function stageHelper(key, { pin, artifacts = resolve(root, 'artifacts/spry'), fetchArchive = download } = {}) {
   pin ??= await readPin()
   const { path: archive, helper } = await archiveFor(pin, key, { artifacts, fetchArchive })
   const scratch = await mkdtemp(join(tmpdir(), 'kithmoot-spry-'))
   try {
+    const top = helper.binary.split('/')[0]
+    const notices = SPRY_NOTICES.map(name => `${top}/${name}`)
     const extracted = helper.archive.endsWith('.zip')
-      ? spawnSync('unzip', ['-q', '-o', archive, helper.binary, '-d', scratch], { stdio: 'inherit' })
-      : spawnSync('tar', ['-xzf', archive, '-C', scratch, helper.binary], { stdio: 'inherit' })
-    if (extracted.status !== 0) throw new Error(`Could not extract ${helper.binary} from ${helper.archive}`)
+      ? spawnSync('unzip', ['-q', '-o', archive, helper.binary, ...notices, '-d', scratch], { stdio: 'inherit' })
+      : spawnSync('tar', ['-xzf', archive, '-C', scratch, helper.binary, ...notices], { stdio: 'inherit' })
+    if (extracted.status !== 0) throw new Error(`Could not extract ${helper.binary} and Spry's notices from ${helper.archive}`)
     const bytes = await readFile(join(scratch, helper.binary))
     if (sha256(bytes) !== helper.binarySha256) throw new Error(`${helper.binary} does not match its pinned SHA-256; not using it`)
     const dir = join(artifacts, key, 'spry')
@@ -75,6 +82,12 @@ export async function stageHelper(key, { pin, artifacts = resolve(root, 'artifac
     const file = join(dir, key.startsWith('win32-') ? 'spry-node.exe' : 'spry-node')
     await copyFile(join(scratch, helper.binary), file)
     await chmod(file, 0o755)
+    for (const name of SPRY_NOTICES) {
+      const notice = join(scratch, top, name)
+      if (!(await readFile(notice)).length) throw new Error(`${helper.archive} has an empty ${name}`)
+      await copyFile(notice, join(dir, name))
+      await chmod(join(dir, name), 0o644)
+    }
     return { dir, file, sha256: helper.binarySha256, version: pin.version }
   } finally {
     await rm(scratch, { recursive: true, force: true })
