@@ -170,7 +170,7 @@ export async function local() {
   }) } finally { await store.close() }
 }
 async function db(name = dbName) {
-  return await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open(name, 1); r.onupgradeneeded = () => r.result.createObjectStore('backup'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+  return await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open(name); r.onupgradeneeded = () => r.result.createObjectStore('backup'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
 }
 type Image = { name: string; keys: IDBValidKey[]; values: unknown[] }[]
 export async function saveProfile() {

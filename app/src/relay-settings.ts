@@ -87,6 +87,7 @@ export interface FixedRoomRelays { c: string[]; signed: boolean }
  */
 export class RelayConnections {
   #accountNetwork?: AccountNetwork
+  #stopNetworkListener?: () => void
   #roomSockets?: SharedRelaySockets
   #roomSocketsBase?: typeof WebSocket
   /** The real sockets every room pool here shares, over `Base`. */
@@ -99,7 +100,13 @@ export class RelayConnections {
   }
   accountNetwork(policy: AccountNetwork): void {
     if (this.#pools.size) throw new Error('Account policy must precede public pools.')
+    this.#stopNetworkListener?.()
+    this.#roomSockets?.disconnectAll()
     this.#accountNetwork = policy
+    // Closing the last public pool normally leaves the real socket available
+    // for the next room. A network choice ends that permission immediately,
+    // even if the last pool has already gone or its handshake is pending.
+    this.#stopNetworkListener = policy.listen(() => this.#roomSockets?.disconnectAll())
   }
   #roomRouter?: (room: string, make: () => NostrRelayPool) => ManagedRelayPool
   routeRooms(router: (room: string, make: () => NostrRelayPool) => ManagedRelayPool): void {

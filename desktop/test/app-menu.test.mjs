@@ -174,3 +174,15 @@ test('unknown appearance values are dropped and an old page keeps the standard p
   assert.equal(sanitiseRoomMenuState({ room: true, appearance: 'dark', palette: 'blue-yellow' }).palette, 'blue-yellow')
   assert.equal(sanitiseRoomMenuState({ room: true }).appearance, undefined)
 })
+
+test('the private group items are in File only while Private groups is on', () => {
+  assert.equal(find(build('linux'), 'File', 'New private group…'), undefined)
+  assert.equal(find(build('linux'), 'File', 'Join a private group…'), undefined)
+  assert.equal(find(build('linux', { privateGroups: 'yes' }), 'File', 'New private group…'), undefined)
+  const sent = []
+  const on = build('linux', { privateGroups: true }, command => sent.push(command))
+  find(on, 'File', 'New private group…').click()
+  find(on, 'File', 'Join a private group…').click()
+  assert.deepEqual(sent, ['new-private-group', 'join-private-group'])
+  for (const command of ['new-private-group', 'join-private-group']) assert.ok(MENU_COMMANDS.includes(command), command)
+})

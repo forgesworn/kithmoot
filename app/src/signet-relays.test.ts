@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import { parseBunkerInput } from 'nostr-tools/nip46'
-import { SIGNET_RELAY, signinRelays, withSignetRelay } from './signet-relays.js'
+import { AccountNetwork, ACCOUNT_NETWORK_KEY } from './account-network.js'
+import { ORDINARY_SIGNET_KEYS as keys } from './ordinary-signet-snapshot.js'
+import { PersonaSessionStorage } from './persona-store.js'
+import { SIGNET_RELAY, signinRelays, signerRestoreStorage, withSignetRelay } from './signet-relays.js'
 
 const signer = 'a'.repeat(64)
 
@@ -22,6 +25,50 @@ describe('signinRelays', () => {
 
   it('falls back to Signet\'s relay alone', () => {
     expect(signinRelays([])).toEqual([SIGNET_RELAY])
+  })
+})
+
+describe('restoring a saved signer', () => {
+  const uri = 'bunker://' + signer + '?relay=wss%3A%2F%2Fpaired.example'
+  function saved(credential = uri) {
+    const local = new PersonaSessionStorage({ [keys.bunkerUri]: credential, [keys.method]: 'bunker' })
+    const network = new AccountNetwork(local, 'private-invitations')
+    const restore = signerRestoreStorage(() => local, network)
+    return { local, network, restore }
+  }
+
+  it('keeps a public fallback out of saved pairings across retries and network changes', () => {
+    const { local, network, restore } = saved()
+    expect(restore.getItem(keys.bunkerUri)).toBe(uri)
+    network.choose('nostr')
+    expect(restore.getItem(keys.bunkerUri)).toBe(withSignetRelay(uri))
+    expect(local.getItem(keys.bunkerUri)).toBe(uri)
+    network.choose('private-invitations')
+    expect(restore.getItem(keys.bunkerUri)).toBe(uri)
+    local.setItem(ACCOUNT_NETWORK_KEY, 'corrupt')
+    expect(restore.getItem(keys.bunkerUri)).toBe(uri)
+  })
+
+  it('keeps an explicit signer route, and applies SDK relay updates and sign-out to that persona only', () => {
+    const explicit = withSignetRelay(uri)!
+    const a = saved(explicit), b = saved()
+    expect(a.restore.getItem(keys.bunkerUri)).toBe(explicit)
+    a.network.choose('nostr')
+    a.restore.setItem(keys.bunkerUri, uri.replace('paired', 'replacement'))
+    a.network.choose('private-invitations')
+    expect(a.restore.getItem(keys.bunkerUri)).toBe(uri.replace('paired', 'replacement'))
+    a.restore.removeItem(keys.bunkerUri)
+    expect(a.local.getItem(keys.bunkerUri)).toBeNull()
+    expect(b.restore.getItem(keys.bunkerUri)).toBe(uri)
+  })
+
+  it('does not add a relay for other sign-in methods or rewrite unrelated keys', () => {
+    const { local, network, restore } = saved()
+    network.choose('nostr')
+    local.setItem(keys.method, 'nip07')
+    expect(restore.getItem(keys.bunkerUri)).toBe(uri)
+    local.setItem(keys.displayName, 'Guest')
+    expect(restore.getItem(keys.displayName)).toBe('Guest')
   })
 })
 

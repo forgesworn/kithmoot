@@ -8,7 +8,7 @@ const chunk = 384
 const limit = { A: 16384, R: 65536 }
 const frame = /^VMI2:([AR]):([a-f0-9]{64}):([a-f0-9]{64}):([1-9][0-9]{0,2}):([1-9][0-9]{0,2}):([a-zA-Z0-9+/]+={0,2})$/
 function refuse(): never { throw new Error('Private codes do not match. Start a new scan with the intended person.') }
-function digest(value: string, kind: 'A' | 'R'): string {
+export function invitationDigest(value: string, kind: 'A' | 'R'): string {
   if (!value.length || value.length > limit[kind]) refuse()
   const bytes = base64Decode(value)
   if (!bytes) refuse()
@@ -18,8 +18,8 @@ function digest(value: string, kind: 'A' | 'R'): string {
 /** Supply the original invitation when returning its response. */
 export function invitationQrFrames(value: string, invitation?: string): string[] {
   const kind = invitation === undefined ? 'A' : 'R'
-  const hash = digest(value, kind)
-  const original = invitation === undefined ? hash : digest(invitation, 'A')
+  const hash = invitationDigest(value, kind)
+  const original = invitation === undefined ? hash : invitationDigest(invitation, 'A')
   const count = Math.ceil(value.length / chunk)
   return Array.from({ length: count }, (_, i) =>
     ['VMI2', kind, original, hash, i + 1, count, value.slice(i * chunk, (i + 1) * chunk)].join(':'))
@@ -32,7 +32,7 @@ export class InvitationQrScan {
   #count = 0
   #closed = false
   constructor(invitation?: string) {
-    if (invitation !== undefined) this.#original = digest(invitation, 'A')
+    if (invitation !== undefined) this.#original = invitationDigest(invitation, 'A')
   }
   get received() { return this.#parts.size }
   get total() { return this.#count }
@@ -55,7 +55,7 @@ export class InvitationQrScan {
       this.#parts.set(i, data)
       if (this.received !== count) return
       const value = Array.from({ length: count }, (_, n) => this.#parts.get(n + 1)).join('')
-      if (digest(value, kind) !== hash) refuse()
+      if (invitationDigest(value, kind) !== hash) refuse()
       this.close()
       return value
     } catch { this.close(); refuse() }

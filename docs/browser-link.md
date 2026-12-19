@@ -44,16 +44,26 @@ Late responses are refused after the browser carrier stops.
 
 ## Pinned browser assets
 
-`app/public/link-web/manifest.json` records the full source commit and SHA-256
-of the generated JS, declaration and WASM. `npm run build` verifies those hashes.
-The runtime is served by this app's own origin and loaded only on connection;
-versioned URLs avoid mixing JS and WASM from different releases. It is excluded
-from service-worker precaching so ordinary app use does not download it.
+The local MLS candidate uses Link commit
+`9076195e7a6e3173a58efd8c76b05705bccfdeb7`, the same source as the Android bridge.
+The SHA-256 of `app/public/link-web/manifest.json` is
+`aae8651588340fd1f2d1c0ddea6bcf68340f412e0b9b1b397b85880905d0acc8`.
+The manifest covers the JS module, imported snippet, WASM and both declaration
+files. The app loads these runtime assets from its own origin on connection.
+The JS and WASM URLs include the source revision. The service worker excludes
+Link from precaching.
 
-To rebuild, use a clean checkout of the manifest's Link commit and its
-`scripts/build-link-web.sh --target web` with wasi-sdk 34.0 and wasm-bindgen
-0.2.129. Copy the three named files from `dist/link-web`, regenerate their hashes
-in the manifest and update the runtime source version. No CDN is used.
+To reproduce this candidate, run
+`scripts/rebuild-link-web-linux.sh "$LINK" "$NEW_OUTPUT"` from the Vennel
+qualification checkout. Supply a Link checkout containing that commit and a
+new output path. The script pins the Linux toolchain and compares two builds.
+Compare the entire output tree with `app/public/link-web` using `diff -qr`.
+
+For a subsequent release, review the complete package and its build evidence.
+Update the assets together, `version` in `app/src/browser-link-runtime.ts` and
+`manifestSha256` in `scripts/check-link-web.mjs`. Verify the source package with
+`node scripts/check-link-web.mjs`. After each `npm run build`, run
+`node scripts/check-link-web.mjs app/dist/link-web` on the emitted files.
 
 ## Validation
 

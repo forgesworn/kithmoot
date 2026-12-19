@@ -102,6 +102,23 @@ describe('room pools sharing real sockets', () => {
     expect(heard.filter(who => who === 'b').length).toBeGreaterThan(0)
   })
 
+  it('disconnects every carrier before releasing a lane spanning several sockets', async () => {
+    shared = new SharedRelaySockets(Base, { subscriptionsPerSocket: 1 })
+    const relay = fakeRelay(url)
+    const a = pool()
+    for (const kind of [1021, 1022, 1023]) a.subscribe([{ kinds: [kind] }], () => {})
+    await settle()
+    expect(relay.connections).toBe(3)
+    const count = relay.frames.length
+    shared.disconnectAll()
+    a.close()
+    expect(shared.connections()).toBe(0)
+    expect(relay.connections).toBe(0)
+    await vi.advanceTimersByTimeAsync(20_000)
+    expect(relay.attempts).toBe(3)
+    expect(relay.frames).toHaveLength(count)
+  })
+
   it('closes a socket nobody uses after the linger, and reuses it within it', async () => {
     const relay = fakeRelay(url)
     const a = pool()

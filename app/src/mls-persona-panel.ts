@@ -79,7 +79,7 @@ export class BrowserMlsPanel {
     root.body.append(this.dialog)
     if (admin2ProductSelected()) {
       this.dialog.querySelector('h2')!.textContent = 'Private groups · device and restore protection'
-      this.dialog.querySelector('.note')!.textContent = 'Prepare protected local device custody and a private witness before using Private invitations. This candidate retains manual enrolment and one exact paired home box. Device replacement does not inherit group membership or admin roles; state loss requires fresh rejoin.'
+      this.dialog.querySelector('.note')!.textContent = 'Prepare protected local device custody and a private witness before using Private invitations. Enrolment is manual and uses one exact paired home box. Device replacement does not inherit group membership or admin roles; state loss requires fresh rejoin.'
       ;(this.dialog.querySelector('#mlsWitnessDeviceMigrate') as HTMLButtonElement).hidden = true
       this.dialog.querySelector('#mlsWitnessDeviceChoice p')!.textContent = 'Create this browser’s protected device explicitly. Existing local ciphertext is retained. A replacement device needs a fresh invitation and its own named admin role.'
     }
@@ -294,7 +294,8 @@ export class BrowserMlsPanel {
           return this.account.sendRevocation(record.operation, this.revocationTransport(), record.requestRevision || undefined)
         }) }
         article.append(button)
-        if (!this.context()?.revocationIdentity) article.append(message('Connect this account’s signer with private-message encryption before sending.'))
+        if (!this.revocationTransport) article.append(message('Private groups do not send this request over public relays. Ask the keeper in person or through a private conversation until a private route is available.'))
+        else if (!this.context()?.revocationIdentity) article.append(message('Connect this account’s signer with private-message encryption before sending.'))
       }
       root.append(article)
     }

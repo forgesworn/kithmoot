@@ -1,4 +1,5 @@
 import { deliverTombstone } from './keeper-inbox-link.js'
+import { createSafetyWordsCommitment, safetyWordsHash, type SafetyWordsTranscript } from '../app/src/mls-safety-words.js'
 import { verifyPersonCredential } from '../src/vmls/binding.js'
 /** Real browser invitation ceremony fixture. Only root provision replies and
  * authenticated witness/node transport are synthetic. No room, session, vault,
@@ -7,7 +8,7 @@ import { verifyPersonCredential } from '../src/vmls/binding.js'
 import { BrowserMlsPersonaStore, LockedPersonaStore } from '../app/src/mls-persona-store.js'
 import { BrowserPersonaCoordinator } from '../app/src/mls-persona-coordinator.js'
 import { CoordinatedMlsVault } from '../app/src/mls-coordinated-vault.js'
-import { BrowserMlsRoomOperations, type MlsRoomContext } from '../app/src/mls-room-operations.js'
+import { BrowserMlsRoomOperations, NEW_MLS_SEND, type MlsRoomContext } from '../app/src/mls-room-operations.js'
 import { BrowserMlsBoxClient } from '../app/src/mls-box-client.js'
 import { RendezvousVault, BrowserRendezvousVaultStorage, type RendezvousReceipt } from '../app/src/rendezvous-vault.js'
 import { withMlsRendezvous, type MlsRendezvousCustody } from '../app/src/mls-rendezvous-custody.js'
@@ -67,16 +68,39 @@ function witnessRequest(bytes: Uint8Array): Map<bigint, bigint | Uint8Array> {
   return fields
 }
 
-export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmins2' = 'Invitation1', inboxNode?: string) {
-  const admin = profile === 'InvitationAdmins2'
+/** `safetyWords: 'auto'` (the default) has both people confirm the safety
+ * words once they exist on each side: the invitee after its reply is made
+ * (accept), the inviter after it records that reply. It never confirms
+ * earlier, so the journeys run past the E4 gate the way a person would.
+ * 'manual' leaves deriving and deciding to the test (`deriveWords`, `words`).
+ * The transcript stands in for the E5 join code and reveal: a real
+ * commitment opened by its nonce, with both sides deriving from the same
+ * values. */
+export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmins2' = 'Invitation1', inboxNode?: string, options: { safetyWords?: 'auto' | 'manual' } = {}) {
+  const admin = profile === 'InvitationAdmins2', autoWords = admin && options.safetyWords !== 'manual'
   const instance = crypto.randomUUID(), names: InvitationActorName[] = ['alice', 'bob', 'carol']
   const actors = new Map<InvitationActorName, Actor>()
-  let clock = Math.floor(Date.now() / 1000), messageOperation = 0
+  let clock = Math.floor(Date.now() / 1000)
   const nodeKey = new Uint8Array(32).fill(76), witnessKey = new Uint8Array(32).fill(91)
   const box = bytesToHex(ed25519.getPublicKey(nodeKey)), installation = bytesToHex(sha256(utf8('invitation fixture installation')))
   const nodeRoute = pairingFixture(nodeKey).route, witnessRoute = pairingFixture(witnessKey).route
   const counters = { packages: 0, ordinaryDeposits: 0, invitationConsents: 0, leafConsents: 0, boxConsents: 0, packagesBy: [] as InvitationActorName[], invitationPolicyConsents: [] as string[] }
   const actor = (name: InvitationActorName): Actor => { const value = actors.get(name); if (!value) throw new Error('Unknown fixture actor'); return value }
+  const confirmed = async (decision: Promise<{ state: string; reason?: string }>) => {
+    const result = await decision
+    if (result.state !== 'active') throw new Error(`Fixture safety words step refused: ${result.state}/${result.reason ?? ''}`)
+  }
+  // Per issued invitation, keyed by its authorization bytes.
+  const transcripts = new Map<string, { transcript: SafetyWordsTranscript; invitationId: string }>()
+  const invitationWords = (authorization: Uint8Array) => {
+    const held = transcripts.get(bytesToHex(authorization))
+    if (!held) throw new Error('Fixture has no safety words transcript for that invitation')
+    return held
+  }
+  const deriveWords = (name: InvitationActorName, authorization: Uint8Array) => {
+    const a = actor(name), { transcript, invitationId } = invitationWords(authorization)
+    return a.rooms.deriveSafetyWords(context(a), a.session, transcript, transcript.inviterPersona === a.persona ? invitationId : undefined)
+  }
   const context = (a: Actor, current: () => boolean = () => a.active): MlsRoomContext => ({
     vault: a.vault.context('https://invitation-journey.kithmoot.test', a.persona), rendezvousKey: a.rendezvous,
     current, experimentalInvitation: !admin, experimentalAdminInvitation: admin,
@@ -297,16 +321,37 @@ export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmi
       if (result.state === 'active') a.session = result.value.session
       return result
     },
-    issue(from: InvitationActorName, to: InvitationActorName, overrides: Record<string, unknown> = {}) {
+    async issue(from: InvitationActorName, to: InvitationActorName, overrides: Record<string, unknown> = {}) {
       const a = actor(from), b = actor(to)
-      return custody(a, held => (admin ? a.rooms.issueAdminInvitation.bind(a.rooms) : a.rooms.issueInvitation.bind(a.rooms))(context(a, held.current), a.session,
+      const result = await custody(a, held => (admin ? a.rooms.issueAdminInvitation.bind(a.rooms) : a.rooms.issueInvitation.bind(a.rooms))(context(a, held.current), a.session,
         { persona: b.persona, device: b.device, rendezvous: b.rendezvous, leafHome: box, expiresAt: clock + 86400, ...overrides }, async (permission: any) => { counters.invitationConsents++; if (admin) { if (permission.method !== 'signAdminInvitationV2/1' || !/^[0-9a-f]{64}$/.test(permission.context.adminSetCommitment)) throw new Error('Missing typed Admin2 policy consent'); counters.invitationPolicyConsents.push(permission.context.adminSetCommitment) }; return 'approve' }))
+      if (admin && result.state === 'active') {
+        const { nonce, commitment } = createSafetyWordsCommitment(b.persona, bytes => crypto.getRandomValues(bytes))
+        transcripts.set(bytesToHex(result.value.authorization), { invitationId: result.value.invitationId, transcript: { inviterPersona: a.persona, inviteePersona: b.persona,
+          joinCodeHash: safetyWordsHash(result.value.authorization), invitationHash: safetyWordsHash(utf8(result.value.invitationId)), commitment, nonce } })
+      }
+      return result
+    },
+    /** Derives one side's safety words after the reply (E4). */
+    deriveWords,
+    deriveTransferredWords(name: InvitationActorName, transcript: SafetyWordsTranscript, invitationId?: string) {
+      const a = actor(name)
+      return a.rooms.deriveSafetyWords(context(a), a.session, transcript, invitationId)
+    },
+    /** The person's safety words decision (E4). The invitee names no invitation. */
+    words(name: InvitationActorName, decision: 'confirmed' | 'rejected', invitationId?: string) {
+      const a = actor(name)
+      return a.rooms.decideSafetyWords(context(a), a.session, decision, invitationId)
     },
     async accept(to: InvitationActorName, from: InvitationActorName, authorization: Uint8Array, overrides: Record<string, unknown> = {}) {
       const a = actor(to), b = actor(from)
       const result = await custody(a, held => (admin ? a.rooms.acceptAdminInvitation.bind(a.rooms) : a.rooms.acceptInvitation.bind(a.rooms))(context(a, held.current),
         { name: `${to} accepted invitation`, homeBox: box, expectedInviterPersona: b.persona, authorization, ...overrides }, held, consent))
       if (result.state === 'active') a.session = result.value.session
+      if (autoWords && result.state === 'active') {
+        await confirmed(deriveWords(to, authorization))
+        await confirmed(a.rooms.decideSafetyWords(context(a), a.session, 'confirmed'))
+      }
       return result
     },
     /** Lose the witness reply for the actual initial session-adoption
@@ -340,6 +385,8 @@ export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmi
         const result = await custody(a, held => (admin ? a.rooms.acceptAdminInvitation.bind(a.rooms) : a.rooms.acceptInvitation.bind(a.rooms))(context(a, held.current),
           { name: `${to} accepted invitation`, homeBox: box, expectedInviterPersona: b.persona, authorization }, held, consent))
         if (result.state === 'active') a.session = result.value.session
+        // No automatic words decision here: the witness reply is still being
+        // lost. A retried accept() records it.
         return { result, injected, candidateSessionId, candidateGeneration, witnessBefore, witnessAfter: String(a.witness.sequence),
           witnessAdvanced: witnessBefore !== null && a.witness.sequence > BigInt(witnessBefore) }
       } finally {
@@ -349,7 +396,15 @@ export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmi
     },
     role(name: InvitationActorName, leaf: string, makeAdmin: boolean, expected: string) { const a = actor(name); return a.rooms.changeAdminRole(context(a), a.session, leaf, makeAdmin, expected) },
     response(name: InvitationActorName) { const a = actor(name); return (admin ? a.rooms.adminInvitationResponse.bind(a.rooms) : a.rooms.invitationResponse.bind(a.rooms))(context(a), a.session) },
-    record(name: InvitationActorName, authorization: Uint8Array, envelope: Uint8Array) { return action(name, authorization, envelope, false) },
+    async record(name: InvitationActorName, authorization: Uint8Array, envelope: Uint8Array) {
+      const result = await action(name, authorization, envelope, false)
+      if (autoWords && result.state === 'active') {
+        const a = actor(name)
+        await confirmed(deriveWords(name, authorization))
+        await confirmed(a.rooms.decideSafetyWords(context(a), a.session, 'confirmed', invitationWords(authorization).invitationId))
+      }
+      return result
+    },
     add(name: InvitationActorName, authorization: Uint8Array, envelope: Uint8Array) { return action(name, authorization, envelope, true) },
     registrationRequest(name: InvitationActorName, authorization: Uint8Array, envelope: Uint8Array) { return responseAction(name, authorization, envelope, { type: 'registration-request' }) },
     keeperRegister,
@@ -364,7 +419,7 @@ export async function invitationFixture(profile: 'Invitation1' | 'InvitationAdmi
       return { owner: applied, observers: others, welcomes: applied.state === 'active' ? applied.value.outbound.filter((out: Outbound) => out.destination.type === 'Welcome') : [] }
     },
     update(name: InvitationActorName) { const a = actor(name); return a.rooms.update(context(a), a.session, clock + 86400, consent) },
-    send(name: InvitationActorName, text: string) { const a = actor(name); return a.rooms.send(context(a), a.session, (++messageOperation).toString(16).padStart(64, '0'), utf8(text)) },
+    send(name: InvitationActorName, text: string) { const a = actor(name); return a.rooms.send(context(a), a.session, NEW_MLS_SEND, utf8(text)) },
     read(name: InvitationActorName) { const a = actor(name); return a.rooms.read(context(a), a.session) },
     members(name: InvitationActorName) { const a = actor(name); return a.rooms.members(context(a), a.session) },
     async observeIssuerTombstone(receiver: InvitationActorName, issuer: InvitationActorName) {

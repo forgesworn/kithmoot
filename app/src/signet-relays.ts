@@ -1,3 +1,5 @@
+import { ORDINARY_SIGNET_KEYS } from './ordinary-signet-snapshot.js'
+
 /**
  * Keeping a Signet sign-in reachable.
  *
@@ -7,8 +9,8 @@
  * made over some other relay is answered there for two minutes only, so a
  * sign-in whose link named just the person's first KithMoot relay worked on
  * the day and then failed at every later launch, which reads as having to
- * sign in again each time. Every sign-in link names Signet's relay, and a
- * stored remote-signer link gains it before it is used.
+ * sign in again each time. App-generated links name Signet's relay.
+ * Restoring an existing pairing respects the current account network.
  */
 export const SIGNET_RELAY = 'wss://relay.primal.net'
 
@@ -24,6 +26,27 @@ export function signinRelays(relays: readonly string[]): string[] {
     out.push(url.trim())
   }
   return out
+}
+
+/** During public Nostr restore only, try Signet's relay in addition to
+ * the saved pairing. Never write that fallback into a person's link.
+ * Forward actual SDK updates (including a signer-directed relay switch)
+ * to the original store. Both local and persona stores are synchronous. */
+export function signerRestoreStorage(
+  store: () => Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>,
+  network: { readonly nostr: boolean },
+) {
+  return {
+    getItem(key: string) {
+      const storage = store()
+      const value = storage.getItem(key)
+      if (key === ORDINARY_SIGNET_KEYS.bunkerUri && value && network.nostr &&
+          storage.getItem(ORDINARY_SIGNET_KEYS.method) === 'bunker') return withSignetRelay(value) ?? value
+      return value
+    },
+    setItem(key: string, value: string) { store().setItem(key, value) },
+    removeItem(key: string) { store().removeItem(key) },
+  }
 }
 
 /** A stored `bunker://` link that also names Signet's relay, or undefined

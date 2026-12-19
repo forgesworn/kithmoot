@@ -67,6 +67,19 @@ export class SharedRelaySockets {
     return total
   }
 
+  /** End even pending handshakes and the sockets kept warm between rooms.
+   *  Drop every carrier before releasing lanes, so a subscription spread
+   *  across several sockets cannot write a final frame to another one. */
+  disconnectAll(): void {
+    const lanes = new Set<Lane>()
+    for (const carrier of [...this.#carriers.values()].flat()) {
+      for (const lane of carrier.members) lanes.add(lane)
+      carrier.members.clear()
+      this.#drop(carrier, 'network changed')
+    }
+    for (const lane of lanes) lane.close()
+  }
+
   /** When any real socket to `url` last heard anything from the relay. A
    *  pool deciding whether its connection has gone quiet asks this, not its
    *  own record: another pool's traffic proves the socket alive as well. */

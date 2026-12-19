@@ -1,0 +1,24 @@
+{
+  "sourceRepository": "https://github.com/forgesworn/vennel",
+  "sourceCommit": "8b247ec0e03f66b154f98104cfd2f61b3bb1a83d",
+  "rust": "1.94.1",
+  "wasmBindgen": "0.2.129",
+  "target": "web",
+  "files": {
+    "vmls_wasm.d.ts": "60eb73438adaf3c582f33855b4f06d147036898e4c54c28e67b6613c17ad5007",
+    "vmls_wasm.js": "011f5e856b5e4d07a40a8a5637e4fa1ebf6c8aa9c44482181e3e19b01972c0f9",
+    "vmls_wasm_bg.wasm": "abaef1edc5901680bb18d9b40f515258263a69d5bea5e647853aa2bc42c1539b"
+  },
+  "rebuild": {
+    "builderCommit": "8b247ec0e03f66b154f98104cfd2f61b3bb1a83d",
+    "builderScriptSha256": "b784179329f5cccdef12a529b4044a2a6089d2de1a5c3e3cf7e511450420ec85",
+    "workspace": "vmls-mls",
+    "provider": "vennel-suite1-provider",
+    "openmls": "0.9.2",
+    "platform": "linux/amd64",
+    "image": "rust@sha256:f845b308e3104231c98dba2dab952ebd54e35cd6ab8ef4a230ecb38e2315f20c",
+    "wasmBindgenArchiveSha256": "82d12bb940e2d4e72e0d5605387fc1b8ca179044e012b620f0ce4e7440e8320e",
+    "adapterLockSha256": "d91e53a5311989fbdde721c5715df840f3418e373666aa79d722ab0633638729",
+    "evidenceSha256": "a1c49e7df7910afdd93058687697885fffec03a9513151fccda28b2286d9a4bd"
+  }
+}

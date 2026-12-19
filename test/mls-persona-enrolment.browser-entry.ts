@@ -40,7 +40,7 @@ export async function perform(action: 'prepare' | 'status' | 'pair' | 'genesis',
   finally { LockedPersonaStore.prototype.write = write; LockedPersonaStore.prototype.close = close; IDBObjectStore.prototype.put = put; await links.pause(); await store.close() }
 }
 export async function damage(kind: 'marker' | 'inner-key' | 'invalid-inner-key') {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open(dbName, 1); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+  const db = await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open(dbName); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
   try { await new Promise<void>((resolve, reject) => {
     const tx = db.transaction(kind === 'marker' ? 'markers' : 'keys', 'readwrite'), cursor = tx.objectStore(kind === 'marker' ? 'markers' : 'keys').openCursor()
     cursor.onsuccess = () => { const c = cursor.result!; if (c.key === 'names') { c.continue(); return } c.update(kind === 'marker' ? { ...c.value, subject: '99'.repeat(32) } : { outer: c.value.outer, ...(kind === 'invalid-inner-key' ? { inner: { algorithm: { name: 'AES-GCM' } } } : {}) }) }

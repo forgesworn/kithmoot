@@ -1,3 +1,4 @@
+import { recoverUpdate } from './recover-update.js'
 import { OrdinaryLegacyStartupLifetime } from './ordinary-legacy-startup.js'
 
 const lifetime = new OrdinaryLegacyStartupLifetime()
@@ -26,6 +27,8 @@ async function start(): Promise<void> {
     await lifetime.acquire()
     check()
     await lifetime.assertAbsent()
+    check()
+    if (await recoverUpdate(() => live && !legacyMayRun)) return
     check()
     // Every existing database is refused; no SDK, private image, recovery
     // writer or protected-state consumer is imported by this initial gate.

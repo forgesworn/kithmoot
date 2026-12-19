@@ -5,8 +5,10 @@ import { mlsStandaloneRevocationOperation } from './mls-revocation-binding.js'
 import { admin2ProductSelected, roomProfileAllowed, selectedRoomCreateOptions } from './mls-invitation-profile.js'
 import type { Session as AdminSession, PendingAdminInvitation, VmlsAdminInvitationSignRequestV2, Capability as AdminCapability, AdminIntroduction, PendingAdminIntroduction, Platform as AdminPlatform } from '../admin2-native/vmls_wasm.js'
 import type * as VaultWasm from '../public/vmls-wasm/vmls_wasm.js'
-import { adminInvitationPreviewEnabled, loadAdminInvitationEngine, vaultAdminLab } from './mls-admin-invitation-engine.js'
+import { adminInvitationPreviewEnabled, loadAdminInvitationEngine, adminUsesVaultPolicy } from './mls-admin-invitation-engine.js'
 import { ADMIN_INVITATION_SIGN_METHOD, readAdminInvitationContext, adminInvitationContextCommitment } from '../../src/vmls/admin-invitation.js'
+import { awaitingWelcome, derivedSafetyWords, dropStaleSafetyWords, recordSafetyWords, rememberDerivedSafetyWords, rememberRecordedReply, replyRecorded, requireSafetyWords, safetyWordsKey, safetyWordsRequired, safetyWordsState, type SafetyWordsDecision, type SafetyWordsState } from './mls-safety-words-gate.js'
+import { safetyWords, safetyWordsBinding, type SafetyWordRole, type SafetyWordsTranscript } from './mls-safety-words.js'
 import { currentAdminRoles, changedAdminLeaves } from './mls-admin-roles.js'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import { sha256 } from '@noble/hashes/sha2.js'
@@ -24,7 +26,7 @@ import { CoordinatedMlsVault, type AdminInvitationSignRequest, type AdminInvitat
 import { base64Encode, type ConsentPrompt, type SignLeafBindingRequest, type SignLeafBindingReply, type VaultContext, type VaultResult } from './mls-vault.js'
 import { BrowserPersonaCoordinator, InvalidPersonaRecord, type PersonaReader } from './mls-persona-coordinator.js'
 import { BrowserMlsSessionHost, StaleMlsOperation, type HostedMlsResult, type HostedMlsStep, type MlsSessionContext, type MlsSessionEdits } from './mls-session-host.js'
-import { appendMlsHistory, rememberMlsOrdering, createMlsRoom, readMlsRoom, saveMlsRoom, mlsHistory, mlsRoomIds, MlsRoomRefused, type MlsPackageRoute, type MlsRoomRecord } from './mls-room-store.js'
+import { alreadySent, appendMlsHistory, rememberMlsOrdering, rememberSentRecords, createMlsRoom, readMlsRoom, saveMlsRoom, mlsHistory, mlsRoomIds, MlsRoomRefused, type MlsPackageRoute, type MlsRoomRecord } from './mls-room-store.js'
 import { MAX_MLS_REMOVALS, readMlsMembership, removalBytes, saveMlsMembership, type MlsRemovalRecord } from './mls-membership-store.js'
 import { MlsRevocationOutboxFull, rememberStandaloneRevocations } from './mls-revocation-outbox.js'
 import { BrowserMlsBoxClient, type BoxAnswer } from './mls-box-client.js'
@@ -41,6 +43,7 @@ export interface MlsJoinOptions {
 export type MlsRoomResult<T> = HostedMlsResult<T> | { state: 'refused'; reason: string }
 export type MlsAddResult = MlsRoomResult<MlsRoomEffect> | { state: 'transport'; answer: Exclude<BoxAnswer<{ fresh: boolean }>, { state: 'ok' }> }
 interface EngineStep { snapshot: VmlsSnapshot | null; events: any[]; outbound: any[] }
+export interface MlsSendEffect extends MlsRoomEffect { operation: string }
 export interface MlsRoomEffect { events: any[]; outbound: any[]; ack?: any; outcome?: any; session: string; generation: string; registrationRequest?: Uint8Array; expiresAt?: number }
 export interface MlsRemovalStatus {
   operation: string; session: string; kind: 'device' | 'person'; target: string; compromised: boolean; createdAt: number
@@ -131,6 +134,9 @@ const DEFERRED_REMOVAL = new Set(['CommitInFlight', 'UpdateRequired', 'AwaitingC
  * Wait beyond that entire window before treating a saved package route as
  * impossible to use at the box. */
 export const MLS_PACKAGE_EXPIRY_SKEW_SECONDS = 120
+/** Only an explicit new user action may allocate an operation inside the
+ * witnessed room transaction. Retries must supply the original string. */
+export const NEW_MLS_SEND = Symbol('new MLS send')
 function freeCapabilities(capabilities: Capability[]): void {
   let failure: unknown
   for (const capability of capabilities) try { capability.free() } catch (error) { failure ??= error }
@@ -193,7 +199,7 @@ type MlsRoomOperationScope = {
 // Older preview modules silently ignore an extra JS argument. Refuse to
 // proceed with known tombstones unless the verified pin has the new ABI.
 function requirePolicySupport(revoked: Uint8Array[]) {
-  if (revoked.length && ((adminInvitationPreviewEnabled() && !vaultAdminLab()) || invitationPreviewEnabled())) {
+  if (revoked.length && ((adminInvitationPreviewEnabled() && !adminUsesVaultPolicy()) || invitationPreviewEnabled())) {
     throw new MlsRoomRefused('experimental-disabled')
   }
 }
@@ -433,11 +439,14 @@ export class BrowserMlsRoomOperations {
         if (!selected || !hex(selected)) throw new MlsRoomRefused('invitation-absent')
         const authorization = (s as unknown as AdminSession).issuedInvitation(hexToBytes(selected), BigInt(this.now()))
         const inspected = scope.wasm.inspectAdminInvitation(BigInt(this.now()), authorization, scope.revoked)
-        return { snapshot: null, value: { session: id, invitationId: selected, authorization, expiresAt: Number(inspected.context.expiresAt) } }
+        return { snapshot: null, value: { session: id, invitationId: selected, authorization, expiresAt: Number(inspected.context.expiresAt),
+          ...(admin2ProductSelected() ? { signedContext: readAdminInvitationContext(inspected.contextBytes) } : {}) } }
       }, this.#edits(scope.ctx, scope, id, room => {
         const issued = room.invitation?.issued ?? []
         selected ??= issued.at(-1)
         if (!selected || !issued.includes(selected)) throw new MlsRoomRefused('invitation-absent')
+        // E4: a rejected invitation is abandoned and never exported again.
+        if (safetyWordsState(room, selected) === 'rejected') throw new MlsRoomRefused('safety-words-rejected')
       }))
     })
   }
@@ -537,22 +546,29 @@ export class BrowserMlsRoomOperations {
       const answer = custody.derive(typed), shared = custody.accept(typed, answer)
       const currentPlatform = platform as unknown as VaultWasm.Platform
       try {
-        intro = vaultAdminLab()
+        intro = adminUsesVaultPolicy()
           ? (pending as unknown as VaultWasm.PendingAdminIntroduction).complete(currentPlatform, BigInt(this.now()), ask.operation, shared) as unknown as AdminIntroduction
           : pending.complete(BigInt(this.now()), ask.operation, shared)
       } finally { shared.fill(0) }
-      capability = vaultAdminLab()
+      capability = adminUsesVaultPolicy()
         ? (intro as unknown as VaultWasm.AdminIntroduction).openAdminInvitationCapability(currentPlatform, BigInt(this.now()), response) as unknown as AdminCapability
         : intro.openAdminInvitationCapability(BigInt(this.now()), response)
       if (action.type === 'record') {
-        return await this.#using(context, scope => scope.host.step(scope.hostContext, id, s => effect(s, (s as unknown as AdminSession).recordInvitationResponse(BigInt(this.now()), capability as unknown as Capability)),
+        const recorded: MlsAddResult = await this.#using<MlsRoomEffect>(context, scope => scope.host.step(scope.hostContext, id, s => effect(s, (s as unknown as AdminSession).recordInvitationResponse(BigInt(this.now()), capability as unknown as Capability)),
           this.#edits(scope.ctx, scope, id, room => { if (room.profile !== 'InvitationAdmins2' || !room.invitation || room.invitation.groupId !== c.groupId) throw new MlsRoomRefused('wrong-profile') })))
+        // E4: the inviter may derive the words only once the reply is recorded.
+        if (recorded.state === 'active') rememberRecordedReply(context.vault.persona, id, c.invitationId)
+        return recorded
       }
       const accepted = await this.#using(context, scope => scope.host.step(scope.hostContext, id, s => {
         const checked = (s as unknown as AdminSession).recordInvitationResponse(BigInt(this.now()), capability as unknown as Capability)
         if (checked.snapshot) { checked.snapshot.plaintext.fill(0); throw new MlsRoomRefused('response-must-be-recorded-first') }
         return effect(s, checked)
-      }, this.#edits(scope.ctx, scope, id, room => { if (room.profile !== 'InvitationAdmins2' || !room.invitation || room.invitation.groupId !== c.groupId) throw new MlsRoomRefused('wrong-profile') })))
+      }, this.#edits(scope.ctx, scope, id, room => {
+        if (room.profile !== 'InvitationAdmins2' || !room.invitation || room.invitation.groupId !== c.groupId) throw new MlsRoomRefused('wrong-profile')
+        // E4: no package registration and no Add until the inviter confirms the words.
+        requireSafetyWords(room, c.invitationId, derivedSafetyWords(context.vault.persona, id, c.invitationId))
+      })))
       if (accepted.state !== 'active') return accepted
       wipe(accepted.value)
       if (action.type === 'registration-request') {
@@ -1265,7 +1281,8 @@ export class BrowserMlsRoomOperations {
     context = { ...context, sessionId: id }
     return this.#using(context, async scope => {
       let room: MlsRoomRecord
-      return scope.host.step(scope.hostContext, id, s => ({ snapshot: null, value: { name: room.name, session: id, generation: String(s.generation()), phase: s.phase(), updateRequired: s.updateRequired(), members: memberStatuses(s), ...(room.profile === 'InvitationAdmins2' && s.phase().type === 'Active' ? { adminRoles: currentAdminRoles(s as unknown as AdminSession) } : {}), profile: room.profile ?? (room.invitation ? 'Invitation1' : 'FullVmls1'), join: room.join, history: mlsHistory(room), outbox: s.outbox(), watch: s.watchList() } }),
+      return scope.host.step(scope.hostContext, id, s => ({ snapshot: null, value: { name: room.name, session: id, generation: String(s.generation()), phase: s.phase(), updateRequired: s.updateRequired(), members: memberStatuses(s), ...(room.profile === 'InvitationAdmins2' && s.phase().type === 'Active' ? { adminRoles: currentAdminRoles(s as unknown as AdminSession) } : {}), profile: room.profile ?? (room.invitation ? 'Invitation1' : 'FullVmls1'), join: room.join, sentRecords: room.sentRecords ?? {},
+        ...(awaitingWelcome(room) && safetyWordsRequired(room) ? { joinWords: safetyWordsState(room, room.invitation?.context ?? '', derivedSafetyWords(context.vault.persona, id, room.invitation?.context ?? '')) } : {}), history: mlsHistory(room), outbox: s.outbox(), watch: s.watchList() } }),
         this.#edits(scope.ctx, scope, id, r => { room = r }))
     })
   }
@@ -1370,29 +1387,79 @@ export class BrowserMlsRoomOperations {
     })
   }
 
-  /** A stable caller operation id makes an uncertain local send idempotent.
-   * Reusing it for different bytes refuses; ids are never silently evicted. */
-  send(context: MlsRoomContext, id: string, operation: string, body: Uint8Array): Promise<MlsRoomResult<MlsRoomEffect>> {
+  /** Records the person's safety words decision (E4). The invitee's pending
+   * join needs no invitation id; the inviter names the issued invitation. */
+  decideSafetyWords(context: MlsRoomContext, id: string, decision: SafetyWordsDecision, invitationId?: string): Promise<MlsRoomResult<{ state: SafetyWordsState }>> {
+    context = { ...context, sessionId: id }
+    const persona = context.vault.persona
+    return this.#using(context, async scope => scope.host.step(scope.hostContext, id, () => ({ snapshot: null, value: { state: decision as SafetyWordsState } }),
+      this.#edits(scope.ctx, scope, id, room => {
+        const key = safetyWordsKey(room, invitationId), current = derivedSafetyWords(persona, id, key)
+        // "After reply, before adding": nothing counts until this page derived the words.
+        if (current === undefined) throw new MlsRoomRefused('safety-words-not-ready')
+        const state = safetyWordsState(room, key, current)
+        if (state !== 'pending' && state !== decision) throw new MlsRoomRefused('safety-words-decided')
+      }, room => {
+        const key = safetyWordsKey(room, invitationId)
+        recordSafetyWords(room, key, decision, derivedSafetyWords(persona, id, key))
+      })))
+  }
+
+  /** Derives this side's safety words once the reply has been exchanged: the
+   * transcript's nonce is revealed only in the reply (leg 4), and must open
+   * the join code's commitment. Remembers the material's binding hash in
+   * memory, which is what lets a decision count. Returns the phrase this
+   * person says. */
+  deriveSafetyWords(context: MlsRoomContext, id: string, transcript: SafetyWordsTranscript, invitationId?: string): Promise<MlsRoomResult<{ role: SafetyWordRole; say: string }>> {
+    context = { ...context, sessionId: id }
+    const persona = context.vault.persona
+    let key = '', role: SafetyWordRole = 'inviter', words: Record<SafetyWordRole, string> | undefined, binding = ''
+    return this.#using<{ role: SafetyWordRole; say: string }>(context, async scope => {
+      const result = await scope.host.step(scope.hostContext, id, () => ({ snapshot: null, value: { role, say: words![role] } }),
+        this.#edits(scope.ctx, scope, id, room => {
+          key = safetyWordsKey(room, invitationId)
+          role = awaitingWelcome(room) ? 'invitee' : 'inviter'
+          if (safetyWordsState(room, key) === 'rejected') throw new MlsRoomRefused('safety-words-rejected')
+          if (role === 'inviter' && !replyRecorded(persona, id, key)) throw new MlsRoomRefused('safety-words-not-ready')
+          if ((role === 'invitee' ? transcript.inviteePersona : transcript.inviterPersona) !== persona) throw new MlsRoomRefused('wrong-invitation-context')
+          try { words = safetyWords(transcript); binding = safetyWordsBinding(transcript) }
+          catch { throw new MlsRoomRefused('safety-words-mismatch') }
+        }, room => { dropStaleSafetyWords(room, key, binding) }))
+      if (result.state === 'active') rememberDerivedSafetyWords(persona, id, key, binding)
+      return result
+    })
+  }
+
+  /** A stable caller operation makes an uncertain local send idempotent.
+   * Generation-bound ids are never retargeted to a later snapshot. */
+  send(context: MlsRoomContext, id: string, operation: string | typeof NEW_MLS_SEND, body: Uint8Array, allocated?: (operation: string) => void): Promise<MlsRoomResult<MlsSendEffect>> {
     context = { ...context, sessionId: id }
     body = body.slice()
-    return this.#using<MlsRoomEffect>(context, async scope => {
-      if (!hex(operation)) throw new MlsRoomRefused('malformed')
-      let room: MlsRoomRecord, message: { leaf: string; epoch: string } | undefined
+    return this.#using<MlsSendEffect>(context, async scope => {
+      let room: MlsRoomRecord, message: { operation: string; leaf: string; epoch: string } | undefined
       return scope.host.step(scope.hostContext, id, s => {
         if (room.binding.installation === null) throw new MlsRoomRefused('not-joined')
         if (s.updateRequired()) throw new MlsRoomRefused('update-required')
-        const previous = room.history.find(m => m.id === 'sent:' + operation)
-        if (previous) {
-          if (previous.body !== bytesToHex(body)) throw new MlsRoomRefused('replay')
-          return { snapshot: null, value: { session: id, generation: String(s.generation()), events: [], outbound: [], outcome: { type: 'Duplicate' } } }
+        const op = operation === NEW_MLS_SEND
+          ? room.generation + ':' + bytesToHex(crypto.getRandomValues(new Uint8Array(32)))
+          : operation
+        if (alreadySent(room, op, body)) {
+          return { snapshot: null, value: { session: id, operation: op, generation: String(s.generation()), events: [], outbound: [], outcome: { type: 'Duplicate' } } }
         }
-        message = { leaf: bytesToHex(s.ownLeafId()), epoch: String(s.epoch()) }
-        return effect(s, s.send(body))
+        // A lost completion can be reconciled by this ID. Allocation
+        // carries no evidence that the send or the write succeeded.
+        allocated?.(op)
+        message = { operation: op, leaf: bytesToHex(s.ownLeafId()), epoch: String(s.epoch()) }
+        const step = effect(s, s.send(body))
+        return { ...step, value: { ...step.value, operation: op } }
       }, this.#edits(scope.ctx, scope, id, async (r, tx, s) => {
         room = r
         await assertMembershipMutationAllowed(tx, scope.wasm, id, room, scope.ctx.persona, s)
-      }, r => {
-        if (message) appendMlsHistory(r, { id: 'sent:' + operation, direction: 'sent', ...message, body })
+      }, (r, _s, value) => {
+        if (!message) return
+        const { operation, leaf, epoch } = message
+        appendMlsHistory(r, { id: 'sent:' + operation, direction: 'sent', leaf, epoch, body })
+        rememberSentRecords(r, operation, (value.outbound ?? []).map(out => bytesToHex(out.recordId)))
       }))
     }).finally(() => body.fill(0))
   }
@@ -1407,6 +1474,8 @@ export class BrowserMlsRoomOperations {
       return scope.host.step(scope.hostContext, id, s => {
         if (input.generation !== undefined && input.generation !== String(s.generation())) throw new StaleMlsOperation()
         if (input.homeBox !== room.binding.homeBox || !hex(input.installation)) throw new MlsRoomRefused('wrong-box')
+        // E4: a pending join adopts no Welcome until the invitee confirms the words.
+        if (awaitingWelcome(room)) requireSafetyWords(room, room.invitation?.context ?? '', derivedSafetyWords(context.vault.persona, id, room.invitation?.context ?? ''))
         if (room.binding.installation !== null && input.installation !== room.binding.installation) return effect(s, s.observeInstallation(BigInt(this.now()), hexToBytes(input.installation)), { ack: { type: 'Keep' } })
         const processed = s.process(BigInt(this.now()), input.mailbox, input.envelope, input.receipt,
           room.binding.installation === null ? { homeBox: hexToBytes(input.homeBox), installation: hexToBytes(input.installation) } : undefined)

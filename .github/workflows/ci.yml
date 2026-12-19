@@ -753,10 +753,17 @@ jobs:
         run: |
           npm run build
           node scripts/check-admin2-product-distribution.mjs default
+          mv app/dist "$RUNNER_TEMP/default-dist"
       - name: Build and check selected Admin2 distribution
         env:
           VITE_MLS_INVITATION_PROFILE: admin2
-          VITE_ACCOUNT_NETWORK_DEFAULT: private-invitations
         run: |
           npm run build
           node scripts/check-admin2-product-distribution.mjs admin2
+      - name: Check the worker update and the emitted Admin2 engine in Chromium
+        run: |
+          npx playwright install --with-deps chromium
+          node scripts/test-admin2-worker-update.mjs "$RUNNER_TEMP/default-dist" app/dist
+          npm run build:lib
+          VMLS_ADMIN2_DISTRIBUTION=1 npx playwright test -c playwright.admin-invitation.config.ts
+          MLS_ORDINARY_DIST="$RUNNER_TEMP/default-dist" npx playwright test -c playwright.mls-switch.config.ts --project=ordinary --project=chromium

@@ -2,7 +2,11 @@ import { createHash } from 'node:crypto'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve, posix } from 'node:path'
 const root = resolve(process.argv[2] ?? 'app/public/link-web')
-const manifest = JSON.parse(readFileSync(resolve(root, 'manifest.json'), 'utf8'))
+// Compare with the complete two-host build even if the package and its
+// own file digests were replaced together.
+const manifestSha256 = 'aae8651588340fd1f2d1c0ddea6bcf68340f412e0b9b1b397b85880905d0acc8'
+const manifestBytes = readFileSync(resolve(root, 'manifest.json'))
+const manifest = JSON.parse(manifestBytes.toString('utf8'))
 if (!/^[a-f0-9]{40}$/.test(manifest.sourceCommit) || manifest.target !== 'web') throw new Error('Invalid Link provenance')
 if (!readFileSync('app/src/browser-link-runtime.ts', 'utf8').includes(manifest.sourceCommit)) throw new Error('Link runtime version does not match the pinned assets')
 for (const required of ['link_web.js', 'link_web.d.ts', 'link_web_bg.wasm']) {
@@ -30,4 +34,7 @@ function checkFiles(directory = '') {
   }
 }
 checkFiles()
+if (createHash('sha256').update(manifestBytes).digest('hex') !== manifestSha256) {
+  throw new Error('Link manifest differs from the pinned build')
+}
 console.log(`Pinned Link assets verified: ${manifest.sourceCommit}`)

@@ -50,7 +50,9 @@ export class PersonaStorageError extends Error {
   }
 }
 const HEX32 = /^[0-9a-f]{64}$/
-const HEX = /^(?:[0-9a-f]{2})+$/
+// WebKit can reject valid multi-megabyte fields when a regexp repeats
+// a pair for every byte. Check the length and scan for any invalid digit.
+const NON_HEX = /[^0-9a-f]/
 const MAX_FIELD = 8 * 1024 * 1024
 const MAX_CONTAINER = 64 * 1024 * 1024
 const encoder = new TextEncoder()
@@ -62,7 +64,7 @@ function innerKeyPresent(key: CryptoKey | undefined): boolean {
     key.algorithm.name === 'AES-GCM' && (key.algorithm as AesKeyAlgorithm).length === 256 && key.usages.includes('encrypt') && key.usages.includes('decrypt')
 }
 function bytes(value: unknown, max = MAX_FIELD): asserts value is string {
-  requireValue(typeof value === 'string' && value.length <= max * 2 && HEX.test(value))
+  requireValue(typeof value === 'string' && value.length > 0 && value.length <= max * 2 && value.length % 2 === 0 && !NON_HEX.test(value))
 }
 function uint(value: string, positive = false): bigint {
   requireValue(typeof value === 'string' && /^(0|[1-9][0-9]{0,19})$/.test(value))
@@ -122,6 +124,10 @@ function validateMarker(marker: PersonaMarker): void {
   for (const t of marker.retired) requireValue(HEX32.test(t.installation) && (t.subject === null || HEX32.test(t.subject)))
 }
 
+// A blocked IndexedDB request cannot be cancelled. Until it drains, do not
+// enqueue another upgrade behind it, even from a new store in this tab.
+const waitingOpens = new WeakMap<IDBFactory, Map<string, IDBOpenDBRequest>>()
+
 /** Each callback owns the persona Web Lock, including its witness trip. No
  * IndexedDB transaction survives a crypto operation or network await. Browser
  * transaction completion is the durability boundary; it is weaker than fsync.
@@ -169,11 +175,49 @@ export class BrowserMlsPersonaStore {
   }
   #db(): Promise<IDBDatabase> {
     return this.#database ??= new Promise<IDBDatabase>((resolve, reject) => {
-      const open = this.factory.open(this.dbName, 1)
-      open.onupgradeneeded = () => { for (const name of ['keys', 'personas', 'markers']) open.result.createObjectStore(name) }
-      open.onsuccess = () => { open.result.onversionchange = () => open.result.close(); resolve(open.result) }
-      open.onerror = () => reject(open.error)
-      open.onblocked = () => reject(new PersonaStorageError('unavailable'))
+      // A v1 reader cannot parse send receipts. A v2 reader cannot parse
+      // generation-bound sends or packed legacy receipts. Version 3 cannot
+      // read compact history or delivery records for new IDs. Any could fence
+      // the entire persona if it sees an unfamiliar room. Upgrade before
+      // any writes so their versionchange handlers close those readers.
+      // Keep all keys, markers, sealed bytes and lock names unchanged.
+      let waiting = waitingOpens.get(this.factory)
+      if (!waiting) { waiting = new Map(); waitingOpens.set(this.factory, waiting) }
+      if (waiting.has(this.dbName)) { reject(new PersonaStorageError('unavailable')); return }
+      const open = this.factory.open(this.dbName, 4)
+      let abandoned = false
+      const abandon = () => {
+        abandoned = true
+        waiting.set(this.dbName, open)
+        reject(new PersonaStorageError('unavailable'))
+      }
+      // Another tab can already have a blocked request ahead of ours.
+      // In that case IndexedDB sends us no blocked event.
+      const deadline = setTimeout(abandon, 10_000)
+      const settled = () => {
+        clearTimeout(deadline)
+        if (waiting.get(this.dbName) === open) waiting.delete(this.dbName)
+      }
+      open.onupgradeneeded = event => {
+        if (abandoned) { open.transaction!.abort(); return }
+        const names = ['keys', 'personas', 'markers']
+        if (event.oldVersion === 0) {
+          for (const name of names) open.result.createObjectStore(name)
+        } else if (names.some(name => !open.result.objectStoreNames.contains(name))) {
+          // A damaged store must never become an apparently empty store.
+          reject(new PersonaStorageError('invalid'))
+          open.transaction!.abort()
+        }
+      }
+      open.onsuccess = () => {
+        settled()
+        const db = open.result
+        if (abandoned) { db.close(); return }
+        db.onversionchange = () => { db.close(); this.#database = undefined }
+        resolve(db)
+      }
+      open.onerror = () => { settled(); reject(open.error) }
+      open.onblocked = () => { clearTimeout(deadline); abandon() }
     }).catch(error => { this.#database = undefined; throw error })
   }
 }
@@ -311,7 +355,23 @@ export class LockedPersonaStore {
           tx.objectStore('keys').put({ outer: keys.outer }, this.name)
         }
         tx.objectStore('markers').put(marker, this.name)
-        tx.objectStore('personas').put({ revision, sealed: sealed.buffer }, this.name)
+        const personas = tx.objectStore('personas')
+        const saved = personas.put({ revision, sealed: sealed.buffer }, this.name)
+        // A large write followed immediately by tab close can leave the
+        // next Chromium private tab unable to load the value. Read the
+        // bytes before commit, while we can still roll back all three stores.
+        saved.onsuccess = () => {
+          const readback = personas.get(this.name)
+          readback.onsuccess = () => {
+            const row: SealedPersona | undefined = readback.result
+            if (row?.revision !== revision || !(row.sealed instanceof ArrayBuffer) ||
+              row.sealed.byteLength !== sealed.byteLength) { tx.abort(); return }
+            const copy = new Uint8Array(row.sealed)
+            for (let i = 0; i < copy.length; i++) {
+              if (copy[i] !== sealed[i]) { tx.abort(); return }
+            }
+          }
+        }
       }
     }
     try { await done } catch (error) { if (conflict) throw new PersonaStorageError('conflict'); throw error }

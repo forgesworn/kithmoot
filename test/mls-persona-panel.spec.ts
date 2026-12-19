@@ -278,6 +278,23 @@ test('retained requests need an explicit witness check and send without an open 
   expect((await f.page.evaluate('P.vaultState()') as any).vault.value).toBeNull()
 })
 
+test('the Admin2 build withholds the public-relay lost-device request and says why', async ({ context }) => {
+  const f = await deviceFixture(context)
+  expect((await f.page.evaluate('P.seedRevocation()') as any).state).toBe('active')
+  await f.page.reload()
+  await f.page.evaluate('P.withholdRevocationTransport()')
+  await f.page.evaluate(route => (window as any).P.start(route), f.pairing.route)
+  await f.page.evaluate('P.useIdentity()'); await f.open()
+  await f.button('RevocationRead').click()
+  await expect(f.page.locator('#mlsWitnessRevocations')).toContainText('Device: ' + '34'.repeat(32))
+  await expect(f.page.locator('#mlsWitnessRevocations')).toContainText('Private groups do not send this request over public relays.')
+  await expect(f.page.locator('#mlsWitnessRevocations')).not.toContainText('Connect this account’s signer')
+  const send = f.page.getByRole('button', { name: 'Send request to keeper' })
+  await expect(send).toBeDisabled()
+  await send.click({ force: true })
+  expect(await f.page.evaluate('P.revocationSeen()')).toEqual([])
+})
+
 test('a refused retained request stays uncertain and needs an explicit fresh retry', async ({ context }) => {
   const f = await deviceFixture(context); await f.page.evaluate('P.seedRevocation()')
   await f.button('RevocationRead').click()

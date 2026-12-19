@@ -1,3 +1,5 @@
+import { admin2ProductSelected } from './mls-invitation-profile.js'
+
 export type PrivacyCheckId = 'calls' | 'stun' | 'turn' | 'relays' | 'network' | 'profiles' | 'files' | 'delivery'
 export type PrivacyTrust = 'off' | 'controlled' | 'controlled-fallback' | 'chosen' | 'public' | 'unknown'
 
@@ -32,14 +34,25 @@ export interface PrivacyCheck {
 }
 
 const ROOM_ENCRYPTION = { label: 'Encrypted messages', points: 30, max: 30, detail: 'Room content is encrypted on participants’ devices.' }
-const ROOM_KEY_ROTATION = { label: 'Rotating message keys', points: 0, max: 10, detail: 'The standard room protocol uses a shared key. Protected MLS rooms are still in preview.' }
+function roomKeyRotation(): PrivacyCheck {
+  return {
+    label: 'Rotating message keys',
+    points: 0,
+    max: 10,
+    detail: admin2ProductSelected()
+      ? 'The standard room protocol uses a shared key. Private groups (MLS) use rotating keys when enabled in Settings → Relays.'
+      : 'The standard room protocol uses a shared key. Protected MLS rooms are still in preview.',
+  }
+}
 
-const PRIVACY_BASELINE = [
-  ROOM_ENCRYPTION,
-  { label: 'Encrypted calls', points: 10, max: 10, detail: 'Call relays forward encrypted media without access to its keys.' },
-  { label: 'Phone-free setup', points: 15, max: 15, detail: 'KithMoot works without registering a phone number.' },
-  ROOM_KEY_ROTATION,
-] satisfies PrivacyCheck[]
+function privacyBaseline(): PrivacyCheck[] {
+  return [
+    ROOM_ENCRYPTION,
+    { label: 'Encrypted calls', points: 10, max: 10, detail: 'Call relays forward encrypted media without access to its keys.' },
+    { label: 'Phone-free setup', points: 15, max: 15, detail: 'KithMoot works without registering a phone number.' },
+    roomKeyRotation(),
+  ]
+}
 
 export const PRIVACY_REFERENCES = [
   { name: 'SMS', score: 0, detail: 'Carrier text messages lack end-to-end encryption.', source: 'https://support.apple.com/en-gb/104972' },
@@ -95,7 +108,7 @@ const FILE_METADATA = 'Storage can see connections, upload times and encrypted f
 export function privacyChecks(choices: PrivacyChoices): PrivacyCheck[] {
   const { relays, publicAccountNetwork, publicProfiles, files, deliveryReceipts } = choices
   return [
-    ...PRIVACY_BASELINE,
+    ...privacyBaseline(),
     ...callChecks(choices, { peers: 5, stun: 4, turn: 5 }),
     routeCheck('relays', 'Default message relays', relays, 7, RELAY_METADATA, 'Open relay settings'),
     routeCheck('files', 'File uploads', files, 6, FILE_METADATA, 'Choose where files go'),
@@ -129,7 +142,7 @@ export function roomPrivacyChecks(
       detail: quiet ? 'Quiet mode limits the room’s live activity signals.'
         : 'This room uses normal activity signals. Use a Quiet chat for a conversation with fewer live signals.' },
     ROOM_ENCRYPTION,
-    ROOM_KEY_ROTATION,
+    roomKeyRotation(),
     ...routeRows,
   ]
 }

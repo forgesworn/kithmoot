@@ -1,3 +1,4 @@
+import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils.js'
 import type { BrowserMlsBoxClient, BoxAnswer } from './mls-box-client.js'
 import { MLS_PACKAGE_EXPIRY_SKEW_SECONDS } from './mls-room-operations.js'
@@ -5,8 +6,16 @@ import type { BrowserMlsRoomOperations, MlsDriverCommand, MlsDriverGuard, MlsDri
 
 type Rooms = Pick<BrowserMlsRoomOperations, 'driverState' | 'confirmTransport' | 'drive' | 'process'>
 type Client = Pick<BrowserMlsBoxClient, 'box' | 'capabilities' | 'deposit' | 'depositSlot' | 'slotStatus' | 'fetch' | 'ack' | 'invalidate' | 'isCurrent' | 'settled'>
+/** Per outbox record (hex id) this round. `signed`: the engine accepted a
+ * box-signed receipt for it. `echo`: the authenticated box stored it and echoed
+ * its content hash; no signed receipt exists for that destination today, so it
+ * is not delivery evidence. `refused`/`held`: still retained in the outbox. */
+export type MlsRecordOutcome = 'signed' | 'echo' | 'refused' | 'held'
 export type MlsDriverRound =
-  | { state: 'done'; generation: string; installation: string; phase: string; delivered: number; processed: number; held: number; leafHeld: number; stalled: boolean; limited: boolean }
+  | { state: 'done'; generation: string; installation: string; phase: string; delivered: number; processed: number; held: number; leafHeld: number; stalled: boolean; limited: boolean
+      /** Every watched mailbox was read to its end with no refusal, page or
+       * record cap, cursor loop or stall. Only this may back "up to date". */
+      complete: boolean; records: Record<string, MlsRecordOutcome> }
   | { state: 'stopped'; phase: string; reason?: string }
   | { state: 'offline'; answer: Exclude<BoxAnswer<unknown>, { state: 'ok' }> }
   | Exclude<MlsRoomResult<never>, { state: 'active' }>
@@ -76,7 +85,10 @@ export class BrowserMlsMessageDriver {
   async #run(context: MlsRoomContext): Promise<MlsDriverRound> {
     let state: MlsDriverState | undefined, expected: string | undefined, installation = ''
     const owned: unknown[] = []
-    const done = { state: 'done' as const, generation: '', installation: '', phase: '', delivered: 0, processed: 0, held: 0, leafHeld: 0, stalled: false, limited: false }
+    const done = { state: 'done' as const, generation: '', installation: '', phase: '', delivered: 0, processed: 0, held: 0, leafHeld: 0, stalled: false, limited: false,
+      complete: false, records: {} as Record<string, MlsRecordOutcome> }
+    let incomplete = false, reachedEnd = false
+    const mark = (record: Uint8Array, outcome: MlsRecordOutcome) => { done.records[bytesToHex(record)] = outcome }
     const live = () => context.current()
     const check = () => { if (!live()) throw new Stop(stale()) }
     const take = <T>(result: MlsRoomResult<T>): T => {
@@ -85,23 +97,31 @@ export class BrowserMlsMessageDriver {
       if (result.state !== 'active') throw new Stop(result)
       return result.value
     }
+    // Adjacent loops inspect the same witnessed view until an operation
+    // yields. Clear it before every request, command or inbound record,
+    // including refused and empty replies. Each actual box request still
+    // gets a fresh confirmTransport and the last tick always gets a read.
+    let immediate: MlsDriverState | undefined
+    const adjacent = () => { check(); return immediate }
     const refresh = async () => {
       const next = take(await this.rooms.driverState(context, this.session))
       if (expected !== undefined && next.generation !== expected) throw new Stop(stale())
       if (next.binding.homeBox !== this.client.box) throw new Stop({ state: 'refused', reason: 'wrong-box' })
       if (state) { wipe(state); owned.splice(owned.indexOf(state), 1) }
-      state = next; expected = done.generation = next.generation
+      immediate = state = next; expected = done.generation = next.generation
       done.phase = next.phase.type
       return next
     }
     const guard = (): MlsDriverGuard => ({ generation: expected!, homeBox: this.client.box, installation })
     const authenticated = async <T>(request: () => Promise<T>): Promise<T> => {
+      immediate = undefined
       take(await this.rooms.confirmTransport(context, this.session, { generation: expected!, homeBox: this.client.box }))
       check()
       return request()
     }
     const stepped = async (command: MlsDriverCommand, soft = false) => {
       check()
+      immediate = undefined
       const result = await this.rooms.drive(context, this.session, guard(), command)
       if (soft && result.state === 'refused' && result.reason.startsWith('engine:')) { check(); return false }
       expected = done.generation = take(result).generation
@@ -109,6 +129,7 @@ export class BrowserMlsMessageDriver {
     }
     const processed = async (mailbox: Uint8Array, envelope: Uint8Array, receipt?: Uint8Array) => {
       check()
+      immediate = undefined
       const result = take(await this.rooms.process(context, this.session, { ...guard(), mailbox, envelope, receipt }))
       expected = done.generation = result.generation; done.processed++
       return result
@@ -123,6 +144,7 @@ export class BrowserMlsMessageDriver {
       // network work cannot escape as a successful Active round.
       await stepped({ type: 'tick' })
       stopPhase(await refresh())
+      done.complete = !incomplete && !done.stalled && !done.limited && reachedEnd
       return done
     }
     try {
@@ -144,13 +166,13 @@ export class BrowserMlsMessageDriver {
       const outgoing = structuredClone(s.outbox.slice(0, this.maxRecords)); owned.push(outgoing)
       const heldLeaves = new Set<string>()
       for (const out of outgoing) {
-        s = await refresh(); stopPhase(s)
+        s = adjacent() ?? await refresh(); stopPhase(s)
         const d = out.destination
         // Private OOB has no box deposit route. Link invitation introductions
         // require independently provisioned carrier rights and stay held here.
-        if (d.type === 'InvitationOob' || d.type === 'InvitationMailbox') { done.held++; continue }
+        if (d.type === 'InvitationOob' || d.type === 'InvitationMailbox') { done.held++; mark(out.recordId, 'held'); continue }
         const leaf = d.type === 'Leaf' ? bytesToHex(d.leafId) : undefined
-        if (leaf && heldLeaves.has(leaf)) { done.leafHeld++; continue }
+        if (leaf && heldLeaves.has(leaf)) { done.leafHeld++; mark(out.recordId, 'held'); continue }
         if (!s.outbox.some(r => bytesToHex(r.recordId) === bytesToHex(out.recordId))) continue
         if (d.type === 'CommitSlot' && s.epoch !== null && d.epoch < s.epoch) {
           await stepped({ type: 'delivered', records: [out.recordId] }); done.delivered++; continue
@@ -160,55 +182,65 @@ export class BrowserMlsMessageDriver {
         const box = d.type === 'Introduction'
           ? s.join && bytesToHex(d.peerRz) === s.join.adderRz ? s.join.introductionBox : undefined
           : d.type === 'Welcome' ? packageRoute?.homeBox : bytesToHex(d.homeBox)
-        if (box !== this.client.box) { done.held++; if (leaf) heldLeaves.add(leaf); continue }
-        if (d.type === 'Welcome' && (!packageRoute || bytesToHex(out.mailbox) !== packageRoute.welcomeMailbox)) { done.held++; continue }
+        if (box !== this.client.box) { done.held++; mark(out.recordId, 'held'); if (leaf) heldLeaves.add(leaf); continue }
+        if (d.type === 'Welcome' && (!packageRoute || bytesToHex(out.mailbox) !== packageRoute.welcomeMailbox)) { done.held++; mark(out.recordId, 'held'); continue }
         const expires = d.type === 'Introduction' ? s.join!.expiresAt : d.type === 'Welcome' ? packageRoute!.expiresAt : d.type === 'ForkEvidence' ? Number(d.expiresAt) : Infinity
         const valid = () => live() && this.now() < expires
-        if (!valid()) { done.held++; continue }
+        if (!valid()) { done.held++; mark(out.recordId, 'held'); continue }
         const answer = d.type === 'CommitSlot'
           ? await authenticated(() => this.client.depositSlot(out.mailbox, d.attempt, out.envelope, valid))
           : await authenticated(() => this.client.deposit(out.mailbox, out.envelope, valid))
         check()
-        if (!valid() || noAnswer(answer)) { done.stalled = true; return await finishDone() }
+        if (!valid() || noAnswer(answer)) { done.stalled = true; mark(out.recordId, 'held'); return await finishDone() }
         if (answer.state !== 'ok') {
+          mark(out.recordId, 'refused')
           if (leaf) heldLeaves.add(leaf)
           if (answer.state === 'refused' && answer.code === 'rate-limited') done.limited = true
           continue
         }
         owned.push(answer.value)
+        // The echo is the delivery evidence for non-slot records ("Delivered
+        // to home box", owner decision 19 December 2026): it must name the
+        // exact envelope deposited. The client checks this too; a mismatch is
+        // a refusal here as well, never delivery.
+        if (d.type !== 'CommitSlot' && bytesToHex((answer.value as { receipt: Uint8Array }).receipt) !== bytesToHex(sha256(out.envelope))) {
+          mark(out.recordId, 'refused'); if (leaf) heldLeaves.add(leaf); continue
+        }
         if (d.type === 'CommitSlot') {
           const receipt = (answer.value as { signedReceipt: Uint8Array | null }).signedReceipt
           // Framing alone is no receipt proof. No durable signed answer:
           // retain exact bytes; the status read may decide the slot below.
-          if (!receipt || !await stepped({ type: 'deposit', attempt: d.attempt, receipt }, true)) continue
+          if (!receipt || !await stepped({ type: 'deposit', attempt: d.attempt, receipt }, true)) { mark(out.recordId, 'held'); continue }
         }
         if (d.type === 'Welcome') {
           const acknowledgement = (answer.value as { welcomeAcknowledged: boolean | null }).welcomeAcknowledged
-          if (acknowledgement === null) { done.held++; continue }
+          if (acknowledgement === null) { done.held++; mark(out.recordId, 'held'); continue }
           if (acknowledgement) await stepped({ type: 'confirm', packageId: d.packageId })
         }
         await stepped({ type: 'delivered', records: [out.recordId] }); done.delivered++
+        mark(out.recordId, d.type === 'CommitSlot' ? 'signed' : 'echo')
       }
 
-      s = await refresh(); stopPhase(s)
+      s = adjacent() ?? await refresh(); stopPhase(s)
       const watched = structuredClone(s.watch); owned.push(watched)
       let fetched = 0
       // One mailbox per request makes empty evidence unambiguous. Cursor
       // pages are sequential and bounded. Slots NEVER use fetch.
       for (const w of watched) {
-        if (w.kind.type === 'CommitSlot' || w.homeBox && bytesToHex(w.homeBox) !== this.client.box) continue
-        s = await refresh(); stopPhase(s)
+        if (w.kind.type === 'CommitSlot') continue
+        if (w.homeBox && bytesToHex(w.homeBox) !== this.client.box) { incomplete = true; continue }
+        s = adjacent() ?? await refresh(); stopPhase(s)
         if (!s.watch.some(v => bytesToHex(v.mailbox) === bytesToHex(w.mailbox))) continue
         let after: string | undefined, seen = false
         const cursors = new Set<string>()
         for (let page = 0; page < this.maxPages && fetched < this.maxRecords; page++) {
           const answer = await authenticated(() => this.client.fetch([w.mailbox], after, live)); check()
           if (noAnswer(answer)) { done.stalled = true; return await finishDone() }
-          if (answer.state !== 'ok') break
+          if (answer.state !== 'ok') { incomplete = true; break }
           owned.push(answer.value)
           for (const record of answer.value.records) {
             seen = true
-            if (fetched++ >= this.maxRecords) return await finishDone()
+            if (fetched++ >= this.maxRecords) { incomplete = true; return await finishDone() }
             const effect = await processed(record.mailbox, record.envelope)
             if (effect.ack?.type === 'Now' || effect.ack?.type === 'AfterCommitAck') {
               const ack = await authenticated(() => this.client.ack([{ mailbox: record.mailbox, receipt: record.receipt }], live)); check()
@@ -222,16 +254,19 @@ export class BrowserMlsMessageDriver {
             if (!seen && w.kind.type === 'RetainedLeaf') await stepped({ type: 'drained', mailbox: w.mailbox })
             break
           }
-          if (cursors.has(answer.value.next)) break
+          if (cursors.has(answer.value.next)) { incomplete = true; break }
           cursors.add(answer.value.next); after = answer.value.next
+          if (page === this.maxPages - 1 || fetched >= this.maxRecords) incomplete = true
         }
+        if (seen) incomplete = true
       }
 
-      s = await refresh(); stopPhase(s)
+      reachedEnd = true
+      s = adjacent() ?? await refresh(); stopPhase(s)
       const slots = structuredClone(s.watch.filter(w => w.kind.type === 'CommitSlot')); owned.push(slots)
       for (const w of slots.slice(0, this.maxRecords)) {
         if (w.kind.type !== 'CommitSlot' || w.homeBox && bytesToHex(w.homeBox) !== this.client.box) continue
-        s = await refresh(); stopPhase(s)
+        s = adjacent() ?? await refresh(); stopPhase(s)
         const attempt = w.kind.attempt
         if (!s.watch.some(v => bytesToHex(v.mailbox) === bytesToHex(w.mailbox) && v.kind.type === 'CommitSlot' && v.kind.attempt === attempt)) continue
         const answer = await authenticated(() => this.client.slotStatus(w.mailbox, attempt, live)); check()
@@ -241,10 +276,10 @@ export class BrowserMlsMessageDriver {
         if (value.state === 'filled') await processed(w.mailbox, value.envelope!, value.signedReceipt)
         else if (value.state === 'void' || value.state === 'expired') await stepped({ type: 'slot', attempt: w.kind.attempt, status: value.state === 'void' ? 'Void' : 'Expired', receipt: value.signedReceipt! }, true)
       }
-      s = await refresh(); stopPhase(s)
+      s = adjacent() ?? await refresh(); stopPhase(s)
       const queries = structuredClone(s.ordering)
       for (const q of queries.slice(0, this.maxRecords)) {
-        s = await refresh(); stopPhase(s)
+        s = adjacent() ?? await refresh(); stopPhase(s)
         if (!s.ordering.some(v => v.slot === q.slot && v.attempt === q.attempt)) continue
         const answer = await authenticated(() => this.client.slotStatus(hexToBytes(q.slot), q.attempt, live)); check()
         if (noAnswer(answer)) { done.stalled = true; return await finishDone() }

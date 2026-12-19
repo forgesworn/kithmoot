@@ -1,3 +1,4 @@
+import { admin2ProductSelected } from './mls-invitation-profile.js'
 import { adminInvitationPreviewEnabled, loadAdminInvitationEngine } from './mls-admin-invitation-engine.js'
 import { readAdminInvitationContext, ADMIN_INVITATION_SIGN_METHOD } from '../../src/vmls/admin-invitation.js'
 import type { ParticipantIdentity } from '../../src/identity.js'
@@ -11,15 +12,16 @@ import { BrowserPersonaLinks } from './mls-persona-link.js'
 import { BrowserPersonaCoordinator } from './mls-persona-coordinator.js'
 import { RoomCoordinatedMlsVault } from './mls-room-coordinated-vault.js'
 import { BrowserMlsRoomCreateCustody, type MlsRoomCreateDevice, type MlsRoomCreateRendezvous } from './mls-room-create-rendezvous.js'
-import { BrowserMlsRoomOperations, type MlsRoomResult, type MlsRoomEffect } from './mls-room-operations.js'
+import { BrowserMlsRoomOperations, NEW_MLS_SEND, type MlsRoomResult, type MlsRoomEffect } from './mls-room-operations.js'
 import { mlsRoomIds, readMlsRoom, type MlsRoomBinding } from './mls-room-store.js'
 import { BrowserMlsRoomLinkVault } from './mls-room-link-vault.js'
 import { boxLabTraceObserver } from './mls-box-lab-trace.js'
-import { nodeAuthenticationHeld, type MlsNodeAuthentication } from './mls-room-node-readiness.js'
+import { nodeAuthenticationHeld, roomDeviceAdvice, type MlsNodeAuthentication } from './mls-room-node-readiness.js'
 import { BrowserMlsBoxClient } from './mls-box-client.js'
 import { BrowserMlsRoomConsent } from './mls-room-consent.js'
 import { BrowserMlsRoomCeremonyClock } from './mls-room-ceremony-clock.js'
 import { BrowserMlsMessageDriver, type MlsDriverRound } from './mls-message-driver.js'
+import type { RoundReading } from './mls-delivery-driver.js'
 import { pairedWitnessIdentity } from './mls-writer-identity.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { wipeLinkState } from './browser-link-vault.js'
@@ -29,6 +31,7 @@ import { loadInvitationEngine, invitationPreviewEnabled } from './mls-invitation
 import { readInvitationContext, INVITATION_SIGN_METHOD } from '../../src/vmls/invitation.js'
 import type { InvitationConsentPrompt, AdminInvitationConsentPrompt } from './mls-coordinated-vault.js'
 import type { ConsentPrompt, VaultContext } from './mls-vault.js'
+import type { SafetyWordsTranscript } from './mls-safety-words.js'
 
 export interface MlsRoomDevelopmentContext extends MlsAccountContext {
   authority: {
@@ -60,6 +63,25 @@ const matches = (next: MlsRoomDevelopmentContext['authority'] | undefined, befor
   && next.barkRendezvous === before.barkRendezvous && (!before.barkRendezvous || before.barkRendezvous.current())
   && next.rendezvous?.owner === before.rendezvous?.owner && next.rendezvous?.deviceKey === before.rendezvous?.deviceKey &&
   next.rendezvous?.provisionOwner === before.rendezvous?.provisionOwner && next.rendezvous?.provision === before.rendezvous?.provision
+/** A round that did not finish, as a delivery reading. A refused signature
+ * after this owner declined a consent prompt is consent-needed, not a box fault. */
+export function offlineReading(round: Exclude<MlsDriverRound, { state: 'done' | 'stopped' }>, refusedScope?: string): RoundReading {
+  if (round.state === 'offline') {
+    const answer = round.answer
+    if (answer.state === 'not-signed') {
+      if (refusedScope && answer.reason === 'denied') return { state: 'consent-needed', scope: refusedScope }
+      return { state: 'refused', reason: answer.reason === 'expired' || answer.reason === 'revoked' ? 'credential' : 'device' }
+    }
+    if (answer.state === 'refused') {
+      if (answer.code === 'rate-limited' || answer.status === 429) return { state: 'limited' }
+      if (answer.status === 401 || answer.status === 403) return { state: 'refused', reason: 'device' }
+      if (answer.status === 409 || answer.code === 'wrong-installation') return { state: 'refused', reason: 'installation' }
+    }
+    return { state: 'unreachable' }
+  }
+  if (round.state === 'refused') return round.reason === 'wrong-installation' ? { state: 'refused', reason: 'installation' } : { state: 'held', reason: round.reason }
+  return { state: 'held', reason: 'reason' in round ? String(round.reason) : round.state }
+}
 async function join(work: readonly Promise<unknown>[]): Promise<void> {
   const results = await Promise.allSettled(work)
   const failure = results.find(result => result.status === 'rejected')
@@ -165,7 +187,7 @@ export class BrowserMlsRoomDevelopmentOwner {
         await this.#endpoint.resume(active.account.persona)
         context = services.vault.context(location.origin, active.account.persona)
         const credential = await services.vault.credential(context)
-        if (!credential.ok) return { state: 'held', reason: 'Enrol a current MLS device in witness settings before creating a room.' }
+        if (!credential.ok) return { state: 'held', reason: roomDeviceAdvice(credential.refusal) }
         credentialExpiresAt = credential.value.device.credentialExpiresAt
         client = await this.#client(active, services, selected.routeId, context, consent)
         box = client.box
@@ -224,6 +246,7 @@ export class BrowserMlsRoomDevelopmentOwner {
   /** Explicit private-OOB ceremonies. The UI's expected inviter is entered
    * independently from the blob; inspection never fills that trusted pin. */
   invitation(routeId: string, action:
+    { type: 'join-target' } |
     { type: 'issue'; session: string; target: { persona: string; device: string; rendezvous: string; leafHome: string; expiresAt: number } } |
     { type: 'export'; session: string } | { type: 'response'; session: string } |
     { type: 'update' | 'read'; session: string } | { type: 'send'; session: string; text: string } | { type: 'remove'; session: string; leafId: string } |
@@ -240,7 +263,7 @@ export class BrowserMlsRoomDevelopmentOwner {
       await this.#endpoint.resume(active.account.persona)
       const ctx = services.vault.context(location.origin, active.account.persona)
       const original = await services.vault.credential(ctx)
-      if (!original.ok) throw new Error('Enrol a current MLS device before this ceremony.')
+      if (!original.ok) throw new Error(roomDeviceAdvice(original.refusal))
       credentialExpiresAt = original.value.device.credentialExpiresAt
       const consent: ConsentPrompt = permission => this.#consent.ask(this.#foreground, active.scope, permission, clock.deadline, active.current)
       const inviteConsent: InvitationConsentPrompt = permission => this.#consent.askInvitation(this.#foreground, active.scope, permission, clock.deadline,
@@ -296,11 +319,16 @@ export class BrowserMlsRoomDevelopmentOwner {
           if (checked.state !== 'active' || !checked.value) throw new Error('The selected saved experimental room, route or rendezvous child changed.')
         }
         switch (selected.type) {
+          case 'join-target': {
+            if (!admin2ProductSelected() || !context.current()) throw stale()
+            return { state: 'active', value: { target: { persona: ctx.persona, device: original.value.device.device,
+              rendezvous: context.rendezvousKey, leafHome: client.box } } }
+          }
           case 'issue': return admin ? services.rooms.issueAdminInvitation(context, selected.session, selected.target, adminConsent) : services.rooms.issueInvitation(context, selected.session, selected.target, inviteConsent)
           case 'export': return (admin ? services.rooms.exportAdminInvitation.bind(services.rooms) : services.rooms.exportInvitation.bind(services.rooms))(context, selected.session)
           case 'response': return (admin ? services.rooms.adminInvitationResponse.bind(services.rooms) : services.rooms.invitationResponse.bind(services.rooms))(context, selected.session)
           case 'read': return services.rooms.read(context, selected.session)
-          case 'send': return services.rooms.send(context, selected.session, bytesToHex(crypto.getRandomValues(new Uint8Array(32))), new TextEncoder().encode(selected.text))
+          case 'send': return services.rooms.send(context, selected.session, NEW_MLS_SEND, new TextEncoder().encode(selected.text))
           case 'remove': return (admin ? services.rooms.removeAdminInvitationMember.bind(services.rooms) : services.rooms.removeInvitationMember.bind(services.rooms))(context, selected.session, selected.leafId)
           case 'role': {
             if (!admin) throw new Error('Device admin roles require the Admin2 profile.')
@@ -319,7 +347,11 @@ export class BrowserMlsRoomDevelopmentOwner {
             const decision = await ask(this.#foreground, active.scope, { method: admin ? ADMIN_INVITATION_SIGN_METHOD : INVITATION_SIGN_METHOD, purpose: 'accept',
               principal: ctx.principal, persona: ctx.persona, device: identity.value.device.device, homeBox: client.box, context: c } as any, clock.deadline, context.current)
             if (decision !== 'approve') return { state: 'refused', reason: 'private-ceremony-denied' }
-            return (admin ? services.rooms.acceptAdminInvitation.bind(services.rooms) : services.rooms.acceptInvitation.bind(services.rooms))(context, { name: selected.name, homeBox: client.box, expectedInviterPersona: selected.expectedInviterPersona, authorization: selected.authorization }, custody, consent)
+            const accepted = await (admin ? services.rooms.acceptAdminInvitation.bind(services.rooms) : services.rooms.acceptInvitation.bind(services.rooms))(context, { name: selected.name, homeBox: client.box, expectedInviterPersona: selected.expectedInviterPersona, authorization: selected.authorization }, custody, consent)
+            if (accepted.state === 'active' && admin2ProductSelected()) {
+              return { ...accepted, value: { ...accepted.value, signedContext: c } }
+            }
+            return accepted
           }
           case 'registration-request': return (admin ? services.rooms.adminInvitationResponseAction.bind(services.rooms) : services.rooms.invitationResponseAction.bind(services.rooms))(context, selected.session, selected.authorization, selected.envelope, custody, { type: 'registration-request' })
           case 'add': return (admin ? services.rooms.adminInvitationResponseAction.bind(services.rooms) : services.rooms.invitationResponseAction.bind(services.rooms))(context, selected.session, selected.authorization, selected.envelope, custody, { type: 'add', receipt: selected.receipt })
@@ -337,14 +369,31 @@ export class BrowserMlsRoomDevelopmentOwner {
 
   manualRound(routeId: string, session: string): Promise<MlsRoomForegroundResult<MlsRoomManualView>> {
     if (!routeShape(routeId) || !hex(session)) throw new Error('Choose one saved room and its paired route.')
-    const selected = Object.freeze({ routeId, session }), clock = new BrowserMlsRoomCeremonyClock()
+    return this.#deliver(session, routeId).then(result => result.state === 'done' ? { state: 'done', value: result.value.view } : result)
+  }
+
+  /** Automatic delivery (E10): the same witnessed round as manualRound. The
+   * route is the one paired route whose verified card names the saved room's
+   * home box, never a caller's choice. Box-signing consent is refused rather
+   * than prompted; the reading names the scope so the UI can ask. */
+  deliveryRound(session: string): Promise<MlsRoomForegroundResult<RoundReading>> {
+    if (!hex(session)) throw stale()
+    return this.#deliver(session).then(result => result.state === 'done' ? { state: 'done', value: result.value.reading } : result)
+  }
+
+  #deliver(session: string, routeId?: string): Promise<MlsRoomForegroundResult<{ view: MlsRoomManualView; reading: RoundReading }>> {
+    const automatic = routeId === undefined
+    const selected = { routeId: routeId ?? '', session }, clock = new BrowserMlsRoomCeremonyClock()
     const rawKey = this.context()?.authority.rendezvous?.deviceKey, key = rawKey?.slice()
     const ceremonyCurrent = () => clock.current() && (!key || !!rawKey && rawKey.length === key.length && key.every((byte, index) => rawKey[index] === byte))
-    let client: BrowserMlsBoxClient | undefined, ctx: VaultContext | undefined, rz = '', confirmed = false
+    let client: BrowserMlsBoxClient | undefined, ctx: VaultContext | undefined, rz = '', confirmed = false, refusedScope: string | undefined
     let candidate: MlsDriverRound | undefined, activeScope: Active | undefined, ownedServices: Services | undefined
     let initialBinding: Readonly<MlsRoomBinding> | undefined
-    const pending = (reason: string): MlsRoomManualView => ({ state: 'pending', reason })
-    return this.#run<MlsRoomManualView>(true, async (services, active) => {
+    type Out = { view: MlsRoomManualView; reading: RoundReading }
+    const out = (view: MlsRoomManualView, reading: RoundReading): Out => ({ view, reading })
+    const pending = (reason: string, reading: RoundReading = { state: 'held', reason: 'stale' }): Out => out({ state: 'pending', reason }, reading)
+    const held = (reason: string, reading: RoundReading): Out => out({ state: 'held', reason }, reading)
+    return this.#run<Out>(true, async (services, active) => {
       activeScope = active; ownedServices = services
       try {
         // Endpoint lifecycle precedes driver then persona custody. The saved
@@ -352,9 +401,10 @@ export class BrowserMlsRoomDevelopmentOwner {
         await this.#endpoint.resume(active.account.persona)
         ctx = services.vault.context(location.origin, active.account.persona)
         const credential = await services.vault.credential(ctx)
-        if (!credential.ok) return { state: 'held', reason: 'Enrol a current MLS device in witness settings first.' }
-        const consent: ConsentPrompt = permission => this.#consent.ask(this.#foreground, active.scope, permission, clock.deadline, active.current)
-        client = await this.#client(active, services, selected.routeId, ctx, consent)
+        if (!credential.ok) return held(roomDeviceAdvice(credential.refusal), { state: 'refused', reason: credential.refusal === 'expired' || credential.refusal === 'revoked' ? 'credential' : 'device' })
+        const consent: ConsentPrompt = automatic
+          ? async permission => { refusedScope = permission.method; return 'deny' }
+          : permission => this.#consent.ask(this.#foreground, active.scope, permission, clock.deadline, active.current)
         const binding = await this.#foreground.track(active.scope, () => services.coordinator.transact(active.account.persona, async tx => {
           if (!(await mlsRoomIds(tx)).includes(selected.session)) return undefined
           const room = await readMlsRoom(tx, selected.session)
@@ -362,13 +412,19 @@ export class BrowserMlsRoomDevelopmentOwner {
         }, active.current))
         if (binding.state !== 'active') return pending('The saved room requires a fresh witnessed check.')
         const b = binding.value
-        if (!b) return { state: 'held', reason: 'The selected saved room is absent. Check saved rooms again.' }
-        if (b.homeBox !== client.box || b.introductionBox !== undefined && b.introductionBox !== client.box) {
-          return { state: 'held', reason: 'Select the saved room’s exact home-box route. Delivery across different boxes remains held.' }
+        if (!b) return held('The selected saved room is absent. Check saved rooms again.', { state: 'held', reason: 'absent' })
+        if (automatic) {
+          const route = await this.#routeFor(active, b.homeBox)
+          if (!route) return held('No single paired route reaches this room’s home box.', { state: 'held', reason: 'no-route' })
+          selected.routeId = route
         }
-        if (b.installation === null && !b.expectedInvitationInstallation) return { state: 'held', reason: 'This join is still pending. Authenticated invitation and join recovery remain held.' }
+        client = await this.#client(active, services, selected.routeId, ctx, consent)
+        if (b.homeBox !== client.box || b.introductionBox !== undefined && b.introductionBox !== client.box) {
+          return held('Select the saved room’s exact home-box route. Delivery across different boxes remains held.', { state: 'held', reason: 'wrong-box' })
+        }
+        if (b.installation === null && !b.expectedInvitationInstallation) return held('This join is still pending. Authenticated invitation and join recovery remain held.', { state: 'held', reason: 'join-pending' })
         if (b.device !== credential.value.device.device || b.credentialId !== credential.value.device.credentialId) {
-          return { state: 'held', reason: 'The saved room belongs to a different MLS device or credential.' }
+          return held('The saved room belongs to a different MLS device or credential.', { state: 'refused', reason: 'credential' })
         }
         initialBinding = Object.freeze({ device: b.device, credentialId: b.credentialId, rendezvousKey: b.rendezvousKey, homeBox: b.homeBox, installation: b.installation ?? b.expectedInvitationInstallation! })
         rz = b.rendezvousKey
@@ -378,24 +434,25 @@ export class BrowserMlsRoomDevelopmentOwner {
         active.drivers.add(driver)
         candidate = await this.#foreground.track(active.scope, () => driver.round())
         if (candidate.state !== 'done') return candidate.state === 'stopped'
-          ? { state: 'held', reason: `This room is held in ${candidate.phase}. Retained state requires explicit recovery.` }
-          : pending('The round could not be confirmed. Any room and uncertain outbox records remain retained.')
-        if (candidate.phase !== 'Active') return { state: 'held', reason: `The bounded round finished with this room in ${candidate.phase}. Retained state requires explicit recovery.` }
-        if (candidate.installation !== initialBinding.installation) return pending('The authenticated installation changed. Retained work requires explicit recovery.')
+          ? held(`This room is held in ${candidate.phase}. Retained state requires explicit recovery.`, { state: 'stopped', phase: candidate.phase, ...(candidate.reason ? { reason: candidate.reason } : {}) })
+          : pending('The round could not be confirmed. Any room and uncertain outbox records remain retained.', offlineReading(candidate, refusedScope))
+        if (candidate.phase !== 'Active') return held(`The bounded round finished with this room in ${candidate.phase}. Retained state requires explicit recovery.`, { state: 'stopped', phase: candidate.phase })
+        if (candidate.installation !== initialBinding.installation) return pending('The authenticated installation changed. Retained work requires explicit recovery.', { state: 'refused', reason: 'installation' })
         const expected = { generation: candidate.generation, homeBox: initialBinding.homeBox, installation: candidate.installation,
           device: initialBinding.device, credentialId: initialBinding.credentialId }
         const check = await this.#foreground.track(active.scope, () => services.rooms.confirmTransport(context, selected.session, expected))
         confirmed = check.state === 'active'
         if (!confirmed) return pending('The room changed after the round. Any committed or uncertain work remains retained.')
-        return { state: 'done', session: selected.session, generation: candidate.generation, resolved: candidate.delivered,
-          processed: candidate.processed, held: candidate.held, leafHeld: candidate.leafHeld, stalled: candidate.stalled, limited: candidate.limited }
+        return out({ state: 'done', session: selected.session, generation: candidate.generation, resolved: candidate.delivered,
+          processed: candidate.processed, held: candidate.held, leafHeld: candidate.leafHeld, stalled: candidate.stalled, limited: candidate.limited },
+        { state: 'done', complete: candidate.complete, processed: candidate.processed, limited: candidate.limited, stalled: candidate.stalled, records: { ...candidate.records } })
       } catch {
-        return pending('The round could not be confirmed. Check the saved room before another explicit round; uncertain records remain retained.')
+        return pending('The round could not be confirmed. Check the saved room before another explicit round; uncertain records remain retained.', { state: 'unreachable' })
       }
     }, async (result, cleanupFailure) => {
       try {
         if (cleanupFailure) return pending('Cleanup failed. Close this page before another round; any committed or uncertain room/outbox state remains retained.')
-        if (result.state !== 'done') return result
+        if (result.view.state !== 'done') return result
         if (!confirmed || candidate?.state !== 'done' || !initialBinding || !activeScope?.current() || !ownedServices || !ctx || !client ||
             !client.usesBinding(selected.routeId, client.box, ctx) || !client.isCurrent() || !clock.current()) {
           return pending('Round authority changed during cleanup. Retained work requires a fresh witnessed check.')
@@ -416,6 +473,121 @@ export class BrowserMlsRoomDevelopmentOwner {
           : pending('The exact witnessed room changed during cleanup. Any committed or uncertain work remains retained.')
       } finally { wipe(candidate); candidate = undefined }
     }, ceremonyCurrent).finally(() => key?.fill(0))
+  }
+
+  /** Delivery device reading: the enrolled credential through the witnessed
+   * vault. No box request. */
+  deliveryDevice() {
+    return this.#run(true, async (services, active) => {
+      const result = await services.vault.credential(services.vault.context(location.origin, active.account.persona))
+      return result.ok ? { ok: true as const, credentialExpiresAt: result.value.device.credentialExpiresAt }
+        : { ok: false as const, refusal: result.refusal, signerCapable: !!(active.account.authority.rendezvous || active.account.authority.barkRendezvous) }
+    })
+  }
+
+  /** Every saved room's witnessed local state, in one foreground operation.
+   * No box request; chat bodies leave only through the caller's own reading. */
+  deliverySnapshots() {
+    return this.#run(true, async (services, active) => {
+      const vault = services.vault.context(location.origin, active.account.persona)
+      const saved = await services.coordinator.transact(active.account.persona, async tx => {
+        const rooms: { session: string; rendezvousKey: string }[] = []
+        for (const session of await mlsRoomIds(tx)) rooms.push({ session, rendezvousKey: (await readMlsRoom(tx, session)).binding.rendezvousKey })
+        return rooms
+      }, active.current)
+      if (saved.state !== 'active') return saved
+      const reads = []
+      for (const room of saved.value) {
+        const read = await services.rooms.read({ vault, rendezvousKey: room.rendezvousKey, current: active.current }, room.session)
+        if (read.state !== 'active') { wipe(reads); return read }
+        reads.push(read.value)
+      }
+      return { state: 'active' as const, value: reads }
+    })
+  }
+
+  /** A new composer action allocates its ID inside the witnessed edit.
+   * Further delivery retries use the saved outbox, never a second send. */
+  deliverySend(session: string, text: string, allocated?: (operation: string) => void) {
+    if (!hex(session) || typeof text !== 'string') throw stale()
+    return this.#run(true, async (services, active) => {
+      const vault = services.vault.context(location.origin, active.account.persona)
+      const saved = await services.coordinator.transact(active.account.persona, async tx => (await readMlsRoom(tx, session)).binding.rendezvousKey, active.current)
+      if (saved.state !== 'active') return saved
+      const body = new TextEncoder().encode(text)
+      try {
+        const sent = await services.rooms.send({ vault, rendezvousKey: saved.value, current: active.current }, session, NEW_MLS_SEND, body, allocated)
+        if (sent.state !== 'active') return sent
+        const records = sent.value.outbound.map((record: { recordId: Uint8Array }) => bytesToHex(record.recordId))
+        const operation = sent.value.operation
+        wipe(sent.value)
+        return { state: 'active' as const, value: { operation, records } }
+      } finally { body.fill(0) }
+    })
+  }
+
+  /** E8: renew this device's binding in one group (an MLS Update), for the
+   * longest lifetime the credential covers, up to 7 days. Not interactive:
+   * the signer prompt is refused and its scope returned instead. */
+  deliveryRenew(session: string, interactive: boolean) {
+    if (!hex(session)) throw stale()
+    const clock = new BrowserMlsRoomCeremonyClock()
+    let refusedScope: string | undefined
+    return this.#run(true, async (services, active) => {
+      const ctx = services.vault.context(location.origin, active.account.persona)
+      const credential = await services.vault.credential(ctx), at = clock.read()
+      if (!credential.ok || at === undefined) return { state: 'refused' as const, reason: credential.ok ? 'stale' : credential.refusal }
+      const saved = await services.coordinator.transact(active.account.persona, async tx => (await readMlsRoom(tx, session)).binding.rendezvousKey, active.current)
+      if (saved.state !== 'active') return { state: 'refused' as const, reason: 'stale' }
+      const consent: ConsentPrompt = interactive
+        ? permission => this.#consent.ask(this.#foreground, active.scope, permission, clock.deadline, active.current)
+        : async permission => { refusedScope = permission.method; return 'deny' }
+      const expiresAt = Math.min(at + 7 * 86400, credential.value.device.credentialExpiresAt)
+      const updated = await services.rooms.update({ vault: ctx, rendezvousKey: saved.value, current: active.current }, session, expiresAt, consent)
+      if (updated.state === 'active') { wipe(updated.value); return { state: 'renewed' as const, bindingExpiresAt: expiresAt } }
+      if (refusedScope) return { state: 'consent-needed' as const, scope: refusedScope }
+      return { state: 'refused' as const, reason: 'reason' in updated ? String(updated.reason) : updated.state }
+    }, undefined, clock.current)
+  }
+
+  /** The person's safety words decision for an Admin2 invitation (E4). */
+  deliveryDecideWords(session: string, decision: 'confirmed' | 'rejected', invitationId?: string) {
+    if (!hex(session) || invitationId !== undefined && !hex(invitationId) || decision !== 'confirmed' && decision !== 'rejected') throw stale()
+    return this.#run(false, async (services, active) => {
+      const vault = services.vault.context(location.origin, active.account.persona)
+      const saved = await services.coordinator.transact(active.account.persona, async tx => (await readMlsRoom(tx, session)).binding.rendezvousKey, active.current)
+      if (saved.state !== 'active') return { state: 'refused' as const, reason: 'stale' }
+      const decided = await services.rooms.decideSafetyWords({ vault, rendezvousKey: saved.value, current: active.current }, session, decision, invitationId)
+      return decided.state === 'active' ? { state: decided.value.state } : { state: 'refused' as const, reason: 'reason' in decided ? String(decided.reason) : decided.state }
+    })
+  }
+
+  /** Derives this side's safety words once the reply is exchanged (E4). */
+  deliveryDeriveWords(session: string, transcript: SafetyWordsTranscript, invitationId?: string) {
+    if (!hex(session) || invitationId !== undefined && !hex(invitationId)) throw stale()
+    return this.#run(false, async (services, active) => {
+      const vault = services.vault.context(location.origin, active.account.persona)
+      const saved = await services.coordinator.transact(active.account.persona, async tx => (await readMlsRoom(tx, session)).binding.rendezvousKey, active.current)
+      if (saved.state !== 'active') return { state: 'refused' as const, reason: 'stale' }
+      const derived = await services.rooms.deriveSafetyWords({ vault, rendezvousKey: saved.value, current: active.current }, session, transcript, invitationId)
+      return derived.state === 'active' ? { state: 'ready' as const, say: derived.value.say } : { state: 'refused' as const, reason: 'reason' in derived ? String(derived.reason) : derived.state }
+    })
+  }
+
+  /** The one paired route whose verified card names this home box. */
+  async #routeFor(active: Active, homeBox: string): Promise<string | undefined> {
+    if (!this.#endpoint.ownsScope(active.scope) || !hex(homeBox)) throw stale()
+    const state = await new BrowserMlsRoomLinkVault(this.#foreground, this.#endpoint).read()
+    try {
+      if (!state || state.account !== active.account.persona || !this.#endpoint.ownsScope(active.scope)) throw stale()
+      const matches = state.routes.filter(route => {
+        try {
+          return pairedWitnessIdentity({ routeId: route.routeId, card: bytesToHex(route.card), cardSerial: String(route.cardSerial),
+            cardVerifiedAt: String(route.cardVerifiedAt), pairedRouteSecret: '', relayUrls: [] }) === homeBox
+        } catch { return false }
+      })
+      return matches.length === 1 ? matches[0].routeId : undefined
+    } finally { if (state) wipeLinkState(state) }
   }
 
   async #client(active: Active, services: Services, routeId: string, context: VaultContext, consent: ConsentPrompt): Promise<BrowserMlsBoxClient> {

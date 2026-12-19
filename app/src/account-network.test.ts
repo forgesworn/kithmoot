@@ -210,6 +210,46 @@ describe('installation account network and production account composition', () =
     expect(h.relay.attempts).toBe(1)
   })
 
+  it('cancels a shared room handshake immediately when switching to private invitations', async () => {
+    const h = harness('nostr')
+    h.relay.stallConnections = true
+    const pool = h.connections.pool(`room:${room.roomId}`, [url])
+    cleanups.push(() => pool.close())
+    pool.subscribe([{ kinds: [42] }], () => {})
+    await vi.waitFor(() => expect(h.relay.stalled.size).toBe(1))
+    h.network.choose('private-invitations')
+    expect(pool.closed).toBe(true)
+    expect(h.relay.stalled.size).toBe(0)
+    expect(h.relay.frames).toEqual([])
+  })
+
+  it('retires idle and active room sockets when another tab changes the network', async () => {
+    const h = harness('nostr')
+    const subscribe = () => {
+      const pool = h.connections.pool(`room:${room.roomId}`, [url])
+      cleanups.push(() => pool.close())
+      pool.subscribe([{ kinds: [42] }], () => {})
+      return pool
+    }
+    const other = new AccountNetwork(h.settings)
+    const first = subscribe()
+    await vi.waitFor(() => expect(h.relay.requestedFilters()).toHaveLength(1))
+    first.close()
+    expect(h.relay.connections).toBe(1) // ordinary room navigation keeps the socket warm
+    other.choose('private-invitations')
+    h.network.refresh()
+    expect(h.relay.connections).toBe(0)
+    other.choose('nostr')
+    h.network.refresh()
+    const next = subscribe()
+    await vi.waitFor(() => expect(h.relay.requestedFilters()).toHaveLength(2))
+    expect(h.relay.attempts).toBe(2)
+    other.choose('private-invitations')
+    h.network.refresh()
+    expect(next.closed).toBe(true)
+    expect(h.relay.connections).toBe(0)
+  })
+
   it('cancels a stalled socket publication and prevents retained handles from restarting after cross-tab changes', async () => {
     const h = harness('nostr'), pool = h.connections.pool('default')
     cleanups.push(() => pool.close())
