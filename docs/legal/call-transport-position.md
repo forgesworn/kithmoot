@@ -836,7 +836,7 @@ forgesworn/kithmoot#1326 at `69fec170`, draft forgesworn/kithmoot-android#602
 at `3af6cb5a`, spry-turn `v0.4.1` (`8db0f6e`) and draft
 forgesworn/spry-turn#93 at `88be488a`; the code was read, not built or run.
 *Updated 19 December 2026:* the three pull requests are merged (kithmoot
-`⟦KM1326⟧`, kithmoot-android `⟦KA602⟧`, spry-turn `⟦SPRY053⟧`, released as
+`⟦KM1326⟧`, kithmoot-android `⟦KA602⟧`, spry-turn `e1ef2a3f`, released as
 spry-turn 0.5.3), and the file references below are to those commits. The law is
 jurisdiction-kit's GB online-services note: verified 28 September 2026,
 partial updates 23 and 25 October 2026, review by 28 March 2027; its status
@@ -924,7 +924,7 @@ share choice is per device.
 **The spry-turn change (#93) and its release dependency (fact).** #93 makes
 `/v1/grants/remove` a control path over `spry:` and in supervised mode, and
 adds refusal codes. spry-turn 0.5.3 released it on 19 December 2026
-(`⟦SPRY053⟧`); desktop 0.1.283 and Android 0.6.258 pin it for their built-in
+(`e1ef2a3f`); desktop 0.1.283 and Android 0.6.258 pin it for their built-in
 relays (`desktop/scripts/spry-release.json`; android
 `scripts/fetch-spry-relay.sh`, `scripts/prepare-spry-relay.py`). Built-in
 relays in earlier versions, one still running from such a version, and any
@@ -1015,7 +1015,7 @@ lifetime and vouching are unchanged to 0.5.3 (`crates/spry-access/src/lib.rs`
 
 Draft, 19 December 2026. Not legal advice; not reviewed by a lawyer.
 Prepared against kithmoot `⟦KM1326⟧`, kithmoot-android `⟦KA602⟧` and
-spry-turn `v0.5.3` (`⟦SPRY053⟧`). The law note's status is as in the 15
+spry-turn `v0.5.3` (`e1ef2a3f`). The law note's status is as in the 15
 December section; no watch item was rechecked.
 
 Desktop 0.1.283 and Android 0.6.258 bundle spry-turn 0.5.3. Its built-in
