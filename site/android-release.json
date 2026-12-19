@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.256",
-  "versionCode": 279,
+  "versionName": "0.6.257",
+  "versionCode": 280,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85963607,
-  "apkSha256": "99342fec4f3ee5c6409d904b57d85fe94386f8571056972570dc1a05887b4d14",
+  "apkBytes": 85992279,
+  "apkSha256": "0c4d9e24aad3a0083a841f92b7ba2618ee1d9777388050fd3921cf092e255494",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.256-production.apk",
+  "downloadFilename": "kithmoot-0.6.257-production.apk",
   "releaseNotes": [
-    "Calls in node rooms now usually keep their connection when call access renews every four minutes, instead of rebuilding the call.",
-    "Video and sound drop out less often in long node-room calls."
-  ]
+    "KithMoot checks for updates when it opens, when you come back to it and about every 30 minutes.",
+    "On Wi-Fi it downloads quietly once allowed to install apps, then installs when you are idle after \"Updating in 10 s\" with Cancel.",
+    "Copies from Zapstore still update through Zapstore. Turn off Update automatically in Settings to choose when to update."
+  ],
+  "applyWhenIdle": true,
+  "published": "2026-12-19T01:06:40Z"
 }
