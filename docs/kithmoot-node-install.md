@@ -14,7 +14,7 @@ The bundles include Node.js, Spry and Shelter. Shelter is `wok-roomd`, the
 room relay in the public Wok repository. The release includes dependency
 provenance and redistribution notices.
 
-## Hosting on rc.5
+## Hosting on rc.5 and later
 
 The owner can now let another person host rooms under a grant.
 See [host limits, withdrawals and known limitations](kithmoot-node-hosts.md).
