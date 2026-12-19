@@ -95,7 +95,8 @@ async function relayedLegs(page: Page, peers: number, who: string, timeout = 90_
     }, { timeout, intervals: [500], message: `${who}: ${peers} legs relayed through the node with video and audio` }).toBe(peers)
   } catch (error) {
     const status = await page.locator('#status').textContent().catch(() => null)
-    throw new Error(`${(error as Error).message}\nlegs: ${JSON.stringify(rows)}\nstatus: ${JSON.stringify(status)}`)
+    const dialogs = await page.getByRole('alertdialog').evaluateAll(nodes => nodes.map(node => node.getAttribute('aria-label') ?? node.textContent?.slice(0, 80))).catch(() => [])
+    throw new Error(`${(error as Error).message}\nlegs: ${JSON.stringify(rows)}\nstatus: ${JSON.stringify(status)}\ndialogs: ${JSON.stringify(dialogs)}`)
   }
   return { legs: rows, ms: Date.now() - started }
 }
@@ -104,13 +105,20 @@ async function leaveCall(page: Page) {
   await page.locator('#leaveCall').click()
   await expect(page.locator('#deviceControls')).toBeHidden({ timeout: 30_000 })
 }
-/** Joins the call, answering the one-time question about the host's relay. */
-async function joinCall(page: Page) {
+/**
+ * Joins the call. A guest joins while someone is already on it, and its app
+ * may ask once about the host's relay, before or just after the call
+ * controls show, so the question is answered whenever it appears until the
+ * guest has a connection to set up.
+ */
+async function joinCall(page: Page, role: 'host' | 'guest' = 'guest') {
   await page.locator('#callToggle:visible').click()
   const ask = page.getByRole('alertdialog', { name: `Use ${HOST_NAME}'s relay?` })
-  await expect.poll(async () => await ask.isVisible() || await page.locator('#deviceControls').isVisible(), { timeout: 30_000 }).toBe(true)
-  if (await ask.isVisible()) await ask.getByRole('button', { name: 'Use relay' }).click()
-  await expect(page.locator('#deviceControls')).toBeVisible({ timeout: 30_000 })
+  await expect.poll(async () => {
+    if (role === 'guest' && await ask.isVisible()) { await ask.getByRole('button', { name: 'Use relay' }).click(); return false }
+    if (!await page.locator('#deviceControls').isVisible()) return false
+    return role === 'host' || page.evaluate(() => (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.some(pc => pc.connectionState !== 'closed'))
+  }, { timeout: 60_000, intervals: [250], message: `the ${role} is on the call${role === 'guest' ? ' with a connection to set up' : ''}` }).toBe(true)
   await turnOnMedia(page)
 }
 
@@ -148,7 +156,7 @@ test('the built-in relay keeps its pairing and a guest\'s grant when its helper 
       for (const grant of before.grants!) {
         expect(loaded.grants!.find(other => other.token === grant.token), `${label}: grant kept`).toMatchObject({ pair: grant.pair, sealed: grant.sealed })
       }
-      await joinCall(host.page)
+      await joinCall(host.page, 'host')
       await joinCall(guest.page)
       const [hostLegs, guestLegs] = await Promise.all([relayedLegs(host.page, 1, `${label}: host`), relayedLegs(guest.page, 1, `${label}: guest`)])
       const after = await get<State>(request, '/fixture/state')
