@@ -1,0 +1,76 @@
+import { test, expect } from '@playwright/test'
+import { openSettings } from './browser.js'
+
+test('device opt-in survives reload and removes the Private groups screen in another tab', async ({ page, context, baseURL }, info) => {
+  const errors: string[] = [], engines: string[] = []
+  context.on('page', p => p.on('pageerror', err => errors.push(err.message)))
+  page.on('pageerror', err => errors.push(err.message))
+  context.on('request', req => { if (req.url().includes('vmls-wasm-admin2-candidate/')) engines.push(req.url()) })
+  await context.route('**/*', route => new URL(route.request().url()).origin === new URL(baseURL!).origin ? route.continue() : route.abort())
+  await page.goto(baseURL!)
+  await openSettings(page, 'Relays')
+  const toggle = page.getByRole('switch', { name: 'Private groups (MLS)' })
+  const groups = page.locator('#pgSettingsRow')
+  await expect(page.locator('#pgSwitch, #mlsRoomDevelopmentOpen')).toHaveCount(0)
+  const witness = page.locator('#mlsWitnessSettingsOpen')
+  await expect(groups).toBeHidden()
+  await expect(witness).toBeHidden()
+  expect(engines).toEqual([])
+  if (info.project.name === 'ordinary') {
+    await expect(toggle).toBeHidden()
+    expect(errors).toEqual([])
+    return
+  }
+  await expect(toggle).toBeVisible()
+  await expect(toggle).not.toBeChecked()
+  await toggle.check()
+  await expect(groups).toBeVisible()
+  await expect(witness).toBeVisible()
+  await page.reload()
+  await openSettings(page, 'Relays')
+  await expect(toggle).toBeChecked()
+  const second = await context.newPage()
+  await second.goto(baseURL!)
+  await openSettings(second, 'Relays')
+  const peer = second.getByRole('switch', { name: 'Private groups (MLS)' })
+  await expect(peer).toBeChecked()
+  await expect(second.locator('#pgSettingsRow')).toBeVisible()
+  await page.bringToFront()
+  await groups.click()
+  const setup = page.locator('[data-settings-page="privateGroups"]')
+  await expect(setup).toBeVisible()
+  await expect(setup.locator('[data-pg-signin]')).toBeVisible()
+  await expect(page.locator('#mlsRoomDevelopment, #pgSwitch, #mlsRoomDevelopmentOpen')).toHaveCount(0)
+  await peer.evaluate(input => (input as HTMLInputElement).click())
+  await expect(setup).toHaveCount(0)
+  await expect(page.locator('#pgPane, #newMenuPrivateGroup, #newMenuJoinPrivateGroup')).toHaveCount(0)
+  await expect(toggle).not.toBeChecked()
+  await expect(groups).toBeHidden()
+  await expect(witness).toBeHidden()
+  await page.reload()
+  await openSettings(page, 'Relays')
+  await expect(toggle).not.toBeChecked()
+  await toggle.check()
+  await witness.click()
+  await expect(page.locator('#mlsWitnessSettings')).toBeVisible()
+  await peer.evaluate(input => (input as HTMLInputElement).click())
+  await expect(page.locator('#mlsWitnessSettings')).toBeHidden()
+  expect(errors).toEqual([])
+})
+
+test('a failed save cannot enable groups', async ({ page, baseURL }) => {
+  await page.goto(baseURL!)
+  await openSettings(page, 'Relays')
+  await page.evaluate(() => {
+    const set = Storage.prototype.setItem
+    Storage.prototype.setItem = function (key, value) {
+      if (key === 'kithmoot.mls.enabled.v1') throw new DOMException('Storage unavailable', 'QuotaExceededError')
+      set.call(this, key, value)
+    }
+  })
+  const toggle = page.getByRole('switch', { name: 'Private groups (MLS)' })
+  await toggle.click()
+  await expect(toggle).not.toBeChecked()
+  await expect(page.locator('#mlsDeviceError')).toBeVisible()
+  await expect(page.locator('#mlsRoomDevelopmentOpen, #pgSettingsRow, #pgPane')).toHaveCount(0)
+})

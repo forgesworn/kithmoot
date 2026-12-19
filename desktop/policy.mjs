@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto'
 import { resolve, sep } from 'node:path'
 import { PASSWORD_WORD_LIST } from './meeting-code-words.mjs'
 export const ORIGIN = 'https://kithmoot.forgesworn.dev'
@@ -93,6 +94,16 @@ export function localAsset(value, root) {
   const path = resolve(root, name)
   return path.startsWith(resolve(root) + sep) ? path : null
 }
+// The Admin2 renderer supplies its verified build pin on the second GET
+// used by import(). Check the exact bytes returned by the protocol handler.
+export function checkedModuleDigest(value, body) {
+  const url = new URL(value)
+  if (url.origin !== ORIGIN || url.pathname !== '/j/vmls-wasm-admin2-candidate/vmls_wasm.js' || !url.search) return
+  const digest = createHash('sha256').update(body).digest('hex')
+  if (url.search !== '?sha256=' + digest) throw new Error('Unexpected bundled Admin2 module')
+  return digest
+}
+
 export function bundledCacheControl(value) {
   const url = new URL(value)
   return url.origin === ORIGIN && !url.search && /^\/j\/assets\/[\w.-]+-[\w-]{8}\.(?:js|css|woff2?|webp|png|svg)$/.test(url.pathname)

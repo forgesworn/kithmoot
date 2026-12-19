@@ -80,7 +80,6 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
   const notice = document.getElementById('updateNotice')!
   const button = document.getElementById('updateApp') as HTMLButtonElement
   const defaultMessage = notice.querySelector('span')!.textContent ?? 'Update when you are ready. Your room will reopen.'
-  let activated = false
   let approved = false
   let preparing = false
   let reloading = false
@@ -346,9 +345,9 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
     onNeedRefresh: () => { notes.offer(); show(); markReady() },
     onNeedReload: () => {
       notes.offer()
-      activated = true
-      if (approved) reloadOnce()
-      else if (!preparing) show()
+      // Workbox signals control before activation can finish. Only the
+      // click handler may reload, once the worker reaches activated.
+      if (!approved && !preparing && !reloading) show()
     },
     onRegisteredSW: (_url, registered) => {
       if (!registered) return
@@ -389,10 +388,8 @@ export function installUpdates(blockedReason: () => string | UpdateBlock | undef
     button.disabled = true
     button.textContent = 'Updating…'
     try {
-      if (!activated) {
-        if (registration) await activateUpdate(registration)
-        else throw new Error('Registration is not ready')
-      }
+      if (!registration) throw new Error('Registration is not ready')
+      await activateUpdate(registration)
       if (approved) reloadOnce()
     } catch {
       if (reloading) return

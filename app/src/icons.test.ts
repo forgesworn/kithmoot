@@ -4,7 +4,7 @@ import { ICONS, iconSprite } from './icons.js'
 describe('icon sprite', () => {
   it('has one symbol per icon, each on a 24 grid', () => {
     const sprite = iconSprite()
-    const ids = [...sprite.matchAll(/<symbol id="i-([A-Za-z]+)" viewBox="0 0 24 24">/g)].map(match => match[1])
+    const ids = [...sprite.matchAll(/<symbol id="i-([A-Za-z-]+)" viewBox="0 0 24 24">/g)].map(match => match[1])
     expect(ids.sort()).toEqual(Object.keys(ICONS).sort())
   })
 

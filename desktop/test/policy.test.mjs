@@ -3,7 +3,19 @@ import assert from 'node:assert/strict'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { PASSWORD_WORD_LIST } from '../meeting-code-words.mjs'
-import { HOME, ORIGIN, CSP, ATTACHMENT_FRAME_CSP, appContentPolicy, bundledCacheControl, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from '../policy.mjs'
+import { HOME, ORIGIN, CSP, ATTACHMENT_FRAME_CSP, appContentPolicy, bundledCacheControl, checkedModuleDigest, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from '../policy.mjs'
+test('the desktop Admin2 module import must serve the verified bytes', () => {
+  const path = HOME + 'vmls-wasm-admin2-candidate/vmls_wasm.js'
+  const bytes = Buffer.from('test module')
+  const hash = createHash('sha256').update(bytes).digest('hex')
+  const url = path + '?sha256=' + hash
+  assert.equal(checkedModuleDigest(url, bytes), hash)
+  assert.equal(checkedModuleDigest(path, bytes), undefined)
+  assert.throws(() => checkedModuleDigest(url, Buffer.from('changed')))
+  assert.throws(() => checkedModuleDigest(url + '&extra', bytes))
+  assert.throws(() => checkedModuleDigest(path + '?sha256=short', bytes))
+  assert.ok(!CSP.split(';').find(s => s.trim().startsWith('script-src ')).includes('blob:'))
+})
 test('only the bundled top-level page may navigate inside the app', () => {
   assert.equal(isAppUrl(HOME + '#invite'), true)
   for (const url of ['file:///etc/passwd', 'javascript:alert(1)', ORIGIN + '/evil', 'https://kithmoot.forgesworn.dev.evil/j/', 'https://user@kithmoot.forgesworn.dev/j/']) assert.equal(isAppUrl(url), false)

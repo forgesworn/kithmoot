@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
+import { sha256 } from '@noble/hashes/sha2.js'
 import { bytesToHex } from '@noble/hashes/utils.js'
 import { BrowserMlsMessageDriver } from './mls-message-driver.js'
 import { MLS_PACKAGE_EXPIRY_SKEW_SECONDS, type MlsDriverState, type MlsDriverCommand, type MlsDriverGuard, type MlsOutbound } from './mls-room-operations.js'
@@ -43,7 +44,8 @@ function fixture() {
   const client = {
     box: hex(), isCurrent: () => valid, invalidate: vi.fn(), settled: vi.fn(async (): Promise<void> => undefined),
     capabilities: vi.fn(async (): Promise<any> => ok({ installation: hex(5) })),
-    deposit: vi.fn(async (): Promise<any> => ok({ duplicate: false, receipt: id(7), welcomeAcknowledged: null })),
+    // The box echoes SHA-256 of the exact envelope it stored.
+    deposit: vi.fn(async (_mailbox: Uint8Array, envelope: Uint8Array): Promise<any> => ok({ duplicate: false, receipt: sha256(envelope), welcomeAcknowledged: null })),
     depositSlot: vi.fn(async (): Promise<any> => ok({ outcome: 'won', attempt: 0, receipt: id(7), signedReceipt: id(8) })),
     fetch: vi.fn(async (): Promise<any> => ok({ records: [], next: null })),
     slotStatus: vi.fn(async (): Promise<any> => ok({ state: 'empty' })),
@@ -57,6 +59,57 @@ function fixture() {
   return { s, rooms, client, commands, bump, effect, locks, shutdown, make, driver: make(), invalidate: () => { valid = false }, clock: (n: number) => { now = n } }
 }
 describe('witnessed browser MLS message driver', () => {
+  it('takes one fresh state per uninterrupted pass and retains both ticks and the final refresh', async () => {
+    const f = fixture()
+    const result = await f.driver.round()
+    expect(result).toMatchObject({ state: 'done', phase: 'Active', generation: f.s.generation })
+    expect(f.commands.map(c => c.type)).toEqual(['installation', 'tick', 'tick'])
+    expect(f.rooms.driverState).toHaveBeenCalledTimes(4)
+    expect(f.rooms.confirmTransport).toHaveBeenCalledTimes(1)
+    expect(f.rooms.driverState.mock.invocationCallOrder.at(-1)!).toBeGreaterThan(f.rooms.drive.mock.invocationCallOrder.at(-1)!)
+  })
+  it('reuses only adjacent state reads while checking every box operation independently', async () => {
+    const f = fixture()
+    f.s.outbox = [leaf(10)]
+    f.s.watch = [
+      { mailbox: id(20), homeBox: id(), kind: { type: 'OwnLeaf' } },
+      { mailbox: id(21), homeBox: id(), kind: { type: 'CommitSlot', epoch: 1n, attempt: 3 } },
+    ]
+    f.s.ordering = [{ slot: hex(22), attempt: 2 }]
+    expect(await f.driver.round()).toMatchObject({ state: 'done', delivered: 1, stalled: false })
+    const requests = [f.client.capabilities, f.client.deposit, f.client.fetch, f.client.slotStatus]
+      .flatMap(fn => fn.mock.invocationCallOrder)
+    expect(requests).toHaveLength(5)
+    expect(f.rooms.driverState).toHaveBeenCalledTimes(7)
+    expect(f.rooms.confirmTransport).toHaveBeenCalledTimes(requests.length)
+    requests.forEach((request, i) => {
+      const check = f.rooms.confirmTransport.mock.invocationCallOrder[i]
+      expect(check).toBeLessThan(request)
+      if (i) {
+        expect(check).toBeGreaterThan(requests[i - 1])
+        expect(f.rooms.driverState.mock.invocationCallOrder.some(n => n > requests[i - 1] && n < check)).toBe(true)
+      }
+    })
+  })
+  it('reads again after an empty reply and stops before the next request if the generation changed', async () => {
+    const f = fixture()
+    f.s.watch = [20, 21].map(n => ({ mailbox: id(n), homeBox: id(), kind: { type: 'OwnLeaf' as const } }))
+    f.client.fetch.mockImplementationOnce(async () => { f.bump(); return ok({ records: [], next: null }) })
+    expect(await f.driver.round()).toMatchObject({ state: 'pending', reason: 'stale' })
+    expect(f.client.fetch).toHaveBeenCalledTimes(1)
+    expect(f.rooms.confirmTransport).toHaveBeenCalledTimes(2)
+  })
+  it('checks every refused deposit before continuing to a different recipient', async () => {
+    const f = fixture()
+    f.s.outbox = [leaf(10, 2), leaf(11, 3)]
+    f.client.deposit.mockImplementationOnce(async () => {
+      f.bump()
+      return { state: 'refused', code: 'authority', status: 403, serverTime: 100 }
+    })
+    expect(await f.driver.round()).toMatchObject({ state: 'pending', reason: 'stale' })
+    expect(f.client.deposit).toHaveBeenCalledTimes(1)
+    expect(f.commands.map(c => c.type)).toEqual(['installation', 'tick'])
+  })
   for (const answer of [{ state: 'unavailable' }, { state: 'refused', status: 403, code: 'authority', serverTime: 100 }, { state: 'malformed' }, { state: 'not-signed', reason: 'denied' }]) it(`capabilities ${answer.state} holds without fencing`, async () => {
     const f = fixture(); f.s.outbox = [leaf(10)]; f.client.capabilities.mockResolvedValue(answer)
     expect(await f.driver.round()).toEqual({ state: 'offline', answer })
@@ -116,7 +169,7 @@ describe('witnessed browser MLS message driver', () => {
     const f = fixture(), packageId = id(8), mailbox = id(40)
     f.s.packages = [{ packageId: hex(8), welcomeMailbox: hex(40), homeBox: hex(), leafId: hex(9), expiresAt: 200 }]
     f.s.outbox = [{ ...leaf(11), mailbox, destination: { type: 'Welcome', packageId } }]
-    f.client.deposit.mockResolvedValue(ok({ duplicate: false, receipt: id(7), welcomeAcknowledged: acknowledged }))
+    f.client.deposit.mockImplementation(async (_mailbox: Uint8Array, envelope: Uint8Array) => ok({ duplicate: false, receipt: sha256(envelope), welcomeAcknowledged: acknowledged }))
     expect(await f.driver.round()).toMatchObject({ state: 'done', delivered: 1 })
     expect(f.commands.filter(command => command.type === 'confirm')).toHaveLength(acknowledged ? 1 : 0)
     expect(f.s.outbox).toEqual([])
@@ -273,4 +326,67 @@ describe('witnessed browser MLS message driver', () => {
     expect(f.client.ack).not.toHaveBeenCalled()
   })
 
+  it('reports leaf deposits as hash echoes, never as signed delivery evidence', async () => {
+    const f = fixture()
+    f.s.outbox = [leaf(10), { ...leaf(11), destination: { type: 'CommitSlot', homeBox: id(), epoch: 1n, attempt: 0 } }]
+    const result = await f.driver.round()
+    expect(result).toMatchObject({ state: 'done', delivered: 2 })
+    expect(result.state === 'done' && result.records).toEqual({ [hex(10)]: 'echo', [hex(11)]: 'signed' })
+  })
+  it('a leaf echo that names other bytes is a refusal, never delivery', async () => {
+    const f = fixture()
+    f.s.outbox = [leaf(10)]
+    const wrong = sha256(new Uint8Array([1, 2, 3]))
+    f.client.deposit.mockResolvedValueOnce(ok({ duplicate: false, receipt: wrong, welcomeAcknowledged: null }))
+    const result = await f.driver.round()
+    expect(result).toMatchObject({ state: 'done', delivered: 0 })
+    expect(result.state === 'done' && result.records).toEqual({ [hex(10)]: 'refused' })
+    expect(f.s.outbox).toHaveLength(1)
+    expect(f.commands.some(c => c.type === 'delivered')).toBe(false)
+  })
+  it('marks a slot deposit without a signed receipt as held, not delivered', async () => {
+    const f = fixture()
+    f.s.outbox = [{ ...leaf(11), destination: { type: 'CommitSlot', homeBox: id(), epoch: 1n, attempt: 0 } }]
+    f.client.depositSlot.mockResolvedValueOnce(ok({ outcome: 'won', attempt: 0, receipt: id(7), signedReceipt: null }))
+    const result = await f.driver.round()
+    expect(result).toMatchObject({ state: 'done', delivered: 0 })
+    expect(result.state === 'done' && result.records).toEqual({ [hex(11)]: 'held' })
+  })
+  it('marks refused deposits and leaves them in the outbox', async () => {
+    const f = fixture()
+    f.s.outbox = [leaf(10)]
+    f.client.deposit.mockResolvedValueOnce({ state: 'refused', status: 429, code: 'rate-limited', serverTime: 100 })
+    const result = await f.driver.round()
+    expect(result).toMatchObject({ state: 'done', delivered: 0, limited: true, complete: false })
+    expect(result.state === 'done' && result.records).toEqual({ [hex(10)]: 'refused' })
+  })
+  it('claims completeness only after every watched mailbox reads empty to its end', async () => {
+    const empty = fixture()
+    empty.s.watch = [20, 21].map(n => ({ mailbox: id(n), homeBox: id(), kind: { type: 'OwnLeaf' as const } }))
+    expect(await empty.driver.round()).toMatchObject({ state: 'done', complete: true })
+
+    const records = fixture()
+    records.s.watch = [{ mailbox: id(20), homeBox: id(), kind: { type: 'OwnLeaf' } }]
+    records.client.fetch.mockResolvedValueOnce(ok({ records: [{ mailbox: id(20), receipt: id(30), envelope: id(31) }], next: null }))
+    expect(await records.driver.round()).toMatchObject({ state: 'done', processed: 1, complete: false })
+
+    const refused = fixture()
+    refused.s.watch = [{ mailbox: id(20), homeBox: id(), kind: { type: 'OwnLeaf' } }]
+    refused.client.fetch.mockResolvedValueOnce({ state: 'refused', status: 500, code: null, serverTime: null })
+    expect(await refused.driver.round()).toMatchObject({ state: 'done', complete: false })
+
+    const paged = fixture()
+    paged.s.watch = [{ mailbox: id(20), homeBox: id(), kind: { type: 'OwnLeaf' } }]
+    paged.client.fetch.mockResolvedValue(ok({ records: [], next: 'more' }))
+    expect(await paged.driver.round()).toMatchObject({ state: 'done', complete: false })
+
+    const foreign = fixture()
+    foreign.s.watch = [{ mailbox: id(20), homeBox: id(9), kind: { type: 'OwnLeaf' } }]
+    expect(await foreign.driver.round()).toMatchObject({ state: 'done', complete: false })
+
+    const stalled = fixture()
+    stalled.s.watch = [{ mailbox: id(20), homeBox: id(), kind: { type: 'OwnLeaf' } }]
+    stalled.client.fetch.mockResolvedValueOnce({ state: 'unavailable' })
+    expect(await stalled.driver.round()).toMatchObject({ state: 'done', stalled: true, complete: false })
+  })
 })

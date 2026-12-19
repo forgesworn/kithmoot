@@ -1,0 +1,11 @@
+{
+  "id": "2026-12-19-mls-paired-groups",
+  "date": "19 December 2026",
+  "title": "Try private groups with MLS",
+  "changes": [
+    "In Settings → Relays, turn on Private groups (MLS). This test build remembers your choice on this device.",
+    "Use a test account and a compatible Bothy home. Existing chats stay as they are. Private groups use separate invitations.",
+    "On two devices already paired to the same home box, exchange codes by QR or private text. After the reply, read your own three words aloud and enter the words you hear.",
+    "Each room keeps up to 512 recent messages or 1 MiB of message text here. The oldest messages go first. Turning MLS off keeps this history."
+  ]
+}

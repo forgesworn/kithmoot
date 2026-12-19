@@ -9,7 +9,7 @@ async function error(work: () => Promise<unknown>): Promise<string> {
   try { await work(); return 'unexpected-success' } catch (e) { return e instanceof PersonaStorageError ? e.code : (e as Error).name }
 }
 async function raw() {
-  return await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open(dbName, 1); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+  return await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open(dbName); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
 }
 async function alter(name: string, work: (s: IDBObjectStore) => void) {
   const db = await raw()
@@ -73,6 +73,33 @@ export async function raceAndAbort() {
       finally { IDBObjectStore.prototype.put = put }
       const after = (await locked.read())!
       return { winners, losers, injected, failure, identical: JSON.stringify(before) === JSON.stringify(after) }
+    })
+  } finally { await db.close() }
+}
+export async function failedReadback() {
+  const db = store()
+  try {
+    return await db.withPersona(persona, async locked => {
+      const before = (await locked.read())!, next = structuredClone(before.data)
+      next.coordinator = '42'.repeat(1024 * 1024)
+      const put = IDBObjectStore.prototype.put
+      let injected = false
+      IDBObjectStore.prototype.put = function (...args: Parameters<typeof put>) {
+        if (this.name === 'personas') {
+          injected = true
+          const copy = structuredClone(args[0])
+          const bytes = new Uint8Array(copy.sealed)
+          bytes[bytes.length - 1] ^= 1
+          args[0] = copy
+        }
+        return put.apply(this, args)
+      }
+      let failure: string
+      try { failure = await error(() => locked.write(before.revision, next, before.marker)) }
+      finally { IDBObjectStore.prototype.put = put }
+      if (failure === 'unexpected-success') return { injected, failure }
+      const after = await locked.read()
+      return { injected, failure, identical: JSON.stringify(before) === JSON.stringify(after) }
     })
   } finally { await db.close() }
 }

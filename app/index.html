@@ -346,6 +346,11 @@
                     <span class="infoRowText"><span class="infoRowTitle">Bothy connection</span><span class="infoRowSub">For people who run their own Bothy box</span></span>
                     <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
                   </button>
+                  <label id="mlsDeviceRow" class="infoRow" hidden>
+                    <span class="infoRowText"><span id="mlsDeviceTitle" class="infoRowTitle">Private groups (MLS)</span><span id="mlsDeviceNote" class="infoRowSub">Use your Bothy home for private invitations and device recovery. Turning this off keeps your local history.</span></span>
+                    <input id="mlsDeviceSwitch" type="checkbox" role="switch" aria-labelledby="mlsDeviceTitle" aria-describedby="mlsDeviceNote" />
+                  </label>
+                  <p id="mlsDeviceError" class="note" role="alert" hidden></p>
                   <button id="mlsWitnessSettingsOpen" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="mlsWitnessSettings" hidden>
                     <span class="infoRowText"><span class="infoRowTitle">MLS restore protection (preview)</span></span>
                     <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>

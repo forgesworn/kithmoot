@@ -35,19 +35,58 @@ credential id, rendezvous key, box identity and installation. Missing, malformed
 or mismatched metadata fences access. Creation stores name/binding alongside the
 first snapshot. Reads currently require fresh witness confirmation.
 
-Send requires a stable 32-byte caller operation id. An identical retry returns a
-local duplicate without advancing the ratchet; reusing the id with different
-plaintext is refused. Accepted receive plaintext is stored before the snapshot
+For a new message the private group composer passes `NEW_MLS_SEND`. Inside the
+room transaction the operation id combines the current snapshot generation
+with a fresh 32-byte nonce. A successful send advances the generation. The
+history id stores `sent:<generation>:<nonce>` locally. The wire format stays
+the same. Callers can also supply that operation string without the `sent:`
+prefix. Only a new user action may allocate another operation.
+
+After a lost reply, reopen the room and reconcile with the witness. An exact
+retry supplies the original operation string. If the body or its receipt
+remains, the result is a local duplicate without advancing the ratchet.
+Changed bytes are refused. Once the receipt rolls out, a retry at a different
+generation is refused as `stale-send` before calling the engine. This result
+does not say whether the earlier send succeeded. Never automatically retry
+it as a fresh send.
+
+The composer keeps a refused draft editable. If completion is lost after
+the operation ID was allocated, the draft remains read-only until that
+exact ID appears in the witnessed history or the user chooses Edit draft.
+Check again requests a delivery round. It never issues a new send.
+A change of account or switch-off clears drafts and outstanding IDs.
+
+Accepted receive plaintext is stored before the snapshot
 can be acknowledged or any fetch acknowledgement released. Received history ids
 use the envelope digest; engine duplicate handling prevents repeated history.
 An interrupted promotion or lost witness reply is reconciled on reopen, retaining
 both history and durable outbox. Callers recover that state instead of replaying
 provisional effects.
 
-Bounds are explicit: 60 rooms per installation, 512 history messages and 1 MiB
-of plaintext per room. Full history refuses the operation atomically; entries
-and deduplication ids are not evicted. The generic host also retains its existing
-1,024 lifetime session-id adoption bound. There is no room-delete UI/API yet.
+The room keeps up to 512 message bodies or 1 MiB, whichever fills first.
+Oldest bodies leave first. The last 512 evicted generation-bound sends
+retain separate receipts. An oversized outbound entry retains its receipt
+without displacing smaller messages. The delivery driver tracks the operation
+returned by the witnessed edit. The room keeps the record prefixes for each
+retained send and drops them when the corresponding body leaves the window,
+including during a receive. The separate retry receipt survives that eviction.
+
+Legacy operations use an unscoped 32-byte id. Every legacy receipt remains
+necessary. Above 4,096 entries the next save packs these pairs as canonical
+base64 strings inside the same sealed record. These large records also use
+base64 for message bodies to leave space for the delivery prefixes of 63
+peers. Earlier packed rooms with hex bodies remain readable. A record
+containing both history encodings is invalid. New clients still recognise
+exact and changed legacy retries. A caller still issuing fresh legacy ids
+can eventually fill storage. Before any room write, IndexedDB version 4
+closes version 1, 2 and 3 connections and prevents them reopening newer records.
+The database name, keys, markers and stored bytes survive the upgrade.
+Recovery needs a version 4 reader that understands all earlier room formats.
+Check upgrades on the packaged clients before release.
+
+The existing limits remain 60 rooms per installation, 8 MiB per sealed
+field and 64 MiB per persona, including staged state. A full store can
+still refuse a transaction. The host permits 1,024 lifetime session ids.
 Buffers owned by these operations are wiped when withheld or consumed. History
 encoding uses JSON/hex strings; JavaScript cannot explicitly erase strings or
 promise physical erasure of runtime copies.

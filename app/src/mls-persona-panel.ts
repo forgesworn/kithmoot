@@ -294,7 +294,8 @@ export class BrowserMlsPanel {
           return this.account.sendRevocation(record.operation, this.revocationTransport(), record.requestRevision || undefined)
         }) }
         article.append(button)
-        if (!this.context()?.revocationIdentity) article.append(message('Connect this account’s signer with private-message encryption before sending.'))
+        if (!this.revocationTransport) article.append(message('Private groups do not send this request over public relays. Ask the keeper in person or through a private conversation until a private route is available.'))
+        else if (!this.context()?.revocationIdentity) article.append(message('Connect this account’s signer with private-message encryption before sending.'))
       }
       root.append(article)
     }

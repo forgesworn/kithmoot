@@ -73,7 +73,7 @@ async function until(check: () => boolean) {
 let root: DocumentFixture
 beforeEach(() => {
   root = new DocumentFixture()
-  vi.stubEnv('DEV', false); vi.stubEnv('VITE_MLS_INVITATION_PROFILE', 'admin2'); vi.stubEnv('VITE_ACCOUNT_NETWORK_DEFAULT', 'private-invitations')
+  vi.stubEnv('DEV', false); vi.stubEnv('VITE_MLS_INVITATION_PROFILE', 'admin2')
   for (const flag of ['VITE_BROWSER_MLS_PREVIEW', 'VITE_BROWSER_MLS_INVITATION_PREVIEW', 'VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW', 'VITE_MIXED_INVITATION_LAB']) vi.stubEnv(flag, '')
   vi.stubGlobal('document', root); vi.stubGlobal('location', { origin: 'https://private-groups.test' }); vi.stubGlobal('BroadcastChannel', undefined)
   vi.stubGlobal('MutationObserver', class { observe() {}; disconnect() {} })

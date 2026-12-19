@@ -11,7 +11,9 @@ policy, independent of MLS preview/development flags and account/sign-in method.
 An existing saved choice wins. Without a saved choice the distribution uses
 `VITE_ACCOUNT_NETWORK_DEFAULT`; unset/empty means `nostr`, preserving the ordinary
 distribution. A private-invitations distribution sets
-`VITE_ACCOUNT_NETWORK_DEFAULT=private-invitations`. An invalid distribution value
+`VITE_ACCOUNT_NETWORK_DEFAULT=private-invitations`. The Admin2 Private groups
+build does not set or require it; see
+[the Admin2 candidate](browser-admin2-product-candidate.md). An invalid distribution value
 fails Vite configuration and app initialisation. Invalid or inaccessible saved
 policy fails closed to private invitations. Removing the saved choice returns to
 the distribution default. The choice is resolved synchronously before signer
@@ -34,6 +36,24 @@ room watchers. It does not ask the signer to encrypt/decrypt ordinary feature
 caches merely to populate the paused UI. Explicit ordinary actions show the
 required-mode disclosure. This policy does not change generic library transports,
 MLS wire formats, private signer operations or storage withdrawal policy.
+
+### Remote signers
+
+When restoring a remote signer or retrying a failed connection, KithMoot
+reads the current account network. In **Private invitations** it uses the
+saved pairing without adding a relay. With **Enable Nostr** it can also try
+Signet’s public relay for that connection. This fallback leaves the stored
+link unchanged. The same rule applies to saved personas.
+
+A pairing may already list public relays, including ones added by older
+versions. Signer-directed relay changes still update the pairing. Changing
+account network does not rewrite an existing link or close an active signer.
+KithMoot’s generated sign-in links include a public relay. For a private
+signer connection, choose **Connect your signer → Advanced** and paste a
+link from your signer that lists only your chosen private relays. Keep the
+link secret. Never paste it into a support request or AI prompt.
+
+### Account services
 
 The gate is installed at app composition before public transport allocation,
 including the public delegate of an ordinary room route. Selected private room

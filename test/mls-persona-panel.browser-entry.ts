@@ -66,8 +66,11 @@ export function start(route: PersonaWitnessRoute) {
   })
   coordinator = new BrowserPersonaCoordinator(store, links.channels)
   account = new BrowserMlsAccount(() => context, () => ({ store, links, enrolment: new BrowserPersonaEnrolment(store, links), coordinator }))
-  panel = new BrowserMlsPanel(() => context, account, document, () => transport)
+  panel = new BrowserMlsPanel(() => context, account, document, withheld ? undefined : () => transport)
 }
+/** The Admin2 build composes the panel with no keeper transport (E0). */
+let withheld = false
+export function withholdRevocationTransport() { withheld = true }
 export async function open() { await panel.open() }
 export function seen() { return { events, writers } }
 export async function change(next: MlsAccountContext | undefined) { context = next; await panel.invalidate() }
@@ -86,7 +89,7 @@ export async function replacePreparation() {
   } finally { await store.close() }
 }
 export async function loseInnerKey() {
-  const db = await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open('mls-panel-test', 1); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+  const db = await new Promise<IDBDatabase>((resolve, reject) => { const r = indexedDB.open('mls-panel-test'); r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
   try { await new Promise<void>((resolve, reject) => {
     const tx = db.transaction('keys', 'readwrite'), cursor = tx.objectStore('keys').openCursor()
     cursor.onsuccess = () => { const c = cursor.result!; if (c.key === 'names') { c.continue(); return } c.update({ outer: c.value.outer }) }

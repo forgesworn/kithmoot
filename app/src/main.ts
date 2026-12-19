@@ -6,7 +6,10 @@ import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
 import { publishToInboxRelays } from './nostr-message-publish.js'
 import { directChatName } from './direct-chat-name.js'
-import { admin2ProductSelected, browserMlsEnabled } from './mls-invitation-profile.js'
+import { mlsOptedIn, mlsPreferenceKey, saveMlsOptIn } from './mls-device-preference.js'
+import { mountPrivateGroups, type PrivateGroupsHost } from './private-groups/index.js'
+import { matchContact as matchSavedContact } from './private-groups/contact-match.js'
+import { admin2ProductSelected, browserMlsEnabled, keeperRequestTransport } from './mls-invitation-profile.js'
 import { NodeSettings } from './node-settings.js'
 import { NodeRoomGroupPicker } from './node-group-settings.js'
 import { BrowserVeilCancelled, confirmBrowserVeil, showPrivateVeilRoster } from './node-veil-ui.js'
@@ -67,6 +70,9 @@ import type { ManagedRelayPool } from './browser-room-pool.js'
 import { BrowserLinkPanel } from './browser-link-panel.js'
 import type { BrowserMlsPanel } from './mls-persona-panel.js'
 import type { BrowserMlsGrantDevelopmentPanel } from './mls-grant-development-panel.js'
+import type { BrowserMlsDeliveryDriver } from './mls-delivery-driver.js'
+import type { PairedGroupsDriver } from './private-groups/contract.js'
+import type { MlsRoomDevelopmentContext } from './mls-room-development-owner.js'
 import type { BrowserMlsRoomDevelopmentPanel } from './mls-room-development-panel.js'
 import { DesktopShareArea } from './share-area.js'
 import { DesktopRedaction } from './redaction.js'
@@ -162,6 +168,7 @@ import { installPeerAssist, PEER_ASSIST_PAUSED } from './call-assist.js'
 import './call-surface.css'
 import './shell.css'
 import './room-info.css'
+import './private-groups/private-groups.css'
 import { currentDestination, detailOpen, onePane, openDestination, openDetail, closeDetail, closeSettings, setPeopleAvailable, setCounts, focusSearch } from './shell.js'
 import { wireMenu, menuItem, menuGroups, menuSeparator, menuSubmenu, type MenuHandle } from './menu.js'
 import { MessageActions, type MessageAction } from './message-actions.js'
@@ -545,7 +552,7 @@ import { BrowserForwarderMediaPipeline } from './forwarder-media.js'
 import { relayOnlyIceConfiguration, relayOnlyAvailable, RELAY_ONLY_NO_RELAY } from './relay-only.js'
 import { SIGNER_SILENT, SIGNER_WAITING, isSignerTimeout } from './signer-timeout.js'
 import { isInvitationLookupFailure, linkOnlyRelays, widerInvitationRelays } from './invitation-lookup.js'
-import { signinRelays, withSignetRelay } from './signet-relays.js'
+import { signinRelays, signerRestoreStorage } from './signet-relays.js'
 import { icon, installIcons } from './icons.js'
 import { addReveal } from './reveal.js'
 import { forgeSwornStorageNotice } from './forgesworn-stored-file.js'
@@ -1189,11 +1196,19 @@ const standaloneRoom = new StandaloneRoomConnection(localStorage)
 const browserRoomConnections = new BrowserRoomConnections(browserLink, standaloneRoom)
 // Default-off source candidate; native provenance remains qualification-only.
 const browserMlsPreview = browserMlsEnabled()
+// Keep the build gate for forget checks, even while the device switch is off.
+let browserMlsOn = browserMlsPreview && (!admin2ProductSelected() || mlsOptedIn())
+let mlsSwitchGeneration = 0
+/** The Private groups screens (design-mls-private-groups). Inert unless a driver exists in this build. */
+let privateGroups: PrivateGroupsHost | undefined
 let browserMlsPanel: BrowserMlsPanel | undefined
 let browserMlsGrantPanel: BrowserMlsGrantDevelopmentPanel | undefined
 let browserMlsRoomPanel: BrowserMlsRoomDevelopmentPanel | undefined
+/** Private groups delivery (E10), one per page; created by privateGroupsDriver(). */
+let privateGroupsDelivery: BrowserMlsDeliveryDriver | undefined
+let privateGroupScreens: PairedGroupsDriver | undefined
 async function pauseBrowserMls(): Promise<void> {
-  await invalidateBrowserMlsOwners([browserMlsGrantPanel, browserMlsPanel, browserMlsRoomPanel])
+  await invalidateBrowserMlsOwners([browserMlsGrantPanel, browserMlsPanel, browserMlsRoomPanel, privateGroupsDelivery])
 }
 
 let roomUsesBothy = false
@@ -2281,7 +2296,7 @@ async function adoptRestoredSession(account: SignetSession): Promise<boolean> {
     const generation=identityGeneration,previous=nostrSession
     await closeCataloguesBeforeAccountAdoption(account,()=>closeRoomBoardCatalogues(),()=>nostrSession)
     if(generation!==identityGeneration||nostrSession!==previous){if(nostrSession!==account)await account.signer.close();return false}
-    if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel) void pauseBrowserMls().catch(() => undefined)
+    if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel || privateGroupsDelivery) void pauseBrowserMls().catch(() => undefined)
     showConnectedAccount(account)
     // A room may already be open on this account's pass. Invitations that
     // arrived while its signer was unavailable have not been decrypted yet.
@@ -2293,8 +2308,10 @@ async function adoptRestoredSession(account: SignetSession): Promise<boolean> {
 function showConnectedAccount(account: SignetSession): void {
   if (savedReader && savedReader.participant !== account.pubkey) dismissSavedRoom()
   nostrSession = account
-  if (browserMlsPreview) captureBarkRendezvous(account.signer, account.pubkey)
+  if (browserMlsOn) captureBarkRendezvous(account.signer, account.pubkey)
   browserRoomRoutes.resume()
+  // Sign-in, unlock and persona switch all land here after the MLS owners were invalidated.
+  privateGroupsDelivery?.resume()
   if (personaSelection) {
     expectedAccount = account.pubkey
     expectedMethod = account.signer.method
@@ -2305,15 +2322,8 @@ function showConnectedAccount(account: SignetSession): void {
   renderIdentity()
 }
 
-/** signet-login keeps a bunker's URI and client key when a restore fails,
- *  so the same signer can be asked again without pairing afresh. */
-/** A stored remote signer is also asked on Signet's own relay; see signet-relays.ts. */
-function reachStoredSignerOnSignetRelay(): void {
-  try {
-    const uri = localStorage.getItem('signet:login.bunkerUri')
-    const updated = uri && localStorage.getItem('signet:login.method') === 'bunker' ? withSignetRelay(uri) : undefined
-    if (updated) localStorage.setItem('signet:login.bunkerUri', updated)
-  } catch { /* No storage, nothing stored to reach. */ }
+function restoreOrdinarySigner() {
+  return restoreSession({ storage: signerRestoreStorage(() => localStorage, accountNetwork) })
 }
 
 function storedBunkerSession(): boolean {
@@ -2357,10 +2367,9 @@ function retryStoredBunker(): Promise<boolean> {
   if ((session || joining) && session?.participant !== expectedAccount) return Promise.resolve(false)
   const generation = identityGeneration
   bunkerRetryAt = Date.now()
-  if (!personaSelection) reachStoredSignerOnSignetRelay()
   const restore = personaSelection && expectedAccount
     ? restoreSavedPersona(expectedAccount).then(opened => opened?.account ?? null)
-    : restoreSession()
+    : restoreOrdinarySigner()
   bunkerRetry = restore
     .then(async (restored) => {
       if (!restored) return false
@@ -2422,10 +2431,7 @@ async function restoreSavedPersona(pubkey: string): Promise<PreparedPersona | un
   const saved = await personaStore().connection(pubkey)
   if (!saved) return undefined
   const storage = personaSessionStorage(saved)
-  const uri = storage.getItem(ORDINARY_SIGNET_KEYS.bunkerUri)
-  const onSignetRelay = uri && withSignetRelay(uri)
-  if (onSignetRelay) storage.setItem(ORDINARY_SIGNET_KEYS.bunkerUri, onSignetRelay)
-  const account = await restoreSession({ storage })
+  const account = await restoreSession({ storage: signerRestoreStorage(() => storage, accountNetwork) })
   if (account?.pubkey !== pubkey || !account.signer.capabilities.canSignEvents) {
     await account?.signer.close().catch(() => {})
     return undefined
@@ -2520,7 +2526,7 @@ async function changePersona(prepare: () => Promise<PreparedPersona | undefined>
         if (hadRoom) history.replaceState(null, '', joinLinkBase())
         else await roomArrival.catch(() => {})
       }
-      if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel) await pauseBrowserMls()
+      if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel || privateGroupsDelivery) await pauseBrowserMls()
       browserRoomRoutes.pause()
       routesPaused = true
       await browserLinkPanel.stop()
@@ -2613,7 +2619,7 @@ async function signInWithNostr(keepRoomArrival = false, reconnecting?: string): 
     let account: SignetSession | null
     try {
       await boardsPanel?.reset()
-      if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel) await pauseBrowserMls()
+      if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel || privateGroupsDelivery) await pauseBrowserMls()
       account = await login({ appName: 'KithMoot', relayUrls: signinRelays(RELAYS),
         // 'nsec' is the dangerous route, kept behind Advanced by the picker:
         // a pasted nsec, or a NIP-49 ncryptsec plus its password, held in
@@ -2663,7 +2669,7 @@ async function signOutOfNostr(): Promise<void> {
     if (session || savedReader || joining) throw new Error('Leave the room before signing out.')
     loginBusy = true
     try {
-      if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel) await pauseBrowserMls()
+      if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel || privateGroupsDelivery) await pauseBrowserMls()
       participantCard.close()
       packGrant = undefined
       browserRoomRoutes.pause()
@@ -2747,7 +2753,7 @@ async function forgetThisBrowser(): Promise<void> {
   $('forgetBrowserStatus').textContent = ''
   return withLegacyMessagesClosed(async () => {
     if (loginBusy) return
-    if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel) await pauseBrowserMls()
+    if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel || privateGroupsDelivery) await pauseBrowserMls()
     const { withMlsRoomLinkForgetGuard } = await import('./mls-room-link-forget.js')
     if (!await withMlsRoomLinkForgetGuard(forgetThisBrowserContents)) {
       setForgetBrowserStatus('Retained MLS room connection data prevents forgetting this browser. Its local authority remains; no remote withdrawal has been confirmed.')
@@ -2759,7 +2765,7 @@ async function forgetThisBrowserContents(): Promise<void> {
     if (browserMlsPreview) {
       const { BrowserMlsAccount } = await import('./mls-persona-account.js')
       if (!await new BrowserMlsAccount(() => undefined).canForgetBrowser()) { setForgetBrowserStatus('Clear MLS keys and complete retirement for every account before forgetting this browser.'); return }
-      if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel) await pauseBrowserMls()
+      if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel || privateGroupsDelivery) await pauseBrowserMls()
     }
     if ((await browserRoomRoutes.store.all()).some(c => c.phase !== 'retired')) { setForgetBrowserStatus('Withdraw saved Bothy room permissions before forgetting this browser.'); return }
     if (callIsLive() || onCall()) { setForgetBrowserStatus('Leave the call before forgetting this browser.'); return }
@@ -7280,7 +7286,7 @@ async function roomFromLocation(nodeOpening?: ContactNodeOpening): Promise<boole
   // A returning account restores its live signer asynchronously. Do not
   // issue an unproved guest request while that matching signer is arriving.
   if (parsedLink.invitation && !parsedLink.invitation.persistent && identityRestoring && expectedAccount) await identityReady
-  if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel) await pauseBrowserMls()
+  if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel || privateGroupsDelivery) await pauseBrowserMls()
 
   const rotatedRoomId = parsedLink.invitation?.ownerApprovedRoom
   const savedRotation = rotatedRoomId ? loadRoomRotation(deviceStore, rotatedRoomId, rotationParticipant()) : undefined
@@ -20581,7 +20587,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
   let retrying = false
 
   try {
-    if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel) await pauseBrowserMls()
+    if (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel || privateGroupsDelivery) await pauseBrowserMls()
     await readBothyRoute(roomSecret)
     chatOnly = chatOnly || roomUsesBothy
     // A restored signer can arrive after the invitation. Joining first
@@ -22208,7 +22214,7 @@ function waitingInvitations() {
  *  a chip a person is pressing is never replaced under them. */
 function renderChatFilters(projects: Array<{ key: string; name: string }>): void {
   const group = $('chatFilters')
-  const wanted: Array<[string, string]> = [['all', 'All'], ['unread', 'Unread'], ['mentions', 'Mentions'], ...projects.map(p => [p.key, p.name] as [string, string])]
+  const wanted: Array<[string, string]> = [['all', 'All'], ['unread', 'Unread'], ['mentions', 'Mentions'], ...(privateGroups?.chips() ?? []), ...projects.map(p => [p.key, p.name] as [string, string])]
   if (!wanted.some(([key]) => key === listFilter)) listFilter = 'all'
   const shape = JSON.stringify(wanted)
   if (group.dataset.shape !== shape) {
@@ -22329,7 +22335,7 @@ function renderRooms(): void {
   const watchedUnread = roomMeasure(roomUnreadPeople)
   const unreadOf = (room: KnownRoom): number => session && room.roomId === currentRoomId() ? currentRoomUnreadSplit().people : watchedUnread(room)
   const passes = (room: KnownRoom): boolean =>
-    listFilter === 'unread' ? unreadOf(room) > 0 : listFilter === 'mentions' ? roomHasMention(room) : true
+    listFilter === 'unread' ? unreadOf(room) > 0 : listFilter === 'mentions' ? roomHasMention(room) : !privateGroups?.hidesOrdinary(listFilter)
   const matched = rooms.filter(room => matchesRoom(room, query, project) && passes(room))
   const pins = loadPins(localStorage)
   const layout = chatLayout()
@@ -22362,7 +22368,7 @@ function renderRooms(): void {
   const restoring = identityRestoring && !!expectedAccount && !nostrSession
   $('roomListDiagnostics').hidden = accountDisconnected() || !restoring && (!nostrSession || rooms.length > 0)
   const destroyed = tombstones(deviceStore, nowSeconds())
-  const returning = rooms.length > 0 || destroyed.length > 0 || !!nostrSession || accountDisconnected() || restoring
+  const returning = rooms.length > 0 || destroyed.length > 0 || !!nostrSession || accountDisconnected() || restoring || !!privateGroups?.hasGroups()
   $('home').dataset.state = returning ? 'returning' : 'cold'
   $('home').setAttribute('aria-labelledby', 'homeHeading')
   $('rooms').hidden = !returning
@@ -22384,7 +22390,7 @@ function renderRooms(): void {
   $('clearHomeRoomQuery').hidden = !query
   // Nothing matches: say so, with a way back to everything.
   const filtering = !!query || listFilter !== 'all'
-  const noMatch = filtering && !filtered.length && !invitations.length && rooms.length > 0
+  const noMatch = filtering && !filtered.length && !invitations.length && rooms.length > 0 && !privateGroups?.hidesOrdinary(listFilter)
   const results = $('homeRoomResults')
   results.hidden = !noMatch
   results.replaceChildren()
@@ -22525,6 +22531,7 @@ function renderRooms(): void {
     const replacement = row?.querySelector<HTMLElement>(`[data-action="${action}"]`)
     ;(replacement ?? queryField).focus({ preventScroll: true })
   }
+  privateGroups?.paintList(list, listFilter)
 }
 
 function browserRoomsToImport(): KnownRoom[] {
@@ -23489,7 +23496,7 @@ async function closeRoomSession(options: { backgroundFarewell?: boolean; preserv
   roomBoardPanel?.reset()
   const pendingRoom = currentRoomId()
   if (pendingRoom) pendingSends.release(pendingRoom)
-  if (!options.preservePrivate && (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel)) await pauseBrowserMls()
+  if (!options.preservePrivate && (browserMlsPanel || browserMlsGrantPanel || browserMlsRoomPanel || privateGroupsDelivery)) await pauseBrowserMls()
   chatScroll.suspend()
   const generation=++roomGeneration
   const old = session,transport=sessionTransport
@@ -23811,6 +23818,8 @@ async function endDockedCall(reason: 'user' | 'preempted' = 'user', notice?: str
 /** The call surface is a permanent sibling of the route panels. Navigation
  *  changes its presentation, never its parent or the media elements in it. */
 function renderDock(): void {
+  // Call state changed: a quiet call starting or ending pauses or resumes Private groups.
+  privateGroupsDelivery?.recheck()
   paintAudioActivity(true)
   const surface = $('callSurface')
   const dock = $('callDock')
@@ -26194,28 +26203,78 @@ $('bothyCurrentRoom').addEventListener('click', () => { ($('bothySettings') as H
 $('roomBothySettings').addEventListener('click', () => { closeRoomSheet(); void browserRoomPanel.open() })
 $('bothySettingsOpen').addEventListener('click', () => closeAppSettingsFor(() => browserLinkPanel.open()))
 window.addEventListener('pagehide', () => { void browserLinkPanel.stop(); void pauseBrowserMls().catch(() => undefined) })
+/** The lab panel follows the open ordinary room (its generation and quiet
+ * policy). Private groups delivery does not: only a docked quiet or Tor-only
+ * call pauses it, and switching ordinary rooms never interrupts a round. */
+function privateGroupsContext(scope: 'room' | 'delivery' = 'room'): MlsRoomDevelopmentContext | undefined {
+  const current = nostrSession
+  if (!browserMlsOn || !current) return undefined
+  const signer = current.signer, crypt = signer.nip44, bunker = rendezvousBunker(current)
+  return { persona: current.pubkey, identity: { pubkey: current.pubkey, signEvent: signer.signEvent.bind(signer) },
+    authority: { owner: signer, signEvent: signer.signEvent,
+      ...(barkRendezvousFor(signer) ? { barkRendezvous: barkRendezvousFor(signer) } : {}),
+      ...(bunker ? { rendezvous: { owner: bunker, deviceKey: bunker.clientSecretKey,
+        provisionOwner: bunker.nip46, provision: bunker.nip46.provisionRendezvous } } : {}),
+      ...(crypt ? { crypt: { owner: crypt, encrypt: crypt.encrypt, decrypt: crypt.decrypt } } : {}) },
+    generation: scope === 'delivery' ? `${identityGeneration}` : `${identityGeneration}:${roomGeneration}`,
+    mode: privateGroupsQuiet(scope) ? 'quiet' : 'normal' }
+}
+/** A quiet or Tor-only call in progress: docked behind another room, or live
+ * in the quiet room on screen. Viewing a quiet room without a call is not. */
+const quietCallActive = () => !!dockedCall?.quiet || !dockedCall && !!quietTransport && onCall()
+const privateGroupsQuiet = (scope: 'room' | 'delivery') => scope === 'room' ? isQuietPolicy(roomPolicy) || !!dockedCall?.quiet : quietCallActive()
+/** The Private groups UI subscribes here (spec section 11, E10). Admin2 only;
+ * the owner and driver load on first use and do nothing until subscribed. */
+async function privateGroupsDriver(): Promise<PairedGroupsDriver | undefined> {
+  if (!admin2ProductSelected() || !browserMlsOn) return
+  if (privateGroupScreens) return privateGroupScreens
+  const generation = mlsSwitchGeneration
+  const [{ BrowserMlsRoomDevelopmentOwner }, { BrowserMlsDeliveryDriver }, { OwnerDeliveryPort }, { groupScreens }] = await Promise.all([
+    import('./mls-room-development-owner.js'), import('./mls-delivery-driver.js'), import('./mls-delivery-port.js'), import('./mls-groups-ui.js')])
+  if (!browserMlsOn || generation !== mlsSwitchGeneration) return
+  if (privateGroupScreens) return privateGroupScreens
+  const owner = new BrowserMlsRoomDevelopmentOwner(() => privateGroupsContext('delivery'))
+  const token = () => nostrSession ? `${nostrSession.pubkey}:${identityGeneration}:${mlsSwitchGeneration}` : undefined
+  privateGroupsDelivery = new BrowserMlsDeliveryDriver(new OwnerDeliveryPort(owner), {
+    visible: () => document.visibilityState === 'visible',
+    switchOn: () => browserMlsOn,
+    signedIn: () => !!nostrSession,
+    quiet: () => privateGroupsQuiet('delivery'), token,
+  })
+  privateGroupScreens = groupScreens(privateGroupsDelivery, owner, {
+    current: () => browserMlsOn && document.visibilityState === 'visible' && !privateGroupsQuiet('delivery') ? token() : undefined,
+    contact: key => contactFor(deviceStore, key)?.name,
+  })
+  return privateGroupScreens
+}
+privateGroups = mountPrivateGroups({
+  ...(admin2ProductSelected() ? { product: {
+    load: privateGroupsDriver,
+    enabled: () => browserMlsOn,
+    openDevice: () => $('mlsWitnessSettingsOpen').click(),
+  } } : {}),
+  signedIn: () => !!nostrSession,
+  accountKey: () => nostrSession?.pubkey,
+  openSignIn: () => { ($('homeSignIn').hidden ? $('headerSignIn') : $('homeSignIn')).click() },
+  showSettingsPage,
+  confirm: confirmAction,
+  matchContact: (key, name) => matchSavedContact(contacts(deviceStore), key, name),
+  repaintList: () => { lastRoomOrder = undefined; renderRooms() },
+  announce: text => setStatus(text, 'done'),
+})
 if (browserMlsPreview) {
+  // The lab panels are development tools: their rows exist only in a development build. The Private groups screens replace them.
+  const witnessRow = $('mlsWitnessSettingsOpen')
+  if (!import.meta.env.DEV && !admin2ProductSelected()) witnessRow.remove()
   const rooms = document.createElement('button')
   rooms.id = 'mlsRoomDevelopmentOpen'; rooms.type = 'button'; rooms.className = 'infoRow'; rooms.textContent = admin2ProductSelected() ? 'Private groups · Private invitations (named device admins)' : 'MLS room connection (preview)'
   rooms.setAttribute('aria-haspopup', 'dialog'); rooms.setAttribute('aria-controls', 'mlsRoomDevelopment')
-  $('mlsWitnessSettingsOpen').after(rooms)
+  if (import.meta.env.DEV) witnessRow.after(rooms)
   rooms.onclick = () => closeAppSettingsFor(() => {
-    const account = nostrSession, generation = identityGeneration
+    const account = nostrSession, generation = identityGeneration, enabledAt = mlsSwitchGeneration
     void import('./mls-room-development-panel.js').then(({ BrowserMlsRoomDevelopmentPanel }) => {
-      if (nostrSession !== account || identityGeneration !== generation || document.visibilityState !== 'visible') return
-      browserMlsRoomPanel ??= new BrowserMlsRoomDevelopmentPanel(() => {
-        const current = nostrSession
-        if (!current) return undefined
-        const signer = current.signer, crypt = signer.nip44, bunker = rendezvousBunker(current)
-        return { persona: current.pubkey, identity: { pubkey: current.pubkey, signEvent: signer.signEvent.bind(signer) },
-          authority: { owner: signer, signEvent: signer.signEvent,
-            ...(barkRendezvousFor(signer) ? { barkRendezvous: barkRendezvousFor(signer) } : {}),
-            ...(bunker ? { rendezvous: { owner: bunker, deviceKey: bunker.clientSecretKey,
-              provisionOwner: bunker.nip46, provision: bunker.nip46.provisionRendezvous } } : {}),
-            ...(crypt ? { crypt: { owner: crypt, encrypt: crypt.encrypt, decrypt: crypt.decrypt } } : {}) },
-          generation: `${identityGeneration}:${roomGeneration}`,
-          mode: isQuietPolicy(roomPolicy) || !!dockedCall?.quiet ? 'quiet' : 'normal' }
-      })
+      if (!browserMlsOn || enabledAt !== mlsSwitchGeneration || nostrSession !== account || identityGeneration !== generation || document.visibilityState !== 'visible') return
+      browserMlsRoomPanel ??= new BrowserMlsRoomDevelopmentPanel(() => privateGroupsContext('room'))
       browserMlsRoomPanel.open()
     }).catch(() => setStatus('MLS room connection could not be opened.'))
   })
@@ -26223,14 +26282,14 @@ if (browserMlsPreview) {
   const grants = document.createElement('button')
   grants.id = 'mlsGrantDevelopmentOpen'; grants.type = 'button'; grants.className = 'infoRow'; grants.textContent = 'MLS grant workflows (preview)'
   grants.setAttribute('aria-haspopup', 'dialog'); grants.setAttribute('aria-controls', 'mlsGrantDevelopment')
-  $('mlsWitnessSettingsOpen').after(grants)
+  witnessRow.after(grants)
   grants.onclick = () => closeAppSettingsFor(() => {
-    const account = nostrSession, generation = identityGeneration
+    const account = nostrSession, generation = identityGeneration, enabledAt = mlsSwitchGeneration
     void import('./mls-grant-development-panel.js').then(({ BrowserMlsGrantDevelopmentPanel }) => {
-      if (nostrSession !== account || identityGeneration !== generation || document.visibilityState !== 'visible') return
+      if (!browserMlsOn || enabledAt !== mlsSwitchGeneration || nostrSession !== account || identityGeneration !== generation || document.visibilityState !== 'visible') return
       browserMlsGrantPanel ??= new BrowserMlsGrantDevelopmentPanel(() => {
         const current = nostrSession
-        if (!current) return undefined
+        if (!browserMlsOn || !current) return undefined
         const signer = current.signer, crypt = signer.nip44
         return { persona: current.pubkey, identity: { pubkey: current.pubkey, signEvent: signer.signEvent.bind(signer) },
           authority: { owner: signer, signEvent: signer.signEvent,
@@ -26242,20 +26301,55 @@ if (browserMlsPreview) {
     }).catch(() => setStatus('MLS grant workflows could not be opened.'))
   })
   }
-  $('mlsWitnessSettingsOpen').hidden = false
-  if (admin2ProductSelected()) $('mlsWitnessSettingsOpen').querySelector('.infoRowTitle')!.textContent = 'Private groups · device and restore protection'
-  $('mlsWitnessSettingsOpen').addEventListener('click', () => closeAppSettingsFor(() => {
-    const account = nostrSession, generation = identityGeneration
+  const deviceSwitch = $('mlsDeviceSwitch') as HTMLInputElement
+  function applyDeviceSwitch(enabled: boolean): void {
+    deviceSwitch.checked = enabled
+    rooms.hidden = !enabled
+    witnessRow.hidden = !enabled
+    if (browserMlsOn === enabled) return
+    browserMlsOn = enabled
+    mlsSwitchGeneration++
+    privateGroups?.sync()
+    if (!enabled) {
+      void pauseBrowserMls().catch(() => setStatus('Private groups could not close cleanly. Restart KithMoot.'))
+    } else if (nostrSession) {
+      captureBarkRendezvous(nostrSession.signer, nostrSession.pubkey)
+      privateGroupsDelivery?.resume()
+    }
+  }
+  applyDeviceSwitch(browserMlsOn)
+  if (admin2ProductSelected()) {
+    $('mlsDeviceRow').hidden = false
+    const error = $('mlsDeviceError')
+    deviceSwitch.addEventListener('change', () => {
+      const enabled = deviceSwitch.checked
+      const saved = saveMlsOptIn(enabled)
+      applyDeviceSwitch(saved && enabled)
+      error.hidden = saved
+      if (!saved) error.textContent = 'Private groups are off here. Could not save this choice. Check storage settings before restarting.'
+    })
+    const syncDeviceSwitch = () => {
+      applyDeviceSwitch(mlsOptedIn())
+      error.hidden = true
+    }
+    window.addEventListener('storage', event => {
+      if (event.key === mlsPreferenceKey || event.key === null) syncDeviceSwitch()
+    })
+    window.addEventListener('pageshow', event => { if (event.persisted) syncDeviceSwitch() })
+  }
+  if (admin2ProductSelected()) witnessRow.querySelector('.infoRowTitle')!.textContent = 'Private groups · device and restore protection'
+  witnessRow.addEventListener('click', () => closeAppSettingsFor(() => {
+    const account = nostrSession, generation = identityGeneration, enabledAt = mlsSwitchGeneration
     void Promise.all([import('./mls-persona-panel.js'), import('./mls-revocation-relay.js')]).then(async ([{ BrowserMlsPanel }, { NostrVmlsRevocationTransport }]) => {
-      if (nostrSession !== account || identityGeneration !== generation) return
+      if (!browserMlsOn || enabledAt !== mlsSwitchGeneration || nostrSession !== account || identityGeneration !== generation) return
       browserMlsPanel ??= new BrowserMlsPanel(() => {
         const account = nostrSession
-        if (!account) return undefined
+        if (!browserMlsOn || !account) return undefined
         const identity = { pubkey: account.pubkey, signEvent: account.signer.signEvent.bind(account.signer) }, crypt = peerCrypt()
         return { persona: account.pubkey, identity, revocationIdentity: crypt ? { ...identity, ...crypt } : undefined,
           generation: `${identityGeneration}:${roomGeneration}`,
           mode: isQuietPolicy(roomPolicy) || !!dockedCall?.quiet ? 'quiet' : 'normal' }
-      }, undefined, document, () => new NostrVmlsRevocationTransport(accountNetwork.nostr ? relayConnections.configuration('default').filter(relay => relay.read).map(relay => relay.url) : []))
+      }, undefined, document, keeperRequestTransport(accountNetwork.nostr, () => relayConnections.configuration('default').filter(relay => relay.read).map(relay => relay.url), relays => new NostrVmlsRevocationTransport(relays)))
       await browserMlsPanel.open()
     }).catch(() => setStatus('MLS witness settings could not be opened.'))
   }))
@@ -27554,7 +27648,7 @@ settingsPane.querySelectorAll<HTMLElement>('[data-settings-open]').forEach(row =
 })
 /** The page each sub-page goes back to; a page not listed goes back to the list. */
 const SETTINGS_PARENT: Readonly<Record<string, string>> = {
-  files: 'privacy', callRelay: 'calls', callNode: 'calls', callSpry: 'calls', callServer: 'calls', callPublic: 'calls', callAdvanced: 'calls',
+  privateGroups: 'relays', files: 'privacy', callRelay: 'calls', callNode: 'calls', callSpry: 'calls', callServer: 'calls', callPublic: 'calls', callAdvanced: 'calls',
 }
 $('settingsBack').addEventListener('click', () => {
   if (dialReturn) { returnToDial(); return }
@@ -28039,6 +28133,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
       const model = roomMenuModel()
       const state = {
         room: model.open,
+        privateGroups: Boolean(privateGroups?.enabled()),
         people: Boolean(nostrSession),
         call: $('callToggle').getAttribute('aria-label') ?? 'Start call',
         search: model.open, invite: model.open && model.invite, agent: model.open && model.agent,
@@ -28052,6 +28147,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
       desktop.setRoomMenuState!(state)
     }
     publishDesktopMenu = () => { if (!queued) { queued = true; setTimeout(publish, 50) } }
+    window.addEventListener('kithmoot:private-groups-changed', () => publishDesktopMenu())
     const inRoom = (run: () => void) => () => { if (roomMenuModel().open) run() }
     const notify = (mode: NotificationMode) => inRoom(() => {
       const roomId = currentRoomId()
@@ -28061,6 +28157,7 @@ function chooseTextSize(size: 'standard' | 'large' | 'huge'): void {
     const muteFor = (length: keyof typeof MUTE_FOR) => inRoom(() => { const roomId = currentRoomId(); if (roomId) muteRoomFor(roomId, length) })
     const commands: Record<string, () => void> = {
       'new-room': openNewRoom, 'open-link': openLinkSheet, 'join-code': () => { if (MEETING_CODES_BASE) joinCodeSheet() },
+      'new-private-group': () => privateGroups?.openNewGroup(), 'join-private-group': () => privateGroups?.openJoin(),
       settings: () => openDestination('settings'),
       'show-chats': () => openDestination('chats'),
       'show-people': () => { if (nostrSession) openDestination('people') },
@@ -30417,6 +30514,14 @@ $('chatForm').addEventListener('submit', async (event) => {
   const draft = captureDraft()
   if (draft.job || !channelAvailable(currentChannel) || (currentChannel !== undefined && WRITTEN_BY_AGENTS.includes(currentChannel))) return
   const input = $('chatInput') as HTMLTextAreaElement
+  // A private group code never goes to a room: rooms travel through relays.
+  const codeRefusal = privateGroups?.refusal(input.value)
+  if (codeRefusal) {
+    const note = $('pasteSizeNote')
+    note.textContent = codeRefusal; note.hidden = false
+    input.addEventListener('input', () => { note.hidden = true }, { once: true })
+    return
+  }
   // Up then Enter by accident, or an edit opened and left as it was: there is
   // nothing to correct, so stop editing rather than mark the message edited.
   if (draft.editing && editUnchanged(draft, input.value)) { stopEditing(); return }
@@ -32908,15 +33013,14 @@ async function restoreSessionWithExtensionGrace(): Promise<SignetSession | null>
     setStatus('Saved signer connections are unavailable. Open Personas in Account settings to retry.')
     return null
   }
-  reachStoredSignerOnSignetRelay()
-  const session = await restoreSession()
+  const session = await restoreOrdinarySigner()
   if (session?.signer.capabilities.canSignEvents) return session
   let storedMethod: string | null = null
   try { storedMethod = localStorage.getItem('signet:login.method') } catch { /* no storage, nothing stored */ }
   if (storedMethod !== 'nip07') return session
   await waitForExtensionSigner()
   if (!extensionSignerPresent()) return session
-  return restoreSession()
+  return restoreOrdinarySigner()
 }
 
 async function waitForExtensionSigner(): Promise<void> {

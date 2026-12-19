@@ -18,6 +18,7 @@ import { SPRY_MANIFEST, helperKey, verifiedHelper } from './spry-bundle.mjs'
 import { keepSpellingLocal, usesSystemSpellchecker } from './spellcheck.mjs'
 import { AttachmentWindows, attachmentViewerAsset, registerAttachmentScheme } from './attachment-window.mjs'
 import { applyLocalAddressPolicy } from './local-address-policy.mjs'
+import { createHash } from 'node:crypto'
 import { spawn } from 'node:child_process'
 import { app, autoUpdater, BrowserWindow, screen, session, net, Menu, dialog, shell, systemPreferences, desktopCapturer, ipcMain, powerSaveBlocker, powerMonitor, Notification, clipboard, nativeImage, nativeTheme, protocol, safeStorage, Tray, webContents } from 'electron'
 import { access, readFile } from 'node:fs/promises'
@@ -26,7 +27,7 @@ import { restoreBounds, readWindowState, watchMacWorkArea } from './window-state
 import { dirname, extname, join, isAbsolute } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { DesktopNotices } from './notifications.mjs'
-import { HOME, ORIGIN, CSP, appContentPolicy, bundledCacheControl, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from './policy.mjs'
+import { HOME, ORIGIN, CSP, appContentPolicy, bundledCacheControl, checkedModuleDigest, invitationTarget, isAppUrl, isExternalUrl, localAsset, allowedPermissions, windowOpenAction } from './policy.mjs'
 import { PROTECTED_SHARE_URL, SCREEN_SETTINGS_URL, answerDisplayRequest, displayChoice, screenAccessGranted, refuse } from './screen-share.mjs'
 import { createLinuxAppAudio } from './linux-app-audio.mjs'
 import { attachNearbyBluetooth } from './nearby-bluetooth.mjs'
@@ -177,7 +178,7 @@ let compositorLease
 const marksLease = value => typeof value === 'string' && /^[a-f0-9-]{36}$/.test(value)
 // Unpackaged automation stands in for the capture source, which a synthetic
 // presentation never asks the main process to choose.
-if (testProfile) globalThis.kithmootTest = { redaction, shareArea, marksOverlay }
+if (testProfile) globalThis.kithmootTest = { redaction, shareArea, marksOverlay, assetDigests: [] }
 let configureDisplayCapture
 let callActive = false
 let callGeneration = 0
@@ -400,7 +401,17 @@ async function createWindow({ startHidden = false } = {}) {
       try {
         let body = null
         if (request.method === 'HEAD') await access(file)
-        else body = await readFile(file)
+        else {
+          body = await readFile(file)
+          const checked = checkedModuleDigest(request.url, body)
+          if (testProfile) {
+            // Local protocol responses can be invisible to browser network events.
+            const { pathname, search } = new URL(request.url)
+            if (pathname.startsWith('/j/vmls-wasm') || pathname.startsWith('/j/link-web/')) {
+              globalThis.kithmootTest.assetDigests.push([pathname + search, checked ?? createHash('sha256').update(body).digest('hex')])
+            }
+          }
+        }
         return new Response(body, { headers: {
           'Content-Type': viewer?.type ?? mime[extname(file)] ?? 'application/octet-stream',
           'Content-Security-Policy': testProfile ? appContentPolicy(request.url).replace("connect-src 'self'", "connect-src ws://127.0.0.1:* 'self'") : appContentPolicy(request.url),

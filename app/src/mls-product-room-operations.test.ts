@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, expect, test, vi } from 'vitest'
-const mocks = vi.hoisted(() => ({ room: {} as any, admin: vi.fn(), legacy: vi.fn(), full: vi.fn(), openAdmin: vi.fn(), openLegacy: vi.fn(), openFull: vi.fn() }))
-vi.mock('./mls-engine.js', () => ({ loadMlsEngine: async () => ({ Platform: class { free() {} }, Session: {
+const mocks = vi.hoisted(() => ({ platform: vi.fn(), room: {} as any, admin: vi.fn(), legacy: vi.fn(), full: vi.fn(), openAdmin: vi.fn(), openLegacy: vi.fn(), openFull: vi.fn() }))
+vi.mock('./mls-engine.js', () => ({ loadMlsEngine: async () => ({ Platform: class { constructor(...args: unknown[]) { mocks.platform(...args) } free() {} }, Session: {
   prepareCreateAdminInvitationProfile: mocks.admin, prepareCreateInvitationProfile: mocks.legacy, prepareCreate: mocks.full,
   openAdminInvitationSession: mocks.openAdmin, openInvitationSession: mocks.openLegacy, open: mocks.openFull,
 } }) }))
@@ -22,8 +22,8 @@ const credential = { device: { device: h, credentialId: h, credentialExpiresAt: 
 let operations: BrowserMlsRoomOperations
 let revoked: Uint8Array[]
 beforeEach(() => {
-  vi.clearAllMocks(); vi.stubEnv('DEV', false); vi.stubEnv('VITE_MLS_INVITATION_PROFILE', 'admin2'); vi.stubEnv('VITE_ACCOUNT_NETWORK_DEFAULT', 'private-invitations')
-  for (const flag of ['VITE_BROWSER_MLS_PREVIEW', 'VITE_BROWSER_MLS_INVITATION_PREVIEW', 'VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW', 'VITE_MIXED_INVITATION_LAB']) vi.stubEnv(flag, '')
+  vi.clearAllMocks(); vi.stubEnv('DEV', false); vi.stubEnv('VITE_MLS_INVITATION_PROFILE', 'admin2')
+  for (const flag of ['VITE_BROWSER_MLS_PREVIEW', 'VITE_BROWSER_MLS_INVITATION_PREVIEW', 'VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW', 'VITE_MIXED_INVITATION_LAB', 'VITE_MIXED_VAULT_ENGINE']) vi.stubEnv(flag, '')
   revoked = []
   operations = new BrowserMlsRoomOperations({} as any, {
     current: () => true,
@@ -53,7 +53,18 @@ test('selected restore dispatches only exact Admin2 trusted restart', async () =
   expect(mocks.openLegacy).not.toHaveBeenCalled(); expect(mocks.openFull).not.toHaveBeenCalled()
 })
 
-test('the product pin refuses witnessed revocations before native restore', async () => {
+test('product restore supplies the full witnessed revocation list to the Admin2 platform', async () => {
+  mocks.room = { profile: 'InvitationAdmins2', invitation: {} }
+  revoked = [new Uint8Array(32).fill(7), new Uint8Array(32).fill(8)]
+  await operations.read(context, h)
+  expect(mocks.platform).toHaveBeenCalledWith(expect.anything(), expect.anything(), expect.anything(), revoked)
+  expect(mocks.openAdmin).toHaveBeenCalledOnce()
+  expect(mocks.openLegacy).not.toHaveBeenCalled()
+  expect(mocks.openFull).not.toHaveBeenCalled()
+})
+test('the legacy development pin still refuses witnessed revocations before native restore', async () => {
+  vi.stubEnv('DEV', true); vi.stubEnv('VITE_MLS_INVITATION_PROFILE', 'disabled')
+  vi.stubEnv('VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW', 'true')
   mocks.room = { profile: 'InvitationAdmins2', invitation: {} }
   revoked = [new Uint8Array(32).fill(7)]
   expect(await operations.read(context, h)).toEqual({ state: 'refused', reason: 'experimental-disabled' })

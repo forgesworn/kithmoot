@@ -1,8 +1,8 @@
-import { BrowserMlsRoomOperations } from '../app/src/mls-room-operations.js'
+import { BrowserMlsRoomOperations, NEW_MLS_SEND } from '../app/src/mls-room-operations.js'
 import { BrowserMlsRoomForeground } from '../app/src/mls-room-foreground.js'
 import { RoomCoordinatedMlsVault } from '../app/src/mls-room-coordinated-vault.js'
 import { BrowserMlsRoomCreateCustody, withMlsRoomCreateRendezvous, type MlsRoomCreateRendezvous, type MlsRoomCreateDevice } from '../app/src/mls-room-create-rendezvous.js'
-import { readMlsRoom, saveMlsRoom, MAX_ROOM_MESSAGES } from '../app/src/mls-room-store.js'
+import { readMlsRoom, saveMlsRoom, MAX_ROOM_MESSAGES, MAX_ROOM_HISTORY_BYTES, type MlsHistoryEntry } from '../app/src/mls-room-store.js'
 import { readMlsMembership, saveMlsMembership } from '../app/src/mls-membership-store.js'
 import { schnorr, secp256k1 } from '@noble/curves/secp256k1.js'
 import { ed25519 } from '@noble/curves/ed25519.js'
@@ -87,6 +87,7 @@ export async function read() { return rooms.read(roomContext(), roomId) }
 export async function revocationAuthority() { return rooms.roomRevocationAuthority(roomContext(), roomId) }
 export function keeperIdentities() { return { created: persona, joined: joinKeeper } }
 export async function send(op = operation, text = 'durable hello') { return rooms.send(roomContext(), roomId, op, new TextEncoder().encode(text)) }
+export async function freshSend() { return rooms.send(roomContext(), roomId, NEW_MLS_SEND, new TextEncoder().encode('durable hello')) }
 export async function rename(name = 'New name') { return rooms.rename(roomContext(), roomId, name) }
 export async function update(lifetime = 86400) { return rooms.update(roomContext(), roomId, clock + lifetime, async () => 'approve') }
 export async function withdraw() { return vault.withdraw(ctx(), { principal, persona, device: deviceId, homeBox: boxId, method: SIGN_METHOD }) }
@@ -143,12 +144,22 @@ export async function fault(operation: 'create' | 'send' | 'update' | 'receive',
   } catch (e) { return { error: (e as Error).message, injected } }
   finally { LockedPersonaStore.prototype.write = write; closeAction = undefined }
 }
-export async function historyFull() {
+export async function historyFull(byBytes = false) {
   return host.transact(persona, async tx => {
     const r = await readMlsRoom(tx, roomId)
-    r.history = Array.from({ length: MAX_ROOM_MESSAGES }, (_, i) => ({ id: 'sent:' + i.toString(16).padStart(64, '0'), direction: 'sent' as const, body: '', epoch: '0', leaf: '01'.repeat(32) }))
+    const body = byBytes ? 'ab'.repeat(MAX_ROOM_HISTORY_BYTES / 2) : ''
+    // A full legacy record, including a real send if one preceded this call.
+    const remaining = byBytes ? 2 : MAX_ROOM_MESSAGES - r.history.length
+    r.history.push(...Array.from({ length: remaining }, (_, i) => ({ id: 'received:' + i.toString(16).padStart(64, '0'), direction: 'received' as const, body, epoch: '0', leaf: '01'.repeat(32) })))
     await saveMlsRoom(tx, r)
   }, () => true).then(r => r.state)
+}
+export async function historySummary() {
+  const result = await read()
+  if (result.state !== 'active') return result
+  const { history: rows, generation } = result.value as { history: MlsHistoryEntry[]; generation: string }
+  return { count: rows.length, bytes: rows.reduce((n, m) => n + m.body.length, 0), last: rows.at(-1)?.direction,
+    first: rows[0]?.id, generation }
 }
 export async function damageRoom() {
   return host.transact(persona, async tx => { await tx.dropVault(bytesToHex(new TextEncoder().encode('kithmoot.mls-room.v1:')) + roomId) }, () => true).then(r => r.state)

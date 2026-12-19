@@ -14,7 +14,7 @@
 
 /** Every command a menu item can send. The page lists the same names. */
 export const MENU_COMMANDS = Object.freeze([
-  'new-room', 'open-link', 'join-code', 'settings',
+  'new-room', 'open-link', 'join-code', 'new-private-group', 'join-private-group', 'settings',
   'show-chats', 'show-people', 'show-boards', 'find', 'room-info',
   'text-size-standard', 'text-size-large', 'text-size-huge',
   'appearance-system', 'appearance-light', 'appearance-dark', 'appearance-contrast-light', 'appearance-contrast-dark',
@@ -34,7 +34,7 @@ const CALL_LABELS = ['Start call', 'Join call', 'Leave call']
 
 /** What the menu knows when nothing has been said: no room, nobody signed in. */
 export const EMPTY_STATE = Object.freeze({
-  room: false, people: false, call: 'Start call', search: false, invite: false, agent: false, polls: false,
+  room: false, privateGroups: false, people: false, call: 'Start call', search: false, invite: false, agent: false, polls: false,
   pinned: false, notify: undefined, muted: false, textSize: 'standard', leaveLabel: 'Leave room…',
   // undefined until the page says: an older page sends none and gets no Appearance menu.
   appearance: undefined, palette: 'standard',
@@ -54,6 +54,8 @@ export function sanitiseRoomMenuState(value) {
   const room = bool(state.room)
   return {
     room,
+    // Only true while the person has turned Private groups on in Settings.
+    privateGroups: bool(state.privateGroups),
     people: bool(state.people),
     // The room items follow the same rules as the ⋯ menu; with no room open
     // none of them applies, whatever else was said.
@@ -121,6 +123,7 @@ export function buildAppMenuTemplate({ platform, appName, state, run, about, rep
         item('New room', 'new-room', { accelerator: 'CmdOrCtrl+N' }),
         item('Open an invite link…', 'open-link'),
         item('Join with a code…', 'join-code'),
+        ...(state.privateGroups ? [item('New private group…', 'new-private-group'), item('Join a private group…', 'join-private-group')] : []),
         ...(openTorOnly ? [{ label: 'Tor-only room…', click: openTorOnly }] : []),
         // The built-in call relay: its page is the page's own business (a closed
         // command); Stop is the main process's, so it works on any page.
