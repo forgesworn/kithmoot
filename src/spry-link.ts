@@ -80,10 +80,34 @@ export function spryStandardCard(value: unknown, now = Math.floor(Date.now() / 1
  *  the node could not be reached or its answer could not be read. The message
  *  is the pairing hint; callers redeeming another member's relay replace it. */
 export class SpryRequestError extends Error {
-  constructor(readonly status = 0, message = "Spry couldn't connect. Check the pairing in Settings › Calls and try again.") {
+  /** The node's refusal code (`pairing-unknown`, `grant-other-pairing`,
+   *  `grants-full`), from a node new enough to send one. */
+  readonly code?: string
+  /** Which of an older node's exact refusal texts the body carried, by number:
+   *  1 "Approval required.", 2 "Spry is no longer paired. Pair it again.",
+   *  3 "Spry is already helping too many calls." The text itself is not kept. */
+  readonly legacy?: SpryLegacyRefusal
+  constructor(readonly status = 0, message = "Spry couldn't connect. Check the pairing in Settings › Calls and try again.", refusal: SpryRefusal = {}) {
     super(message)
     this.name = 'SpryRequestError'
+    if (refusal.code !== undefined) this.code = refusal.code
+    if (refusal.legacy !== undefined) this.legacy = refusal.legacy
   }
+}
+
+export type SpryLegacyRefusal = 1 | 2 | 3
+export interface SpryRefusal { code?: string; legacy?: SpryLegacyRefusal }
+const LEGACY_REFUSALS: readonly string[] = ['Approval required.', 'Spry is no longer paired. Pair it again.', 'Spry is already helping too many calls.']
+/** What a refusal body says, kept only as a code of the expected shape and
+ *  which old node text it matched exactly. Anything else says nothing. */
+export function spryRefusal(body: unknown): SpryRefusal {
+  if (!body || typeof body !== 'object' || Array.isArray(body)) return {}
+  const raw = body as { error?: unknown; code?: unknown }
+  const out: SpryRefusal = {}
+  if (typeof raw.code === 'string' && /^[a-z][a-z-]{0,39}$/.test(raw.code)) out.code = raw.code
+  const legacy = typeof raw.error === 'string' ? LEGACY_REFUSALS.indexOf(raw.error) : -1
+  if (legacy >= 0) out.legacy = (legacy + 1) as SpryLegacyRefusal
+  return out
 }
 
 /** The least time between two control requests through one relay. */
@@ -122,13 +146,14 @@ export async function spryControlRequest(endpoint: string, path: string, body: o
     const waits = new Set<ReturnType<typeof setTimeout>>()
     let finished = false, live = usable.length
     const timer = setTimeout(() => finish(undefined), 10000)
-    function finish(value: Record<string, unknown> | undefined, status = 0): void {
+    function finish(value: Record<string, unknown> | undefined, status = 0, refused?: unknown): void {
       if (finished) return
       finished = true; clearTimeout(timer)
       for (const wait of waits) clearTimeout(wait)
       for (const socket of sockets) { socket.onopen = socket.onmessage = socket.onerror = socket.onclose = null; socket.close() }
       if (value) resolve(value)
-      else reject(new SpryRequestError(status))
+      // A signed reply: its refusal body is the node's own.
+      else reject(new SpryRequestError(status, undefined, spryRefusal(refused)))
     }
     /** This relay asked us to slow down: hold it and stop using it. */
     function throttled(relay: string, socket: WebSocket): void {
@@ -173,10 +198,12 @@ export async function spryControlRequest(endpoint: string, path: string, body: o
             Number(tag(event, 'expiration')) > Math.min(current + 90, event.created_at + 30) || !verifyEvent(event)) return
           const result = JSON.parse(decrypt(event.content, conversation))
           if (result.v !== 1 || !Number.isInteger(result.status) || result.status < 200 || result.status > 599 || !result.body || typeof result.body !== 'object' || Array.isArray(result.body) || JSON.stringify(result.body).length > 8192) return
-          finish(result.status === 200 ? result.body : undefined, result.status)
+          finish(result.status === 200 ? result.body : undefined, result.status, result.body)
         } catch { /* Ignore malformed or unauthenticated relay traffic. */ }
       }
-      socket.onerror = () => socket.close()
+      // Cleared first: Node's WebSocket fires error again when one that never
+      // opened is closed, which would recurse until the stack runs out.
+      socket.onerror = () => { socket.onerror = null; socket.close() }
     }
   })
 }

@@ -2,7 +2,7 @@ import test from 'node:test'
 import assert from 'node:assert/strict'
 import { spawnSync } from 'node:child_process'
 import { createHash } from 'node:crypto'
-import { mkdir, mkdtemp, readFile, rm, stat, writeFile } from 'node:fs/promises'
+import { mkdir, mkdtemp, readdir, readFile, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { bundledHelperPath, expectedHelperHash, helperKey, verifiedHelper } from '../spry-bundle.mjs'
@@ -45,12 +45,15 @@ test('the helper is handed out only while its bytes match the manifest', async (
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 
-/** A release archive shaped like spry-turn's: <name>/bin/spry-node plus a decoy. */
-async function fixtureRelease(dir, binary = 'spry-node bytes') {
+/** A release archive shaped like spry-turn's: <name>/bin/spry-node, the
+ *  three notices, and decoys. */
+async function fixtureRelease(dir, binary = 'spry-node bytes', { notices = ['LICENSE', 'NOTICE', 'THIRD_PARTY_LICENSES.txt'] } = {}) {
   const name = 'spry-turn-v0.4.0-x86_64-unknown-linux-gnu'
   await mkdir(join(dir, 'src', name, 'bin'), { recursive: true })
   await writeFile(join(dir, 'src', name, 'bin', 'spry-node'), binary)
   await writeFile(join(dir, 'src', name, 'bin', 'spry-turn'), 'not wanted')
+  await writeFile(join(dir, 'src', name, 'README.md'), 'not wanted')
+  for (const notice of notices) await writeFile(join(dir, 'src', name, notice), `${notice} text`)
   const archive = join(dir, `${name}.tar.gz`)
   assert.equal(spawnSync('tar', ['-czf', archive, '-C', join(dir, 'src'), name], { env: { ...process.env, COPYFILE_DISABLE: '1' } }).status, 0)
   const bytes = await readFile(archive)
@@ -59,7 +62,7 @@ async function fixtureRelease(dir, binary = 'spry-node bytes') {
   return { bytes, pin }
 }
 
-test('staging fetches the pinned archive once, checks both hashes and extracts only spry-node', async () => {
+test('staging fetches the pinned archive once, checks both hashes and extracts only spry-node and its notices', async () => {
   const dir = await scratch()
   try {
     const { bytes, pin } = await fixtureRelease(dir)
@@ -72,11 +75,21 @@ test('staging fetches the pinned archive once, checks both hashes and extracts o
     assert.equal(await readFile(staged.file, 'utf8'), 'spry-node bytes')
     assert.equal((await stat(staged.file)).mode & 0o777, 0o755)
     await assert.rejects(stat(join(artifacts, 'linux-x64', 'spry', 'spry-turn')))
+    assert.deepEqual((await readdir(staged.dir)).sort(), ['LICENSE', 'NOTICE', 'THIRD_PARTY_LICENSES.txt', 'spry-node'])
+    for (const notice of ['LICENSE', 'NOTICE', 'THIRD_PARTY_LICENSES.txt']) assert.equal(await readFile(join(staged.dir, notice), 'utf8'), `${notice} text`)
     await stageHelper('linux-x64', { pin, artifacts, fetchArchive })
     assert.equal(fetched.length, 1, 'a cached archive that still matches is not fetched again')
     await writeFile(staged.file, 'signed by an earlier run')
     await stageHelper('linux-x64', { pin, artifacts, fetchArchive })
     assert.equal(await readFile(staged.file, 'utf8'), 'spry-node bytes', 'extracted afresh every time')
+  } finally { await rm(dir, { recursive: true, force: true }) }
+})
+
+test('an archive without Spry\'s notices is refused', async () => {
+  const dir = await scratch()
+  try {
+    const { bytes, pin } = await fixtureRelease(dir, 'spry-node bytes', { notices: ['LICENSE', 'NOTICE'] })
+    await assert.rejects(stageHelper('linux-x64', { pin, artifacts: join(dir, 'artifacts'), fetchArchive: async () => bytes }), /Spry's notices/)
   } finally { await rm(dir, { recursive: true, force: true }) }
 })
 

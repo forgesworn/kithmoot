@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import { verifyEvent } from 'nostr-tools/pure'
 import { claimSpryPairing, newSpryKey, parseSpryOffer, parseSpryPairingLink, spryCredentials, spryEndpoint, spryHash, spryRequest,
-  spryRegisterDevices, spryVouch, spryRemoveGrant, SpryRequestError, SHARED_RELAY_UNAVAILABLE, type SpryPairing } from './spry.js'
+  spryRegisterDevices, spryVouch, spryRemoveGrant, SpryRequestError, SHARED_RELAY_UNAVAILABLE, spryUnpair, spryRemovalRefusal, spryHoldsNoGrant,
+  type SpryPairing } from './spry.js'
 import { getPublicKey } from 'nostr-tools/pure'
 
 const endpoint = 'https://relay.example:3744', code = 'a'.repeat(43)
@@ -156,9 +157,44 @@ describe('room grant registration requests', () => {
   })
   it('removes a grant with the pairing key', async () => {
     const { sent, fetcher } = capture({ removed: true })
-    await spryRemoveGrant(pair, offer, fetcher)
+    expect(await spryRemoveGrant(pair, offer, fetcher)).toBe('removed')
     expect(sent[0]).toMatchObject({ url: endpoint + '/v1/grants/remove', body: { pairing: pair.id, grant: code } })
     await expect(spryRemoveGrant(pair, offer, capture({}).fetcher)).rejects.toThrow('Invalid Spry answer.')
+  })
+  it('removes a grant, reading pairing-unknown as none held and classifying the rest', async () => {
+    const refuse = (status: number, body: string, type = 'application/json'): typeof fetch => async () => new Response(body, { status, headers: { 'content-type': type } })
+    expect(await spryRemoveGrant(pair, offer, refuse(403, JSON.stringify({ error: 'Approval required.', code: 'pairing-unknown' })))).toBe('none-held')
+    const kinds = async (fetcher: typeof fetch) => spryRemovalRefusal(await spryRemoveGrant(pair, offer, fetcher).catch(e => e))
+    expect(await kinds(refuse(403, JSON.stringify({ error: 'Approval required.', code: 'grant-other-pairing' })))).toBe('verify')
+    expect(await kinds(refuse(403, JSON.stringify({ error: 'Approval required.' }))), 'an old node: L1').toBe('verify')
+    expect(await kinds(refuse(403, JSON.stringify({ error: 'Approval required.' }), 'text/html')), 'a proxy page is not the node').toBe('retry')
+    expect(await kinds(refuse(403, JSON.stringify({ error: 'Approval required.' }), 'application/json; charset=utf-8')), 'only exactly application/json').toBe('retry')
+    expect(await kinds(refuse(403, JSON.stringify({ error: 'Approval required.', pad: 'x'.repeat(600) }))), 'at most 512 bytes read').toBe('retry')
+    expect(await kinds(refuse(403, JSON.stringify({ error: 'Something else.' })))).toBe('retry')
+    expect(await kinds(refuse(429, JSON.stringify({ error: 'Approval required.' }))), 'L1 counts only in a 403').toBe('retry')
+    expect(await kinds(refuse(404, '{}'))).toBe('unanswered')
+    expect(await kinds(async () => Response.json({})), 'a 200 that does not say removed is a plain retry').toBe('retry')
+    expect(await kinds(async () => { throw new TypeError('offline') })).toBe('unanswered')
+  })
+  it('reads only a node\'s own no-pairing and full answers to /v1/grants as holding no grant', async () => {
+    const refused = async (status: number, body: object) => spryRequest(endpoint, '/v1/grants', {}, newSpryKey(), async () => Response.json(body, { status })).catch(e => e)
+    expect(spryHoldsNoGrant(await refused(403, { error: 'x', code: 'pairing-unknown' }))).toBe(true)
+    expect(spryHoldsNoGrant(await refused(403, { error: 'Spry is no longer paired. Pair it again.' }))).toBe(true)
+    expect(spryHoldsNoGrant(await refused(429, { error: 'x', code: 'grants-full' }))).toBe(true)
+    expect(spryHoldsNoGrant(await refused(429, { error: 'Spry is already helping too many calls.' }))).toBe(true)
+    expect(spryHoldsNoGrant(await refused(429, { error: 'Too many requests' }))).toBe(false)
+    expect(spryHoldsNoGrant(await refused(403, { error: 'Approval required.' }))).toBe(false)
+    expect(spryHoldsNoGrant(new SpryRequestError(0))).toBe(false)
+  })
+  it('unpairs, reading a remove-self 403 as none held only for the node\'s own refusal', async () => {
+    const { sent, fetcher } = capture({ removed: true })
+    expect(await spryUnpair(pair, fetcher)).toBe('removed')
+    expect(sent[0]).toMatchObject({ url: endpoint + '/v1/pairings/remove-self', body: { id: pair.id } })
+    expect(await spryUnpair(pair, async () => Response.json({ error: 'Approval required.' }, { status: 403 }))).toBe('none-held')
+    expect(await spryUnpair(pair, async () => Response.json({ error: 'x', code: 'pairing-unknown' }, { status: 403 }))).toBe('none-held')
+    await expect(spryUnpair(pair, async () => Response.json({ error: 'This node is controlled by its keeper.' }, { status: 403 }))).rejects.toThrow()
+    await expect(spryUnpair(pair, async () => new Response('Approval required.', { status: 403, headers: { 'content-type': 'text/html' } }))).rejects.toThrow()
+    await expect(spryUnpair(pair, async () => { throw new TypeError('offline') })).rejects.toThrow()
   })
   it('allows only known paths', async () => {
     await expect(spryRequest(endpoint, '/v1/grants/other', {}, newSpryKey(), async () => Response.json({}))).rejects.toThrow('Invalid Spry request.')

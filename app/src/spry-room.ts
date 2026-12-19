@@ -1,8 +1,10 @@
-import { spryCredentials, spryGrant, spryPeers, spryRegisterDevices, spryRemoveGrant, spryVouch, newSpryKey, spryDeviceKey, SpryRequestError,
+import { spryCredentials, spryGrant, spryPeers, spryRegisterDevices, spryVouch, newSpryKey, spryDeviceKey, SpryRequestError,
   isSpryStandardOffer, SHARED_RELAY_UNAVAILABLE, type SpryOffer, type SpryPairing, type SpryCredential } from '../../src/spry.js'
 import { spryDevicePublicKey } from '../../src/spry-key.js'
 import { parseSpryControl, spryNodeCard } from '../../src/spry-link.js'
 import type { RoomSession } from '../../src/session.js'
+import { SPRY_WITHDRAWAL_KEYS, SpryWithdrawalsFull, SpryWithdrawalsUnreadable, type SpryWithdrawal, type SpryWithdrawalId, type SpryWithdrawalSettled, type SpryWithdrawalState } from './spry-pairing.js'
+import { SpryWithdrawals, type SpryWithdrawalOutcome } from './spry-withdrawals.js'
 
 /** Keys registered per participant, so a link holder cannot churn devices to
  *  push genuine members out of a grant's 64 entries. A person's third device
@@ -50,7 +52,44 @@ export interface SpryRoomOptions {
    *  for any pairing that is not that relay (see
    *  `SpryCredentialOptions.localTurn`). */
   localTurn?: (endpoint: string) => { host: string; port: number } | undefined
+  /** The pairing id the `saved` offer came from, when it was this pairing's
+   *  own `/v1/grants` answer. Only then is it treated as this device's grant. */
+  savedPairing?: string
+  /** The requests to end sharing kept for this participant and room, read
+   *  before the room listens to anything. Defaults to `withdrawals`' own. */
+  recorded?: SpryWithdrawal[]
+  /** The app-wide worker that ends sharing the node has not confirmed.
+   *  Defaults to one of the room's own, kept in memory. */
+  withdrawals?: SpryRoomWithdrawals
+  /** The share choice as stored now (made here, or chosen), or undefined
+   *  when storage cannot say. Re-read before a fresh grant is published. */
+  shareChoice?: () => boolean | undefined
+  /** Store the share choice. */
+  saveShare?: (on: boolean) => void
+  /** Told when the room's sharing or its pending request changes. */
+  changed?: () => void
 }
+
+/** What the room needs of the withdrawal worker. */
+export type SpryRoomWithdrawals = Pick<SpryWithdrawals, 'forRoom' | 'add' | 'put' | 'remove' | 'renew' | 'wake' | 'settleNow' | 'settledFor' | 'subscribe' | 'damagedFor' | 'clearDamaged'>
+/** The longest `prepare()` waits for a pending removal before a call. */
+export const SPRY_PREPARE_WAIT_MS = 3000
+
+/** How stopping sharing went: `confirmed` (S1), `pending` (S2, or S4 from an
+ *  old node that does not enforce the seal), `named` (S3: an old `spry:` node
+ *  removed every key KithMoot knew of), `full` (S7: nothing was kept, and the
+ *  relay is still shared). */
+/** Why a stop kept no request: the 64 cap (S7), an unreadable store (the
+ *  relay is no longer offered here, but nothing could be asked), or any other
+ *  write failure (sharing continues). */
+export type SpryStopFailure = 'full' | 'unreadable' | 'unsaved'
+export type SpryStopOutcome = 'confirmed' | 'pending' | 'named' | SpryStopFailure
+
+const memoryStore = (): Pick<Storage, 'getItem' | 'setItem' | 'removeItem'> => {
+  const values = new Map<string, string>()
+  return { getItem: key => values.get(key) ?? null, setItem: (key, value) => { values.set(key, value) }, removeItem: key => { values.delete(key) } }
+}
+const HEX_KEY = /^[0-9a-f]{64}$/
 
 /**
  * The one participant whose own descriptor offers this endpoint (`spry:` or
@@ -99,6 +138,37 @@ export class SpryRoom {
   #localTurn: (endpoint: string) => { host: string; port: number } | undefined
   /** Tokens this device withdrew; never republished. */
   #withdrawn = new Set<string>()
+  /**
+   * Tokens under a request to end sharing that the node has not confirmed:
+   * never published, registered on, vouched on or taken from a descriptor,
+   * though this device still redeems its own for its own calls.
+   */
+  #blocked = new Set<string>()
+  /** The requests kept for this participant and room, any pairing. */
+  #records: SpryWithdrawal[] = []
+  /** Records that vanished without the node's confirmation (Forget, another
+   *  tab, a cap): their gate stays until the pairing changes or share is
+   *  turned on. */
+  #ghosts: SpryWithdrawal[] = []
+  /** A kept entry this version cannot read gates this pairing here: like an
+   *  expired record with no token. Lifted only by turning share on here (a
+   *  readable entry), or by a confirmed unpair, Forget or a new pairing. */
+  #damage?: SpryWithdrawal
+  /** The last stop could not name every key it knew of to an old node. */
+  #keysDropped = false
+  /** The grant under this pairing's request: redeemed, never shared. */
+  #recorded?: SpryOffer
+  /** The pairing whose own grant `#offer` is, if it is one. */
+  #offerPairing?: string
+  #withdrawals: SpryRoomWithdrawals
+  #ownWorker?: SpryWithdrawals
+  #stopping = false
+  /** Stopped or left: the room shares nothing again, whatever the stored
+   *  choice says (it may not have been saved), until share is turned on. */
+  #latched = false
+  #shareChoice: () => boolean | undefined
+  #saveShare: (on: boolean) => void
+  #changed: () => void
   // Registrar state for the grant `#registeredFor`, this session only.
   #registeredFor?: string
   #registered = new Map<string, string>()
@@ -123,7 +193,7 @@ export class SpryRoom {
   #sharedRefusal = 0
   constructor(private session: RoomSession, private pairing: SpryPairing | undefined,
     private apply: (servers: RTCIceServer[]) => void, private fetcher: typeof fetch = fetch,
-    deviceKey?: Uint8Array, saved?: SpryOffer, private retain: (offer: SpryOffer) => void = () => {}, options: SpryRoomOptions = {}) {
+    deviceKey?: Uint8Array, saved?: SpryOffer, private retain: (offer: SpryOffer, pairing?: string, shared?: boolean) => void = () => {}, options: SpryRoomOptions = {}) {
     this.#key = deviceKey ? spryDeviceKey(deviceKey) : newSpryKey()
     this.#spryPublic = deviceKey ? spryDevicePublicKey(deviceKey) : ''
     this.#share = options.share ?? true
@@ -132,10 +202,26 @@ export class SpryRoom {
     this.#onOwnFailure = options.ownFailure ?? (() => {})
     this.#loopbackTurn = options.loopbackTurn === true
     this.#localTurn = options.localTurn ?? (() => undefined)
+    this.#shareChoice = options.shareChoice ?? (() => undefined)
+    this.#saveShare = options.saveShare ?? (() => {})
+    this.#changed = options.changed ?? (() => {})
+    if (options.withdrawals) this.#withdrawals = options.withdrawals
+    else this.#withdrawals = this.#ownWorker = new SpryWithdrawals({ store: memoryStore(), fetch: (input, init) => this.fetcher(input, init), nostr: () => true, current: () => true })
+    // Requests to end sharing are loaded before anything else listens, so an
+    // old descriptor arriving at once is neither published nor vouched for.
+    this.#seed(options.recorded ?? this.#withdrawals.forRoom(session.participant, session.roomId))
     // A saved offer from this device's own node is its own old grant: not
     // reused or republished while it does not share here.
-    this.#offer = saved
+    this.#offer = saved && !this.#blocked.has(saved.token) ? saved : undefined
+    this.#offerPairing = this.#offer ? options.savedPairing : undefined
     if (this.#offer) this.#windowStart = Date.now()
+    this.#unsub.push(this.#withdrawals.subscribe(() => this.#reload()))
+    // Opening a room whose share resolves on while it holds a request: turning
+    // share on, as the switch would.
+    const mine = this.#record()
+    // A damaged entry is not lifted by a stored choice: the switch shows off
+    // until it is turned on.
+    if (this.#share && mine) { if (mine === this.#damage) this.#share = false; else this.#turnOn(mine) }
     this.#unsub.push(session.onDescriptor(descriptor => {
       if (this.#closed || !descriptor.spry) return
       const next = descriptor.spry
@@ -143,13 +229,16 @@ export class SpryRoom {
       // sockets. Another member's standard node (a built-in relay) is the
       // one foreign `spry:` offer a device redeems.
       if (this.#foreignControl(next) && !isSpryStandardOffer(next)) return
-      if (this.#withdrawn.has(next.token)) return
+      if (this.#withdrawn.has(next.token) || this.#blocked.has(next.token)) return
+      // A request with no token: nothing from this pairing's own node.
+      if (this.#record()?.offer === null && this.#ownNode(next)) return
       const fresh = this.#shared?.token !== next.token
       this.#shared = next
       if (fresh) { this.#windowStart = Date.now(); this.#retryStep = 0 }
       if (this.pairing && this.#own) return
-      this.#offer = this.#offer?.token === next.token && this.#offer.endpoint === next.endpoint
-        ? { ...next, expiresAt: Math.max(next.expiresAt, this.#offer.expiresAt) } : next
+      const same = this.#offer?.token === next.token && this.#offer.endpoint === next.endpoint
+      this.#offer = same ? { ...next, expiresAt: Math.max(next.expiresAt, this.#offer!.expiresAt) } : next
+      if (!same) this.#offerPairing = undefined
       this.retain(this.#offer)
       for (const wake of this.#waiters) wake()
       if (session.call) void this.refresh().catch(() => {})
@@ -187,9 +276,160 @@ export class SpryRoom {
       if (this.#asksOwnNode() || session.call) void this.refresh().catch(() => {})
     }, 30000)
     if (this.#asksOwnNode()) void this.refresh().catch(() => {})
+    // At room open, a pending request is tried at once.
+    const pending = this.#stored()
+    if (pending?.state === 'pending') void this.#withdrawals.settleNow(pending, () => this.#nextRevision()).catch(() => {})
   }
   /** Whether this device shares its own relay in this room. */
   get sharing(): boolean { return this.#shares() }
+  /** The state of this pairing's request to end sharing here, if any. */
+  get withdrawal(): SpryWithdrawalState | undefined { return this.#record()?.state }
+  /** This pairing's request, if any: it gates every use of its grant. */
+  #record(): SpryWithdrawal | undefined {
+    const id = this.pairing?.id
+    return id === undefined ? undefined : this.#records.find(record => record.pairing === id) ?? this.#ghosts.find(record => record.pairing === id) ?? this.#damage
+  }
+  /** Whether a damaged entry gates this pairing here, as a tokenless
+   *  expired record. */
+  #readDamage(): boolean {
+    const pair = this.pairing
+    let damaged: boolean
+    try { damaged = !!pair && this.#withdrawals.damagedFor(this.session.participant, this.session.roomId, pair.id) } catch { damaged = !!pair }
+    const had = !!this.#damage
+    this.#damage = damaged && pair ? {
+      v: 1, participant: this.session.participant, room: this.session.roomId, endpoint: pair.endpoint, pairing: pair.id, offer: null,
+      reason: 'stop', share: false, state: 'expired', keys: [], revision: 0, createdAt: 0, attempts: 0, nextAt: 0,
+    } : undefined
+    if (damaged && !had) this.#moveOwn()
+    return damaged !== had
+  }
+  /** This pairing's request as stored: the one the worker can still settle. */
+  #stored(): SpryWithdrawal | undefined {
+    const id = this.pairing?.id
+    return id === undefined ? undefined : this.#records.find(record => record.pairing === id)
+  }
+  #idOf(): SpryWithdrawalId | undefined {
+    return this.pairing ? { participant: this.session.participant, room: this.session.roomId, pairing: this.pairing.id } : undefined
+  }
+  #nextRevision(): number {
+    this.#revision = Math.max(Date.now(), this.#revision + 1)
+    return this.#revision
+  }
+  #seed(records: SpryWithdrawal[]): void {
+    this.#records = records.filter(record => record.participant === this.session.participant && record.room === this.session.roomId)
+    for (const record of this.#records) if (record.offer) this.#blocked.add(record.offer.token)
+    this.#readDamage()
+    const mine = this.#record()
+    this.#recorded = mine?.offer ?? undefined
+  }
+  /**
+   * The records changed, here or in another tab. A request that appeared for
+   * this pairing is adopted (its grant moves out of use for sharing). A
+   * request the node confirmed ends its tokens for good, and only then is a
+   * fresh grant taken, shared as the settled record's own flag says. One that
+   * vanished any other way keeps its gate, as a ghost.
+   */
+  #reload(): void {
+    if (this.#closed || this.#stopping) return
+    const records = this.#withdrawals.forRoom(this.session.participant, this.session.roomId)
+    const previous = this.#records
+    const had = this.#record()
+    this.#records = records
+    const damageChanged = this.#readDamage()
+    const ended: string[] = []
+    let settledMine: SpryWithdrawalSettled | undefined
+    for (const old of previous) {
+      const still = records.find(record => record.pairing === old.pairing)
+      if (still) {
+        // The worker found the node holds another grant here and ended that.
+        if (old.offer && still.offer?.token !== old.offer.token) ended.push(old.offer.token)
+        continue
+      }
+      const settled = this.#withdrawals.settledFor(old)
+      if (settled) {
+        ended.push(...settled.tokens, ...(old.offer ? [old.offer.token] : []))
+        if (old.pairing === this.pairing?.id) settledMine = settled
+      } else if (!this.#ghosts.some(ghost => ghost.pairing === old.pairing)) this.#ghosts.push(old)
+    }
+    this.#ghosts = this.#ghosts.filter(ghost => !records.some(record => record.pairing === ghost.pairing))
+    for (const record of [...records, ...this.#ghosts]) if (record.offer) this.#blocked.add(record.offer.token)
+    const mine = this.#record()
+    let changed = false
+    if (mine && !had) {
+      // Another tab stopped sharing: this tab's own grant is the same grant.
+      if (this.#own) this.#blocked.add(this.#own.token)
+      this.#recorded = mine.offer ?? this.#own ?? this.#recorded
+      this.#moveOwn()
+      if (!mine.share) this.#latched = true
+      this.#reread()
+      changed = true
+    } else if (mine?.offer && mine.offer.token !== this.#recorded?.token) this.#recorded = mine.offer
+    if (ended.length) this.#ended([...new Set(ended)])
+    if (settledMine && !mine) {
+      // Confirmed. Shared again only if the settled record says so: a stop
+      // whose choice was never saved is not undone by reading storage.
+      this.#pairRevision++
+      if (settledMine.share) this.#share = !this.#latched
+      else { this.#latched = true; this.#share = false; this.#saveShare(false) }
+      changed = true
+    }
+    if (damageChanged) changed = true
+    if (!changed && !ended.length) { if (mine?.state !== had?.state || mine?.share !== had?.share) this.#changed(); return }
+    if (this.#work) this.#peerUpdatePending = true
+    else void this.refresh().catch(() => {})
+    this.#changed()
+  }
+  /** The share choice as stored, unless this room was left. */
+  #reread(): void {
+    if (this.#latched) { this.#share = false; return }
+    const choice = this.#shareChoice()
+    if (choice !== undefined) this.#share = choice
+  }
+  /** These tokens' requests went: never used or republished again. */
+  #ended(tokens: readonly string[]): void {
+    for (const token of tokens) { this.#blocked.delete(token); this.#withdrawn.add(token) }
+    if (this.#recorded && tokens.includes(this.#recorded.token)) this.#recorded = undefined
+    if (this.#own && tokens.includes(this.#own.token)) this.#own = undefined
+    if (this.#offer && tokens.includes(this.#offer.token)) { this.#offer = this.#shared && !this.#withdrawn.has(this.#shared.token) ? this.#shared : undefined; this.#offerPairing = undefined }
+  }
+  /** The own grant leaves the sharing slot, and the registrar starts over. */
+  #moveOwn(): void {
+    this.#pairRevision++
+    this.#own = undefined
+    this.#registeredFor = undefined; this.#registered.clear(); this.#sealed = false
+    if (this.#offer && (this.#blocked.has(this.#offer.token) || this.#ownNode(this.#offer))) {
+      const shared = this.#shared
+      this.#offer = shared && !this.#withdrawn.has(shared.token) && !this.#blocked.has(shared.token) ? shared : undefined
+      this.#offerPairing = undefined
+    }
+  }
+  /** Share turned on while this pairing holds a request: a pending one
+   *  settles first and then shares a fresh grant; a withheld or expired one
+   *  goes, and the grant it held is shared again. */
+  #turnOn(record: SpryWithdrawal): void {
+    if (record === this.#damage) {
+      // Only a readable entry of this room lifts here.
+      try { this.#withdrawals.clearDamaged({ participant: this.session.participant, room: this.session.roomId }) } catch { /* Kept: still gated. */ }
+      this.#readDamage()
+      this.#changed()
+      return
+    }
+    const ghost = this.#ghosts.includes(record)
+    if (record.state === 'pending' && !ghost) {
+      if (!record.share) { try { this.#withdrawals.put({ ...record, share: true }) } catch { /* Shares once settled either way. */ } }
+      return
+    }
+    const token = record.offer?.token
+    const offer = this.#recorded
+    if (token) this.#blocked.delete(token)
+    this.#records = this.#records.filter(other => other !== record)
+    this.#ghosts = this.#ghosts.filter(other => other !== record)
+    this.#recorded = undefined
+    this.#stopping = true
+    try { if (!ghost) this.#withdrawals.remove(record) } catch { /* Kept: the gate lifts here either way. */ } finally { this.#stopping = false }
+    if (offer && offer.token === token) { this.#own = this.#offer = offer; this.#offerPairing = this.pairing?.id }
+    this.#changed()
+  }
   #shares(): boolean { return this.#share }
   #ownNode(offer: SpryOffer): boolean { return !!this.pairing && offer.endpoint === this.pairing.endpoint }
   /** Another member's offer reached over `spry:` control. */
@@ -226,14 +466,14 @@ export class SpryRoom {
    */
   hostedEndpoint(): string | undefined {
     const own = this.#own
-    if (!own || !this.#shares() || this.#withdrawn.has(own.token) || own.expiresAt <= Date.now() / 1000 || !isSpryStandardOffer(own)) return undefined
+    if (!own || !this.#shares() || this.#withdrawn.has(own.token) || this.#blocked.has(own.token) || own.expiresAt <= Date.now() / 1000 || !isSpryStandardOffer(own)) return undefined
     return own.endpoint
   }
   /** The standard offer this device holds for `endpoint`, unwithdrawn and unexpired. */
   #heldStandard(endpoint: string): SpryOffer | undefined {
     const now = Date.now() / 1000
     return [this.#shared, this.#offer, this.#own].find(offer => !!offer && offer.endpoint === endpoint && offer.expiresAt > now &&
-      !this.#withdrawn.has(offer.token) && isSpryStandardOffer(offer))
+      !this.#withdrawn.has(offer.token) && !this.#blocked.has(offer.token) && isSpryStandardOffer(offer))
   }
   /**
    * For a relay outside test: who offers the built-in relay at `endpoint` in
@@ -268,7 +508,10 @@ export class SpryRoom {
    *  keeps to itself. */
   #publishable(): SpryOffer | undefined {
     const offer = this.#shares() ? this.#own ?? this.#offer : this.#offer
-    if (!offer || this.#withdrawn.has(offer.token)) return undefined
+    if (!offer || this.#withdrawn.has(offer.token) || this.#blocked.has(offer.token)) return undefined
+    // While this pairing holds a request, nothing from its own node is
+    // published: not the token, and with no token, nothing at all.
+    if (this.#record() && this.#ownNode(offer)) return undefined
     // Another member's offer is kept in the room as a marked copy, so the
     // host stays the only unmarked publisher and consent can name them. Only
     // an offer this device may use is copied.
@@ -347,7 +590,7 @@ export class SpryRoom {
    */
   async #registerDevices(): Promise<void> {
     const pair = this.pairing, offer = this.#own
-    if (!pair || !offer || Date.now() < this.#unsupportedUntil || this.#closed) return
+    if (!pair || !offer || Date.now() < this.#unsupportedUntil || this.#closed || this.#blocked.has(offer.token) || this.#record()) return
     if (this.#registeredFor !== offer.token) {
       this.#registeredFor = offer.token
       this.#registered.clear(); this.#sealed = false; this.#grantDevices = 0
@@ -407,6 +650,7 @@ export class SpryRoom {
   #scheduleVouches(): void {
     if (!this.session.spryRoster || Date.now() < this.#unsupportedUntil) return
     const offer = [this.#shared, this.#offer].find(candidate => candidate && candidate.token !== this.#own?.token &&
+      !this.#blocked.has(candidate.token) && !this.#withdrawn.has(candidate.token) && !(this.#record() && this.#ownNode(candidate)) &&
       Date.now() - (this.#redeemedAt.get(candidate.endpoint + ':' + candidate.token) ?? 0) < VOUCH_FRESH_MS)
     if (!offer) return
     const rows = this.session.spryRoster()
@@ -445,12 +689,18 @@ export class SpryRoom {
     const now = Date.now() / 1000
     let failure: unknown, ownFailure: unknown
     this.#sharedRefusal = 0
-    if (this.pairing && (!this.#own || this.#own.expiresAt - now < 360)) {
+    // While this pairing holds a request, the node is never asked for the
+    // room's grant: it would renew the very grant being ended.
+    if (this.pairing && !this.#record() && (!this.#own || this.#own.expiresAt - now < 360)) {
       try {
-        const own = await spryGrant(this.pairing, this.session.roomId, this.fetcher)
-        if (this.#closed || revision !== this.#pairRevision) return
+        const pairing = this.pairing
+        const own = await spryGrant(pairing, this.session.roomId, this.fetcher)
+        if (this.#closed || revision !== this.#pairRevision || this.#record()) return
         this.#offer = this.#own = own
-        this.retain(own)
+        this.#offerPairing = pairing.id
+        // Another tab may have changed the choice: read it again before publishing.
+        this.#reread()
+        this.retain(own, pairing.id, this.#shares())
         await this.publish().catch(() => {})
       } catch (error) { failure = ownFailure = error; this.#onOwnFailure(Date.now()) }
     }
@@ -459,7 +709,7 @@ export class SpryRoom {
     await this.#registerDevices().catch(() => {})
     if (this.#closed || revision !== this.#pairRevision) return
     const seen = new Set<string>()
-    for (const offer of [this.#own, this.#offer, this.#shared]) {
+    for (const offer of [this.#own, this.#recorded, this.#offer, this.#shared]) {
       if (!offer || offer.expiresAt <= now || !this.#usable(offer)) continue
       if (this.#withdrawn.has(offer.token)) continue
       const id = offer.endpoint + ':' + offer.token
@@ -467,22 +717,42 @@ export class SpryRoom {
       seen.add(id)
       if ((this.#credentials.get(id)?.expiresAt ?? 0) - now > 90) continue
       const mine = this.#own?.token === offer.token && this.#own.endpoint === offer.endpoint
+      // The grant under this pairing's request still serves this device's own calls.
+      const recorded = !mine && this.#recorded?.token === offer.token && this.#recorded.endpoint === offer.endpoint
       try {
         const credential = await spryCredentials(offer, this.#key, this.fetcher, this.pairing, { loopbackTurn: this.#loopbackTurn, localTurn: this.pairing ? this.#localTurn(this.pairing.endpoint) : undefined })
         if (this.#closed || revision !== this.#pairRevision) return
         this.#credentials.set(id, credential)
         this.#redeemedAt.set(id, Date.now())
         const renewed = { ...offer, expiresAt: credential.accessExpiresAt, ...(credential.node ? { node: credential.node } : {}) }
+        if (recorded) {
+          this.#recorded = renewed
+          this.retain(renewed, this.pairing?.id, false)
+          // Kept renewed in the record too, so a reopen still redeems it.
+          const id = this.#idOf()
+          if (id) { try { this.#withdrawals.renew(id, renewed) } catch { /* Renewed in memory either way. */ } }
+          continue
+        }
         if (mine) {
           const changed = credential.node?.id !== this.#own!.node?.id
           this.#own = renewed
           if (changed) await this.publish().catch(() => {})
         }
-        if (!this.#own || mine) this.#offer = renewed
-        this.retain(renewed)
+        if (!this.#own || mine) {
+          // The same grant renewed keeps where it came from.
+          if (mine) this.#offerPairing = this.pairing?.id
+          else if (this.#offer?.token !== renewed.token || this.#offer.endpoint !== renewed.endpoint) this.#offerPairing = undefined
+          this.#offer = renewed
+        }
+        this.retain(renewed, mine ? this.pairing?.id : undefined, mine ? this.#shares() : false)
       } catch (error) {
         failure = error
-        if (mine) {
+        if (recorded) {
+          ownFailure = error
+          this.#onOwnFailure(Date.now())
+          // Refused: perhaps already ended on the node. The worker asks.
+          if (error instanceof SpryRequestError && error.status === 403) this.#withdrawals.wake()
+        } else if (mine) {
           ownFailure = error
           this.#onOwnFailure(Date.now())
           // The grant was removed or lapsed on the node: ask again next time.
@@ -515,6 +785,19 @@ export class SpryRoom {
    */
   async prepare(patient = false): Promise<void> {
     this.#windowStart = Date.now(); this.#retryStep = 0
+    // A pending request is tried first, whatever its backoff; a withheld or
+    // expired one is not waited for.
+    // Bounded: the removal attempt alone, for at most three seconds; an old
+    // node's seal-out goes on in the background.
+    const pending = this.#stored()
+    if (pending?.state === 'pending') {
+      let timer: ReturnType<typeof setTimeout> | undefined
+      await Promise.race([
+        this.#withdrawals.settleNow(pending, () => this.#nextRevision(), { removalOnly: true }).catch(() => {}),
+        new Promise<void>(resolve => { timer = setTimeout(resolve, SPRY_PREPARE_WAIT_MS) }),
+      ])
+      clearTimeout(timer)
+    }
     if (!this.#offer && !this.#shared && !this.pairing) {
       const arrival = new Promise<void>(resolve => {
         const finish = () => { clearTimeout(timer); this.#waiters.delete(finish); resolve() }
@@ -546,34 +829,109 @@ export class SpryRoom {
   /**
    * Start or stop sharing this device's relay in this room. Starting
    * publishes the grant this device already holds and registers members.
-   * Stopping stops publishing it, asks the node to drop that grant, so access
-   * already handed out ends within five minutes, and takes a fresh grant,
-   * never published, for this device's own calls; credentials it already
-   * holds carry its call over the gap. Resolves false only when the removal
-   * could not be confirmed.
+   * Stopping follows the stop ordering (design section 1): the grant is
+   * blocked, a request to end it is written, the choice is saved off, the
+   * grant leaves the sharing slot, and the worker asks the node to end it.
+   * Until the node confirms, this device keeps redeeming that grant for its
+   * own calls and never asks for, publishes or registers on it.
    */
-  async setShare(on: boolean): Promise<boolean> {
-    if (this.#closed || on === this.#share) return true
-    this.#share = on
+  async setShare(on: boolean): Promise<SpryStopOutcome> {
+    if (this.#closed) return 'confirmed'
     if (on) {
+      if (this.#share) return 'confirmed'
+      this.#latched = false
+      this.#share = true
+      this.#saveShare(true)
+      const mine = this.#record()
+      if (mine) this.#turnOn(mine)
       void this.refresh().catch(() => {}).then(() => this.publish()).catch(() => {})
-      return true
+      this.#changed()
+      return 'confirmed'
     }
-    const pair = this.pairing, own = this.#own ?? (this.#offer && this.#ownNode(this.#offer) ? this.#offer : undefined)
-    this.#pairRevision++
-    this.#own = undefined
-    this.#registeredFor = undefined; this.#registered.clear(); this.#sealed = false
-    if (own) this.#withdrawn.add(own.token)
-    this.#offer = this.#shared && !this.#withdrawn.has(this.#shared.token) ? this.#shared : undefined
-    let removed = true
-    if (pair && own) {
-      try { await spryRemoveGrant(pair, own, this.fetcher) }
-      catch (error) { removed = error instanceof SpryRequestError && error.status === 403 }
+    if (!this.#share) return this.#record() ? 'pending' : 'confirmed'
+    const stopped = this.#stop('stop')
+    if (stopped !== 'queued') return stopped === 'none' ? 'confirmed' : stopped
+    const outcome = await this.#withdrawals.settleNow(this.#idOf()!, () => this.#nextRevision()).catch((): SpryWithdrawalOutcome => ({ state: 'pending' }))
+    if (outcome.state === 'settled') return 'confirmed'
+    // S3 names every device KithMoot knew of: only when none was left out.
+    if (outcome.state === 'withheld' && outcome.enforced && !this.#keysDropped) return 'named'
+    return 'pending'
+  }
+  /**
+   * The explicit Leave, or Forget room, while this device shares here: a
+   * request to end sharing is written, synchronously, and the choice saved
+   * off. Never waits for the network: the page may reload at once. A
+   * failure: nothing was kept (S8).
+   */
+  leave(): 'queued' | 'none' | SpryStopFailure {
+    if (this.#closed || !this.#share) return 'none'
+    const stopped = this.#stop('leave')
+    if (stopped !== 'full' && stopped !== 'unsaved') this.#latched = true
+    const id = this.#idOf()
+    if (stopped === 'queued' && id) void this.#withdrawals.settleNow(id, () => this.#nextRevision()).catch(() => {})
+    return stopped
+  }
+  /** Steps 1 to 5 of the stop ordering, with nothing awaited between them. */
+  #stop(reason: 'stop' | 'leave'): 'queued' | 'none' | SpryStopFailure {
+    const pair = this.pairing
+    // A damaged entry's gate is not a request: one is written as well.
+    const existing = this.#record() === this.#damage ? undefined : this.#record()
+    if (!pair || existing) {
+      if (existing?.share && this.#records.includes(existing)) { try { this.#withdrawals.put({ ...existing, share: false }) } catch { /* It settles either way. */ } }
+      this.#share = false
+      if (existing) this.#latched = true
+      this.#saveShare(false)
+      this.#changed()
+      return existing ? 'queued' : 'none'
     }
-    if (this.#closed) return removed
+    // Only a grant from this pairing's own `/v1/grants` answer: never another
+    // member's, and never one matched by endpoint alone.
+    const own = this.#own ?? (this.#offer && this.#ownNode(this.#offer) && this.#offerPairing === pair.id ? this.#offer : undefined)
+    // 1. Block the token.
+    if (own) this.#blocked.add(own.token)
+    // Read before the registrar resets: every key KithMoot knew of, but its own.
+    const known = pair.endpoint.startsWith('spry:')
+      ? [...new Set([...this.#registered.keys(), ...(this.session.spryRoster?.() ?? []).flatMap(row => row.spryKey ? [row.spryKey] : [])])]
+        .filter(key => key !== this.#spryPublic && HEX_KEY.test(key))
+      : []
+    const keys = known.slice(0, SPRY_WITHDRAWAL_KEYS)
+    this.#keysDropped = known.length > keys.length
+    const now = Date.now()
+    const record: SpryWithdrawal = { v: 1, participant: this.session.participant, room: this.session.roomId, endpoint: pair.endpoint, pairing: pair.id,
+      secret: pair.secretKey, offer: own ?? null, reason, share: false, state: 'pending', keys, revision: 0, createdAt: now, attempts: 0, nextAt: now }
+    this.#stopping = true
+    try {
+      // 2. Write the record.
+      let kept: SpryWithdrawal
+      try { kept = this.#withdrawals.add(record) } catch (error) {
+        if (own) this.#blocked.delete(own.token)
+        if (error instanceof SpryWithdrawalsFull) return 'full'
+        if (!(error instanceof SpryWithdrawalsUnreadable)) return 'unsaved'
+        // Unreadable: the room is gated by it already, so nothing of this
+        // pairing's is offered here; the choice goes off to match.
+        this.#readDamage()
+        this.#share = false
+        this.#latched = true
+        this.#saveShare(false)
+        this.#changed()
+        return 'unreadable'
+      }
+      // 3. Save the share choice off.
+      this.#share = false
+      this.#latched = true
+      this.#saveShare(false)
+      // 4. The own grant moves to the recorded slot; the registrar resets.
+      this.#records = [...this.#records.filter(other => other.pairing !== kept.pairing), kept]
+      if (kept.offer) this.#blocked.add(kept.offer.token)
+      this.#recorded = kept.offer ?? own
+      this.#moveOwn()
+    } finally { this.#stopping = false }
+    // 5. Wake the worker.
+    this.#withdrawals.wake()
     if (this.#work) this.#peerUpdatePending = true
     else void this.refresh().catch(() => {})
-    return removed
+    this.#changed()
+    return 'queued'
   }
   /** Account sync can arrive after the room opens; no room rejoin is needed. */
   setPairing(pair: SpryPairing | undefined): void {
@@ -581,7 +939,13 @@ export class SpryRoom {
     this.#pairRevision++
     this.pairing = pair
     this.#own = undefined
-    this.#offer = this.#shared
+    this.#offer = this.#shared && !this.#blocked.has(this.#shared.token) ? this.#shared : undefined
+    this.#offerPairing = undefined
+    this.#records = this.#withdrawals.forRoom(this.session.participant, this.session.roomId)
+    for (const record of this.#records) if (record.offer) this.#blocked.add(record.offer.token)
+    this.#damage = undefined
+    this.#readDamage()
+    this.#recorded = this.#record()?.offer ?? undefined
     this.#credentials.clear()
     this.#credentialUntil = 0
     this.#applied = ''
@@ -596,6 +960,7 @@ export class SpryRoom {
     for (const timer of this.#vouchTimers) clearTimeout(timer)
     this.#vouchTimers.clear()
     for (const unsubscribe of this.#unsub) unsubscribe()
+    this.#ownWorker?.stop()
     for (const finish of this.#waiters) finish()
     this.#waiters.clear()
     if (this.pairing?.endpoint.startsWith('spry:')) void spryPeers(this.pairing, this.session.roomId, this.#key, [], this.fetcher, ++this.#peerRevision).catch(() => {})

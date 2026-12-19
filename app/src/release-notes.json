@@ -1,10 +1,14 @@
 {
-  "id": "2026-12-19-fleetwing-calls",
+  "id": "2026-12-19-spry-sharing",
   "date": "19 December 2026",
-  "title": "Try Fleetwing in calls and update when idle",
+  "title": "Fleetwing, updates when idle and ending relay sharing",
   "changes": [
     "Settings → Calls now offers Fleetwing, an experimental way to encrypt and sign individual audio, camera and screen share frames. It starts off.",
     "Everyone needs to turn it on and reopen the room. If a device cannot connect, turn it off on every device and reopen the room again. Chat and network settings stay the same.",
-    "When you are not using KithMoot, a ready update shows “Updating in 10 s” and installs itself unless you press Cancel. It waits during calls, with unsent work or an open draft, and while you are typing."
+    "When you are not using KithMoot, a ready update shows “Updating in 10 s” and installs itself unless you press Cancel. It waits during calls, with unsent work or an open draft, and while you are typing.",
+    "Stop sharing your Spry call relay in a room, leave the room or forget it, and KithMoot now keeps asking Spry to end access until Spry confirms, for up to 30 days. Before, it asked once, and if Spry was offline, people in the room could keep using your relay.",
+    "Until Spry confirms, the room says so and stops renewing access there. Your own calls still use the relay.",
+    "If your Spry is too old to confirm, KithMoot removes every device it knows of from your relay and says that any other device may keep access until Spry is updated.",
+    "Unpair and Forget now say what Spry confirmed. If Spry had already removed this browser's pairing, unpairing finishes here."
   ]
 }

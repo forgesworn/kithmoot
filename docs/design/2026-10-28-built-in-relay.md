@@ -382,8 +382,11 @@ anyway [decision: `required` versus `auto`].
 **Share rule, unchanged from `feat/room-relay-sharing`.** The host device
 always holds its own grant per room and uses its own relay for its own calls.
 It publishes the offer automatically only in rooms it created; elsewhere it
-waits for **Share my call relay here**. Turning sharing off removes the
-grant. Registration, sealing and vouching are the same code.
+waits for **Share my call relay here**. Turning sharing off asks the node to
+remove the grant; access already given ends only once the node confirms (see
+[Call transport position](../legal/call-transport-position.md), section
+"15 December 2026: access after sharing is turned off"). Registration,
+sealing and vouching are the same code.
 
 Old clients see a `spry:` offer that is not their pairing and skip it; their
 calls use the room's other paths, as today.

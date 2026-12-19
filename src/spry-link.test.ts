@@ -77,6 +77,39 @@ it('carries a refusal status over the control channel', async () => {
   expect(error).toBeInstanceOf(SpryRequestError)
   expect(error.status).toBe(404)
 })
+it('refusal body kept', async () => {
+  const now = Math.floor(Date.now() / 1000)
+  const reply = async (status: number, body: object) => {
+    const socket = {
+      onopen: undefined as (() => void) | undefined,
+      onmessage: undefined as ((value: { data: string }) => void) | undefined,
+      close() {},
+      send(text: string) {
+        const frame = JSON.parse(text)
+        const deliver = (value: unknown) => queueMicrotask(() => socket.onmessage?.({ data: JSON.stringify(value) }))
+        if (frame[0] === 'REQ') deliver(['EOSE', 'spry-reply'])
+        if (frame[0] === 'EVENT') {
+          const request = frame[1], conversation = getConversationKey(nodeKey, request.pubkey)
+          deliver(['EVENT', 'spry-reply', finalizeEvent({ kind: 24182, created_at: now, tags: [['p', request.pubkey], ['e', request.id], ['expiration', String(now + 30)]],
+            content: encrypt(JSON.stringify({ v: 1, status, body }), conversation) }, nodeKey)])
+        }
+      },
+    }
+    resetSpryControlTurns()
+    return spryControlRequest(endpoint, '/v1/grants/remove', {}, newSpryKey(), now, () => {
+      queueMicrotask(() => socket.onopen?.()); return socket as unknown as WebSocket
+    }).catch(e => e)
+  }
+  const coded = await reply(403, { error: 'Approval required.', code: 'grant-other-pairing' })
+  expect(coded).toBeInstanceOf(SpryRequestError)
+  expect(coded).toMatchObject({ status: 403, code: 'grant-other-pairing', legacy: 1 })
+  expect(await reply(403, { error: 'Spry is no longer paired. Pair it again.' })).toMatchObject({ status: 403, legacy: 2 })
+  const other = await reply(403, { error: 'This node is controlled by its keeper.', code: 'Not A Code' })
+  expect(other.status).toBe(403)
+  expect(other.code, 'only a code of the expected shape is kept').toBeUndefined()
+  expect(other.legacy, 'and never the text').toBeUndefined()
+  expect(JSON.stringify(other)).not.toMatch(/keeper/)
+})
 it('never contacts another participant’s private control endpoint', async () => {
   await expect(spryCredentials({ v: 1, endpoint, token: 'a'.repeat(43), expiresAt: Date.now() / 1000 + 3600 }, newSpryKey())).rejects.toThrow(/Pair your own/)
 })

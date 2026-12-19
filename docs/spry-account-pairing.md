@@ -60,9 +60,14 @@ devices does not count on this one. In any other room, **Privacy and
 connection** shows **Share my call relay here**, for public and private
 (`spry:`) pairings alike; the choice is kept per person and room on this
 device (`kithmoot.spry-share.v1`) and is never synced or put in a link.
-Turning it off stops publishing the offer, asks the node to remove that
-grant, so access already handed out ends within five minutes, and takes a
-fresh grant, never published, for this device's own calls.
+Turning it off stops publishing the offer and keeps a request on this
+device that the node remove that grant. Access already handed out ends only
+once the node confirms the removal; until then KithMoot asks again while the
+app is open, for up to 30 days, and this device keeps redeeming the old grant
+for its own calls without publishing it. A fresh grant, never published, is
+taken for this device's own calls after the node confirms. See
+[Call transport position](legal/call-transport-position.md), section
+"15 December 2026: access after sharing is turned off".
 
 Where it shares, the app registers each present member's room Spry key (the
 `spryKey` in their roster entry), including people this device has blocked,

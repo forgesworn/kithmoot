@@ -28,7 +28,7 @@ export class SpryAccountSync {
   #identity: string
   #retrying?: Promise<boolean>
   constructor(private store: DeviceStore, private signer: SignetSigner, private relay: RelayTransport,
-    private adopt: (pair: SpryPairing | null) => void, private status: (message: string) => void,
+    private adopt: (pair: SpryPairing | null) => unknown, private status: (message: string) => void,
     private current: () => boolean, private now = () => Math.floor(Date.now() / 1000)) {
     this.#identity = signer.pubkey
     this.#key = `kithmoot.spry-sync.${this.#identity}`
@@ -89,12 +89,14 @@ export class SpryAccountSync {
         const value = JSON.parse(plaintext)
         if (value.v !== 1 || value.at !== event.created_at || !Object.hasOwn(value, 'pairing')) return
         const pair = value.pairing === null ? null : parseAccountSpryPairing(value.pairing)
-        this.adopt(pair)
+        // Refused (a pairing this device unpaired): still the newest seen, so
+        // a removal written after it is newer, but not reported as loaded.
+        const adopted = this.adopt(pair) !== false
         this.#latest = event
         if (this.#pending && (this.#pending.id === event.id || newer(event, this.#pending))) { this.#pending = undefined; this.#pendingValue = undefined }
         if (this.#removalAt !== undefined && event.created_at >= this.#removalAt) this.#removalAt = undefined
         this.#persist()
-        this.status(pair ? 'Spry loaded from your encrypted Nostr account. Your calls use it, and it is shared automatically in rooms you make.' : 'Spry was unpaired for your Nostr account.')
+        if (adopted) this.status(pair ? 'Spry loaded from your encrypted Nostr account. Your calls use it, and it is shared automatically in rooms you make.' : 'Spry was unpaired for your Nostr account.')
       } catch { if (this.#live()) this.status('Spry account data could not be opened. Your local pairing is kept.') }
   }
   save(pair: SpryPairing | null, retainedRemovalAt?: number): Promise<boolean> {

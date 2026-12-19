@@ -178,6 +178,8 @@ import { SPRY_GRANT_HEADROOM, SPRY_UNSUPPORTED_MS } from './spry-room.js'
 
 const ENDPOINT = 'https://relay.example'
 const TOKEN = 't'.repeat(43)
+// Hex, as the app's own: a request to end sharing is kept only for real ids.
+const ROOM_ID = 'ab'.repeat(32), ME = 'cd'.repeat(32)
 const key = (n: number) => getPublicKey(new Uint8Array(32).fill(n))
 const deviceSk = new Uint8Array(32).fill(200)
 const OWN = spryDevicePublicKey(deviceSk)
@@ -210,7 +212,7 @@ function room(rows: SpryRosterEntry[], extra: Partial<{ call: { id: string }; de
   const removed = new Set<string>()
   const published: RoomDescriptor[] = []
   const session = {
-    roomId: 'generated-room', participant: 'me', device: getPublicKey(deviceSk), call: extra.call, descriptor: extra.descriptor ?? {}, removed,
+    roomId: ROOM_ID, participant: ME, device: getPublicKey(deviceSk), call: extra.call, descriptor: extra.descriptor ?? {}, removed,
     spryRoster: () => rows.filter(row => !removed.has(row.participant)),
     onDescriptor: (cb: typeof descriptorListener) => { descriptorListener = cb; if (extra.descriptor?.spry) cb(extra.descriptor); return () => {} },
     onChange: (cb: typeof change) => { change = cb; return () => {} },
@@ -221,7 +223,7 @@ function room(rows: SpryRosterEntry[], extra: Partial<{ call: { id: string }; de
     descriptor: (d: RoomDescriptor) => descriptorListener(d) }
 }
 const pair = { v: 1 as const, endpoint: ENDPOINT, id: 'c'.repeat(43), secretKey: '03'.repeat(32) }
-const me: SpryRosterEntry = { device: 'my-device', participant: 'me', spryKey: OWN, agent: false }
+const me: SpryRosterEntry = { device: 'my-device', participant: ME, spryKey: OWN, agent: false }
 const devices = (state: FakeNode) => state.posts.filter(post => post.path === '/v1/grants/devices').map(post => post.body)
 
 it('registers its own key before the first redemption, then present members, sealing only once no old client is present', async () => {
@@ -414,7 +416,7 @@ it('turns sharing on with one tap, and off again withdraws the shared grant whil
     expect(r.published.at(-1)?.spry?.token).toBe(TOKEN)
     expect(devices(state).some(body => (body.add as string[]).includes(key(1))), 'members registered once shared').toBe(true)
     const count = r.published.length
-    expect(await broker.setShare(false)).toBe(true)
+    expect(await broker.setShare(false), 'the node confirmed at once').toBe('confirmed')
     await broker.refresh()
     const paths = state.posts.map(post => post.path)
     expect(paths.lastIndexOf('/v1/grants')).toBeGreaterThan(paths.indexOf('/v1/grants/remove'))
@@ -449,4 +451,30 @@ it('vouches once, after a delay, for devices admitted after it, up to two per pa
     expect(vouches().map(post => post.body.add)).toEqual([[key(5)], [key(6)]])
     expect(vouches().every(post => post.signer === OWN)).toBe(true)
   } finally { broker.close() }
+})
+
+it('vouch gated', async () => {
+  vi.useFakeTimers()
+  const { SpryWithdrawals } = await import('./spry-withdrawals.js')
+  const offer = { v: 1 as const, endpoint: ENDPOINT, token: TOKEN, expiresAt: Math.floor(Date.now() / 1000) + 86400 }
+  const r = room([me, { device: 'veteran', participant: 'v', spryKey: key(7), agent: false }], { descriptor: { spry: offer } as RoomDescriptor })
+  const { state, fetcher } = node()
+  const values = new Map<string, string>()
+  const withdrawals = new SpryWithdrawals({ store: { getItem: k => values.get(k) ?? null, setItem: (k, v) => { values.set(k, v) }, removeItem: k => { values.delete(k) } },
+    fetch: fetcher, nostr: () => true, current: () => true, node: { grant: () => new Promise(() => {}), remove: () => new Promise(() => {}), devices: () => new Promise(() => {}) } })
+  // A request to end sharing this token, kept by this device under some pairing.
+  withdrawals.add({ v: 1, participant: ME, room: ROOM_ID, endpoint: ENDPOINT, pairing: 'p'.repeat(43), secret: '05'.repeat(32), offer, reason: 'stop', share: false,
+    state: 'withheld', keys: [], revision: 0, createdAt: Date.now(), attempts: 0, nextAt: Date.now() + 3_600_000 })
+  const broker = new SpryRoom(r.session, undefined, vi.fn(), fetcher, deviceSk, undefined, () => {}, { jitter: () => 2000, withdrawals })
+  const vouches = () => state.posts.filter(post => post.path === '/v1/grants/vouch')
+  try {
+    await broker.prepare()
+    r.change(); await vi.advanceTimersByTimeAsync(3000)
+    r.rows.push({ device: 'n1', participant: 'n', spryKey: key(5), agent: false })
+    r.change(); await vi.advanceTimersByTimeAsync(3000)
+    r.change(); await vi.advanceTimersByTimeAsync(3000)
+    expect(vouches(), 'nobody is vouched for on a token under a request').toHaveLength(0)
+    await broker.publish()
+    expect(r.published.some(d => d.spry?.token === TOKEN), 'nor is it republished').toBe(false)
+  } finally { broker.close(); withdrawals.stop() }
 })
