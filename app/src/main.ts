@@ -431,6 +431,7 @@ import { SpryWithdrawals, SPRY_TEXT, spryRemedy, closedRoomWithdrawal, unpairSpr
 import { confirmSpryPairingTarget } from './spry-pairing-prompt.js'
 import { SpryAccountSync } from './spry-account-sync.js'
 import { SpryRoom } from './spry-room.js'
+import { SpryRenewals } from './spry-renewal.js'
 import { RelayOutsideTests } from './relay-outside-test.js'
 import { addressHost, callPathView, spryFailureLine, type CallPathInput } from './call-path-words.js'
 import { createRelayPage, type RelayCheckCandidate, type RelayCheckRoom } from './relay-settings-page.js'
@@ -20928,6 +20929,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     const fleetwing = loadFleetwing(deviceStore) ? new FleetwingCalls(() => {
       if (created && created === mediaSession()) repaint()
     }) : undefined
+    const spryRenewals = fleetwing && relayOnly && !roomNode && !deviceRelay ? new SpryRenewals() : undefined
+    if (spryRenewals) factory.onIceRestartReady = spryRenewals.register
     const forwarderMedia = !roomNode && !fleetwing ? new BrowserForwarderMediaPipeline() : undefined
     const forwarderMediaOptions = forwarderMedia?.available
       ? { forwarderMedia: () => forwarderMedia.ready, forwarderMediaPipeline: forwarderMedia }
@@ -21160,7 +21163,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           const config = pc.getConfiguration()
           const serversForLink = relayOnly || key.startsWith('turn:') ? resolvedIceServers : stunOnly
           callRelaySetConfiguration(pc, relayOnly ? { ...config, ...relayOnlyIceConfiguration(serversForLink) } : { ...config, iceServers: serversForLink })
-          pc.restartIce()
+          const defer = deviceId < (connectionDevices.get(pc) ?? '')
+          if (!spryActive || !turnRelayConfigured || !spryRenewals?.renew(pc, defer)) pc.restartIce()
         } catch { failed = true /* Existing media keeps its current allocation until reconnect. */ }
       }
       return !failed

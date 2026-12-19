@@ -1,8 +1,9 @@
 {
-  "id": "2026-12-19-spry-sharing",
+  "id": "2026-12-19-spry-sharing-and-renewal",
   "date": "19 December 2026",
-  "title": "Fleetwing, updates when idle and ending relay sharing",
+  "title": "Fleetwing calls, Spry sharing and updates when idle",
   "changes": [
+    "When you use Fleetwing with Hide my IP address on calls, KithMoot now checks that each connection has moved to the renewed Spry login. If the move stalls, it reconnects that pair.",
     "Settings → Calls now offers Fleetwing, an experimental way to encrypt and sign individual audio, camera and screen share frames. It starts off.",
     "Everyone needs to turn it on and reopen the room. If a device cannot connect, turn it off on every device and reopen the room again. Chat and network settings stay the same.",
     "When you are not using KithMoot, a ready update shows “Updating in 10 s” and installs itself unless you press Cancel. It waits during calls, with unsent work or an open draft, and while you are typing.",

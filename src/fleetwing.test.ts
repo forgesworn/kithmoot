@@ -66,3 +66,44 @@ it('closes before signalling if one sender cannot be protected', async () => {
     expect(pair.connections('polite')[0].closed).toBe(true)
   } finally { pair.close() }
 })
+
+it.each([false, true])('converges after crossed signed restarts (polite offer lost: %s)', async loseOffer => {
+  let grant = 0
+  const pair = new SlotPair({ fleetwing: { binding, create: () => ({
+    grant: String(++grant).repeat(704), accept() {}, install() {}, close() {},
+  }) }, iceRestart: { graceMs: 100 } })
+  try {
+    await pair.polite.start([slotTrack('mic')])
+    await settle()
+    await pair.connect()
+    pair.clock.advance(300)
+    await settle()
+    const mark = pair.sent.length
+    pair.cut = ({ from, body }) => loseOffer && from === 'polite' && body.type === 'offer' && !!body.restart
+    pair.polite.healStalledNegotiation()
+    pair.impolite.healStalledNegotiation()
+    await settle(20)
+    expect(pair.since(mark, 'offer').filter(s => s.body.restart)).toHaveLength(2)
+    pair.cut = () => false
+    await pair.connect()
+    pair.clock.advance(50)
+    await settle()
+    pair.clock.advance(250)
+    await settle()
+    for (const side of ['polite', 'impolite'] as const) {
+      expect(pair.of(side).generation).toBe(2)
+      expect(pair.of(side).queueDepth).toBe(0)
+      expect(pair.live(side).signalingState).toBe('stable')
+      expect(pair.live(side).getTransceivers()).toHaveLength(4)
+      expect(pair.connections(side)[0].closed).toBe(true)
+    }
+    const recovered = pair.sent.length
+    pair.live('polite').setConnectionState('disconnected')
+    pair.clock.advance(110)
+    await settle()
+    expect(pair.since(recovered, 'offer').map(s => s.body.restart)).toEqual([true])
+    expect(pair.since(recovered, 'answer')).toHaveLength(1)
+    expect(pair.since(mark).every(s => s.body.fleetwing === binding)).toBe(true)
+    expect(pair.downgrades).toEqual([])
+  } finally { pair.close() }
+})
