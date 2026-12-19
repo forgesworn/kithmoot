@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.282",
+  "currentRelease": "0.1.283",
   "releases": [
     {
-      "version": "0.1.282",
+      "version": "0.1.283",
       "updateTo": {
-        "version": "0.1.282",
-        "name": "0.1.282",
-        "pub_date": "2026-12-19T01:06:36Z",
-        "notes": "On the Mac, Windows and Linux, an update can install itself when you are not using KithMoot, after a 10-second countdown that Cancel holds off for an hour. It waits during calls, with unsent work, a recording or a draft, and while your call relay is running. KithMoot checks for updates about every ten minutes on every desktop, and waits longer after a failed attempt. On the Mac, KithMoot now fetches the update itself, so the system updater no longer tells our server which version you run.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.282/KithMoot-0.1.282-mac-arm64.zip",
-        "sha256": "6cd9922d70b03a0c012dd779348fc5946246e26d924bc70677179233e26d6621",
-        "size": 213481310
+        "version": "0.1.283",
+        "name": "0.1.283",
+        "pub_date": "2026-12-19T12:41:41Z",
+        "notes": "Stop sharing your Spry call relay in a room, leave the room or forget it, and KithMoot now keeps asking Spry to end access until Spry confirms, for up to 30 days. Before, it asked once, and if Spry was offline, people in the room could keep using your relay. Until Spry confirms, the room says so and stops renewing access there. Your own calls still use the relay. If your Spry is too old to confirm, KithMoot removes every device it knows of from your relay and says that any other device may keep access until Spry is updated. The call relay on this computer can now confirm that sharing has ended, once it has restarted on this version. Unpair and Forget now say what Spry confirmed. If Spry had already removed this computer's pairing, unpairing finishes here.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.283/KithMoot-0.1.283-mac-arm64.zip",
+        "sha256": "aa42d13114ea0e315a26e2744dd22f2d2f2812e7339a368a6adb685bc663e3b4",
+        "size": 213687772
       }
     }
   ]

@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.258",
-  "versionCode": 281,
+  "versionName": "0.6.259",
+  "versionCode": 282,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 87864310,
-  "apkSha256": "2e9c4eb4d44a334aac46a8f5823dec6d2a71889f3875e219265ad9c7fef8576f",
+  "apkBytes": 88110281,
+  "apkSha256": "28517da39aeeded28510931a2123e40abf7c2426eb9fefbafc5bdf2e97b2f9d6",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.258-production.apk",
+  "downloadFilename": "kithmoot-0.6.259-production.apk",
   "releaseNotes": [
-    "Try signed audio, video and screen sharing with Fleetwing in Settings → Calls. The experimental switch starts off.",
-    "Match the setting on every device and reopen the room. Devices with different settings can still chat but cannot exchange media.",
-    "To switch back, turn it off on each device and reopen the room. Your relay and IP privacy settings stay the same."
+    "Stopping sharing your Spry call relay now keeps asking Spry until it confirms that access has ended, for up to 30 days.",
+    "If your Spry is too old to confirm, KithMoot removes every device it knows of and says that others may keep access.",
+    "The call relay on this phone now runs Spry 0.5.3 and can confirm the end of sharing once it has restarted on this version."
   ],
-  "applyWhenIdle": true,
-  "published": "2026-12-19T09:03:47Z"
+  "applyWhenIdle": false,
+  "published": "2026-12-19T12:41:42Z"
 }

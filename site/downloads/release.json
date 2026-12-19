@@ -1,44 +1,44 @@
 {
-  "version": "0.1.282",
+  "version": "0.1.283",
   "channel": "preview",
-  "published": "2026-12-19T01:06:39Z",
+  "published": "2026-12-19T12:41:42Z",
   "files": [
     {
-      "filename": "KithMoot-0.1.282-mac-arm64.zip",
-      "bytes": 213481310,
-      "sha256": "6cd9922d70b03a0c012dd779348fc5946246e26d924bc70677179233e26d6621",
-      "version": "0.1.282"
+      "filename": "KithMoot-0.1.283-mac-arm64.zip",
+      "bytes": 213687772,
+      "sha256": "aa42d13114ea0e315a26e2744dd22f2d2f2812e7339a368a6adb685bc663e3b4",
+      "version": "0.1.283"
     },
     {
-      "filename": "KithMoot-0.1.282-windows-x64.zip",
-      "bytes": 242042935,
-      "sha256": "81ad7f8e3ab3eeaa8886cd69077c03c5ad8040cdb95af96c81145655381cb1ff",
-      "version": "0.1.282"
+      "filename": "KithMoot-0.1.283-windows-x64.zip",
+      "bytes": 242254960,
+      "sha256": "b19c77e340849f91362fe9b41eb3bb43d690496309ab67ae86635a5504976fb4",
+      "version": "0.1.283"
     },
     {
-      "filename": "kithmoot_0.1.282_arm64.deb",
-      "bytes": 172991780,
-      "sha256": "69d90f901e0533928d25c2e6d4c4b5d28300bbef785526a072e07fe7f6cc6cc9",
-      "version": "0.1.282"
+      "filename": "kithmoot_0.1.283_arm64.deb",
+      "bytes": 173202428,
+      "sha256": "7765e08d1d501850196e55b94b945f30352019d32348f5ff6728713371b43758",
+      "version": "0.1.283"
     },
     {
-      "filename": "kithmoot_0.1.282_amd64.deb",
-      "bytes": 177956080,
-      "sha256": "3098ff5136ecc5d757f7611df0c98b31c7f0a3630dbf07eb851f644310e67c11",
-      "version": "0.1.282"
+      "filename": "kithmoot_0.1.283_amd64.deb",
+      "bytes": 178144740,
+      "sha256": "794f417a522ca38a5823f41322a0d16308becd8a24d151a7d49abe6c18c17413",
+      "version": "0.1.283"
     },
     {
-      "filename": "KithMoot-0.1.282-linux-arm64.tar.gz",
-      "bytes": 207803413,
-      "sha256": "522bec3934ce2841e26a712dcb9bf4964226f0269b9b70ffaaa5f5bd7c7d2cc0",
-      "version": "0.1.282"
+      "filename": "KithMoot-0.1.283-linux-arm64.tar.gz",
+      "bytes": 207961778,
+      "sha256": "b22d8959e9f5cf55bc10ed66ec6f3181b8d034fdcdf8c24961af5d2cf3c93818",
+      "version": "0.1.283"
     },
     {
-      "filename": "KithMoot-0.1.282-linux-x64.tar.gz",
-      "bytes": 206831703,
-      "sha256": "7ba7e10dbe0997ef520fd3e7dce8bba87bc1d26e735f3b500aeeb147ddd5589a",
-      "version": "0.1.282"
+      "filename": "KithMoot-0.1.283-linux-x64.tar.gz",
+      "bytes": 207129472,
+      "sha256": "da5b1857e2cb9d2523cf8425f582fee0cdbc48e0d46f867ed5ef5d7ef6967c50",
+      "version": "0.1.283"
     }
   ],
-  "applyWhenIdle": true
+  "applyWhenIdle": false
 }
