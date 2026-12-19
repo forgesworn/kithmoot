@@ -820,6 +820,9 @@ because a team is what this is now judged against:
 
 ## Running it
 
+For an isolated browser rehearsal, see [private meetings with Fleetwing](docs/fleetwing-meetings.md).
+This experimental entry point has its own local build and disposable meeting keys.
+
 ```bash
 npm ci
 npm run build:lib # build the library and declarations in dist/
