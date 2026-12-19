@@ -30,6 +30,7 @@ const HOUSEHOLD = Number(process.env.E2E_SPRY_HOUSEHOLD ?? 3)
 interface Device { context: BrowserContext; page: Page; denied: string[] }
 
 async function device(browser: Browser, baseURL: string, host?: { endpoint: string; id: string }): Promise<Device> {
+  // Hide my IP address on every device: calls go through a relay or not at all.
   const context = await newDeviceContext(browser, baseURL, { viewport: { width: 1280, height: 800 } })
   const denied: string[] = []
   await context.route('**/*', route => {
@@ -45,6 +46,7 @@ async function device(browser: Browser, baseURL: string, host?: { endpoint: stri
   await context.addInitScript(SYNTHETIC_MIC)
   await context.addInitScript(({ pairing, participant, pairingSecret, hostParticipant }) => {
     localStorage.setItem('kithmoot.profiles.enabled', 'false')
+    localStorage.setItem('kithmoot.hide-ip.v1', '1')
     if (pairing) {
       localStorage.setItem('kithmoot.participant', participant)
       localStorage.setItem('kithmoot.spry-pairing.v1', JSON.stringify({ v: 1, endpoint: pairing.endpoint, id: pairing.id, secretKey: pairingSecret, participant: hostParticipant }))
@@ -86,10 +88,15 @@ async function legs(page: Page): Promise<Leg[]> {
 async function relayedLegs(page: Page, peers: number, who: string, timeout = 90_000): Promise<{ legs: Leg[]; ms: number }> {
   const started = Date.now()
   let rows: Leg[] = []
-  await expect.poll(async () => {
-    rows = await legs(page)
-    return rows.filter(row => row.state === 'connected' && row.frames > 5 && row.audioBytes > 0 && row.local === 'relay' && row.remote === 'relay').length
-  }, { timeout, intervals: [500], message: `${who}: ${peers} legs relayed through the node with video and audio` }).toBe(peers)
+  try {
+    await expect.poll(async () => {
+      rows = await legs(page)
+      return rows.filter(row => row.state === 'connected' && row.frames > 5 && row.audioBytes > 0 && row.local === 'relay' && row.remote === 'relay').length
+    }, { timeout, intervals: [500], message: `${who}: ${peers} legs relayed through the node with video and audio` }).toBe(peers)
+  } catch (error) {
+    const status = await page.locator('#status').textContent().catch(() => null)
+    throw new Error(`${(error as Error).message}\nlegs: ${JSON.stringify(rows)}\nstatus: ${JSON.stringify(status)}`)
+  }
   return { legs: rows, ms: Date.now() - started }
 }
 
@@ -97,8 +104,12 @@ async function leaveCall(page: Page) {
   await page.locator('#leaveCall').click()
   await expect(page.locator('#deviceControls')).toBeHidden({ timeout: 30_000 })
 }
+/** Joins the call, answering the one-time question about the host's relay. */
 async function joinCall(page: Page) {
   await page.locator('#callToggle:visible').click()
+  const ask = page.getByRole('alertdialog', { name: `Use ${HOST_NAME}'s relay?` })
+  await expect(ask.or(page.locator('#deviceControls'))).toBeVisible({ timeout: 30_000 })
+  if (await ask.isVisible()) await ask.getByRole('button', { name: 'Use relay' }).click()
   await expect(page.locator('#deviceControls')).toBeVisible({ timeout: 30_000 })
   await turnOnMedia(page)
 }
@@ -114,7 +125,7 @@ test('the built-in relay keeps its pairing and a guest\'s grant when its helper 
     await turnOnMedia(host.page)
     await open(guest.page, link, 'Rowan')
     await join(guest.page)
-    await turnOnMedia(guest.page)
+    await joinCall(guest.page)
     await Promise.all([relayedLegs(host.page, 1, 'host'), relayedLegs(guest.page, 1, 'guest')])
     const before = await get<State>(request, '/fixture/state')
     expect(before.present, 'the node saved its state').toBe(true)
@@ -127,6 +138,8 @@ test('the built-in relay keeps its pairing and a guest\'s grant when its helper 
       await leaveCall(host.page)
       const swapped = await (await request.get(`${FIXTURE}/fixture/swap`)).json() as Pairing & { nodeBinarySha256?: string; error?: string }
       expect(swapped.error, `${label}: the node restarted`).toBeUndefined()
+      steps.push({ step: `${label}: restarted`, binary: swapped.nodeBinarySha256 })
+      test.info().annotations.push({ type: 'step', description: `${label}: ${swapped.nodeBinarySha256}` })
       expect(swapped.id, `${label}: same pairing id`).toBe(first.id)
       expect(swapped.endpoint, `${label}: same endpoint`).toBe(first.endpoint)
       const loaded = await get<State>(request, '/fixture/state')
@@ -159,7 +172,7 @@ test('a household behind one address calls through the built-in relay and recove
       guests.push(guest)
       await open(guest.page, link, `Guest ${i}`)
       await join(guest.page)
-      await turnOnMedia(guest.page)
+      await joinCall(guest.page)
     }
     const everyone = [host, ...guests]
     const start = await Promise.all(everyone.map((d, i) => relayedLegs(d.page, HOUSEHOLD - 1, i ? `guest ${i}` : 'host', 120_000)))
