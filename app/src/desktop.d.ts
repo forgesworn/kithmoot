@@ -25,6 +25,8 @@ declare global {
       screenAccess?(): Promise<string>
       openDeviceSettings?(kind: 'camera' | 'microphone' | 'sound'): Promise<boolean>
       platform?: string
+      /** The shell's Electron version, for diagnostics; the User-Agent no longer carries it. Absent before the reduced User-Agent. */
+      electronVersion?: string | null
       nearbyBluetooth?: {
         arm(id: string): Promise<boolean>
         choose(id: string, deviceId: string): Promise<boolean>
@@ -50,6 +52,12 @@ declare global {
       setCallActive(active: boolean): void
       updateState(): Promise<{ phase: 'disabled' | 'idle' | 'checking' | 'downloading' | 'ready' | 'error'; version?: string; message?: string; unverified?: boolean; interrupted?: boolean; otherCopy?: boolean }>
       installUpdate(): Promise<boolean>
+      /** What the signed manifest says about applying the staged update; undefined on the Mac or when it cannot be read. Absent before the automatic updates. */
+      updatePolicy?(): Promise<{ applyWhenIdle: boolean } | undefined>
+      /** Asks the main process to apply the staged update now: it decides again from the window, the relay and the signed manifest. */
+      installUpdateAutomatically?(): Promise<boolean>
+      /** Whether the main process would apply the staged update now: 'later' (the window is behind another, the relay is in use) or 'never' for this release. */
+      updatePreflight?(): Promise<'ok' | 'later' | 'never'>
       onUpdateState(listener: (state: { phase: string; version?: string; message?: string; unverified?: boolean; interrupted?: boolean; otherCopy?: boolean }) => void): () => void
       setUnread(count: number): void
       notify(content: { title: string; body: string; tag: string; roomId: string; silent: boolean }): void

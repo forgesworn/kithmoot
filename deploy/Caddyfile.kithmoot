@@ -306,7 +306,11 @@ kithmoot.forgesworn.dev {
 	# never see the new one, because the old worker is the thing that
 	# decides whether to fetch a replacement. index.html carries the hashed
 	# asset URLs for the current build and needs the same treatment.
-	@noCache path /j/sw.js /j/index.html /j/ /j /j/manifest.webmanifest
+	#
+	# The scripts sw.js imports are checked on each update too: with cache
+	# validators from an earlier deploy, a browser could be told "unchanged"
+	# for an import and keep running an old copy beside a new sw.js.
+	@noCache path /j/sw.js /j/index.html /j/ /j /j/manifest.webmanifest /j/notify-sw.js /j/ordinary-state-sw.js /j/original-artwork-sw.js /j/camera-runtime-sw.js /j/artwork-pack-sw.js
 	header @noCache Cache-Control "no-cache, no-store, must-revalidate"
 
 

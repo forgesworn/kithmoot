@@ -56,6 +56,8 @@ contextBridge.exposeInMainWorld('kithmootDesktop', Object.freeze({
   shareAreaState() { return ipcRenderer.invoke('desktop:area-state') },
   shareAreaCheck() { return ipcRenderer.invoke('desktop:area-check') },
   platform: process.platform,
+  // For diagnostics only: the User-Agent no longer names Electron.
+  electronVersion: typeof process.versions.electron === 'string' ? process.versions.electron : null,
   ...(supportsNearbyBluetooth ? { nearbyBluetooth: {
     arm(id) { return ipcRenderer.invoke('desktop:nearby-bluetooth:arm', id).catch(() => false) },
     choose(id, deviceId) { return ipcRenderer.invoke('desktop:nearby-bluetooth:choose', id, deviceId).catch(() => false) },
@@ -175,6 +177,9 @@ contextBridge.exposeInMainWorld('kithmootDesktop', Object.freeze({
   updateState() { return ipcRenderer.invoke('desktop:update-state') },
   bothyRoomWindowReady() { return ipcRenderer.invoke('desktop:bothy-room-window-ready') },
   installUpdate() { return ipcRenderer.invoke('desktop:update-install') },
+  updatePolicy() { return ipcRenderer.invoke('desktop:update-policy').catch(() => undefined) },
+  updatePreflight() { return ipcRenderer.invoke('desktop:update-preflight').catch(() => 'later') },
+  installUpdateAutomatically() { return ipcRenderer.invoke('desktop:update-install-automatic').catch(() => false) },
   onUpdateState(listener) {
     const handler = (_event, state) => listener(state)
     ipcRenderer.on('desktop:update-state', handler)

@@ -3230,6 +3230,11 @@ main:has(#admissionPreview:not([hidden])) #notify { display: none; }
 #updateNotice > div { flex: 1 1 15rem; min-width: 0; }
 #updateNotice strong, #updateNotice span { display: block; }
 #updateNotice span { font-size: var(--fs-1); }
+#updateCancel { flex: 0 1 auto; margin: 0; }
+/* While an update restarts the window, joining a call and sending are off. */
+html[data-update-restarting] :is(#joinCall, #chatForm button[type=submit]) { opacity: .5; pointer-events: none; }
+/* "Updating in 10 s · Cancel": the dot belongs to the button, not to the sentence. */
+#updateCancel::before { content: "\00b7\00a0"; }
 #updateApp { flex: 0 1 auto; margin: 0; background: var(--accent); color: var(--on-accent); border-color: var(--accent); }
 /* Unsent messages sit at the foot of the conversation as this person's own,
    greyed until a relay has them, each saying what it waits for. */
