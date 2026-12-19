@@ -1,5 +1,17 @@
 [
   {
+    "desktopVersion": "0.1.283",
+    "date": "19 December 2026",
+    "title": "Ending relay sharing",
+    "changes": [
+      "Stop sharing your Spry call relay in a room, leave the room or forget it, and KithMoot now keeps asking Spry to end access until Spry confirms, for up to 30 days. Before, it asked once, and if Spry was offline, people in the room could keep using your relay.",
+      "Until Spry confirms, the room says so and stops renewing access there. Your own calls still use the relay.",
+      "If your Spry is too old to confirm, KithMoot removes every device it knows of from your relay and says that any other device may keep access until Spry is updated.",
+      "The call relay on this computer can now confirm that sharing has ended, once it has restarted on this version.",
+      "Unpair and Forget now say what Spry confirmed. If Spry had already removed this computer's pairing, unpairing finishes here."
+    ]
+  },
+  {
     "desktopVersion": "0.1.282",
     "date": "18 December 2026",
     "title": "Updates can install themselves when you are idle",
