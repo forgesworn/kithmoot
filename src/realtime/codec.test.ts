@@ -513,6 +513,32 @@ describe('realtime decoded playout', () => {
     decoder.close()
   })
 
+  it('submits fresh Opus again after a backlog stops growing', async () => {
+    const b = browser(), decoder = await createRealtimeDecoder({ video: false })
+    const codec = b.decoders[0]
+    let now = 0
+    vi.stubGlobal('performance', { now: () => now })
+    const packet = (i: number) => decoder.push(encoded('audio', 'key', i * 20_000))
+    expect(packet(0)).toBe(true)
+    // Two seconds of slow delivery must not trick the decoder into
+    // accepting stale audio just because the stream is continuous.
+    now = 300
+    for (let n = 1; n <= 51; n++) {
+      if (n > 1) now += 40
+      expect(packet(n)).toBe(false)
+    }
+    expect(codec.reset).not.toHaveBeenCalled()
+    for (let n = 52; n <= 101; n++) {
+      now += 20
+      expect(packet(n)).toBe(n === 101)
+    }
+    expect(codec.reset).toHaveBeenCalledOnce()
+    expect(codec.decode.mock.calls.map(([chunk]) => chunk.timestamp)).toEqual([0, 2_020_000])
+    codec.callbacks.output(decodedAudio())
+    expect(decoder.stats()).toMatchObject({ audioFrames: 1, audioDecodeDrops: { late: 100 } })
+    decoder.close()
+  })
+
   it('distinguishes audio decoder backpressure, stale timestamps and codec errors', async () => {
     const b = browser(), decoder = await createRealtimeDecoder({ video: false })
     const codec = b.decoders[0]

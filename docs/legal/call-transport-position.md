@@ -665,7 +665,12 @@ keeps it while all of these hold:
 
 - no ForgeSworn relay, control relay default, credential issuer, directory,
   advert, address lookup or reachability service;
-- no telemetry, usage count or test result reaching ForgeSworn;
+- no telemetry, usage count or test result reaching ForgeSworn. This means
+  results from other people's devices, installs or nodes. Since 15 December
+  2026 every web deploy waits for a call gate (`deploy/call-gate.mjs`, #1283):
+  ForgeSworn's own synthetic test of its own build, run on its own machine
+  and kept on its own server. That is not a result reaching ForgeSworn from
+  anyone, and no app, node or device writes one;
 - no open mode, anonymous issuer or public advert in the built-in relay;
 - grants issued by the person's own node, sealed to admitted devices.
 

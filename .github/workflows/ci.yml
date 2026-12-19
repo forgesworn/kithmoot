@@ -88,7 +88,11 @@ jobs:
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02  # v4.6.2
         with:
           name: independent-call-traces
-          path: test-results/independent-calls/
+          # Only the fixed-field counters from automatic calls. Playwright's
+          # error context can include a room link or a credential assertion.
+          path: |
+            test-results/independent-calls/
+            test-results/automatic-calls/**/guest-rejoin.jsonl
           if-no-files-found: ignore
           retention-days: 7
 
@@ -595,7 +599,9 @@ jobs:
   # groups in playwright.config.ts (`E2E_GROUP`), whose `rest` group takes
   # whatever the others do not name. The rest group exceeded its 30-minute
   # job budget, and later its halves their 40; run that same complete group
-  # in three disjoint shards.
+  # in three disjoint shards. The media group took 16 to 19 minutes of its 20
+  # and was stopped at 20 on slow runners with no test failed (#1299), so it
+  # runs in two disjoint shards as well.
   # Firefox and WebKit run small, even
   # specs, so Playwright's own `--shard` halves them well enough.
   acceptance:
@@ -615,18 +621,35 @@ jobs:
     # three minutes in Firefox): on 25 November 2026 the Firefox half was
     # stopped at 20 minutes with every test passing and eight still to run,
     # and the WebKit half finished in 19.
-    # All three Chromium rest shards have 40. As halves, the second usually
+    # All three Chromium rest shards have 55. As halves, the second usually
     # took 22 to 25 minutes of its 30, and once 29; on 25 November 2026 it was
     # stopped at 30 twice on slow runners with no test failed, the second time
     # with 246 of 249 tests finished. The halves then had 40, and on
     # 11 December 2026 the first was stopped at 40 with no test failed and 306
     # of 314 finished: test/calm-shell.spec.ts runs serially, and had been
     # stopping at its first failure since 10 December, so it ran in full again.
-    # Both Chromium desktop halves have 40 for the same reason. The first half
-    # usually takes about 25 minutes of its 30; on 3 December 2026 it was
+    # As thirds with 40, on 15 December 2026 the first spent 37.4 minutes on
+    # its 260 tests, none retried, on a runner where its median test took 1.21
+    # times as long as on main. Runners that day ran up to 1.46 times as long,
+    # which would need about 46. A fourth shard would not help: Playwright
+    # shards by test count, and the first third's long files stay together.
+    # The Chromium desktop shards have 55 for the same reason. As halves, the
+    # first usually took about 25 minutes of its 30; on 3 December 2026 it was
     # stopped at 30 twice on slow runners with the same commit and tests, and
-    # finished in 25 on the third run.
-    timeout-minutes: ${{ (startsWith(matrix.name, 'chromium rest ') || startsWith(matrix.name, 'chromium desktop ')) && 40 || ((startsWith(matrix.name, 'firefox ') || startsWith(matrix.name, 'webkit ')) && 30 || 20) }}
+    # finished in 25 on the third run. With 40, both halves took 26 to 35
+    # minutes on main by 15 December, and the first was stopped at 40 on a
+    # slow runner with no test failed (#1299); in thirds, by that day's test
+    # times, the longest takes about 26 minutes of tests. The first third took
+    # 34.4 minutes on a 1.26 times runner, about 40 at 1.46 times.
+    # Both Chromium media shards have 30. On the first run of the split, the
+    # first shard drew a slow runner (its median test took 1.46 times as long
+    # as on main) and finished in 17.4 minutes; call tests have run up to
+    # twice as long on slow runners. 30 is still under the run's longest jobs.
+    # The Chromium rooms and call-surface groups have 30 for the same reason:
+    # by 15 December 2026 rooms had taken up to 19.2 minutes of its 20 on
+    # main, and call-surface up to 16.8, the margin media had when it was
+    # stopped at 20 with no test failed.
+    timeout-minutes: ${{ (startsWith(matrix.name, 'chromium rest ') || startsWith(matrix.name, 'chromium desktop ')) && 55 || ((startsWith(matrix.name, 'firefox ') || startsWith(matrix.name, 'webkit ') || startsWith(matrix.name, 'chromium media ') || matrix.name == 'chromium rooms' || matrix.name == 'chromium call-surface') && 30 || 20) }}
     strategy:
       fail-fast: false
       matrix:
@@ -637,7 +660,8 @@ jobs:
           - { name: chromium call-relays, project: chromium, group: call-relays, browsers: chromium firefox }
           - { name: chromium calls, project: chromium, group: calls, browsers: chromium firefox }
           - { name: chromium call-surface, project: chromium, group: call-surface, browsers: chromium firefox }
-          - { name: chromium media, project: chromium, group: media, browsers: chromium firefox }
+          - { name: chromium media 1 of 2, project: chromium, group: media, shard: 1/2, artifact: media-1, browsers: chromium firefox }
+          - { name: chromium media 2 of 2, project: chromium, group: media, shard: 2/2, artifact: media-2, browsers: chromium firefox }
           - { name: chromium rooms, project: chromium, group: rooms, browsers: chromium firefox }
           - { name: chromium rest 1 of 3, project: chromium, group: rest, shard: 1/3, artifact: rest-1, browsers: chromium firefox }
           - { name: chromium rest 2 of 3, project: chromium, group: rest, shard: 2/3, artifact: rest-2, browsers: chromium firefox }
@@ -651,9 +675,10 @@ jobs:
           # run here before October 2026, and two of them sat red for a week.
           # Keep the full desktop suite within the existing per-job budget:
           # the second half ran past 30 minutes, 11 of them call-surface, so
-          # call-surface has its own runner and the halves skip it.
-          - { name: chromium desktop 1 of 2, project: chromium-desktop, shard: 1/2, skip: call-surface, browsers: chromium }
-          - { name: chromium desktop 2 of 2, project: chromium-desktop, shard: 2/2, skip: call-surface, browsers: chromium }
+          # call-surface has its own runner and the other shards skip it.
+          - { name: chromium desktop 1 of 3, project: chromium-desktop, shard: 1/3, skip: call-surface, browsers: chromium }
+          - { name: chromium desktop 2 of 3, project: chromium-desktop, shard: 2/3, skip: call-surface, browsers: chromium }
+          - { name: chromium desktop 3 of 3, project: chromium-desktop, shard: 3/3, skip: call-surface, browsers: chromium }
           - { name: chromium desktop call-surface, project: chromium-desktop, group: call-surface, browsers: chromium }
 
     steps:

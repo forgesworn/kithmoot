@@ -3,7 +3,7 @@ import type { RealtimeCallAdapter } from './adapter.js'
 import { datagramPublication } from './wire.js'
 import { eligibleCameras, monitorAudio, VIDEO_PAUSE_LEASE_MS, VIDEO_PAUSE_VERSION, type AudioPriority } from './audio-priority.js'
 import { AUDIO_BATCH_VERSION, isAudioBatch, unpackAudioBatch } from './audio-batch.js'
-import { RealtimeForwarder } from './forwarder.js'
+import { RealtimeForwarder, type StageAudioBatchMs } from './forwarder.js'
 import type { RealtimePeer, SignalEvent, SwarmSession, TransportRuntime } from './runtime.js'
 
 const TRANSPORT = 'webrtc-live'
@@ -31,9 +31,9 @@ export class RealtimeServiceHost {
   #keyframeAt = new Map<string, number>()
   #bindings = new Map<string, number>()
   #closed = false
-  constructor(readonly runtime: TransportRuntime, readonly session: SwarmSession, readonly allowedClients: ReadonlySet<string>, readonly ice: ServiceIce, maxPeers = 16) {
+  constructor(readonly runtime: TransportRuntime, readonly session: SwarmSession, readonly allowedClients: ReadonlySet<string>, readonly ice: ServiceIce, maxPeers = 16, stageAudioBatchMs?: StageAudioBatchMs) {
     if (allowedClients.size < 1 || allowedClients.size > 64 || [...allowedClients].some(v => !HEX64.test(v))) throw new Error('Explicit transport client identities required')
-    this.router = new RealtimeForwarder(maxPeers)
+    this.router = new RealtimeForwarder(maxPeers, undefined, stageAudioBatchMs)
     this.#unlisten = session.onSignal(event => this.#signal(event))
   }
   announce(): void {

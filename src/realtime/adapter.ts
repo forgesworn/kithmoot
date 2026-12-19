@@ -1,4 +1,4 @@
-import { createRealtimeEncoder, createRealtimeDecoder, type RealtimeCodecConfig } from './codec.js'
+import { createRealtimeEncoder, createRealtimeDecoder, DEFAULT_REALTIME_CODEC_CONFIG, type RealtimeCodecConfig } from './codec.js'
 import { FrameSealer, FrameOpener, fragmentPacket, datagramPublication, type Publication, type CompressedFrame } from './wire.js'
 import type { DatagramSender } from './forwarder.js'
 import type { CiphertextQueue, QueueFactory } from './runtime.js'
@@ -19,6 +19,9 @@ export interface RealtimeCallOptions {
   local: readonly LocalSource[]
   remote: readonly SourceBinding[]
   config?: RealtimeCodecConfig
+  /** Use the same screen video settings at every endpoint. Audio
+   * continues to use the call's codec configuration. */
+  screenVideo?: Omit<RealtimeCodecConfig, 'audioBitrate'>
   /** Use this listener-owned mixer for decoded audio, keyed by publication ID. */
   audioMixer?: Pick<RealtimePcmAudioMixer, 'attachPcm'>
   /** With audioMixer set, the stream carries video only and may be empty. */
@@ -56,13 +59,18 @@ export class RealtimeCallAdapter {
     const adapter = new RealtimeCallAdapter(options, queue)
     try { await adapter.#init(); return adapter } catch (error) { adapter.close(); throw error }
   }
+  #config(source: SourceBinding) {
+    const { config, screenVideo } = this.options
+    if (!screenVideo || source.role !== 'screen' || !source.video) return config
+    return { ...screenVideo, audioBitrate: (config ?? DEFAULT_REALTIME_CODEC_CONFIG).audioBitrate }
+  }
   async #init(): Promise<void> {
     let stream = 1
     for (const source of this.options.remote) {
       const pcm = source.audio && await this.options.audioMixer?.attachPcm(
         source.audio.id, 1, source.role === 'camera' ? 'speech' : 'unchanged',
       )
-      const decoder = await createRealtimeDecoder({ config: this.options.config,
+      const decoder = await createRealtimeDecoder({ config: this.#config(source),
         audio: !!source.audio, video: !!source.video, deferVideo: source.role === 'camera', pcmPlayout: pcm,
         getAudioContext: () => {
           if (this.#closed) throw new Error('Realtime call stopped')
@@ -85,7 +93,7 @@ export class RealtimeCallAdapter {
       for (const publication of [source.video, source.audio]) if (publication) {
         this.#sealers.set(publication.id, { sealer: new FrameSealer(publication, this.options.roomKey), stream: stream++, encoder: null })
       }
-      const encoder = await createRealtimeEncoder(source.stream, frame => this.#publish(source, frame), { config: this.options.config, onError: () => this.#fail() })
+      const encoder = await createRealtimeEncoder(source.stream, frame => this.#publish(source, frame), { config: this.#config(source), onError: () => this.#fail() })
       if (this.#closed) { encoder.close(); throw new Error('Realtime call stopped') }
       this.#encoders.push(encoder)
       for (const publication of [source.video, source.audio]) if (publication) this.#sealers.get(publication.id)!.encoder = encoder

@@ -261,6 +261,9 @@ test('a paired owner admits a guest without typing, exchanges chat and moving ca
       '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP node.example 127.0.0.1,MAP turn.node.example 127.0.0.1', '--ignore-certificate-errors'] })
     async function device(owner = false) {
       const context = await newDeviceContext(mediaBrowser, baseURL!, { ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1280, height: 860 } }); contexts.push(context)
+      if (process.env.E2E_NODE_FLEETWING === '1') {
+        await context.addInitScript(() => localStorage.setItem('kithmoot.call.fleetwing.v1', 'on'))
+      }
       await context.addInitScript(SYNTHETIC_MIC)
       await context.addInitScript(() => {
         // A browser can omit the video track notification after a rapid
@@ -372,6 +375,9 @@ test('a paired owner admits a guest without typing, exchanges chat and moving ca
         { message: 'An ordinary node invite must negotiate fixed media slots without a query switch', timeout: 20000 }).toBe(true)
       await expect.poll(async () => (await page.evaluate(remotePictures)).length,
         { message: 'Node call must attach a decoded remote video to its visible tile', timeout: 20000 }).toBeGreaterThan(0)
+      if (process.env.E2E_NODE_FLEETWING === '1') {
+        await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+      }
       const first = (await page.evaluate(remotePictures))[0]!
       await page.waitForTimeout(2000)
       await expect.poll(async () => (await page.evaluate(remotePictures))[0]?.hash,

@@ -280,7 +280,8 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
         if (signalling === 'probe') probeSignalling()
         else { pool.reconnect(); inbox?.reconnect() }
       },
-      rebuildPeers: (context, recovery) => s?.refreshNodeCallConnections(context?.remoteDevice, recovery) ?? false, onPeer: options.onPeer,
+      rebuildPeers: (context, recovery, keep) => (keep ? s?.refreshNodeCallConnections(context?.remoteDevice, recovery, keep)
+        : s?.refreshNodeCallConnections(context?.remoteDevice, recovery)) ?? false, onPeer: options.onPeer,
       onCallRefused: code => { callRefusal = { code, at: Date.now() }; callsChanged() } }))
     await startKeeper()
     timer = setInterval(() => {

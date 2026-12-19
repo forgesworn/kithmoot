@@ -36,6 +36,7 @@ import { FORWARDER_LABELS } from './forwarder.js'
 import { INVITATION_LABELS } from './invitation.js'
 import { MEDIA_CRYPTO_LABELS } from './media-crypto.js'
 import { MEETING_LABELS } from './meeting.js'
+import { ASK_FIRST_LABELS } from './ask-first.js'
 import { MEMBER_EPOCH_LABELS } from './member-epoch.js'
 import { NEARBY_DISCOVERY_LABELS } from './nearby-ble-wire.js'
 import { OWNERSHIP_LABELS } from './ownership.js'
@@ -93,6 +94,7 @@ const FROZEN_LOCAL_LABELS: readonly string[] = [
   // "every other `kithmoot/v1/*` label".
   'kithmoot/v1/',
   'kithmoot/v1/agent-owner:',
+  'kithmoot/v1/ask-first-state:',
   'kithmoot/v1/assist',
   'kithmoot/v1/audio-meeting:',
   'kithmoot/v1/call-bell',
@@ -125,6 +127,7 @@ const FROZEN_LOCAL_LABELS: readonly string[] = [
   'kithmoot/v1/room-board-cache',
   'kithmoot/v1/room-id',
   'kithmoot/v1/room-key',
+  'kithmoot/v1/room-link:',
   'kithmoot/v1/roster-envelope-2',
   'kithmoot/v1/stats-sharing:',
   'kithmoot/v1/storage:',
@@ -221,6 +224,7 @@ describe('kithmoot/ wire-format labels', () => {
 // ===========================================================================
 
 const MODULE_LABEL_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = [
+  ['ask-first.ts', ASK_FIRST_LABELS],
   ['assignments.ts', ASSIGNMENT_LABELS],
   ['call-bell.ts', CALL_BELL_LABELS],
   ['call-studio.ts', CALL_STUDIO_LABELS],

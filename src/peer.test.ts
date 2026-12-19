@@ -45,6 +45,35 @@ describe.each([Peer, SlotPeer])('%s ICE recovery grace', (PeerType) => {
   })
 })
 
+describe.each([Peer, SlotPeer])('%s credential-owner restart', (PeerType) => {
+  it('gives a restart its owner proved, on a connection that stayed connected, the usual grace restart afterwards', async () => {
+    vi.useFakeTimers()
+    let restart: (() => void) | undefined, settled: (() => void) | undefined
+    const factory = Object.assign(createFakeFactory({ structuredSdp: true }), {
+      iceRestartGraceMs: () => 100,
+      onIceRestartReady: (_pc: unknown, go: () => void, done?: () => void) => { restart = go; settled = done },
+    })
+    const peer = new PeerType({ factory, localDevice: LOW, remoteDevice: HIGH, onSignal: () => {}, onTrack: () => {} })
+    try {
+      await peer.start([fakeAudioTrack()])
+      const pc = factory.instances[0]!
+      pc.setConnectionState('connected')
+      const restarts = () => pc.calls.filter(call => call.method === 'restartIce').length
+      restart!(); expect(restarts()).toBe(1)
+      // Without the owner's word, the episode only ends on a fresh `connected`.
+      pc.setConnectionState('disconnected'); await vi.advanceTimersByTimeAsync(200)
+      expect(restarts()).toBe(1)
+      pc.setConnectionState('connected')
+      restart!(); settled!()
+      pc.setConnectionState('disconnected'); await vi.advanceTimersByTimeAsync(100)
+      expect(restarts()).toBe(3)
+    } finally {
+      peer.close()
+      vi.useRealTimers()
+    }
+  })
+})
+
 describe('tuneShareSender', () => {
   const hinted = (width: number, height: number): MediaStreamTrack => Object.assign(fakeMediaTrack('video'), {
     contentHint: 'detail',
@@ -2248,6 +2277,32 @@ describe('Peer and a far end that starts a new session', () => {
     })
     return { factory, peer, sent, restarts, pc: () => factory.instances[0]! }
   }
+
+  it.each([true, false])('answers crossed first audio offers on a fresh relay only when requested (%s)', async freshRelayAnswer => {
+    const factory = Object.assign(createFakeFactory({ structuredSdp: true }), { freshRelayAnswer })
+    const onRemoteRestart = vi.fn(), onRebuild = vi.fn(), onIceRestartReady = vi.fn()
+    const peer = new Peer({
+      factory: Object.assign(factory, { onIceRestartReady }), localDevice: LOW, remoteDevice: HIGH,
+      onSignal: () => {}, onTrack: () => {}, onRemoteRestart, onRebuild,
+    })
+    try {
+      await peer.start([fakeAudioTrack()])
+      await settle()
+      const pc = factory.instances[0]!
+      expect(pc.signalingState).toBe('have-local-offer')
+      expect(onIceRestartReady).toHaveBeenCalledWith(pc, expect.any(Function), expect.any(Function), onRebuild)
+      const sdp = await farOffer(new FakeRTCPeerConnection({ structuredSdp: true }), ['audio'])
+      const offer = { type: 'offer' as const, roomId: '', sdp, seq: 1 }
+      await peer.handleSignal(offer)
+      if (freshRelayAnswer) {
+        expect(onRemoteRestart).toHaveBeenCalledWith(offer, [], undefined, true)
+        expect(pc.calls.some(c => c.method === 'createAnswer')).toBe(false)
+      } else {
+        expect(onRemoteRestart).not.toHaveBeenCalled()
+        expect(pc.calls.some(c => c.method === 'createAnswer')).toBe(true)
+      }
+    } finally { peer.close() }
+  })
 
   /** Negotiate the peer with a first far-end connection carrying audio. */
   async function negotiated(built: ReturnType<typeof build>): Promise<FakeRTCPeerConnection> {

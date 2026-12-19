@@ -36,13 +36,14 @@ import {
   ICE_RESTART_TIMEOUT_MS,
   MAX_PENDING_CANDIDATES,
 } from './peer.js'
-import type { NegotiatingPeer, PeerContext, PeerFactory, RouteTier, RTCPeerConnectionLike } from './peer.js'
+import type { NegotiatingPeer, PeerContext, PeerFactory, RouteTier, RTCPeerConnectionLike, RtpTransceiverLike } from './peer.js'
 import { SlotSet, inferRoles, supportsSlots } from './peer-slots.js'
 import type { RoleResolver, SlotConnection } from './peer-slots.js'
 import { decideOffer, nextGeneration } from './peer-generation.js'
 import type { OutstandingOffer } from './peer-generation.js'
 import { preferEfficientShareEncoding } from './share-encoding.js'
 import type { SignalBody } from './signal.js'
+import type { FleetwingConnection, FleetwingPair } from './fleetwing.js'
 import type { TrackRole } from './types.js'
 
 const REAL_CLOCK: ChannelClock = {
@@ -78,6 +79,7 @@ function randomConnectionId(): string {
 }
 
 export interface SlotPeerOptions {
+  fleetwing?: FleetwingPair
   factory: PeerFactory
   localDevice: string
   remoteDevice: string
@@ -151,6 +153,7 @@ export class SlotPeer implements NegotiatingPeer {
 
   #pc: RTCPeerConnectionLike | undefined
   #slots: SlotSet | undefined
+  #media?: FleetwingConnection
   /**
    * The generation's mid-to-role map, held beside the slots rather than only
    * inside them.
@@ -191,7 +194,7 @@ export class SlotPeer implements NegotiatingPeer {
   #graceTimer: unknown
   #giveUpTimer: unknown
   #remoteOfferTimer: unknown
-  #retiring: { pc: RTCPeerConnectionLike; slots: SlotSet; timer: unknown } | undefined
+  #retiring: { pc: RTCPeerConnectionLike; slots: SlotSet; media?: FleetwingConnection; timer: unknown } | undefined
   #handoverTimer: unknown
   #handoverTracks: { track: MediaStreamTrack; receiver?: unknown; role?: TrackRole }[] = []
   /** Offers the connection raised `negotiationneeded` for that this class did
@@ -399,7 +402,7 @@ export class SlotPeer implements NegotiatingPeer {
     this.#conn = this.#newConnectionId()
     const pc = this.#build()
     if (!supportsSlots(pc)) throw new Error('connection cannot carry fixed media slots')
-    this.#slots = SlotSet.open(pc as SlotConnection)
+    this.#slots = SlotSet.open(pc as SlotConnection, this.#protect)
     await this.#applyTracks()
     this.#channel = this.#openChannel({})
     await this.#offer({ opening: true })
@@ -465,15 +468,30 @@ export class SlotPeer implements NegotiatingPeer {
     })
   }
 
+  // Install on creation, before a real track can be attached. Repeated
+  // notifications for the same slot must preserve its counter and replay state.
+  readonly #protect = (role: TrackRole, transceiver: RtpTransceiverLike): void => {
+    if (!this.#opts.fleetwing) return
+    if (!this.#media) throw new Error('Missing Fleetwing worker')
+    try { this.#media.install(role, transceiver) }
+    catch (error) { this.close(); throw error }
+  }
+
   #build(): RTCPeerConnectionLike {
     const pc = this.#opts.factory({ tier: this.#tier, remoteDevice: this.#opts.remoteDevice })
     this.#pc = pc
+    try { this.#media = this.#opts.fleetwing?.create(() => pc.close()) }
+    catch (error) { this.close(); throw error }
     this.#hasRemoteDescription = false
     this.#pendingCandidates = []
 
     pc.ontrack = (event) => {
       const mid = event.transceiver?.mid
       const role = (mid === null || mid === undefined ? undefined : this.#slotMap?.[mid]) ?? this.#slots?.roleOf(mid)
+      if (this.#opts.fleetwing) {
+        if (!role || !event.transceiver || pc !== this.#pc) { pc.close(); return }
+        try { this.#protect(role, event.transceiver) } catch { return }
+      }
       if (this.#retiring) this.#handoverTracks.push({ track: event.track, receiver: event.receiver, role })
       else this.#opts.onTrack(event.track, event.receiver, role)
     }
@@ -511,7 +529,10 @@ export class SlotPeer implements NegotiatingPeer {
       this.#cameraBudget.reduced = on
       this.#applyCameraRung()
     })
-    this.#opts.factory.onIceRestartReady?.(pc, () => { if (!this.#closed && this.#pc === pc && pc.signalingState !== 'closed') this.#restartIce(true) })
+    this.#opts.factory.onIceRestartReady?.(pc, () => { if (!this.#closed && this.#pc === pc && pc.signalingState !== 'closed') this.#restartIce(true) }, () => {
+      if (this.#closed || this.#pc !== pc || pc.connectionState !== 'connected') return
+      this.#clearRestartTimers(); this.#restarted = false
+    })
     return pc
   }
 
@@ -612,6 +633,9 @@ export class SlotPeer implements NegotiatingPeer {
   async #handleSignal(body: SignalBody): Promise<void> {
     if (this.#closed || this.#downgraded) return
 
+    if (body.fleetwing !== this.#opts.fleetwing?.binding) return
+    if (this.#opts.fleetwing && (body.gen === undefined || !body.conn ||
+        ((body.type === 'offer' || body.type === 'answer') && !body.fleetwingGrant))) return
     // §2.3: a profile-1 shaped signal from a device believed to speak profile
     // 2 downgrades the pair. Nothing here can serve it - it has no generation
     // to belong to and no connection id to be addressed at - so this peer
@@ -753,6 +777,7 @@ export class SlotPeer implements NegotiatingPeer {
     const channel = this.#channel
     if (!pc || !channel) return
 
+    if (this.#media) this.#media.accept(body.fleetwingGrant!)
     // Before the description, not after: `ontrack` fires inside it.
     if (body.slots && !this.#opener) this.#slotMap = body.slots
     await pc.setRemoteDescription({ type: 'offer', sdp: body.sdp })
@@ -764,7 +789,8 @@ export class SlotPeer implements NegotiatingPeer {
     // generation.
     if (body.slots && !this.#opener && !this.#slots) {
       if (!supportsSlots(pc)) throw new Error('connection cannot carry fixed media slots')
-      this.#slots = SlotSet.bind(pc as SlotConnection, body.slots)
+      this.#slots = SlotSet.bind(pc as SlotConnection, body.slots, this.#protect)
+      if (this.#media && this.#slots.size !== 4) { this.close(); return }
       await this.#applyTracks()
     }
 
@@ -781,6 +807,7 @@ export class SlotPeer implements NegotiatingPeer {
     // The channel has already checked this answers the offer we are actually
     // waiting on, so anything that reaches here belongs to it.
     if (pc.signalingState !== 'have-local-offer') return
+    if (this.#media) this.#media.accept(body.fleetwingGrant!)
     await pc.setRemoteDescription({ type: 'answer', sdp: body.sdp })
     this.#openingOfferSeq = undefined
     this.#hasRemoteDescription = true
@@ -829,7 +856,12 @@ export class SlotPeer implements NegotiatingPeer {
     // since. Candidates were filtered before they were numbered, so this
     // never drops a numbered signal; a batch only loses entries.
     const safe = hideLocalAddressesInSignal(body as AddressCarryingSignal, HIDE_HOST_CANDIDATES) as ChannelSignal | null
-    if (safe) this.#opts.onSignal({ roomId: '', ...safe } as unknown as SignalBody)
+    if (!safe) return
+    if (this.#opts.fleetwing) {
+      if (!this.#media) return
+      const grant = safe.type === 'offer' || safe.type === 'answer' ? this.#media.grant : undefined
+      this.#opts.onSignal({ ...safe, roomId: '', fleetwing: this.#opts.fleetwing.binding, fleetwingGrant: grant } as SignalBody)
+    } else this.#opts.onSignal({ roomId: '', ...safe } as unknown as SignalBody)
   }
 
   // ------------------------------------------------------------------ slots
@@ -909,6 +941,8 @@ export class SlotPeer implements NegotiatingPeer {
     this.#restarted = false
     this.#repairedAt.clear()
     const pc = this.#pc
+    const media = this.#media
+    this.#media = undefined
     this.#pc = undefined
     if (!pc) { if (!retainMedia) this.#closeRetiring(); return }
     pc.ontrack = null
@@ -923,11 +957,12 @@ export class SlotPeer implements NegotiatingPeer {
           this.#closeRetiring()
           if (this.#pc?.connectionState === 'connected') this.#flushHandoverTracks()
         })
-        this.#retiring = { pc, slots, timer }
+        this.#retiring = { pc, slots, media, timer }
         return
       } catch { /* An observer cannot keep a connection alive without bounds. */ }
     }
     pc.close()
+    media?.close()
     if (!retainMedia) this.#closeRetiring()
   }
 
@@ -944,6 +979,7 @@ export class SlotPeer implements NegotiatingPeer {
     if (!retiring) return
     this.#clock.clearTimer(retiring.timer)
     retiring.pc.close()
+    retiring.media?.close()
   }
 
   #clearGraceTimer(): void {

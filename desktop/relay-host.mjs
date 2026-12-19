@@ -114,6 +114,8 @@ export function createRelayHost({ enabled, identity, settings, executable, creat
   // KithMoot opens, cleared only by their own Stop. Sleep, quit and updates
   // stop the relay without changing it, so waking brings the relay back.
   let wanted = false
+  // After an automatic update restart: the relay the person had on comes back on as it was.
+  let restoreRequested = false
   let crashRestarted = false
   let crashTimer
   let midnightTimer
@@ -181,7 +183,7 @@ export function createRelayHost({ enabled, identity, settings, executable, creat
     context = next
     if (available && next.participant && !openTried) {
       openTried = true
-      void loadPrefs().then(loaded => { if (loaded.startOnOpen && !wanted) void start({ person: true }) })
+      void loadPrefs().then(loaded => { if ((loaded.startOnOpen || restoreRequested) && !wanted) { restoreRequested = false; void start({ person: true }) } })
     }
   }
   async function setStartOnOpen(on) {
@@ -372,7 +374,13 @@ export function createRelayHost({ enabled, identity, settings, executable, creat
     if (!available || blocked || !wanted || supervisor || starting) return
     void startWhenOnline(generation)
   }
-  return { state, pairing, setContext, setStartOnOpen, start, stop, resume, removeKeys, reopen }
+  /** An automatic update restarted the app with the relay on: bring it back as soon as the account is known, once. */
+  function restore() {
+    if (!available) return
+    restoreRequested = true
+    if (context?.participant && openTried) void loadPrefs().then(() => { if (restoreRequested && !wanted) { restoreRequested = false; void start({ person: true }) } })
+  }
+  return { state, pairing, setContext, setStartOnOpen, start, stop, resume, removeKeys, reopen, restore }
 }
 
 /** Cancellation invalidates an outstanding stop before it can reissue Quit. */

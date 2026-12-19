@@ -116,10 +116,11 @@ export class SlotSet {
    * are not real until `setLocalDescription` has been applied, which is why
    * `map()` refuses to answer before then.
    */
-  static open(pc: SlotConnection): SlotSet {
+  static open(pc: SlotConnection, protect?: (role: TrackRole, transceiver: RtpTransceiverLike) => void): SlotSet {
     const set = new SlotSet()
     for (const role of SLOT_ORDER) {
       const transceiver = pc.addTransceiver(SLOT_KINDS[role], { direction: 'sendrecv' })
+      protect?.(role, transceiver)
       transceiver.direction = 'sendrecv'
       set.#byRole.set(role, transceiver)
       set.#attached.set(role, null)
@@ -137,7 +138,7 @@ export class SlotSet {
    * answer can only ever narrow what it describes, so a slot left alone here
    * is a slot this side can never send on for the life of the generation.
    */
-  static bind(pc: SlotConnection, slots: Record<string, TrackRole>): SlotSet {
+  static bind(pc: SlotConnection, slots: Record<string, TrackRole>, protect?: (role: TrackRole, transceiver: RtpTransceiverLike) => void): SlotSet {
     const set = new SlotSet()
     const byMid = new Map<string, RtpTransceiverLike>()
     for (const transceiver of pc.getTransceivers()) {
@@ -146,6 +147,7 @@ export class SlotSet {
     for (const [mid, role] of Object.entries(slots)) {
       const transceiver = byMid.get(mid)
       if (!transceiver) continue
+      protect?.(role, transceiver)
       transceiver.direction = 'sendrecv'
       set.#byRole.set(role, transceiver)
       set.#attached.set(role, null)

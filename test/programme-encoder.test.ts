@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { Readable, Writable } from 'node:stream'
 import { expect, it } from 'vitest'
-import { encodeProgramme, verifyProgrammePublisher } from '../src/programme-publisher.js'
+import { encodeProgramme, publishProgramme, verifyProgrammePublisher } from '../src/programme-publisher.js'
 
 const destination = 'rtmps://example.invalid/live'
 const streamKey = 'fixture-only'
@@ -13,6 +13,15 @@ it('rejects unknown encoder choices before invoking a binary', async () => {
   await expect(verifyProgrammePublisher(options)).rejects.toThrow(/video encoder/)
   await expect(encodeProgramme(Readable.from([]), new Writable(), { ...options, mimeType: 'video/mp4' }))
     .rejects.toThrow(/video encoder/)
+})
+
+it('requires a separate valid key and a video feed for Save data', async () => {
+  const options = { ffmpeg: '/missing', destination, streamKey }
+  for (const lowStreamKey of [streamKey, '', 'space here', 'abc\n', 'x'.repeat(513), null as never]) {
+    await expect(verifyProgrammePublisher({ ...options, lowStreamKey })).rejects.toThrow(/distinct/)
+  }
+  await expect(publishProgramme(Readable.from([]), { ...options, lowStreamKey: 'second', mimeType: 'audio/mp4' }))
+    .rejects.toThrow(/requires video/)
 })
 
 it.skipIf(process.platform === 'win32')('probes hardware before connecting and keeps the default and audio path independent', async t => {
@@ -39,6 +48,16 @@ cat >/dev/null
   await expect(verifyProgrammePublisher({ ...options, videoEncoder: 'videotoolbox', keyframeSeconds: 1 }))
     .rejects.toThrow(/VideoToolbox/)
   expect(await args()).toContain('-g 30')
+  expect(probe).not.toContain('640:360')
+  const lowStreamKey = 'second-fixture'
+  await expect(verifyProgrammePublisher({ ...options, videoEncoder: 'videotoolbox', lowStreamKey }))
+    .rejects.toThrow(/VideoToolbox/)
+  const dual = await args()
+  expect(dual.match(/-c:v h264_videotoolbox/g)).toHaveLength(2)
+  expect(dual).toContain('scale=640:360')
+  expect(dual).toContain('-b:v 500k')
+  expect(dual).not.toContain(streamKey)
+  expect(dual).not.toContain(lowStreamKey)
   const encode = async (mimeType: string, videoEncoder?: 'videotoolbox') => {
     await encodeProgramme(Readable.from(['fixture']), new Writable(), { mimeType, ffmpeg, videoEncoder })
     return args()

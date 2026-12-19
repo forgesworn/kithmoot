@@ -220,3 +220,54 @@ for (const profile of ['1', '2']) test(`speech priority is on by default, pauses
     await expect(choice).toBeChecked()
   } finally { await Promise.all([a.close(), b.close()]) }
 })
+
+test('speech priority pauses the camera for everyone when the connection cannot carry it', async ({ browser, baseURL, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Needs camera encoder targets in the stats')
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  try {
+    const sender = await a.newPage(), listener = await b.newPage()
+    const link = await createRoom(sender, baseURL!)
+    await joinWithMedia(sender, link, 'Ada')
+    await joinWithMedia(listener, link, 'Bob')
+    const camera = () => sender.evaluate(() => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      const senders = pcs.filter(p => p.connectionState === 'connected').flatMap(pc => pc.getSenders())
+      const video = senders.filter(s => s.track?.kind === 'video')
+      return video.length ? video.every(s => s.getParameters().encodings[0]?.active !== false) : null
+    })
+    await expect.poll(camera).toBe(true)
+    await expect(sender.locator('#speechPauseNote')).toBeHidden()
+    // Report only the camera encoder's target as held at its 30 kbit/s floor, as
+    // the bandwidth estimate does on a weak uplink. Everything else stays real,
+    // and the real camera goes on sending well over twice that.
+    await sender.evaluate(() => {
+      const get = RTCPeerConnection.prototype.getStats
+      RTCPeerConnection.prototype.getStats = async function (selector) {
+        const report = new Map(await get.call(this, selector))
+        for (const [id, s] of report) if (s.type === 'outbound-rtp' && s.kind === 'video') report.set(id, { ...s, targetBitrate: 30_000 })
+        return report as RTCStatsReport
+      }
+    })
+    await expect.poll(camera, { timeout: 25_000 }).toBe(false)
+    const message = /^Your connection is struggling: your camera is paused for everyone so you can be heard\.$/
+    await expect(sender.locator('#speechPauseMessage')).toHaveText(message)
+    // Muted, there is no speech to protect: the camera goes out and the note goes.
+    await sender.locator('#toggleMic').click()
+    await expect(sender.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
+    await expect.poll(camera, { timeout: 10_000 }).toBe(true)
+    await expect(sender.locator('#speechPauseNote')).toBeHidden()
+    // Unmuted, it is paused again at once, and said so.
+    await sender.locator('#toggleMic').click()
+    await expect(sender.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    await expect.poll(camera, { timeout: 10_000 }).toBe(false)
+    await expect(sender.locator('#speechPauseMessage')).toHaveText(message)
+    await sender.getByRole('button', { name: 'Show camera anyway' }).click()
+    await expect.poll(camera, { timeout: 15_000 }).toBe(true)
+    await expect(sender.locator('#speechPauseNote')).toBeHidden()
+    // The stats still say the floor, and nothing pauses it again in this call:
+    // longer than the rule needs to fire.
+    await sender.waitForTimeout(12_000)
+    expect(await camera()).toBe(true)
+    await expect(sender.locator('#speechPauseNote')).toBeHidden()
+  } finally { await Promise.all([a.close(), b.close()]) }
+})

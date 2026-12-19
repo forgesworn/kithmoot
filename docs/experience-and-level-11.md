@@ -236,6 +236,17 @@ Follow the [call data rules](research/call-independence-requirements.md).
   limits and explicit peer/IP disclosure. Keep private meetings off public
   distribution. Maintain stage continuity on output failure and offer a
   consent-preserving producer recovery path.
+
+  The [direct Sapflow sender](call-studio.md#encoder-and-rtmps-publisher)
+  is the default for the generated stage. Before enabling this route in a
+  real room, bind the organiser's destination and one-use publishing grant
+  to the live consent checks, test withdrawal during negotiation and
+  reconnect, and verify playback on real audience devices. The opt-in
+  [Sapflow RTMPS receiver](call-studio.md#publish-with-sapflow) now
+  publishes H.264 and AAC with an optional [Listen only stream](programme-listening.md#listen-only-from-the-same-authorised-mix).
+  All three outputs passed a local moderated switch and withdrawal in both
+  HLS modes. Qualify real provider ingest and shutdown before changing defaults.
+
   The [local Sapflow rehearsal](programme-listening.md) connects programme
   ingress to ten Chromium players alongside 1,990 HTTP readers while a
   producer switches between sixteen forwarded stage participants and their
@@ -281,9 +292,34 @@ Follow the [call data rules](research/call-independence-requirements.md).
   from the smaller viewer group. Stage audio gaps clustered around
   minute 53. [Gentle catch-up](programme-listening.md#keeping-a-viewer-close-to-live)
   recovered a delayed single player in three runs with 16 tones.
-  The full stage timed out under load. Separate the stage and
-  audience machines, isolate audio gaps and repeat with headroom
-  before scaling.
+  The full stage timed out under load.
+  [Waiting for a late publisher](programme-listening.md#joining-before-publication)
+  recovered ten early viewers after a 16-second delay on separate Macs.
+  Startup still exceeded three seconds.
+  [An hour with ten viewers on one Mac](programme-listening.md#an-hour-with-ten-viewers)
+  failed after a passing five-minute run. Of 97 severe audio-gap
+  windows, 94 coincided with delayed operator timers.
+  [Recovery after buffering](programme-listening.md#recovering-the-live-target-after-buffering)
+  kept all ten screen changes within five seconds at p95 in a five-minute
+  run with 50 viewers. All viewers still buffered. A separate forwarder
+  with little spare CPU also lost audio with ten viewers.
+  [A longer outage](programme-listening.md#a-longer-outage) revealed
+  that automatic live seeks could disable catch-up. The revised player
+  recovered in isolation. [A separate send thread](programme-listening.md#moving-native-sends-off-the-operator-thread)
+  reduced short delays but the 50-viewer hour failed as CPU idle fell
+  below 1%. Keep the current transport and repeat on hosts with spare
+  capacity before scaling.
+  [Producer timing](programme-listening.md#speech-delivery-at-the-producer)
+  now covers the entire run. All 17 audio inputs paused together during
+  the first severe interruption in a ten-minute direct Sapflow trial with
+  50 players. A longer audio batching window saved sends but failed the
+  listening check. The [adaptive forwarder](programme-listening.md#adaptive-audio-batching)
+  starts at 4 ms and temporarily uses 8 ms after repeated slow sends.
+  Repeat the listening checks under real network loss and mixed load.
+  [A longer playback reserve](programme-listening.md#holding-a-little-more-speech-for-late-joiners)
+  and an optional 15 fps Save data stream passed ten minutes with
+  50 players on two Macs. A repeat failed with severe stage interruptions.
+  Check the operator under competing load before increasing the audience.
   Audience authorisation,
   production infrastructure and the full sixteen-person stage with 2,000
   independent decoders remain open.
@@ -291,6 +327,11 @@ Follow the [call data rules](research/call-independence-requirements.md).
   activation, captions, quality, fullscreen and “Back to live”. A viewer
   needs no camera permission. The [local listening trial](programme-listening.md#listening-without-downloading-video)
   checks manual switching when a separate audio feed is available.
+  [Save data](programme-listening.md#choosing-a-smaller-picture) lets
+  viewers choose a second video feed before joining and change it during
+  playback. The receiver can now publish
+  [both sizes from one stage](programme-listening.md#two-pictures-from-a-single-stage).
+  Test slide detail and switching gaps on real phones.
   Keep hands, moderated questions, reactions and
   polls on a bounded channel, with a separate grant to write. Integrate the
   prototype with real eligibility, reconnect, mute, removal, deduplication
@@ -308,7 +349,35 @@ Follow the [call data rules](research/call-independence-requirements.md).
   on every supported browser/device class at every step. Report synthetic
   decoders, browser players and physical devices separately. A request-only
   load test sizes the origin. Count simultaneous advancing players for the
-  watch claim.
+  watch claim. [Measurements across two Macs](programme-listening.md#tracking-a-drop-across-two-macs)
+  now retain the minimum advancing count and restart the measured
+  interval for each affected browser and the entire audience after
+  a drop, even if the next screen change times out. The
+  [50-viewer Save data trial](programme-listening.md#attempting-an-hour-with-50-save-data-viewers)
+  stopped at switch 33. In the next [five microphone trials](programme-listening.md#following-each-microphone-through-the-producer)
+  the local microphone stayed audible. Both 50-player runs lost remote
+  sound without buffering. Isolate the arrival and decoder delays with
+  ten players before repeating the hour on dedicated hosts.
+  In [direct Sapflow tests on two Macs](programme-listening.md#direct-sapflow-on-two-macs),
+  26 cold starts passed three minutes. At 50, a cold burst failed and
+  a gradual join to an established stream passed three minutes.
+  The ten-minute repeat lost remote sound after six minutes without
+  player buffering. Trace the producer's microphone inputs on
+  a dedicated stage host before increasing load.
+  In [60-player Sapflow trials](programme-listening.md#slower-audience-connections-across-two-macs),
+  warm Save data joins now preserve more opening audio or move to a
+  nearby segment boundary. Full detail lost sound on a simulated
+  2 Mbit/s link. An [optional 1 Mbit/s video ceiling](programme-listening.md#full-detail-on-a-constrained-connection)
+  with Sapflow's earlier segment boundary passed two ten-minute mixed
+  trials with fine detail on both shares. A run with all 50 players at
+  720p missed two microphone tones across seven viewers.
+  Keep checking every switch and every microphone during
+  joins as well as steady playback. Separate the stage and forwarder
+  from all viewers to isolate producer gaps.
+  [Direct RTMPS publishing](programme-listening.md#publishing-rtmps-with-sapflow)
+  now works with Sapflow tickets on a compatible producer. Ten loopback
+  players passed screen switching and withdrawal. Repeat with independent
+  hosts, provider ingest and sustained speech.
 - **G23b — Run the event twice.** Sustain 16 + 2,000 for 60 minutes on each
   of two independent runs. Maintain spare clients to replace departures.
   Record actual concurrency over time and any drop below target. Restart

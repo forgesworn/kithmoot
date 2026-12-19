@@ -175,9 +175,18 @@ datagram is single-fragment audio. Receivers validate the entire envelope
 before handing its datagrams to the existing publication authentication and
 replay checks.
 
-The forwarder holds at most one such message per receiver. It targets a 4 ms
-flush window, or flushes earlier if the next datagram would exceed the size
-limit. If timers are delayed, the next valid incoming datagram also triggers
+The forwarder holds at most one such message per receiver. New batches
+start with a 4 ms window. At 16 or more publishing peers, the default
+adaptive policy measures the elapsed time to flush the queued receivers.
+If two flushes each take at least 2.5 ms and finish within 20 ms of each
+other, new batches use 8 ms for one second after the latest qualifying
+pair. A drop below 16 publishers clears this state. Each publisher
+counts once regardless of track count. Receive-only peers do not count.
+Operators can also select a fixed 4 or 8 ms window for the full stage.
+
+A batch keeps the window selected when it opens. The forwarder flushes
+early if the next datagram would exceed the size limit. If timers are
+delayed, the next valid incoming datagram also triggers
 a due flush before its own fanout. A replaced publisher cannot contribute
 queued audio through its old link. The forwarder discards entries beyond
 the existing 80 ms local audio deadline and uses the earliest remaining

@@ -27,3 +27,19 @@ it('adopts a sustained step in route delay and ignores isolated late arrivals wh
   timing.reset()
   expect(timing.observe(100_000, 3_000)).toBe(true)
 })
+
+it('recovers when a growing delay settles to a steady route delay', () => {
+  const timing = new RealtimeAudioTiming()
+  expect(timing.observe(0, 0)).toBe(true)
+  // The route backs up. The first second carries only 500 ms of media.
+  for (let n = 1; n <= 26; n++) {
+    expect(timing.observe(n * 20_000, 300 + (n - 1) * 40)).toBe(false)
+  }
+  // Packets now arrive every 20 ms. The original delay must not
+  // penalise the stream indefinitely once it is keeping pace again.
+  for (let n = 1; n < 50; n++) {
+    expect(timing.observe(520_000 + n * 20_000, 1300 + n * 20)).toBe(false)
+  }
+  expect(timing.observe(1_520_000, 2300)).toBe(true)
+  expect(timing.observe(1_540_000, 2320)).toBe(true)
+})

@@ -1,0 +1,16 @@
+[package]
+name = "kithmoot-rtmp"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib"]
+
+[dependencies]
+sapflow-rtmp = { git = "https://github.com/forgesworn/sapflow.git", rev = "bcc1085c4135e98f28fa11bb368b16ad7aa305e8" }
+wasm-bindgen = "=0.2.129"
+
+[profile.release]
+lto = true
+strip = true

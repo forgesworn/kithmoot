@@ -8,6 +8,7 @@ set -euo pipefail
 #
 # Usage:
 #   deploy/deploy.sh [--install-caddy] [--reload-caddy] [--prune N] [--dry-run]
+#                    [--without-call-gate unavailable|defect]
 #
 # Env:
 #   DEPLOY_HOST      required, e.g. deploy@your-box. No default on purpose:
@@ -27,6 +28,11 @@ set -euo pipefail
 #     current -> releases/<ts>  what Caddy's root points at
 #     revisions.log             one line per deploy: release, commit, time.
 #                               Outside releases/ so it is never served or pruned
+#     call-gates.log            one line per deploy: release, commit, passed or
+#                               skipped-<category>, time
+#     call-gates/<release>.json the call gate record that release shipped on.
+#                               Both readable by the deploy user only, and never
+#                               under a Caddy root
 #     apk/                      outside the releases, so a rollback of the site
 #                               does not take the downloads with it
 #     kept/                     pages placed by hand on the host, such as short
@@ -35,6 +41,8 @@ set -euo pipefail
 #                               file the release itself ships
 #
 # What it does, in order:
+#   0. require a passing call gate record for the exact commit (#1283):
+#      run `node deploy/call-gate.mjs` first, on a quiet machine
 #   1. npm run build, local, producing app/dist
 #   2. assemble a staging tree, local: site/ at the root, app/dist under j/
 #   3. rsync it into a brand-new remote release directory. --delete only ever
@@ -64,10 +72,12 @@ INSTALL_CADDY=0
 RELOAD_CADDY=0
 PRUNE_KEEP=0
 DRY_RUN=0
+SKIP_CALL_GATE=""
 
 usage() {
   cat <<'EOF'
 Usage: deploy/deploy.sh [--install-caddy] [--reload-caddy] [--prune N] [--dry-run]
+                        [--without-call-gate unavailable|defect]
 
   --install-caddy  Copy deploy/Caddyfile.kithmoot to the box's conf.d, validate
                    the whole Caddy config, and reload. Implies --reload-caddy.
@@ -80,7 +90,14 @@ Usage: deploy/deploy.sh [--install-caddy] [--reload-caddy] [--prune N] [--dry-ru
                    The only destructive thing here, and it never runs unless
                    this flag is given.
   --dry-run        Build and assemble locally, print what would be shipped, and
-                   touch nothing on the box.
+                   touch nothing on the box. Reports the call gate without
+                   requiring it.
+  --without-call-gate unavailable|defect
+                   Deploy a commit without a passing call gate record, because
+                   no suitable host can run the gate or the gate itself is at
+                   fault. The category is recorded on the box with the release.
+                   A busy host or a failing call is never a reason: rerun the
+                   gate when the host is quiet, or fix the call.
   -h, --help       Show this help.
 
 Env overrides: DEPLOY_HOST, DEPLOY_KEY, DEPLOY_ROOT, ANDROID_APK, ANDROID_BUILD_TOOLS.
@@ -92,6 +109,10 @@ while [[ $# -gt 0 ]]; do
     --install-caddy) INSTALL_CADDY=1; RELOAD_CADDY=1; shift ;;
     --reload-caddy) RELOAD_CADDY=1; shift ;;
     --dry-run) DRY_RUN=1; shift ;;
+    --without-call-gate)
+      [[ $# -ge 2 ]] || { echo "deploy.sh: --without-call-gate needs unavailable or defect" >&2; exit 1; }
+      [[ "$2" == unavailable || "$2" == defect ]] || { echo "deploy.sh: --without-call-gate takes unavailable or defect, got '$2'" >&2; exit 1; }
+      SKIP_CALL_GATE="$2"; shift 2 ;;
     --prune)
       [[ $# -ge 2 ]] || { echo "deploy.sh: --prune needs a number" >&2; exit 1; }
       [[ "$2" =~ ^[0-9]+$ ]] || { echo "deploy.sh: --prune wants a non-negative integer, got '$2'" >&2; exit 1; }
@@ -121,6 +142,25 @@ revision() {
 # that was edited after signing would be refused by every app, so stop here.
 echo "==> checking the signed update manifests"
 node scripts/update-signing.mjs check
+
+# A realistic multi-device call must pass on this exact commit before it ships
+# (#1283). deploy/call-gate.mjs runs it and leaves the record checked here.
+echo "==> checking the call gate"
+gate_record=""
+if node deploy/call-gate.mjs --check; then
+  gate_result=passed
+  gate_record="release/call-gates/$(git rev-parse HEAD).json"
+elif [[ -n "$SKIP_CALL_GATE" ]]; then
+  gate_result="skipped-$SKIP_CALL_GATE"
+  echo "    deploying without it: $SKIP_CALL_GATE, recorded on the box with the release" >&2
+elif [[ "$DRY_RUN" -eq 1 ]]; then
+  gate_result=missing
+  echo "    a real deploy would stop here: run node deploy/call-gate.mjs first" >&2
+else
+  echo "deploy.sh: run node deploy/call-gate.mjs on a quiet machine first, then deploy the same commit." >&2
+  echo "           Only if no suitable host can run it, or the gate itself is at fault: --without-call-gate unavailable|defect" >&2
+  exit 1
+fi
 
 # Web deployments can also be feed-only or maintenance releases. Surface
 # changes since the last summary without announcing an update on every deploy.
@@ -317,5 +357,12 @@ if [[ "$PRUNE_KEEP" -gt 0 ]]; then
 fi
 
 remote "printf '%s %s %s\\n' $(printf %q "$release") $(printf %q "$(revision)") $(printf %q "$(date -u +%Y-%m-%dT%H:%M:%SZ)") >> $(printf %q "$DEPLOY_ROOT/revisions.log")"
+
+# --- call gate record ---------------------------------------------------------
+
+# Kept beside revisions.log, outside every Caddy root, for the deploy user only.
+echo "==> recording the call gate ($gate_result)"
+if [[ -n "$gate_record" ]]; then gate_json="$(cat "$gate_record")"; else gate_json="$(node deploy/call-gate.mjs --skip-record "$SKIP_CALL_GATE")"; fi
+remote "umask 077 && mkdir -p $(printf %q "$DEPLOY_ROOT/call-gates") && chmod 700 $(printf %q "$DEPLOY_ROOT/call-gates") && cat > $(printf %q "$DEPLOY_ROOT/call-gates/$release.json") && printf '%s %s %s %s\\n' $(printf %q "$release") $(printf %q "$(revision)") $(printf %q "$gate_result") $(printf %q "$(date -u +%Y-%m-%dT%H:%M:%SZ)") >> $(printf %q "$DEPLOY_ROOT/call-gates.log") && chmod 600 $(printf %q "$DEPLOY_ROOT/call-gates.log")" <<<"$gate_json"
 echo "==> deployed release $release from $(revision)"
 echo "    https://kithmoot.app/  and  https://kithmoot.forgesworn.dev/j"

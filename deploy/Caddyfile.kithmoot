@@ -274,8 +274,8 @@ kithmoot.forgesworn.dev {
 		#   media-src ... blob: mediastream: - remote tracks are attached
 		#     by srcObject, which CSP does not police, but the QR canvas
 		#     and any future recording path do go through URLs.
-		#   worker-src 'self' - the service worker at /j/sw.js.
-		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; connect-src 'self' wss: https:; worker-src 'self'; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+		#   worker-src 'self' blob: - the service worker and the bundled QR reader.
+		Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob: https:; media-src 'self' blob: mediastream:; connect-src 'self' wss: https:; worker-src 'self' blob:; font-src 'self'; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 	}
 
 	# Untrusted attachment bytes arrive by MessageChannel. This static frame may
@@ -306,7 +306,11 @@ kithmoot.forgesworn.dev {
 	# never see the new one, because the old worker is the thing that
 	# decides whether to fetch a replacement. index.html carries the hashed
 	# asset URLs for the current build and needs the same treatment.
-	@noCache path /j/sw.js /j/index.html /j/ /j /j/manifest.webmanifest
+	#
+	# The scripts sw.js imports are checked on each update too: with cache
+	# validators from an earlier deploy, a browser could be told "unchanged"
+	# for an import and keep running an old copy beside a new sw.js.
+	@noCache path /j/sw.js /j/index.html /j/ /j /j/manifest.webmanifest /j/notify-sw.js /j/ordinary-state-sw.js /j/original-artwork-sw.js /j/camera-runtime-sw.js /j/artwork-pack-sw.js
 	header @noCache Cache-Control "no-cache, no-store, must-revalidate"
 
 

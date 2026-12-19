@@ -80,6 +80,19 @@ afterEach(() => {
 })
 
 describe('realtime adapter publication and transport lifetime', () => {
+  it('keeps speech and camera settings when increasing protected share detail at both ends', async () => {
+    const f = fixture()
+    const config = { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }
+    const screenVideo = { width: 640, height: 360, framerate: 15, videoBitrate: 800_000 }
+    await create({ ...f.options, config, screenVideo,
+      local: [f.local, { ...source(), role: 'screen', video: publication('5'), audio: publication('6') }],
+      remote: [...f.options.remote, { sender: SENDER, role: 'screen', video: publication('7'), audio: publication('8') }],
+    })
+    const screen = { ...screenVideo, audioBitrate: config.audioBitrate }
+    expect(factories.encoder.mock.calls.map(call => call[2].config)).toEqual([config, screen])
+    expect(factories.decoder.mock.calls.map(call => call[0].config)).toEqual([config, screen])
+  })
+
   it('suspends only camera decoders and preserves the last accepted sequence across pages', async () => {
     const f = fixture(), screen = publication('5')
     const adapter = await create({ ...f.options, remote: [...f.options.remote, { sender: SENDER, role: 'screen', video: screen }] })

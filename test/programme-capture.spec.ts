@@ -2,6 +2,7 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import { readFile } from 'node:fs/promises'
 import { createServer } from 'node:http'
+import { createRequire } from 'node:module'
 import { connect as connectSocket, createServer as createSocketServer, type AddressInfo, type Socket } from 'node:net'
 import { PassThrough, type Readable, type Writable } from 'node:stream'
 import { createServer as createTlsServer } from 'node:tls'
@@ -15,6 +16,8 @@ import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL, type BroadcastLiveInpu
 import { decodeChatEvent, encodeChatEvent } from '../src/chat.js'
 import { createDeviceCredential } from '../src/credential.js'
 import { localIdentity } from '../src/identity.js'
+import { sapflowPublisher } from '../src/programme-rtmps.js'
+import type { ProgrammeSamples } from '../src/programme-samples.js'
 import type { ProgrammeCapture } from '../src/programme-capture.js'
 import type { ProgrammeAudio } from '../src/programme-audio.js'
 import { createProgrammeIngress, type ProgrammeIngressOptions } from '../src/programme-ingress.js'
@@ -24,7 +27,7 @@ import { deriveRoom } from '../src/room.js'
 interface Feed {
   audio: MediaStreamTrack
   video?: MediaStreamTrack
-  capture: ProgrammeCapture
+  capture: ProgrammeCapture | ProgrammeSamples
   abort: AbortController
   stop: () => void
 }
@@ -42,7 +45,7 @@ declare global {
 const test = base.extend<{ fixtureUrl: string }>({
   fixtureUrl: async ({}, use) => {
     const scripts = new Map<string, Buffer>(await Promise.all([
-      'programme-capture', 'programme-audio', 'programme-audio-strip', 'voice-effects', 'noise-gate', 'programme-output', 'programme-wire',
+      'programme-capture', 'programme-samples', 'programme-audio', 'programme-audio-strip', 'voice-effects', 'noise-gate', 'programme-output', 'programme-wire',
     ]
       .map(async name => [`/${name}.js`, await readFile(new URL(`../dist/src/${name}.js`, import.meta.url))] as const)))
     const consent = await build({ entryPoints: [fileURLToPath(new URL('../dist/src/broadcast-live.js', import.meta.url))],
@@ -77,9 +80,11 @@ test.beforeEach(async ({ page }, testInfo) => {
   })
 })
 
-async function openFeed(page: Page, url: string, options: { withVideo?: boolean; maxBufferedBytes?: number; audioMarkers?: boolean } = {}) {
+async function openFeed(page: Page, url: string, options: { withVideo?: boolean; maxBufferedBytes?: number; audioMarkers?: boolean; sapflow?: boolean; low?: boolean; keyframeSeconds?: 1 | 2 } = {}) {
   await page.goto(url)
-  await page.evaluate(async ({ captureUrl, audioUrl, withVideo, maxBufferedBytes, audioMarkers }) => {
+  await page.evaluate(async ({ captureUrl, audioUrl, sapflow, low, keyframeSeconds, withVideo, maxBufferedBytes, audioMarkers }) => {
+    const samplesUrl = new URL('programme-samples.js', captureUrl).href
+    const { ProgrammeSamples }: typeof import('../src/programme-samples.js') = await import(samplesUrl)
     const { ProgrammeCapture }: { ProgrammeCapture: typeof import('../src/programme-capture.js').ProgrammeCapture } = await import(captureUrl)
     const { ProgrammeAudio }: { ProgrammeAudio: typeof import('../src/programme-audio.js').ProgrammeAudio } = await import(audioUrl)
     document.querySelector('button')!.addEventListener('click', () => {
@@ -121,11 +126,15 @@ async function openFeed(page: Page, url: string, options: { withVideo?: boolean;
         }
         paint()
         document.body.append(canvas)
-        draw = setInterval(paint, 80)
+        // The direct path preserves source cadence. Provide 25 fps
+        // instead of depending on the transcoder to duplicate frames.
+        draw = setInterval(paint, sapflow ? 40 : 80)
         video = canvas.captureStream(25).getVideoTracks()[0]!
       }
       const abort = new AbortController()
-      const capture = new ProgrammeCapture({ audio, video, signal: abort.signal, maxBufferedBytes })
+      const capture = sapflow
+        ? new ProgrammeSamples({ audio, video: video!, signal: abort.signal, low: !!low, keyframeSeconds })
+        : new ProgrammeCapture({ audio, video, signal: abort.signal, maxBufferedBytes })
       window.programmeFeed = { audio, video, abort, capture, stop: () => {
         abort.abort()
         clearInterval(draw)
@@ -249,6 +258,24 @@ test('revocation errors a pending read and keeps the source track live', async (
   expect(result).toEqual({ revoked: true, source: 'live' })
 })
 
+test('revoking Sapflow stops pending output and leaves both caller tracks live', async ({ page, fixtureUrl }, info) => {
+  test.skip(info.project.name !== 'chromium' || process.env.KITHMOOT_TEST_SAPFLOW_RTMPS !== '1', 'Needs browser AAC/AVC.')
+  await openFeed(page, fixtureUrl, { withVideo: true, sapflow: true, low: true })
+  const result = await page.evaluate(async () => {
+    const feed = window.programmeFeed!
+    try {
+      const reader = feed.capture.stream.getReader()
+      const kinds = new Set<number>()
+      while (![1, 3, 6].every(k => kinds.has(k))) kinds.add((await reader.read()).value![0]!)
+      const revoked = new Error('Permission revoked')
+      feed.abort.abort(revoked)
+      return { revoked: await reader.read().then(() => false, reason => reason === revoked),
+        tracks: [feed.audio.readyState, feed.video!.readyState] }
+    } finally { feed.stop() }
+  })
+  expect(result).toEqual({ revoked: true, tracks: ['live', 'live'] })
+})
+
 test('capture fails when a chunk exceeds the unread media budget', async ({ page, fixtureUrl }) => {
   await openFeed(page, fixtureUrl, { maxBufferedBytes: 1 })
   const result = await page.evaluate(async () => {
@@ -266,9 +293,9 @@ function closeServer(server: ReturnType<typeof createSocketServer>): Promise<voi
   return new Promise(resolve => server.close(() => resolve()))
 }
 
-async function openIngress(fixtureUrl: string, publish: ProgrammeIngressOptions['publish']) {
+async function openIngress(fixtureUrl: string, publish: ProgrammeIngressOptions['publish'], mode?: ProgrammeIngressOptions['mode']) {
   const destination = 'UC' + 'w'.repeat(22)
-  const ingress = createProgrammeIngress({ origin: new URL(fixtureUrl).origin, destination, publish })
+  const ingress = createProgrammeIngress({ origin: new URL(fixtureUrl).origin, destination, publish, mode })
   const server = createServer((_, response) => response.writeHead(404).end())
   server.on('upgrade', ingress.upgrade)
   await once(server.listen(0, '127.0.0.1'), 'listening')
@@ -404,7 +431,8 @@ test('a publisher error after ticket acceptance keeps operator details private',
   }
 })
 
-test('publishes live H.264 and stereo AAC to an RTMPS receiver', async ({ page, fixtureUrl }) => {
+for (const sapflow of [false, true]) test('publishes live H.264 and stereo AAC to an RTMPS receiver' + (sapflow ? ' with Sapflow' : ''), async ({ page, fixtureUrl }, info) => {
+  test.skip(sapflow && (info.project.name !== 'chromium' || process.env.KITHMOOT_TEST_SAPFLOW_RTMPS !== '1'), 'Requires the built Sapflow client and browser AAC/AVC.')
   test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
   const credentials = await disposableCertificate()
   const heldPort = createSocketServer().listen(0, '127.0.0.1')
@@ -413,7 +441,10 @@ test('publishes live H.264 and stereo AAC to an RTMPS receiver', async ({ page, 
   await closeServer(heldPort)
   const localUrl = `rtmp://127.0.0.1:${receiverPort}/live/programme`
   const receiver = spawn('ffmpeg', [
-    '-hide_banner', '-nostdin', '-loglevel', 'info', '-probesize', '4096', '-analyzeduration', '200000',
+    // WebCodecs sends the first audio and video configurations independently.
+    // Let this independent decoder probe both before selecting its outputs.
+    '-hide_banner', '-nostdin', '-loglevel', 'info', '-probesize', sapflow ? '65536' : '4096',
+    '-analyzeduration', sapflow ? '1000000' : '200000',
     '-listen', '1', '-f', 'flv', '-i', localUrl,
     '-map', '0:v:0', '-vf', 'scale=2:2,format=gray', '-fps_mode', 'passthrough',
     '-c:v', 'rawvideo', '-threads:v', '1', '-flush_packets', '1', '-f', 'rawvideo', 'pipe:1',
@@ -447,11 +478,13 @@ test('publishes live H.264 and stereo AAC to an RTMPS receiver', async ({ page, 
   try {
     await once(peer, 'listening')
     let publishFailure: unknown
-    ingress = await openIngress(fixtureUrl, (input, mimeType, signal) => publishProgramme(input, {
-      mimeType, destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`,
-      streamKey, signal, ca: credentials.cert,
-    }).catch(error => { publishFailure = error; throw error }))
-    await openFeed(page, fixtureUrl, { withVideo: true })
+    const options = { destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`, streamKey, ca: credentials.cert }
+    const deliver: ProgrammeIngressOptions['publish'] = sapflow
+      ? sapflowPublisher(createRequire(import.meta.url)('../dist/sapflow-rtmp/kithmoot_rtmp.js').Output, options)
+      : (input, mimeType, signal) => publishProgramme(input, { ...options, mimeType, signal })
+    ingress = await openIngress(fixtureUrl, (input, mimeType, signal) =>
+      deliver(input, mimeType, signal).catch(error => { publishFailure = error; throw error }), sapflow ? 'single' : 'container')
+    await openFeed(page, fixtureUrl, { withVideo: true, sapflow })
     await connectFeed(page, fixtureUrl, ingress)
     await expect.poll(() => {
       if (publishFailure) throw publishFailure
@@ -461,8 +494,8 @@ test('publishes live H.264 and stereo AAC to an RTMPS receiver', async ({ page, 
     }, { timeout: 22_000 }).toBe(true)
     expectStereoAudio(audio)
     const streams = diagnostics.split('Stream mapping:')[0]!
-    expect(streams).toMatch(/Video: h264.*1280x720.*30 fps/)
-    expect(streams).toMatch(/Audio: aac.*44100 Hz, stereo/)
+    expect(streams).toMatch(sapflow ? /Video: h264.*1280x720/ : /Video: h264.*1280x720.*30 fps/)
+    expect(streams).toMatch(sapflow ? /Audio: aac.*(44100|48000) Hz, stereo/ : /Audio: aac.*44100 Hz, stereo/)
     expect(handshake.includes(streamKey)).toBe(true)
     expect(handshake.includes('rtmps://localhost:')).toBe(true)
     await endFeed(page)
@@ -497,8 +530,38 @@ test('rejects untrusted and wrong-host RTMPS before sending any application byte
   }
 })
 
-for (const reason of ['signed withdrawal', 'lease expiry'] as const) {
-  test(`${reason} closes an authorised RTMPS connection`, async ({ page, fixtureUrl }) => {
+test('a second receiver disconnect during startup releases both outputs and the input', async () => {
+  test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
+  const credentials = await disposableCertificate()
+  const sockets: Socket[] = []
+  const peer = createTlsServer(credentials, socket => {
+    sockets.push(socket)
+    socket.on('error', () => {})
+    socket.resume()
+    if (sockets.length === 2) socket.destroy()
+  }).listen(0, '127.0.0.1')
+  try {
+    await once(peer, 'listening')
+    const port = (peer.address() as AddressInfo).port
+    const signal = AbortSignal.timeout(6000)
+    const input = new PassThrough()
+    await expect(publishProgramme(input, {
+      mimeType: 'video/webm', streamKey: 'fixture-full', lowStreamKey: 'fixture-small',
+      destination: `rtmps://localhost:${port}/live`, signal, ca: credentials.cert,
+    })).rejects.toThrow()
+    expect(signal.aborted).toBe(false)
+    expect(input.destroyed).toBe(true)
+    expect(sockets).toHaveLength(2)
+    await expect.poll(() => sockets.every(socket => socket.destroyed)).toBe(true)
+  } finally {
+    for (const socket of sockets) socket.destroy()
+    await closeServer(peer)
+  }
+})
+
+for (const reason of ['signed withdrawal', 'lease expiry', 'dual withdrawal'] as const) {
+  const dual = reason === 'dual withdrawal'
+  test(`${reason} closes ${dual ? 'both RTMPS connections' : 'an authorised RTMPS connection'}`, async ({ page, fixtureUrl }) => {
     test.skip(process.platform === 'win32', 'The RTMPS publisher runs on a POSIX host.')
     const credentials = await disposableCertificate()
     const sockets = new Set<Socket>()
@@ -513,6 +576,7 @@ for (const reason of ['signed withdrawal', 'lease expiry'] as const) {
       ingress = await openIngress(fixtureUrl, async (input, mimeType, signal) => {
         try {
           await publishProgramme(input, { mimeType, signal, streamKey: 'disposable-fixture-key',
+            ...(dual && { lowStreamKey: 'disposable-low-key' }),
             destination: `rtmps://localhost:${(peer.address() as AddressInfo).port}/live`, ca: credentials.cert,
           })
         } finally { released = signal.aborted && input.destroyed }
@@ -555,7 +619,7 @@ for (const reason of ['signed withdrawal', 'lease expiry'] as const) {
       const live = host.send('7'.repeat(32), expected, BROADCAST_LIVE_CHANNEL)
       const response = { ...answer, run: expected.run }
       const renew = guest.send('8'.repeat(32), { ...response, op: 'renew' }, BROADCAST_LIVE_CHANNEL)
-      await openFeed(page, fixtureUrl)
+      await openFeed(page, fixtureUrl, { withVideo: dual })
       await page.evaluate(async ({ moduleUrl, input, producer, guest, expected }) => {
         const { BroadcastPermission, broadcastLive }: typeof import('../src/broadcast-live.js') = await import(moduleUrl)
       const fixed: BroadcastLiveInput = { ...input, endpoints: [producer, guest], role: participant => participant === producer.participant ? 'host' : undefined }
@@ -578,11 +642,12 @@ for (const reason of ['signed withdrawal', 'lease expiry'] as const) {
       void connected.catch(() => {})
       await connectFeed(page, fixtureUrl, ingress)
       const [socket] = await connected
-      const closed = new Promise<void>(resolve => socket.once('close', resolve))
+      await expect.poll(() => sockets.size).toBe(dual ? 2 : 1)
+      const closed = Promise.all([...sockets].map(peer => new Promise<void>(resolve => peer.once('close', resolve))))
       await once(socket, 'data', { signal: AbortSignal.timeout(6000) })
-      socket.resume()
+      for (const connection of sockets) connection.resume()
       const withdrawal = guest.send('5'.repeat(32), { ...response, op: 'withdraw' }, BROADCAST_LIVE_CHANNEL)
-      const messages = reason === 'signed withdrawal' ? [live, renew, withdrawal] : [live, renew]
+      const messages = reason !== 'lease expiry' ? [live, renew, withdrawal] : [live, renew]
       const result = await page.evaluate(async ({ messages, nowMs, refresh }) => {
         window.updateFixturePermission!(messages, nowMs, refresh)
         const { audio } = window.programmeFeed!
@@ -629,12 +694,16 @@ test('encodes an audio-only FLV and aborts a blocked destination', async ({ page
 if (process.env.KITHMOOT_SAPFLOW_BIN) {
   test('delivers one programme through Sapflow to ten audience players', async ({ browser, page, fixtureUrl }, info) => {
     test.setTimeout(100_000)
+    const sapflow = process.env.KITHMOOT_TEST_SAPFLOW_RTMPS === '1'
     const { rehearse } = await import(new URL('../experiments/meeting-audience/sapflow-rehearsal.mjs', import.meta.url).href)
     try {
-      await rehearse(browser, await disposableCertificate(), async (options: { destination: string; streamKey: string; ca: Buffer }) => {
-        const ingress = await openIngress(fixtureUrl, (input, mimeType, signal) => publishProgramme(input, { ...options, mimeType, signal }))
+      await rehearse(browser, await disposableCertificate(), async (options: { destination: string; streamKey: string; lowStreamKey?: string; ca: Buffer; keyframeSeconds: 1 | 2 }) => {
+        const low = !!options.lowStreamKey
+        const ingress = sapflow
+          ? await openIngress(fixtureUrl, sapflowPublisher(createRequire(import.meta.url)('../dist/sapflow-rtmp/kithmoot_rtmp.js').Output, options), low ? 'dual' : 'single')
+          : await openIngress(fixtureUrl, (input, mimeType, signal) => publishProgramme(input, { ...options, mimeType, signal }))
         try {
-          await openFeed(page, fixtureUrl, { withVideo: true, audioMarkers: true })
+          await openFeed(page, fixtureUrl, { withVideo: true, audioMarkers: true, sapflow, low, keyframeSeconds: options.keyframeSeconds })
           await connectFeed(page, fixtureUrl, ingress)
           return ingress
         } catch (error) {

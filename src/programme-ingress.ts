@@ -2,13 +2,14 @@ import { randomBytes, timingSafeEqual } from 'node:crypto'
 import type { IncomingMessage } from 'node:http'
 import { PassThrough, type Duplex, type Readable } from 'node:stream'
 import { WebSocket, WebSocketServer, type RawData } from 'ws'
-import { PROGRAMME_FRAME_BYTES, PROGRAMME_PROTOCOL, PROGRAMME_TICKET, programmeMimeType } from './programme-wire.js'
+import { PROGRAMME_FRAME_BYTES, PROGRAMME_PROTOCOL, PROGRAMME_TICKET, programmeMimeType, SAPFLOW_SAMPLES, type ProgrammeMode } from './programme-wire.js'
 
 export interface ProgrammeIngressOptions {
   /** Exact origin of the app allowed to open this receiver. */
   origin: string
   /** Operator-selected identity for the output, such as a YouTube channel ID. */
   destination: string
+  mode?: ProgrammeMode
   /** Open the configured provider feed. Must abort and resolve cleanup on signal. */
   publish(input: Readable, mimeType: string, signal: AbortSignal): Promise<void>
 }
@@ -19,7 +20,8 @@ const MAX_PENDING = 8
 /** One operator-owned output. Attach upgrade() at the caller's chosen HTTPS
  * route. Tickets are single-use, bound to the configured destination and never
  * placed in URLs. The callback closes over the provider's private configuration. */
-export function createProgrammeIngress({ origin, destination, publish }: ProgrammeIngressOptions) {
+export function createProgrammeIngress({ origin, destination, publish, mode = 'container' }: ProgrammeIngressOptions) {
+  const prefix = mode === 'single' ? 'sf1-' : mode === 'dual' ? 'sf2-' : ''
   const app = new URL(origin)
   const loopback = ['localhost', '127.0.0.1', '[::1]'].includes(app.hostname)
   if (app.origin !== origin || (app.protocol !== 'https:' && !(loopback && app.protocol === 'http:')) ||
@@ -57,6 +59,8 @@ export function createProgrammeIngress({ origin, destination, publish }: Program
     function start(data: RawData): void {
       const request = handshake(data)
       if (!request || publishing || !ticket || ticket.expiresAt <= Date.now() || request.destination !== destination ||
+          !request.ticket.startsWith(prefix) || request.ticket.length !== ticket.key.length ||
+          (request.mimeType === SAPFLOW_SAMPLES) !== (mode !== 'container') ||
           !timingSafeEqual(encoder.encode(ticket.key), encoder.encode(request.ticket))) return terminate(true)
       ticket = undefined
       phase = 'media'
@@ -98,7 +102,7 @@ export function createProgrammeIngress({ origin, destination, publish }: Program
   return {
     issueTicket(): string {
       if (closed || publishing) throw new Error('The programme receiver is busy or closed.')
-      const key = randomBytes(32).toString('hex')
+      const key = prefix + randomBytes(32).toString('hex')
       ticket = { key, expiresAt: Date.now() + TICKET_SECONDS * 1000 }
       return key
     },
