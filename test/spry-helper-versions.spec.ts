@@ -175,7 +175,10 @@ test('a household behind one address calls through the built-in relay and recove
       await joinCall(guest.page)
     }
     const everyone = [host, ...guests]
-    const start = await Promise.all(everyone.map((d, i) => relayedLegs(d.page, HOUSEHOLD - 1, i ? `guest ${i}` : 'host', 120_000)))
+    const settled = await Promise.allSettled(everyone.map((d, i) => relayedLegs(d.page, HOUSEHOLD - 1, i ? `guest ${i}` : 'host', 120_000)))
+    const failed = settled.flatMap(r => r.status === 'rejected' ? [(r.reason as Error).message] : [])
+    if (failed.length) throw new Error(failed.join('\n\n'))
+    const start = settled.map(r => (r as PromiseFulfilledResult<{ legs: Leg[]; ms: number }>).value)
 
     // Every leg on every device restarts ICE in the same instant.
     await Promise.all(everyone.map(d => d.page.evaluate(() => {
