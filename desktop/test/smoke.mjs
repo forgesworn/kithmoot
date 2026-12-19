@@ -39,7 +39,7 @@ try {
   expect(state.bluetooth).toBe('function')
   expect(state.bridge).toEqual([
     'onSpryPairing', 'titleBar', 'onWindowState', 'supportsShareArea', 'shareAreaMode',
-    'armShareArea', 'shareAreaState', 'shareAreaCheck', 'platform', 'nearbyBluetooth',
+    'armShareArea', 'shareAreaState', 'shareAreaCheck', 'platform', 'electronVersion', 'nearbyBluetooth',
     ...(process.platform === 'linux' ? ['linuxAppAudio'] : []), 'openDeviceSettings',
     'windowOnlyCapture', 'screenAccess', 'ownCaptureIds', 'shareAreaAction', 'supportsRedaction',
     'marksAction', 'onMarksDrawing', 'supportsCompositorMarks', 'compositorMarksBegin',
@@ -48,7 +48,8 @@ try {
     'onShareAreaCheck', 'setUnread', 'notify', 'clearRoomNotices', 'clearNotice',
     'onOpenRoom', 'setRoomMenuState', 'onMenuCommand', 'setCallActive', 'setRelayContext',
     'relayState', 'relayStart', 'relayStop', 'relaySetStartOnOpen', 'relayRemoveKeys',
-    'onRelayState', 'updateState', 'bothyRoomWindowReady', 'installUpdate', 'onUpdateState',
+    'onRelayState', 'updateState', 'bothyRoomWindowReady', 'installUpdate', 'updatePolicy',
+    'updatePreflight', 'installUpdateAutomatically', 'onUpdateState',
     'beginAttachment', 'writeAttachment', 'closeAttachment', 'closeAttachments',
   ])
   expect(state.workers).toBe(0)

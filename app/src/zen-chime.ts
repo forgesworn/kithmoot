@@ -68,6 +68,11 @@ export async function startCallRing(owner = 'open'): Promise<void> {
   callRing = setInterval(pulse, 3_000)
 }
 
+/** Whether a call ring is sounding, for the open room or a saved one. */
+export function callRinging(): boolean {
+  return callRing !== undefined || callRingOwners.size > 0
+}
+
 export function stopCallRing(owner = 'open'): void {
   callRingOwners.delete(owner)
   if (callRingOwners.size) return

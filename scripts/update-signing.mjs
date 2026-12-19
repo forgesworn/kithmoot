@@ -3,18 +3,20 @@
 //
 //   node scripts/update-signing.mjs generate   make the release and recovery keys, once
 //   node scripts/update-signing.mjs sign       sign site/downloads/release.json and
-//                                              site/android-release.json with the release key
+//                                              site/android-release.json with the release key,
+//                                              first stamping `published` unless it is a full UTC time for this release
 //   node scripts/update-signing.mjs check      verify both against the keys built into the apps
 //
 // Keys live in KITHMOOT_UPDATE_KEYS (default ~/.kithmoot-signing/update), as
 // passphrase-encrypted PKCS#8 with the passphrase beside each. They are never
 // printed and never leave that directory. See docs/updates.md.
+import { execFileSync } from 'node:child_process'
 import { createPrivateKey, generateKeyPairSync, randomBytes, sign } from 'node:crypto'
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { homedir } from 'node:os'
-import { join, resolve } from 'node:path'
+import { join, relative, resolve } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { MANIFESTS, UPDATE_KEYS, signedMessage, verifyManifest } from '../desktop/update-manifest.mjs'
+import { MANIFESTS, UPDATE_KEYS, signedMessage, stampPublished, verifyManifest } from '../desktop/update-manifest.mjs'
 
 const root = fileURLToPath(new URL('../', import.meta.url))
 const site = resolve(root, 'site')
@@ -49,13 +51,23 @@ function loadKey(name) {
 
 const files = Object.values(MANIFESTS).map(label => ({ label, path: resolve(site, label) }))
 
+/** The manifest as last committed, so a release's time is not carried over from the one before it. Undefined outside a git checkout. */
+function committed(path) {
+  try {
+    return execFileSync('git', ['show', `HEAD:${relative(root, path).replaceAll('\\', '/')}`], { cwd: root, encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] })
+  } catch { return undefined }
+}
+
 function signAll(name) {
   const key = loadKey(name)
   const pub = rawPublic(key)
   if (!UPDATE_KEYS.includes(pub)) fail(`the ${name} key is not one the apps trust`)
   for (const { label, path } of files) {
+    // The release time is set here, before signing, so the signature covers it.
+    const before = readFileSync(path, 'utf8')
+    const stamped = stampPublished(before, new Date(), committed(path))
+    if (stamped !== before) writeFileSync(path, stamped)
     const bytes = readFileSync(path)
-    JSON.parse(bytes.toString('utf8'))
     const sig = sign(null, signedMessage(label, bytes), key).toString('base64')
     writeFileSync(`${path}.sig`, `${sig}\n`)
     console.log(`signed ${label}`)

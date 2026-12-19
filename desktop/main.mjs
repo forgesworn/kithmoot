@@ -4,7 +4,9 @@ import { Redaction, BOX_WINDOW, boxId } from './redaction.mjs'
 import { MarksOverlay, MARKS_URL, MARKS_WINDOW, MARKS_TOOLS_URL, MARKS_TOOLS_WINDOW } from './marks-overlay.mjs'
 import { createDesktopUpdater, macCopiesRunning } from './updater.mjs'
 import { createPackageUpdater, packageVersionFile, readPackageVersion } from './package-updater.mjs'
-import { createArchiveUpdater } from './archive-updater.mjs'
+import { UPDATE_ORIGIN, createArchiveUpdater } from './archive-updater.mjs'
+import { createMacStager } from './mac-feed.mjs'
+import { clearRestoreMarker, consumeRestoreMarker, createPolicyReader, decideAutomaticApply, relayIdle, writeRestoreMarker } from './auto-apply.mjs'
 import { buildContextMenuTemplate } from './context-menu.mjs'
 import { buildAppMenuTemplate, sanitiseRoomMenuState, MENU_COMMANDS, EMPTY_STATE } from './app-menu.mjs'
 import { createRelayHost, createHostingQuitGuard, relayEnabled } from './relay-host.mjs'
@@ -30,6 +32,7 @@ import { createLinuxAppAudio } from './linux-app-audio.mjs'
 import { attachNearbyBluetooth } from './nearby-bluetooth.mjs'
 import { WaylandWindowCapture } from './wayland-window-capture.mjs'
 import platformFeatures from './platform-features.cjs'
+import { applyReducedUserAgent } from './user-agent.mjs'
 
 const here = fileURLToPath(new URL('.', import.meta.url))
 registerAttachmentScheme(protocol)
@@ -60,6 +63,9 @@ const profileArgument = app.commandLine.getSwitchValue('user-data-dir')
 if (profileArgument && isAbsolute(profileArgument)) app.setPath('userData', profileArgument)
 if (testProfile) app.setPath('userData', testProfile)
 app.setName('KithMoot')
+// No app or Electron version on the wire: Electron's default User-Agent names
+// both. Set before ready so the page, its WebSockets and net.fetch inherit it.
+const wireUserAgent = applyReducedUserAgent(app)
 if (process.platform === 'linux') app.setDesktopName('dev.forgesworn.kithmoot.desktop')
 let unreadCount = 0
 const applyUnreadBadge = () => app.setBadgeCount(unreadCount)
@@ -129,7 +135,14 @@ const updates = packageManaged
       currentVersion: app.getVersion(), anotherCopyRunning: macCopiesRunning,
       attemptFile: join(app.getPath('userData'), 'desktop-update-requested'),
       autoUpdater, platform: process.platform, arch: process.arch, packaged: app.isPackaged,
-      notify: updateNotify, log: updateLog,
+      userAgent: wireUserAgent, notify: updateNotify, log: updateLog,
+      // This process reads the signed manifest and downloads the zip, then
+      // serves Squirrel a feed and that file from loopback, so Squirrel's own
+      // requests never carry the app's version off the machine.
+      stage: createMacStager({
+        fetch: (url, options) => net.fetch(url, options), updatesDir: join(app.getPath('userData'), 'updates', 'mac'),
+        origin: UPDATE_ORIGIN, arch: process.arch, currentVersion: app.getVersion(), log: updateLog,
+      }),
     })
     // The Windows ZIP and the Linux tarball: a signed manifest, a verified
     // download, and a swap on restart.
@@ -137,13 +150,20 @@ const updates = packageManaged
       platform: process.platform, arch: process.arch, packaged: app.isPackaged,
       currentVersion: app.getVersion(), installDir: dirname(process.execPath),
       updatesDir: join(app.getPath('userData'), 'updates'),
-      fetch: url => net.fetch(url, { cache: 'no-store' }),
+      fetch: (url, options) => net.fetch(url, options),
       quit: () => app.quit(),
       // Given an execPath, Electron starts it with no arguments unless told:
       // keep the flags this copy was started with, such as --ozone-platform.
       relaunch: execPath => { app.relaunch({ execPath, args: process.argv.slice(1) }); app.quit() },
       notify: updateNotify, log: updateLog,
     })
+// Applying a ready update without being asked: the page says the person is
+// idle, this process decides from the window, the relay and the signed
+// manifest as it stands (desktop/auto-apply.mjs). The Mac follows the same rules.
+const updateRestoreFile = join(app.getPath('userData'), 'update-restore.json')
+const restoredAfterUpdate = consumeRestoreMarker(updateRestoreFile)
+const policyReader = createPolicyReader({ fetch: (url, options) => net.fetch(url, options), origin: UPDATE_ORIGIN })
+const automaticAttempts = new Set()
 const shareArea = new ShareArea(() => win, areaMode)
 // Redaction boxes need a window placed on the real screen, which Wayland
 // forbids: there the preview area share is the way to keep things private.
@@ -294,13 +314,13 @@ function mainWindowShown() {
   applyUnreadBadge()
   applyAppMenu()
 }
-function canKeepListening(relayState) {
-  return Boolean(win && !win.isDestroyed() && win.isVisible() && !win.webContents.isCrashed()
+function canKeepListening(relayState, { startedHidden = false } = {}) {
+  return Boolean(win && !win.isDestroyed() && (startedHidden || win.isVisible()) && !win.webContents.isCrashed()
     && !callActive && !suspended && !hostingQuit.quitting && !relayState.wanted
     && !['starting', 'running', 'stopping'].includes(relayState.status))
 }
-function keepListening() {
-  if (backgroundTray || !canKeepListening(hosting.state())) return
+function keepListening({ startedHidden = false } = {}) {
+  if (backgroundTray || !canKeepListening(hosting.state(), { startedHidden })) return
   try {
     const icon = nativeImage.createFromPath(join(here, 'web/pwa-512x512.png')).resize({ width: 18, height: 18 })
     if (icon.isEmpty()) throw new Error('Missing tray icon')
@@ -314,7 +334,9 @@ function keepListening() {
   } catch (error) {
     clearBackgroundTray()
     console.warn('Background call tray unavailable:', error.message)
-    dialog.showErrorBox('Could not keep listening in the background', 'Keep KithMoot open or minimise it to receive calls.')
+    // An update that restarted a hidden copy must not leave it with no way back.
+    if (startedHidden) revealMainWindow()
+    else dialog.showErrorBox('Could not keep listening in the background', 'Keep KithMoot open or minimise it to receive calls.')
     return
   }
   // The existing room watchers stay in this window, with background throttling off.
@@ -323,7 +345,7 @@ function keepListening() {
 }
 function showAbout() {
   void dialog.showMessageBox(win, {
-    message: `KithMoot desktop ${app.getVersion()}`, detail: 'Desktop preview. Signed Mac updates download quietly and wait for you to approve a safe restart. On Debian and Ubuntu, updates arrive with your system updates and wait for the same restart; other Linux installs update by hand. Sign in here using your Nostr account or remote signer; browser extensions are not available. Calls, messages and room sync use the same KithMoot protocol.',
+    message: `KithMoot desktop ${app.getVersion()}`, detail: 'Desktop preview. Signed updates download quietly. On the Mac, Windows and the Linux tar.gz, an update can restart KithMoot by itself after a 10-second countdown that Cancel stops, only when nothing could be lost, and never while your call relay is running; on Debian and Ubuntu, updates arrive with your system updates and offer the same restart. Sign in here using your Nostr account or remote signer; browser extensions are not available. Calls, messages and room sync use the same KithMoot protocol.',
   })
 }
 async function openTorOnly() {
@@ -366,7 +388,7 @@ async function desktopStartupFailed(error) {
   try { await hosting.stop({ block: true }) } finally { app.exit(1) }
 }
 
-async function createWindow() {
+async function createWindow({ startHidden = false } = {}) {
   const ses = session.fromPartition(DESKTOP_PARTITION)
   if (!ses.__kithmootConfigured) {
     ses.__kithmootConfigured = true
@@ -508,7 +530,7 @@ async function createWindow() {
     // Follows the OS rather than always dark: the two --bg values from
     // app/src/style.css, so a light-mode launch shows no dark flash before
     // the first paint (finding 17).
-    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1215' : '#ffffff', show: !testProfile,
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#0f1215' : '#ffffff', show: !testProfile && !startHidden,
     webPreferences: {
       session: ses, preload: join(here, 'preload.cjs'), additionalArguments: mainPreloadArguments,
       nodeIntegration: false, contextIsolation: true, sandbox: true, webSecurity: true,
@@ -830,6 +852,63 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
       if (!installed && !suspended && !hostingQuit.quitting) await hosting.resume({ restart: true })
       return installed
     })
+    const updateSender = event => trusted(event.sender) && event.senderFrame === win?.webContents.mainFrame
+    // The staged update's signed policy, read from the site at most every five
+    // minutes for the page's questions; applying always reads it afresh.
+    let cachedPolicy
+    const stagedPolicy = async ({ fresh = false } = {}) => {
+      const state = updates.state()
+      if (state.phase !== 'ready') return { staged: undefined, policy: undefined }
+      const staged = state.version
+      if (!fresh && cachedPolicy?.staged === staged && Date.now() - cachedPolicy.at < 5 * 60_000) return { staged, policy: cachedPolicy.policy }
+      const policy = await policyReader()
+      if (!fresh || policy) cachedPolicy = { staged, at: Date.now(), policy }
+      return { staged, policy }
+    }
+    const decisionNow = (staged, policy) => decideAutomaticApply({
+      platform: process.platform, staged, policy, now: Date.now(), relay: hosting.state(), callActive, suspended,
+      quitting: hostingQuit.quitting, window: { exists: Boolean(win && !win.isDestroyed()), visible: win?.isVisible() === true, focused: win?.isFocused() === true },
+      attempted: automaticAttempts,
+    })
+    // What the signed manifest says about applying this staged update, for the page's countdown.
+    ipcMain.handle('desktop:update-policy', async event => {
+      if (!updateSender(event)) return undefined
+      const { staged, policy } = await stagedPolicy()
+      if (!policy || policy.version !== staged) return undefined
+      return { applyWhenIdle: policy.applyWhenIdle }
+    })
+    // Would the main process apply this now? 'later' for things that pass (the
+    // window behind another, a relay in use), 'never' for this release otherwise.
+    ipcMain.handle('desktop:update-preflight', async event => {
+      if (!updateSender(event)) return 'never'
+      const { staged, policy } = await stagedPolicy()
+      const decision = decisionNow(staged, policy)
+      if (decision.ok) return 'ok'
+      return ['visible-not-focused', 'relay-busy', 'call', 'closing', 'no-window'].includes(decision.reason) ? 'later' : 'never'
+    })
+    // Apply without being asked. The signed manifest is fetched again right
+    // now, and the relay, call and window are read at the moment of deciding.
+    ipcMain.handle('desktop:update-install-automatic', async event => {
+      if (!updateSender(event)) return false
+      const { staged, policy } = await stagedPolicy({ fresh: true })
+      if (!updateSender(event)) return false
+      const decision = decisionNow(staged, policy)
+      if (!decision.ok) return false
+      // One automatic attempt per version per launch, whatever happens next.
+      automaticAttempts.add(staged)
+      const resume = async () => { if (!suspended && !hostingQuit.quitting) await hosting.resume({ restart: true }) }
+      // The relay was stopped when this was decided. If it has started since, the update waits: it never stops a relay.
+      if (!relayIdle(hosting.state())) return false
+      // Nothing is running, so this only keeps a relay from starting during the restart.
+      if (!await hosting.stop({ block: true })) { await resume(); return false }
+      // The archive updater keeps looking: a newer release may have been staged while this waited.
+      const still = updates.state()
+      if (!updateSender(event) || callActive || suspended || hostingQuit.quitting || still.phase !== 'ready' || still.version !== staged) { await resume(); return false }
+      try { writeRestoreMarker(updateRestoreFile, { version: staged, ...decision.restore }) } catch { /* the restart still works; the relay stays as the person last set it */ }
+      const installed = await updates.install()
+      if (!installed) { clearRestoreMarker(updateRestoreFile); await resume() }
+      return installed
+    })
     ipcMain.handle('desktop:redaction-begin', event => {
       if (!trusted(event.sender) || !redaction) return null
       redaction.begin()
@@ -958,7 +1037,15 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     // a development run or an automation profile, which would take the
     // scheme away from the real installation.
     if (app.isPackaged && !testProfile) app.setAsDefaultProtocolClient('kithmoot')
-    await createWindow()
+    // After an automatic update: back into the tray if it was there, and the
+    // relay on again if it was on. Neither happens after any other launch.
+    const startHidden = restoredAfterUpdate?.visible === false
+    await createWindow({ startHidden })
+    if (startHidden) {
+      keepListening({ startedHidden: true })
+      if (!backgroundTray) revealMainWindow()
+    }
+    if (restoredAfterUpdate?.hosting) hosting.restore?.()
     updates.start()
     // On a Mac the app outlives its window, and closing the window stopped the
     // relay: a relay the person had on starts again when the window is back.
@@ -975,6 +1062,7 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     }
     attachments.closeAll()
     waylandWindows?.stopAll()
+    updates.stop?.()
   })
   app.on('window-all-closed', () => { if (hostingQuit.quitting || process.platform !== 'darwin') app.quit() })
 }

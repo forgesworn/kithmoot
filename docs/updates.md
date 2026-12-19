@@ -7,7 +7,7 @@ compromised download server cannot use that path to install anything.
 
 | Client | Updated by | What it trusts |
 |--------|-----------|----------------|
-| Mac (Apple Silicon) | Squirrel.Mac, `desktop/updater.mjs` | Apple Developer ID code signature, checked against the running app's signing requirement |
+| Mac (Apple Silicon) | Squirrel.Mac, fed by `desktop/mac-feed.mjs` and `desktop/updater.mjs` | The signed update manifest (size and SHA-256 of the zip), then the Apple Developer ID code signature, checked against the running app's signing requirement |
 | Linux `.deb` | apt | The KithMoot archive key in the package's `Signed-By` |
 | Windows ZIP | `desktop/archive-updater.mjs` | The signed update manifest, below |
 | Linux tarball | `desktop/archive-updater.mjs` | The signed update manifest |
@@ -52,6 +52,29 @@ text. A missing field means an older manifest and leaves the version-only
 prompt unchanged. The field is additive to schema version 1, so older apps
 ignore it; its bytes receive the same signature verification as the APK hash.
 
+Both manifests may also carry two policy fields, additive to the existing
+schema and covered by the same signature because the signature covers the
+whole file:
+
+- `published`: when the release was published, as a full UTC timestamp,
+  `YYYY-MM-DDTHH:MM:SSZ` with optionally one to three fractional digits.
+  `node scripts/update-signing.mjs sign` sets it to the signing time when it
+  is absent or is not a full UTC timestamp (an old date-only value), and
+  leaves a full timestamp alone, so re-signing never moves it. Release
+  tooling must not copy it from the previous release. A client treats anything
+  else as "no release time".
+- `applyWhenIdle`: boolean. Only `true` lets a client apply the release
+  without being asked. Absent or `false` (or any other value) means the
+  notice only, so re-signing a manifest without the flag stops automatic
+  applies. This flag is the whole rule on every platform: `published` is
+  signed and informative, and its age, absence or form never changes the
+  answer. There is no waiting period.
+
+The message construction did not change: copies deployed before these fields
+existed verify new manifests and ignore the fields. `vectors/update-manifest.json`
+carries manifests with and without the fields, each field tampered after
+signing, and the policy reading (`policyCases`).
+
 An app that has verified the manifest then takes from it the download's
 SHA-256 and its size in bytes, and:
 
@@ -75,7 +98,7 @@ checks that itself first so a mismatch never reaches the person.
 
 ## Desktop: Windows ZIP and Linux tarball
 
-`createArchiveUpdater` checks 30 seconds after launch and then hourly. A
+`createArchiveUpdater` checks 30 seconds after launch and then about every ten minutes (each interval varies by up to a fifth either way; after a failure it doubles, up to an hour, and a success resets it). It keeps checking while an update is ready, and a newer release replaces the staged one. Requests refuse redirects, send no cookies and no cache validators. A
 verified archive is unpacked into `<install folder>.update-<version>` beside
 the app. When the person accepts the restart, which waits for a call or
 unsent work to finish, the old folder becomes `<install folder>.previous` and
@@ -123,3 +146,67 @@ private half should not stay on the release machine once backed up.
 To rotate: generate a new key, add it to `UPDATE_KEYS` in both apps, ship
 that release signed by a key the installed apps already trust, and only then
 sign with the new key.
+
+## Applying without being asked
+
+From desktop 0.1.282 and a web build made for it, a ready update can install
+itself when nothing could be lost. Nothing changes unless the release says so:
+the signed manifest must carry `applyWhenIdle: true`. The web build applies
+by default; it is the web's kill switch, and building with
+`KITHMOOT_APPLY_WHEN_IDLE=false` makes a release that only shows the notice.
+There is no waiting period. Removing the flag from a re-signed manifest stops
+it on desktop: the notice only.
+
+- **Rule.** The page shows "Updating in 10 s · Cancel" and counts down 10 seconds
+  (the numbers are hidden from screen readers, which are told at the start and
+  at 5), Cancel holds it off for an
+  hour in every tab and window, and input holds the count without ending it.
+  It starts only after a quiet minute with no focused text field, no call, no
+  unsent work or non-empty draft in any room, no recording or voice note, no
+  ringing call, no dialog open, no sign-in or join under way, and a sign-in and
+  open room that come back by themselves (not a pasted key; a remote signer
+  that answers; a saved room). The automatic path never runs a blocker's own
+  action (leave a call, drop a draft). One automatic attempt is made per release
+  per launch; after that, the notice only.
+- **Web.** Before the worker activates, it asks every window of the origin
+  whether it is idle and not snoozed; one that says no, or does not answer,
+  keeps the old release. The release's worker also enforces the flag and the
+  flag itself. Another tab's activation still never reloads a page. A sibling
+  tab left on the old release shows the notice and keeps using the old
+  release's files until it is reloaded; lazy imports it has not yet made can
+  fail until then (`deploy/deploy.sh` keeps only `kept/` between releases).
+- **Desktop (Windows ZIP, Linux tar.gz and Debian).** The page asks; the main
+  process decides from the window, the call relay and the signed manifest read
+  again just before applying (`desktop/auto-apply.mjs`): the manifest must name
+  the staged version, carry the flag. A window that is hidden
+  in the tray applies; one that is visible waits until it is in front. The
+  relay must be stopped or unavailable: a running, starting or stopping relay
+  holds the update whatever it is carrying, and an automatic update never stops
+  one. Whether the person had it switched on, and the window's visibility, are
+  put back after the restart. Joining a
+  call and sending are refused while the window shows "Restarting…".
+- **Mac.** The same rules as everywhere else. From 0.1.282 the main process
+  fetches `downloads/release.json` and its signature itself (`net.fetch`,
+  reduced User-Agent, redirects refused, no cookies), takes
+  `KithMoot-<version>-mac-arm64.zip` from it, downloads that with the signed
+  size and SHA-256 enforced as it streams, and then serves Squirrel a JSON
+  feed and that one file from `desktop/mac-feed.mjs`: a server on
+  `127.0.0.1` on an ephemeral port, GET only, two paths under a random
+  token, a Host check, the file re-checked before each send, closed once the
+  zip has gone out (or after 15 minutes, or on quit). Squirrel's own
+  requests therefore never leave the machine, which is how the app's bundle
+  version stays off the network (Squirrel builds its zip request as a bare
+  request, so a header set with `setFeedURL` never reached it). Squirrel
+  still checks the code signature. The check repeats every ten minutes
+  with jitter, and a newer release replaces a staged one once it is itself
+  downloaded. Not tested end to end: that needs a Developer ID signed build
+  and an older signed build to upgrade, which only the owner can make; what
+  Squirrel does when a second feed is set after one update is downloaded, and
+  whether `quitAndInstall` applies the newer one, are read from its source,
+  not observed. Mac copies before 0.1.282 keep reading
+  `downloads/updates/darwin/arm64/RELEASES.json`, which must stay.
+- **User-Agent.** Desktop sets `app.userAgentFallback` before `ready` to
+  Chrome's reduced form with no app or Electron token (`desktop/user-agent.mjs`).
+  `desktop/test/user-agent-wire.mjs` drives the page, a WebSocket and
+  `net.fetch` to a local server with a real Electron binary and checks what
+  arrives.

@@ -1,6 +1,7 @@
 import { admin2ProductCandidate } from './admin2-product-candidate.js'
 import { accountNetworkDefault } from './src/account-network.js'
 import { desktopNotesFor, webNotesFor } from './src/release-notes-data.js'
+import { releaseWorkerSource } from './src/update-worker-source.js'
 import { createHash } from 'node:crypto'
 import { createReadStream, readFileSync } from 'node:fs'
 import { dirname, join, resolve } from 'node:path'
@@ -42,9 +43,12 @@ const bundledNotes = desktop ? desktopNotesFor(desktopNotes, desktopVersion) : r
 if (!bundledNotes) throw new Error(`Add one summary for Desktop ${desktopVersion} to app/src/desktop-release-notes.json`)
 // Older web clients read the top-level fields. Never label those as a desktop release.
 const notesSource = JSON.stringify(desktop ? bundledNotes : { ...releaseNotes, desktop: desktopNotes })
-const notesWorker = `self.addEventListener('message', event => {
-  if (event.data?.type === 'KITHMOOT_RELEASE_NOTES') event.ports[0]?.postMessage(${JSON.stringify(releaseNotes)})
-})`
+// On unless the build says KITHMOOT_APPLY_WHEN_IDLE=false: that is the web's
+// kill switch, and this release's worker then only ever shows the notice. The
+// desktop build takes its answer from the signed manifest instead. See
+// docs/updates.md.
+const applyWhenIdle = !desktop && process.env.KITHMOOT_APPLY_WHEN_IDLE !== 'false'
+const notesWorker = releaseWorkerSource(releaseNotes, { applyWhenIdle })
 const notesScript = `release-notes-${createHash('sha256').update(notesWorker).digest('hex').slice(0, 16)}.js`
 const whatsNew = (): Plugin => ({
   name: 'kithmoot-release-notes',

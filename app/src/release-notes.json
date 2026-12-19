@@ -1,8 +1,9 @@
 {
-  "id": "2026-12-18-call-frame-progress",
+  "id": "2026-12-18-update-when-idle",
   "date": "18 December 2026",
-  "title": "Check a frozen call picture",
+  "title": "Updates can install themselves when you are idle",
   "changes": [
+    "When you are not using KithMoot, a ready update shows “Updating in 10 s” and installs itself unless you press Cancel. It waits during calls, with unsent work or an open draft, and while you are typing.",
     "If video freezes, open Diagnostics in the room during the call and choose Copy diagnostics. The report shows how many frames this device sent, received, decoded and counted on the video tile in the last few seconds.",
     "You can see when KithMoot paused your camera to keep speech clear. These extra details stay on this device unless you share the copy.",
     "On narrow calls, the controls switch to icons so labels stay clear of neighbouring buttons."

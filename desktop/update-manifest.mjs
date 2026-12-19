@@ -71,14 +71,88 @@ export function compareVersions(a, b) {
   return 0
 }
 
-/** The archive this platform updates from, by file name. Only platforms the
- *  app can replace itself on are listed: the Mac has Squirrel and the
- *  Debian package has apt. */
+const PUBLISHED = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(?:\.\d{1,3})?Z$/
+
+/**
+ * Milliseconds since the epoch for a signed `published` value, or undefined.
+ * Only a full UTC timestamp counts: `YYYY-MM-DDTHH:MM:SSZ`, optionally with
+ * one to three fractional digits. A bare date (what release tooling wrote
+ * before this field mattered), a zone offset or any other shape is refused,
+ * so a time that could be a day out is never taken as the release time. It is
+ * informative: nothing is decided from it.
+ */
+export function parsePublished(value) {
+  if (typeof value !== 'string') return undefined
+  const parts = PUBLISHED.exec(value)
+  if (!parts) return undefined
+  const [year, month, day, hour, minute, second] = parts.slice(1).map(Number)
+  const ms = Date.parse(value)
+  if (!Number.isFinite(ms)) return undefined
+  const date = new Date(ms)
+  // Date.parse accepts 2026-02-31T..; require the fields to round-trip.
+  if (date.getUTCFullYear() !== year || date.getUTCMonth() + 1 !== month || date.getUTCDate() !== day
+    || date.getUTCHours() !== hour || date.getUTCMinutes() !== minute || date.getUTCSeconds() !== second) return undefined
+  return ms
+}
+
+/**
+ * What a verified manifest says about applying without being asked. Only
+ * `applyWhenIdle === true` switches it on; absent, false or any other value
+ * is off, so removing the flag from a re-signed manifest is the kill switch.
+ * Only call it on bytes `verifyManifest` accepted.
+ */
+export function manifestPolicy(bytes) {
+  const manifest = JSON.parse(Buffer.from(bytes).toString('utf8'))
+  return {
+    applyWhenIdle: manifest?.applyWhenIdle === true,
+    publishedMs: parsePublished(manifest?.published),
+  }
+}
+
+/** Whether a release may be applied automatically: the signed flag is the
+ *  boolean true. There is no age requirement and the release time plays no
+ *  part. The arguments after the first are ignored (older callers passed a
+ *  clock). The rule is the same on every platform. */
+export function mayApplyAutomatically({ applyWhenIdle } = {}) {
+  return applyWhenIdle === true
+}
+
+/** The release a manifest is for: `version` (desktop) or `versionName` (Android). */
+const releaseOf = manifest => (typeof manifest?.version === 'string' ? manifest.version : typeof manifest?.versionName === 'string' ? manifest.versionName : undefined)
+
+/**
+ * Release-time stamping, for `scripts/update-signing.mjs sign`. Returns the
+ * manifest text with `published` set to `now` unless it already holds a full
+ * UTC timestamp for this very release. A release's time is therefore never
+ * carried over from the previous release, whether by hand or by tooling:
+ * when `previousText` (the manifest as last committed) is for a different
+ * release, or cannot be read, the time is reset. Re-signing the same release
+ * leaves its time alone. Every other field and the two-space layout stay.
+ */
+export function stampPublished(text, now = new Date(), previousText = undefined) {
+  const manifest = JSON.parse(text)
+  if (manifest === null || typeof manifest !== 'object' || Array.isArray(manifest)) throw new Error('manifest is not an object')
+  let previous
+  if (previousText !== undefined) { try { previous = releaseOf(JSON.parse(previousText)) } catch { previous = undefined } }
+  const sameRelease = previousText === undefined || (previous !== undefined && previous === releaseOf(manifest))
+  if (sameRelease && parsePublished(manifest.published) !== undefined) return text
+  manifest.published = now.toISOString().replace(/\.\d{3}Z$/, 'Z')
+  return `${JSON.stringify(manifest, null, 2)}\n`
+}
+
+/** The archive this platform updates from, by file name. Only the folders the
+ *  archive updater can replace are listed (the Windows ZIP and the Linux
+ *  tarball); the Mac zip is `macArchiveFor`, and the Debian package has apt. */
 export const archiveFor = (platform, arch, version) => ({
   'win32:x64': `KithMoot-${version}-windows-x64.zip`,
   'linux:x64': `KithMoot-${version}-linux-x64.tar.gz`,
   'linux:arm64': `KithMoot-${version}-linux-arm64.tar.gz`,
 })[`${platform}:${arch}`]
+
+/** The Mac's zip. Not in `archiveFor`: the archive updater replaces a folder
+ *  itself, and the Mac hands this zip to Squirrel.Mac, which checks its code
+ *  signature and replaces the app. */
+export const macArchiveFor = (arch, version) => arch === 'arm64' ? `KithMoot-${version}-mac-arm64.zip` : undefined
 
 /** Where a desktop archive is served from. */
 export const archiveUrl = (origin, version, filename) => `${origin}/apk/desktop/${version}/${filename}`
@@ -98,7 +172,7 @@ export function desktopUpdate(bytes, { currentVersion, platform, arch }) {
   // Never sideways or backwards: an old signed manifest replayed by the
   // server can at worst keep this copy where it is.
   if (compareVersions(version, currentVersion) <= 0) return undefined
-  const filename = archiveFor(platform, arch, version)
+  const filename = platform === 'darwin' ? macArchiveFor(arch, version) : archiveFor(platform, arch, version)
   if (!filename) return undefined
   const file = files.find(entry => entry?.filename === filename)
   if (!file) return undefined

@@ -352,6 +352,27 @@ test('Start it when KithMoot opens starts the relay once the account is known, a
   assert.equal(off.supervisors.made.length, 0)
 })
 
+test('after an automatic update the relay the person had on comes back once the account is known, and nothing else turns it on', async () => {
+  const early = harness({ context: null, settings: memorySettings(), timers: manualTimers() })
+  early.host.restore()
+  await tick()
+  assert.equal(early.supervisors.made.length, 0, 'no account yet')
+  early.host.setContext({ participant, relays: ['wss://relay.example'] })
+  await running(early.host, early.supervisors, 0)
+  assert.equal(early.host.state().wanted, true)
+  assert.equal(early.host.state().status, 'running')
+  const late = harness({ settings: memorySettings(), timers: manualTimers() })
+  await tick()
+  assert.equal(late.supervisors.made.length, 0)
+  late.host.restore()
+  await running(late.host, late.supervisors, 0)
+  assert.equal(late.host.state().status, 'running')
+  const plain = harness({ context: null, settings: memorySettings(), timers: manualTimers() })
+  plain.host.setContext({ participant, relays: ['wss://relay.example'] })
+  await tick()
+  assert.equal(plain.supervisors.made.length, 0, 'without a restore request, a launch leaves it off')
+})
+
 test('the daily limit stops the relay, counts across runs and lifts the next day', async () => {
   let clock = new Date(2026, 9, 30, 12)
   const settings = memorySettings()
