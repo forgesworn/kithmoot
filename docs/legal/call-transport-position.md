@@ -874,7 +874,7 @@ keep a request to end sharing until the node confirms it, and retry it:
   the pairing secret and, for `spry:`, the device keys of room members that
   KithMoot knew of: up to 64 on Android, 256 on the web
   (`media/SpryWithdrawal.kt:85`; `app/src/spry-pairing.ts`,
-  `SPRY_WITHDRAWAL_KEYS`; `app/src/spry-room.ts:883`-`:892`).
+  `SPRY_WITHDRAWAL_KEYS`; `app/src/spry-room.ts:893`-`:897`).
 - Kept only on the device, never synced or published: web `localStorage`
   `kithmoot.spry-withdrawals.v1`, listed as private in
   `app/src/ordinary-physical-snapshot.ts:59`; Android an encrypted store in
@@ -893,7 +893,7 @@ keep a request to end sharing until the node confirms it, and retry it:
   token stay as a gate so the old grant is never renewed. An expired record
   goes when sharing is turned on in that room again, on unpair or Forget, or
   when the pairing changes; at most 256 are kept, oldest dropped first
-  (`app/src/spry-withdrawals.ts:236`-`:244`; `media/SpryWithdrawals.kt:127`-`:131`).
+  (`app/src/spry-pairing.ts:111`, `app/src/spry-withdrawals.ts:239`-`:246`; `media/SpryWithdrawals.kt:127`-`:131`).
 - An entry the app cannot read is kept byte for byte as a gate and goes at
   the same points as an expired record, within the same 256 cap
   (`app/src/spry-pairing.ts`, `DamagedSpryWithdrawal`;
@@ -901,7 +901,7 @@ keep a request to end sharing until the node confirms it, and retry it:
   pairing secret and device keys.
 - On desktop, a record about the computer's built-in relay copies that
   relay's pairing secret into the app profile's local storage, unsealed
-  (`app/src/main.ts:4005`-`:4010`, `ownSpryPairing`). The relay's own keys
+  (`app/src/main.ts:4236`, `ownSpryPairing`). The relay's own keys
   stay sealed by the keychain, as "Who operates what" says; this copy is
   not, for up to 30 days, or longer in an unreadable entry.
 - The web app also keeps `kithmoot.spry-settled.v1` (the last 64
@@ -916,7 +916,7 @@ The apps tell the person: while pending, that people in the room who have
 access can keep using it, that KithMoot asks for up to 30 days and then
 stops, and what ends it everywhere (unpairing Spry, or removing the
 built-in relay, which also ends the person's own calls)
-(`app/src/spry-withdrawals.ts:418`-`:438`; android
+(`app/src/spry-withdrawals.ts:422`-`:457`; android
 `media/SpryWithdrawal.kt`). Android's confirmed message adds that another
 of the person's devices may still share the relay in that room, since the
 share choice is per device.
@@ -939,7 +939,7 @@ own key), then a seal. When the node accepts, the record drops the keys and
 becomes "withheld", retried daily until 30 days. The message says Spry
 removed every device KithMoot knew of only when the node reports the grant
 enforced and no known key was left out by the cap
-(`app/src/spry-withdrawals.ts:383`-`:407`, `app/src/spry-room.ts:853`).
+(`app/src/spry-withdrawals.ts:389`-`:412`, `app/src/spry-room.ts:856`).
 Otherwise it shows the pending message. What it cannot reach:
 devices KithMoot never saw, such as those vouched in after this device last
 read the roster. They keep access, and can vouch others in a day at a time,
