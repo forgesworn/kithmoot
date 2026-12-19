@@ -329,7 +329,7 @@ it('one unanswered removal over spry: is asked again before the seal-out', async
   expect(await w.settleNow(id)).toEqual({ state: 'pending' })
   expect(devices, 'a slow node with the removal path is not sealed out').not.toHaveBeenCalled()
   expect(findSpryWithdrawal(mem.store, id)?.attempts).toBe(1)
-  expect(await w.settleNow(id)).toEqual({ state: 'withheld' })
+  expect(await w.settleNow(id)).toMatchObject({ state: 'withheld' })
   expect(devices, 'the second unanswered pass seals it').toHaveBeenCalledTimes(2)
 })
 

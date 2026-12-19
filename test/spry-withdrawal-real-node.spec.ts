@@ -301,9 +301,16 @@ test('over spry:, stopping sharing is confirmed by a node that answers it, or fa
       return text.includes(SPRY_TEXT.stopConfirmed) ? 'control' : text.includes(SPRY_TEXT.stopNamed) ? 'seal-out' : text.includes('has not yet confirmed') ? 'pending' : ''
     }
     await expect.poll(settled, { timeout: 90_000, message: 'the stop settles as confirmed, or as the seal-out' }).not.toBe('')
-    const outcome = await settled()
+    let outcome = await settled()
+    // A node without the path may leave the removal unanswered rather than
+    // answer 404; the seal-out then follows on the worker's next pass, about
+    // 30 s later, and the record is withheld.
+    if (outcome === 'pending') {
+      await expect.poll(async () => (await withdrawals(host.page)).map(record => record.state), { timeout: 75_000, message: 'the second unanswered pass seals the grant' })
+        .toEqual(['withheld'])
+      outcome = 'seal-out'
+    }
     if (expected) expect(outcome, `the node ${expected === 'control' ? 'answers' : 'does not answer'} grant removal over spry:`).toBe(expected)
-    expect(outcome, 'never left unsettled').not.toBe('pending')
     expect(host.control.length, 'the host asked the node over control').toBeGreaterThan(hostControlBefore)
 
     // A reload drops the credential the member was holding. Its app no longer has an offer

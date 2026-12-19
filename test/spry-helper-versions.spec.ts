@@ -108,7 +108,7 @@ async function leaveCall(page: Page) {
 async function joinCall(page: Page) {
   await page.locator('#callToggle:visible').click()
   const ask = page.getByRole('alertdialog', { name: `Use ${HOST_NAME}'s relay?` })
-  await expect(ask.or(page.locator('#deviceControls'))).toBeVisible({ timeout: 30_000 })
+  await expect.poll(async () => await ask.isVisible() || await page.locator('#deviceControls').isVisible(), { timeout: 30_000 }).toBe(true)
   if (await ask.isVisible()) await ask.getByRole('button', { name: 'Use relay' }).click()
   await expect(page.locator('#deviceControls')).toBeVisible({ timeout: 30_000 })
   await turnOnMedia(page)
