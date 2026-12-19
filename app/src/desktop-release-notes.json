@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.284",
+    "date": "19 December 2026",
+    "title": "Private groups with MLS and network isolation",
+    "changes": [
+      "Switching Account network to Private invitations now closes shared public room sockets immediately alongside account connections.",
+      "Ordinary rooms, saved history and existing preferences stay as they are."
+    ]
+  },
+  {
     "desktopVersion": "0.1.283",
     "date": "19 December 2026",
     "title": "Ending relay sharing",
