@@ -43,7 +43,7 @@ authenticated private call relay is recorded below.
   spry-turn#93 node change, the old-node seal-out, a reading of the "rooms
   the person neither made nor chose" trigger and the owner's decisions. Its
   19 December 2026 section records the move of desktop 0.1.283 and Android
-  0.6.258 to spry-turn 0.5.3.
+  0.6.259 to spry-turn 0.5.3.
 
 - [`closure-record.md`](closure-record.md) is the current record: what
   ForgeSworn ran for KithMoot users from 24 August 2026, what closed on 21

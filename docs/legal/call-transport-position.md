@@ -924,7 +924,7 @@ share choice is per device.
 **The spry-turn change (#93) and its release dependency (fact).** #93 makes
 `/v1/grants/remove` a control path over `spry:` and in supervised mode, and
 adds refusal codes. spry-turn 0.5.3 released it on 19 December 2026
-(`e1ef2a3f`); desktop 0.1.283 and Android 0.6.258 pin it for their built-in
+(`e1ef2a3f`); desktop 0.1.283 and Android 0.6.259 pin it for their built-in
 relays (`desktop/scripts/spry-release.json`; android
 `scripts/fetch-spry-relay.sh`, `scripts/prepare-spry-relay.py`). Built-in
 relays in earlier versions, one still running from such a version, and any
@@ -990,14 +990,14 @@ the apps' pins off `v0.4.1`. The alternatives were to hold the client
 release until the pins moved, or to add an "end all access" lever that
 rotates the pairing key, which also cuts rooms the person made. In the
 event the fix and the pin bump ship together, in desktop 0.1.283 and
-Android 0.6.258 (section "19 December 2026", below).
+Android 0.6.259 (section "19 December 2026", below).
 
 **Public pages.** `site/privacy/index.html` is updated in source on 15
 December 2026: the sharing paragraph (access continues until the relay
 confirms, and the `spry:` residual), a paragraph on the Spry pairing and
 its encrypted account sync (a gap before this change), the records and
 markers in section 4.6, and the date. It names the versions that keep a
-request: desktop 0.1.283, Android 0.6.258 and the web app from its
+request: desktop 0.1.283, Android 0.6.259 and the web app from its
 ⟦WEBDATE⟧ update (the web app runs no relay). `site/report/index.html` is
 updated in source (owner, 15 December 2026): stopping sharing ends access
 already given only once the relay confirms it, and stopping the relay ends
@@ -1018,7 +1018,7 @@ Prepared against kithmoot `adf427d4`, kithmoot-android `⟦KA602⟧` and
 spry-turn `v0.5.3` (`e1ef2a3f`). The law note's status is as in the 15
 December section; no watch item was rechecked.
 
-Desktop 0.1.283 and Android 0.6.258 bundle spry-turn 0.5.3. Its built-in
+Desktop 0.1.283 and Android 0.6.259 bundle spry-turn 0.5.3. Its built-in
 relay confirms the removal of a grant over `spry:`, so the old-node
 seal-out above applies to it only until it restarts on the new version. It
 also brings the relay changes of 0.4.2 to 0.5.2 (spry-turn `CHANGELOG.md`,
