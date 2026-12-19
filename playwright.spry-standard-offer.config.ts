@@ -29,14 +29,16 @@ process.env.E2E_SPRY_PAIRING_SECRET ??= randomBytes(32).toString('hex')
 
 export default defineConfig({
   ...publisher,
-  testMatch: ['spry-standard-offer.spec.ts', 'spry-withdrawal-real-node.spec.ts'], timeout: 240_000,
+  testMatch: ['spry-standard-offer.spec.ts', 'spry-withdrawal-real-node.spec.ts', 'spry-helper-versions.spec.ts'], timeout: 240_000,
   outputDir: 'test-results/spry-standard-offer',
   use: { ...publisher.use, baseURL: `https://localhost:${port}/j/` },
   projects: publisher.projects!.map(project => ({ ...project, use: {
     ...project.use, launchOptions: { args: [
       ...(project.use?.launchOptions?.args ?? []),
       // Local fixture certificate only; never part of a production build.
-      '--ignore-certificate-errors', '--force-webrtc-ip-handling-policy=disable_non_proxied_udp',
+      '--ignore-certificate-errors',
+      // TURN over TCP only, unless a local run asks for UDP (E2E_SPRY_ALLOW_UDP=true).
+      ...(process.env.E2E_SPRY_ALLOW_UDP === 'true' ? [] : ['--force-webrtc-ip-handling-policy=disable_non_proxied_udp']),
       // The control relay must be a dotted name; resolve that one name to loopback.
       '--host-resolver-rules=MAP control.example 127.0.0.1',
     ] },

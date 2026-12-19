@@ -37,10 +37,19 @@ const CONTROL_HOST = 'control.example'
 const CONTROL_PORT = Number(process.env.E2E_SPRY_CONTROL_PORT ?? 7796)
 const FIXTURE_PORT = Number(process.env.E2E_SPRY_FIXTURE_PORT ?? 7797)
 const RELAY_PORT = Number(process.env.E2E_RELAY_PORT ?? 7777)
-const binary = process.env.E2E_SPRY_NODE_BINARY ?? ''
-if (!isAbsolute(binary) || !existsSync(binary)) {
-  throw new Error('Set E2E_SPRY_NODE_BINARY to the absolute path of a spry-node with supervised mode (see scripts/build-spry-node-fixture.sh)')
+const binaries = [process.env.E2E_SPRY_NODE_BINARY ?? '', ...(process.env.E2E_SPRY_NODE_BINARY_NEXT ? [process.env.E2E_SPRY_NODE_BINARY_NEXT] : [])]
+if (binaries.some(path => !isAbsolute(path) || !existsSync(path))) {
+  throw new Error('Set E2E_SPRY_NODE_BINARY (and optionally E2E_SPRY_NODE_BINARY_NEXT) to the absolute path of a spry-node with supervised mode (see scripts/build-spry-node-fixture.sh)')
 }
+// The binary now running; `/fixture/swap` restarts the node on the other one
+// with the same state file, secret and ports, as an app update would.
+let binary = binaries[0]
+// Local runs only: bind and advertise another address than loopback, so the
+// relay counts the devices as one non-loopback source, as it would a
+// household behind one router. The acceptance build admits only 127.0.0.1.
+const BIND = process.env.E2E_SPRY_BIND ?? '127.0.0.1'
+const turnSecret = randomBytes(32).toString('hex')
+let nodePorts
 const secret = process.env.E2E_SPRY_PAIRING_SECRET ?? ''
 if (!/^[0-9a-f]{64}$/.test(secret)) throw new Error('Set E2E_SPRY_PAIRING_SECRET (playwright.spry-standard-offer.config.ts does)')
 const pairingKey = getPublicKey(hexToBytes(secret))
@@ -128,15 +137,19 @@ async function socksProxy() {
 }
 
 async function startNode(ca, socks) {
-  const ports = []
-  while (ports.length < 5) { const port = await freePort(); if (!ports.includes(port)) ports.push(port) }
-  const [listen, ...allocations] = ports
+  if (!nodePorts) {
+    const ports = []
+    while (ports.length < 5) { const port = await freePort(); if (!ports.includes(port)) ports.push(port) }
+    nodePorts = ports
+  }
+  const [listen, ...allocations] = nodePorts
+  ready = undefined; controlRelays = 0
   const args = ['supervised', '--exit-on-stdin-close', '--pairing-key', pairingKey, '--state-file', join(root, 'state.json'),
-    '--control-relay', `wss://${CONTROL_HOST}:${CONTROL_PORT}/`, '--bind', '127.0.0.1', '--public-ip', '127.0.0.1',
+    '--control-relay', `wss://${CONTROL_HOST}:${CONTROL_PORT}/`, '--bind', BIND, '--public-ip', BIND,
     '--listen-port', String(listen), '--public-udp-port', String(listen), '--public-tcp-port', String(listen),
     ...allocations.flatMap(port => ['--relay-port-map', `${port}:${port}`])]
   child = spawn(binary, args, {
-    env: { PATH: process.env.PATH, SPRY_TURN_SECRET: randomBytes(32).toString('hex'), SPRY_ROOM_SEAL: 'required', SPRY_LOCAL_TEST: 'true',
+    env: { PATH: process.env.PATH, SPRY_TURN_SECRET: turnSecret, SPRY_ROOM_SEAL: 'required', SPRY_LOCAL_TEST: 'true',
       SPRY_SOCKS_PROXY: `127.0.0.1:${socks}`, SPRY_CONTROL_CA_FILE: ca },
     stdio: ['pipe', 'pipe', 'pipe'],
   })
@@ -155,15 +168,38 @@ async function startNode(ca, socks) {
       } catch { /* not a supervisor line */ }
     }
   })
-  child.on('exit', code => {
-    if (!stopping) process.stderr.write(`spry-node supervised exited (${code}): ${refusal.trim()}\n`)
-    child = undefined
+  const running = child
+  running.on('exit', code => {
+    if (!stopping && !swapping) process.stderr.write(`spry-node supervised exited (${code}): ${refusal.trim()}\n`)
+    if (child === running) child = undefined
   })
   for (let attempt = 0; attempt < 400 && !(ready && controlRelays > 0); attempt++) {
     if (!child) throw new Error('spry-node exited before it was ready')
     await new Promise(resolve => setTimeout(resolve, 50))
   }
   if (!ready || controlRelays === 0) throw new Error('spry-node did not connect to its control relay')
+}
+
+let swapping = false
+/** Ends the running node as its supervisor would, by closing stdin. */
+async function stopNode() {
+  const running = child
+  if (!running) return
+  try { running.stdin.end() } catch { /* already gone */ }
+  await new Promise(resolve => { const timer = setTimeout(() => { running.kill('SIGKILL'); resolve() }, 4000); running.once('exit', () => { clearTimeout(timer); resolve() }) })
+}
+
+const digest = value => createHash('sha256').update(String(value)).digest('hex').slice(0, 16)
+/** The saved pairings and grants, with every identifier and token hashed:
+ *  enough to tell whether another version kept them, and nothing usable. */
+function stateDigest() {
+  const path = join(root, 'state.json')
+  if (!existsSync(path)) return { present: false }
+  const saved = JSON.parse(readFileSync(path, 'utf8'))
+  return { present: true, version: saved.version, keys: Object.keys(saved).sort(),
+    pairs: (saved.pairs ?? []).map(pair => digest(pair.id)).sort(),
+    grants: (saved.grants ?? []).map(grant => ({ pair: digest(grant.pair), token: digest(grant.token), sealed: !!grant.sealed,
+      members: (grant.members ?? []).length, devices: Object.keys(grant.devices ?? {}).length })).sort((a, b) => a.token.localeCompare(b.token)) }
 }
 
 function reply(res, value, status = 200) {
@@ -189,13 +225,26 @@ try {
   await controlTerminator({ key, cert })
   const socks = await socksProxy()
   await startNode(ca, socks)
-  const api = createHttpServer((req, res) => {
+  const api = createHttpServer(async (req, res) => {
     const url = new URL(req.url ?? '/', 'http://fixture.invalid')
     if (req.method !== 'GET') return reply(res, { error: 'Not found' }, 404)
     if (url.pathname === '/') return reply(res, { ready: !!ready && controlRelays > 0 && !!child })
     if (url.pathname === '/fixture/pairing') return reply(res, { endpoint: ready.endpoint, id: ready.id })
     if (url.pathname === '/fixture/stats') {
       return reply(res, { nodeRunning: !!child, controlRelays, urls: ready.urls, nodeBinarySha256: createHash('sha256').update(readFileSync(binary)).digest('hex') })
+    }
+    if (url.pathname === '/fixture/state') return reply(res, stateDigest())
+    if (url.pathname === '/fixture/swap') {
+      if (binaries.length < 2 || swapping) return reply(res, { error: 'No other binary' }, 409)
+      swapping = true
+      try {
+        await stopNode()
+        binary = binary === binaries[0] ? binaries[1] : binaries[0]
+        await startNode(ca, socks)
+        return reply(res, { endpoint: ready.endpoint, id: ready.id, urls: ready.urls, nodeBinarySha256: createHash('sha256').update(readFileSync(binary)).digest('hex') })
+      } catch (error) {
+        return reply(res, { error: error instanceof Error ? error.message : 'swap failed' }, 500)
+      } finally { swapping = false }
     }
     return reply(res, { error: 'Not found' }, 404)
   })
