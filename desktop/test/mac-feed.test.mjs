@@ -1,8 +1,9 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { createHash, createPrivateKey, createPublicKey, sign } from 'node:crypto'
-import { existsSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { request } from 'node:http'
+import { Readable } from 'node:stream'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createMacStager, serveStagedUpdate } from '../mac-feed.mjs'
@@ -114,6 +115,50 @@ test('a client that hangs up on the last byte still counts as served, and the se
     assert.equal(feed.served, true)
     assert.equal(feed.closed, true)
     assert.equal(await refused(feed.port), true)
+  } finally { feed.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+// Every byte at once, then the end of the file only later: the client has the
+// whole zip and hangs up before the server's file stream reports its end.
+const lateEnd = path => {
+  const stream = new Readable({ read() {} })
+  stream.push(readFileSync(path))
+  setTimeout(() => stream.push(null), 150)
+  return stream
+}
+
+test('a client that has every byte and hangs up before the file ends still counts as served', async () => {
+  const dir = scratch()
+  const feed = await staged(dir, { open: lateEnd })
+  try {
+    const token = new URL(feed.feedUrl).pathname.split('/')[1]
+    const reply = await get(feed.port, `/${token}/${filename}`)
+    assert.equal(reply.status, 200)
+    assert.deepEqual(reply.body, zip)
+    await until(() => feed.closed, 1000)
+    assert.equal(feed.closed, true)
+    assert.equal(feed.served, true)
+  } finally { feed.close(); rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('a download cut off before its last bytes keeps the server', async () => {
+  const dir = scratch()
+  const half = Math.floor(zip.length / 2)
+  // The second half never comes: the client gives up after the first.
+  const stalls = path => {
+    const stream = new Readable({ read() {} })
+    stream.push(readFileSync(path).subarray(0, half))
+    return stream
+  }
+  // Opened to check the file at start, again before sending, then to send.
+  let opens = 0
+  const feed = await staged(dir, { open: path => (++opens >= 3 ? stalls(path) : Readable.from([readFileSync(path)])) })
+  try {
+    const token = new URL(feed.feedUrl).pathname.split('/')[1]
+    assert.equal(await getAndHangUp(feed.port, `/${token}/${filename}`, half), half)
+    await until(() => feed.closed, 200)
+    assert.equal(feed.served, false)
+    assert.equal(feed.closed, false)
   } finally { feed.close(); rmSync(dir, { recursive: true, force: true }) }
 })
 
