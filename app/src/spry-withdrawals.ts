@@ -1,4 +1,4 @@
-import { spryGrant, spryHoldsNoGrant, spryRegisterDevices, spryRemovalRefusal, spryRemoveGrant, type SpryOffer, type SpryPairing } from '../../src/spry.js'
+import { spryGrant, spryHoldsNoGrant, spryRegisterDevices, spryRemovalRefusal, spryRemoveGrant, type SpryOffer, type SpryPairing, type SpryRequestError } from '../../src/spry.js'
 import { loadSpryPairing, markSpryPairingRevoked, removeSpryPairing, clearSpryWithdrawalDamage, dropSpryWithdrawalDamage, readSpryWithdrawalStore, spryWithdrawalDamage, findSpryWithdrawal, findSpryWithdrawalSettled, loadSpryWithdrawals, noteSpryWithdrawalSettled, SPRY_SETTLED_KEY, type SavedSpryOffer, type SpryWithdrawalSettled, putSpryWithdrawal, removeSpryOffer, removeSpryWithdrawal, removeSpryWithdrawalsOf,
   SPRY_WITHDRAWAL_LIFETIME_MS, SPRY_WITHDRAWALS_KEY, type SpryWithdrawal, type SpryWithdrawalId } from './spry-pairing.js'
 
@@ -368,6 +368,10 @@ export async function settleSpryWithdrawal(start: SpryWithdrawal, io: SpryWithdr
         continue
       }
       if (kind === 'unanswered' && record.endpoint.startsWith('spry:') && record.state === 'pending') {
+        // A node without the removal path answers 404. One request left
+        // unanswered may be a slow node that has it, so that takes a second
+        // unanswered pass first, as on Android.
+        if ((error as SpryRequestError).status !== 404 && record.attempts === 0) return retry()
         if (io.removalOnly) {
           // Due at once for the worker, which does the seal-out.
           const next = io.update(record, { nextAt: io.now() })

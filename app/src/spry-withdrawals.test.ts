@@ -308,7 +308,7 @@ it('old node seal-out', async () => {
     const mem = memory(), removed: string[][] = []
     const node: SpryWithdrawalNode = {
       grant: async () => offerOf(TOKEN, SPRY),
-      remove: async () => { throw new SpryRequestError(0) },
+      remove: async () => { throw new SpryRequestError(404) },
       devices: async (_pair, _offer, change) => { if (change.remove) removed.push(change.remove); return { enforced } },
     }
     const w = worker(mem.store, { node })
@@ -320,6 +320,17 @@ it('old node seal-out', async () => {
       expect(removed.flat()).not.toContain(OWN)
     } finally { b.close() }
   }
+})
+
+it('one unanswered removal over spry: is asked again before the seal-out', async () => {
+  const mem = memory(), devices = vi.fn(async () => ({ enforced: true }))
+  const w = worker(mem.store, { node: { grant: async () => offerOf(TOKEN, SPRY), remove: async () => { throw new SpryRequestError(0) }, devices } })
+  w.add(recordOf({ endpoint: SPRY, offer: offerOf(TOKEN, SPRY), keys: [key(1)] }))
+  expect(await w.settleNow(id)).toEqual({ state: 'pending' })
+  expect(devices, 'a slow node with the removal path is not sealed out').not.toHaveBeenCalled()
+  expect(findSpryWithdrawal(mem.store, id)?.attempts).toBe(1)
+  expect(await w.settleNow(id)).toEqual({ state: 'withheld' })
+  expect(devices, 'the second unanswered pass seals it').toHaveBeenCalledTimes(2)
 })
 
 it('new node removes over spry', async () => {
@@ -601,7 +612,7 @@ it('waits no more than three seconds before a call, and leaves the seal-out to t
   vi.useRealTimers()
 
   const spry = memory(), devices = vi.fn(async () => ({ enforced: true }))
-  const v = worker(spry.store, { node: { grant: async () => offerOf(TOKEN, SPRY), remove: async () => { throw new SpryRequestError(0) }, devices } })
+  const v = worker(spry.store, { node: { grant: async () => offerOf(TOKEN, SPRY), remove: async () => { throw new SpryRequestError(404) }, devices } })
   v.add(recordOf({ endpoint: SPRY, offer: offerOf(TOKEN, SPRY), keys: [key(1)], nextAt: Date.now() + 3_600_000 }))
   expect(await v.settleNow(id, undefined, { removalOnly: true })).toEqual({ state: 'pending' })
   expect(devices, 'no seal-out before the call').not.toHaveBeenCalled()
@@ -632,7 +643,7 @@ it('does not poll while spry: control is off, or while another tab asks', async 
 it('shows S3 only when every known key was named', async () => {
   quietSockets()
   const mem = memory()
-  const node: SpryWithdrawalNode = { grant: async () => offerOf(TOKEN, SPRY), remove: async () => { throw new SpryRequestError(0) }, devices: async () => ({ enforced: true }) }
+  const node: SpryWithdrawalNode = { grant: async () => offerOf(TOKEN, SPRY), remove: async () => { throw new SpryRequestError(404) }, devices: async () => ({ enforced: true }) }
   const w = worker(mem.store, { node })
   const rows = [me, ...Array.from({ length: 300 }, (_, i): SpryRosterEntry => ({ device: `d${i}`, participant: (i + 1).toString(16).padStart(64, '0'), spryKey: (i + 1).toString(16).padStart(64, 'a'), agent: false }))]
   const b = broker(room(rows), httpNode().fetcherFor('room'), w, {}, undefined, { ...PAIR, endpoint: SPRY })
