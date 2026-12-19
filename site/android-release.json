@@ -30,6 +30,6 @@
     "If your Spry is too old to confirm, KithMoot removes every device it knows of and says that others may keep access.",
     "The call relay on this phone now runs Spry 0.5.3 and can confirm the end of sharing once it has restarted on this version."
   ],
-  "applyWhenIdle": false,
+  "applyWhenIdle": true,
   "published": "2026-12-19T12:41:42Z"
 }
