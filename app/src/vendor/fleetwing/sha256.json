@@ -1,0 +1,6 @@
+{
+  "app/src/vendor/fleetwing/forgesworn_sframe.js": "7bd89d6c3a9e35a8ab9233baab3831fad0bcc1dd2fed090ed25081fa39e10ad7",
+  "app/src/vendor/fleetwing/forgesworn_sframe.d.ts": "0937e0e752370697384c50f4107d49d7fdcf80008b828873f49e1b3760c0361d",
+  "app/src/vendor/fleetwing/forgesworn_sframe_bg.wasm": "e7359c22719380f075627cdff697235d6ea7b4469ead70d4dc0f01c557e6ed38",
+  "app/public/fleetwing-licences.txt": "b5784d9f8653649e837d92760db66983f2486f22be5f2cd078d8613ea6f41af0"
+}

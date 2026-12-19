@@ -1,11 +1,10 @@
 {
-  "id": "2026-12-18-update-when-idle",
-  "date": "18 December 2026",
-  "title": "Updates can install themselves when you are idle",
+  "id": "2026-12-19-fleetwing-calls",
+  "date": "19 December 2026",
+  "title": "Try Fleetwing in calls and update when idle",
   "changes": [
-    "When you are not using KithMoot, a ready update shows “Updating in 10 s” and installs itself unless you press Cancel. It waits during calls, with unsent work or an open draft, and while you are typing.",
-    "If video freezes, open Diagnostics in the room during the call and choose Copy diagnostics. The report shows how many frames this device sent, received, decoded and counted on the video tile in the last few seconds.",
-    "You can see when KithMoot paused your camera to keep speech clear. These extra details stay on this device unless you share the copy.",
-    "On narrow calls, the controls switch to icons so labels stay clear of neighbouring buttons."
+    "Settings → Calls now offers Fleetwing, an experimental way to encrypt and sign individual audio, camera and screen share frames. It starts off.",
+    "Everyone needs to turn it on and reopen the room. If a device cannot connect, turn it off on every device and reopen the room again. Chat and network settings stay the same.",
+    "When you are not using KithMoot, a ready update shows “Updating in 10 s” and installs itself unless you press Cancel. It waits during calls, with unsent work or an open draft, and while you are typing."
   ]
 }

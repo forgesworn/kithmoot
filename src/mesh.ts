@@ -4,6 +4,7 @@ import { cameraRungFor } from './camera-budget.js'
 import { Peer } from './peer.js'
 import type { NegotiatingPeer, PeerFactory } from './peer.js'
 import { SlotPeer } from './slot-peer.js'
+import type { FleetwingPair } from './fleetwing.js'
 import { PairController } from './pair-controller.js'
 import type { PairDiagnostics } from './pair-controller.js'
 import type { RoleResolver } from './peer-slots.js'
@@ -111,6 +112,8 @@ function describeError(error: unknown): string {
 }
 
 export interface MeshOptions {
+  /** When set, a missing pair is a refusal. Never use legacy media. */
+  fleetwing?: (device: string, view: ParticipantView) => FleetwingPair | undefined
   session: MeshSession
   /** When supplied, only these room devices receive media connections.
    *  Room annotations and membership still use the whole roster. */
@@ -565,6 +568,7 @@ export class Mesh {
   readonly #peerSids = new Map<string, string>()
   /** The page session the roster currently names for each device. */
   readonly #deviceSids = new Map<string, string>()
+  readonly #fleetwing = new Map<string, FleetwingPair>()
   /** The call signalling profile each device's roster entry claims. See
    *  `RosterEntry.callProfile`; absent means profile 1. */
   readonly #deviceProfiles = new Map<string, number>()
@@ -935,6 +939,7 @@ export class Mesh {
     const annotationDevices = new Map<string, string>() // every other admitted room device
     this.#trackOwner.clear()
     this.#deviceSids.clear()
+    this.#fleetwing.clear()
     this.#deviceProfiles.clear()
     for (const view of views) {
       for (const [device, sid] of Object.entries(view.sids ?? {})) this.#deviceSids.set(device, sid)
@@ -948,6 +953,13 @@ export class Mesh {
         // ourselves either.
         if (device === this.#opts.localDevice) continue
         if (callDevices && !callDevices.has(device)) continue
+        if (this.#opts.fleetwing) {
+          const pair = this.#opts.fleetwing(device, view)
+          if (!pair) continue
+          this.#fleetwing.set(device, pair)
+          // A leave/rejoin on the same page also requires a new peer.
+          this.#deviceSids.set(device, (view.sids?.[device] ?? '') + '/' + pair.binding)
+        } else if (view.fleetwingDevices?.includes(device)) continue
         wantedDevices.set(device, view.participant)
       }
       // Track adverts are kept for every remote device whether or not it has
@@ -1112,7 +1124,7 @@ export class Mesh {
    *  volunteering could not carry anything for us. */
   #collectVolunteers(views: ParticipantView[]): void {
     this.#volunteers.clear()
-    if (this.#opts.assist?.() === false) return
+    if (this.#opts.fleetwing || this.#opts.assist?.() === false) return
     for (const view of views) {
       if (view.participant === this.#opts.localParticipant) continue
       for (const advert of view.assist ?? []) {
@@ -1745,6 +1757,7 @@ export class Mesh {
    *  address a signal to, and letting one win the ordering would stall the
    *  room on a forwarder it can never reach. */
   #selectUsableForwarder(): ForwarderRef | null {
+    if (this.#opts.fleetwing) return null
     // The reference Node forwarder deliberately has no room key. Without an
     // encoded-frame transform at both browser endpoints, though, it still
     // terminates DTLS-SRTP and can read the media it moves. Do not let an
@@ -1862,6 +1875,7 @@ export class Mesh {
    * is the direction that cannot be guessed wrong safely.
    */
   #speaksProfile2(device: string): boolean {
+    if (this.#opts.fleetwing) return true
     if (this.#opts.callProfile !== 2) return false
     if (this.#downgraded.has(device)) return false
     return this.#deviceProfiles.get(device) === 2 || this.#profile2Evidence.has(device)
@@ -2043,7 +2057,10 @@ export class Mesh {
     const tier = this.#tierOfEndpoint(endpoint)
     if (!this.#speaksProfile2(endpoint)) return this.#createPeer(endpoint, false, tier)
     const controller = this.#controllerFor(endpoint)
+    const fleetwing = this.#fleetwing.get(endpoint)
+    if (this.#opts.fleetwing && !fleetwing) throw new Error('Fleetwing requires a matching call join')
     const peer: SlotPeer = new SlotPeer({
+      fleetwing,
       factory: this.#opts.factory,
       localDevice: this.#opts.localDevice,
       remoteDevice: endpoint,
@@ -2093,7 +2110,7 @@ export class Mesh {
    * often than not and it is the only thing either side has to work with.
    */
   #downgradePeer(endpoint: string, body: SignalBody): void {
-    if (this.#closed) return
+    if (this.#closed || this.#opts.fleetwing) return
     this.#downgraded.add(endpoint)
     this.#profile2Evidence.delete(endpoint)
     // The pair is profile 1 from here, so the route ladder is its watchdog
@@ -2375,6 +2392,7 @@ export class Mesh {
     this.#diagnose({ kind: 'signal-received', device: unwrapped.from, detail: unwrapped.body.type })
 
     if (unwrapped.body.type === 'assist') {
+      if (this.#opts.fleetwing) return
       // Assist requests act immediately rather than waiting for a Peer, so
       // they need their own membership check. Ordinary SDP/ICE from an
       // unknown sender is only held in a bounded queue and can run solely if
@@ -2417,6 +2435,10 @@ export class Mesh {
       return
     }
 
+    // Do not let an incompatible offer move a route or select a legacy peer.
+    if (!!this.#opts.fleetwing !== (unwrapped.body.fleetwing !== undefined)) return
+    const pair = this.#fleetwing.get(unwrapped.from)
+    if (pair && unwrapped.body.fleetwing !== pair.binding) return
     if (unwrapped.body.type === 'offer' && unwrapped.body.tier === 'turn') this.#followRung(unwrapped.from)
 
     // §2.3's roster-lag rule, and it has to run before the peer is looked up:
