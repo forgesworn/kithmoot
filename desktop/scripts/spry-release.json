@@ -1,31 +1,31 @@
 {
-  "version": "0.4.1",
-  "release": "https://github.com/forgesworn/spry-turn/releases/download/v0.4.1/",
-  "sourceCommit": "8db0f6e1da2748949df0b7e31f7cecb8a46b13a3",
+  "version": "0.5.3",
+  "release": "https://github.com/forgesworn/spry-turn/releases/download/v0.5.3/",
+  "sourceCommit": "e1ef2a3f38dbbb4a50185c3f6dcf727b44e6a4a7",
   "helpers": {
     "darwin-arm64": {
-      "archive": "spry-turn-v0.4.1-aarch64-apple-darwin.tar.gz",
-      "archiveSha256": "25beca29110be536cee5b1cc26c713d030ca55991714489322ae80247532420e",
-      "binary": "spry-turn-v0.4.1-aarch64-apple-darwin/bin/spry-node",
-      "binarySha256": "741dfc74a71095dd9eb2ee6520489952334e27285f71f81c1e19789fab5c1075"
+      "archive": "spry-turn-v0.5.3-aarch64-apple-darwin.tar.gz",
+      "archiveSha256": "18311937c203e8451665653565ca398121cbd5f8f325d2e35dceae4494ddaac0",
+      "binary": "spry-turn-v0.5.3-aarch64-apple-darwin/bin/spry-node",
+      "binarySha256": "18042b781db82b0c8a2c3d930a956fec5b79c3f0c98111306f2e2f1a2e2b06f2"
     },
     "linux-x64": {
-      "archive": "spry-turn-v0.4.1-x86_64-unknown-linux-gnu.tar.gz",
-      "archiveSha256": "e40ac1382a6a1e099a0449983a0aee00482a74a99792cd7fd99bddb0f141bc56",
-      "binary": "spry-turn-v0.4.1-x86_64-unknown-linux-gnu/bin/spry-node",
-      "binarySha256": "08b91b9ad5b6aeef4d56cfb2070cf4bf0f9d350797ff9f9ab94f71e08832fbc4"
+      "archive": "spry-turn-v0.5.3-x86_64-unknown-linux-gnu.tar.gz",
+      "archiveSha256": "4b8c95576d4e79858d3c7dea8bf583d7eb32c0c4023aef3e1e4492265429c8df",
+      "binary": "spry-turn-v0.5.3-x86_64-unknown-linux-gnu/bin/spry-node",
+      "binarySha256": "41eac406719994c725b27339c0755b4f0b7f62b4eae5d9b20ab640daf567c4ad"
     },
     "linux-arm64": {
-      "archive": "spry-turn-v0.4.1-aarch64-unknown-linux-gnu.tar.gz",
-      "archiveSha256": "5af075f4db1b520438343af6bfb9cd1e834b6f7da6424d8b5ec2e02220bc7136",
-      "binary": "spry-turn-v0.4.1-aarch64-unknown-linux-gnu/bin/spry-node",
-      "binarySha256": "c54ac1607886fc74ba59febbf7c5db579906231789b37a209fb214e61bf75a9c"
+      "archive": "spry-turn-v0.5.3-aarch64-unknown-linux-gnu.tar.gz",
+      "archiveSha256": "fe81a7d0a7b11651c3135244e401a94c137c859084529078d2db1def4f099d96",
+      "binary": "spry-turn-v0.5.3-aarch64-unknown-linux-gnu/bin/spry-node",
+      "binarySha256": "0348de766d0bfc0e0d34f6637303faaa13e27a3717f66406b02194d274db95d7"
     },
     "win32-x64": {
-      "archive": "spry-turn-v0.4.1-x86_64-pc-windows-msvc.zip",
-      "archiveSha256": "661aae74d9a365411061ffd80810fe221dc2fffccaa8d113aed363a55b2800d2",
-      "binary": "spry-turn-v0.4.1-x86_64-pc-windows-msvc/bin/spry-node.exe",
-      "binarySha256": "639ce5dbd5d383a59eac10301ec94c1d1e5821fadf2436bc25a12799e6fcefb4"
+      "archive": "spry-turn-v0.5.3-x86_64-pc-windows-msvc.zip",
+      "archiveSha256": "9ab783fbee4e8919a56655028bbbfe7b7cb9b1dc6b8de83c302b8bfd35ae48af",
+      "binary": "spry-turn-v0.5.3-x86_64-pc-windows-msvc/bin/spry-node.exe",
+      "binarySha256": "6f69397d19e378c69f12965ab054df39170a899fb9c8679c1e2f98aa5fcfe33f"
     }
   }
 }
