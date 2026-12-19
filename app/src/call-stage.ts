@@ -686,6 +686,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     let nameLeft = ''
     let traceWidth = ''
     let traceLeft = ''
+    let traceLift = ''
     if (main && preview) {
       const left = parseFloat(preview.style.left)
       const top = parseFloat(preview.style.top)
@@ -697,6 +698,15 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       // Allow for the caption's inset and the preview's outline and ring.
       const spaceOnLeft = left - main.x - 12
       const across = right > main.x && left < main.x + main.width
+      // The inset has its own bottom margin. Align both meters to its
+      // picture, including any letterbox space. Leave the main meter at
+      // the foot when the preview is above it or being dragged.
+      if (nameOnTop && !dragging && spaceAbove > spaceBelow && spaceBelow >= 0 && spaceBelow < clearance
+        && preview.querySelector(':scope > .audioSignalInTile')) {
+        const y = parseFloat(preview.style.getPropertyValue('--pic-y')) || 0
+        const h = parseFloat(preview.style.getPropertyValue('--pic-h')) || bottom - top
+        traceLift = `${spaceBelow + Math.max(0, bottom - top - y - h)}px`
+      }
       if (nameOnTop) {
         // The preview over the top edge: shorten the name to the space on its
         // left, or start it just past the preview's right edge.
@@ -711,11 +721,17 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
           // The preview over the bottom edge, where the trace runs: end the
           // trace short of it, or start it just past the preview's right
           // edge, so the word saying who is speaking is never under it.
-          if (spaceOnLeft >= NARROW_LABEL_EM * rootFontSize) traceWidth = `${spaceOnLeft}px`
-          else {
-            const start = right - main.x + 12
+          const start = right - main.x + 12
+          const spaceOnRight = main.width - start - 4
+          if (Math.max(spaceOnLeft, spaceOnRight) < 6.5 * rootFontSize) {
+            // A nearly full-width preview leaves no legible strip beside
+            // it. Keep the other meter inside the picture, just above it.
+            traceLift = `${main.height - spaceAbove + 6}px`
+          } else if (spaceOnLeft >= spaceOnRight) {
+            traceWidth = `${spaceOnLeft}px`
+          } else {
             traceLeft = `${start}px`
-            traceWidth = `${Math.max(0, main.width - start - 4)}px`
+            traceWidth = `${spaceOnRight}px`
           }
         }
       } else if (across && spaceAbove < main.height && spaceBelow < clearance && spaceAbove > spaceBelow) {
@@ -728,6 +744,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     setStyle(room, '--featured-name-left', nameLeft)
     setStyle(room, '--featured-trace-width', traceWidth)
     setStyle(room, '--featured-trace-left', traceLeft)
+    setStyle(room, '--featured-trace-lift', traceLift)
   }
 
   const onPointerDown = (event: PointerEvent): void => {

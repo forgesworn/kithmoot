@@ -1,0 +1,891 @@
+{
+  "base": "a8b56f47067f4181821b4b06dc14cea5b03bf7bf",
+  "pins": {
+    "format": 1,
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f",
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df"
+  },
+  "stage": "M4 Max",
+  "audience": "M4 Max",
+  "stagePublishers": 16,
+  "protectedShares": 2,
+  "generatedMediaOnly": true,
+  "physicalDevices": false,
+  "sapflowOrigin": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "ffmpeg": "Homebrew 8.0.1 VideoToolbox",
+  "originHashes": [
+    "49ecf6076db89e2a374660d9e8ab5c3228d1ef64b3fda8a07307d879e2ac82f1",
+    "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4"
+  ],
+  "runs": [
+    {
+      "run": "separate10",
+      "passed": false,
+      "stageMs": 94993,
+      "frozen": 105,
+      "minimum": 0,
+      "windows": 89,
+      "cohorts": [
+        {
+          "n": 10,
+          "reports": 10,
+          "misses": 10466,
+          "waits": 0
+        }
+      ],
+      "continuity": {
+        "windows": 89,
+        "elapsedMs": 89397,
+        "maxIntervalMs": 1012,
+        "maxSampleMs": 10,
+        "all": {
+          "players": 10,
+          "minimum": 0,
+          "drops": 8,
+          "firstDropMs": 39175,
+          "longestMs": 38171,
+          "currentMs": 33131
+        },
+        "cohorts": [
+          {
+            "players": 10,
+            "minimum": 0,
+            "drops": 8,
+            "firstDropMs": 39175,
+            "longestMs": 38171,
+            "currentMs": 33131
+          }
+        ]
+      },
+      "resultsSha256": "682b1b2aefd86ee9f2fbf2fb37bd20d45b029f752f8af1d21b74924993ade6c9",
+      "starts": {
+        "rate": 50,
+        "accepted": 10,
+        "deferred": 9,
+        "refused": 0,
+        "longestMs": 179
+      },
+      "operatorHost": "M1",
+      "targetSeconds": 90,
+      "viewerPlacement": {
+        "m4": 10,
+        "m1": 0
+      },
+      "saveData": 10,
+      "operatorMaxSlipMs": 128.8,
+      "stageGapsOver150ms": 656,
+      "m4IdlePercent": {
+        "median": 55.73,
+        "minimum": 35.97,
+        "samples": 32,
+        "under25": 0
+      },
+      "m1IdlePercent": {
+        "median": 67.48,
+        "minimum": 53.81,
+        "samples": 32,
+        "under25": 0
+      },
+      "observedMs": 89397,
+      "slowestScreenP95Ms": 2476,
+      "galleryP95Ms": 2107,
+      "frameDropsP95Percent": 0,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 273,
+      "uploadKbps": [
+        239.59,
+        143.38,
+        142.53,
+        144.98,
+        143.91,
+        144.16,
+        135.61,
+        143.93,
+        139.04,
+        143.4,
+        131.11,
+        147.18,
+        135.36,
+        145.61,
+        138.62,
+        240.47
+      ],
+      "severeWindows": 8,
+      "worstFrameGapMs": 50,
+      "minPresentedFps": 29.99,
+      "receiverStopMs": 5,
+      "slowCuts": 0,
+      "clearedMs": 33,
+      "cuts": 2,
+      "toneChecks": 144000,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 10,
+      "playersMissingLocalMic": 0,
+      "playersMissingEveryRemoteMic": 10,
+      "missesByMic": [
+        700,
+        0,
+        700,
+        700,
+        705,
+        701,
+        702,
+        701,
+        692,
+        691,
+        692,
+        696,
+        691,
+        692,
+        702,
+        701
+      ],
+      "producerRemoteMicGapsOver20ms": [
+        2,
+        null,
+        2,
+        2,
+        4,
+        3,
+        3,
+        3,
+        3,
+        4,
+        3,
+        3,
+        4,
+        4,
+        3,
+        3
+      ],
+      "producerScreenGapsOver20ms": [
+        2,
+        3
+      ],
+      "producerRemoteMicGapSamples": [
+        337600,
+        null,
+        337776,
+        337432,
+        341056,
+        339296,
+        339546,
+        339520,
+        335628,
+        332936,
+        336416,
+        334428,
+        336096,
+        338116,
+        343840,
+        340372
+      ],
+      "producerLate": 5469,
+      "producerRefused": 113,
+      "operatorForwardedMbps": {
+        "intervals": 18,
+        "min": 20.74,
+        "max": 23.54
+      },
+      "operatorPeakMs": 45276,
+      "operatorPeakDrops": 57,
+      "stageGapsOver20ms": 958
+    },
+    {
+      "run": "same10",
+      "passed": true,
+      "stageMs": 94602,
+      "frozen": 0,
+      "minimum": 10,
+      "windows": 89,
+      "cohorts": [
+        {
+          "n": 10,
+          "reports": 10,
+          "misses": 0,
+          "waits": 0
+        }
+      ],
+      "continuity": {
+        "windows": 89,
+        "elapsedMs": 89439,
+        "maxIntervalMs": 1011,
+        "maxSampleMs": 11,
+        "all": {
+          "players": 10,
+          "minimum": 10,
+          "drops": 0,
+          "firstDropMs": null,
+          "longestMs": 89439,
+          "currentMs": 89439
+        },
+        "cohorts": [
+          {
+            "players": 10,
+            "minimum": 10,
+            "drops": 0,
+            "firstDropMs": null,
+            "longestMs": 89439,
+            "currentMs": 89439
+          }
+        ]
+      },
+      "resultsSha256": "2fcb2faed9a77d9f5522ed16930a0e24534ddd97666cbaf0b42f9b218f5924b4",
+      "starts": {
+        "rate": 50,
+        "accepted": 10,
+        "deferred": 9,
+        "refused": 0,
+        "longestMs": 167
+      },
+      "operatorHost": "M4",
+      "targetSeconds": 90,
+      "viewerPlacement": {
+        "m4": 10,
+        "m1": 0
+      },
+      "saveData": 10,
+      "operatorMaxSlipMs": 10.4,
+      "stageGapsOver150ms": 0,
+      "m4IdlePercent": {
+        "median": 46.74,
+        "minimum": 34.37,
+        "samples": 33,
+        "under25": 0
+      },
+      "m1IdlePercent": null,
+      "observedMs": 89439,
+      "slowestScreenP95Ms": 2479,
+      "galleryP95Ms": 2100,
+      "frameDropsP95Percent": 0,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 153,
+      "uploadKbps": [
+        238.53,
+        142.75,
+        142.6,
+        144.94,
+        145.65,
+        143.33,
+        136.57,
+        142.72,
+        137.73,
+        143.32,
+        130.1,
+        146.01,
+        136.07,
+        144.03,
+        139.22,
+        241.49
+      ],
+      "severeWindows": 0,
+      "worstFrameGapMs": 50,
+      "minPresentedFps": 29.99,
+      "receiverStopMs": 5,
+      "slowCuts": 0,
+      "clearedMs": 30,
+      "cuts": 2,
+      "toneChecks": 144064,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 10,
+      "playersMissingLocalMic": 0,
+      "playersMissingEveryRemoteMic": 0,
+      "missesByMic": [
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "producerRemoteMicGapsOver20ms": [
+        0,
+        null,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "producerScreenGapsOver20ms": [
+        0,
+        0
+      ],
+      "producerRemoteMicGapSamples": [
+        0,
+        null,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "producerLate": 0,
+      "producerRefused": 0,
+      "operatorForwardedMbps": {
+        "intervals": 19,
+        "min": 21.23,
+        "max": 22.77
+      },
+      "operatorPeakMs": 1309,
+      "operatorPeakDrops": 0,
+      "stageGapsOver20ms": 0
+    },
+    {
+      "run": "separateagain10",
+      "passed": false,
+      "stageMs": 95057,
+      "frozen": 98,
+      "minimum": 0,
+      "windows": 89,
+      "cohorts": [
+        {
+          "n": 10,
+          "reports": 10,
+          "misses": 9309,
+          "waits": 0
+        }
+      ],
+      "continuity": {
+        "windows": 89,
+        "elapsedMs": 89432,
+        "maxIntervalMs": 1012,
+        "maxSampleMs": 9,
+        "all": {
+          "players": 10,
+          "minimum": 0,
+          "drops": 7,
+          "firstDropMs": 50239,
+          "longestMs": 49236,
+          "currentMs": 33162
+        },
+        "cohorts": [
+          {
+            "players": 10,
+            "minimum": 0,
+            "drops": 7,
+            "firstDropMs": 50239,
+            "longestMs": 49236,
+            "currentMs": 33162
+          }
+        ]
+      },
+      "resultsSha256": "4574d0def9d1a9a4542ddb5e4ad184af8a7c80cd354863bcab047d403e0cc6f1",
+      "starts": {
+        "rate": 50,
+        "accepted": 10,
+        "deferred": 9,
+        "refused": 0,
+        "longestMs": 174
+      },
+      "operatorHost": "M1",
+      "targetSeconds": 90,
+      "viewerPlacement": {
+        "m4": 10,
+        "m1": 0
+      },
+      "saveData": 10,
+      "operatorMaxSlipMs": 195.0,
+      "stageGapsOver150ms": 491,
+      "m4IdlePercent": {
+        "median": 54.97,
+        "minimum": 39.4,
+        "samples": 32,
+        "under25": 0
+      },
+      "m1IdlePercent": {
+        "median": 77.31,
+        "minimum": 63.76,
+        "samples": 32,
+        "under25": 0
+      },
+      "observedMs": 89432,
+      "slowestScreenP95Ms": 2484,
+      "galleryP95Ms": 2098,
+      "frameDropsP95Percent": 0.04,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 249,
+      "uploadKbps": [
+        238.05,
+        142.41,
+        142.69,
+        144.36,
+        144.84,
+        144.23,
+        136.5,
+        143.35,
+        135.81,
+        144.31,
+        131.41,
+        146.13,
+        135.47,
+        143.4,
+        138.44,
+        241.55
+      ],
+      "severeWindows": 5,
+      "worstFrameGapMs": 51,
+      "minPresentedFps": 29.99,
+      "receiverStopMs": 5,
+      "slowCuts": 0,
+      "clearedMs": 29,
+      "cuts": 2,
+      "toneChecks": 144080,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 10,
+      "playersMissingLocalMic": 0,
+      "playersMissingEveryRemoteMic": 10,
+      "missesByMic": [
+        615,
+        0,
+        608,
+        606,
+        616,
+        616,
+        618,
+        626,
+        624,
+        626,
+        626,
+        626,
+        624,
+        626,
+        626,
+        626
+      ],
+      "producerRemoteMicGapsOver20ms": [
+        2,
+        null,
+        2,
+        2,
+        2,
+        2,
+        2,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1,
+        1
+      ],
+      "producerScreenGapsOver20ms": [
+        2,
+        1
+      ],
+      "producerRemoteMicGapSamples": [
+        295267,
+        null,
+        295841,
+        293947,
+        296660,
+        295776,
+        297789,
+        300592,
+        300976,
+        300748,
+        300648,
+        300720,
+        300384,
+        301500,
+        301024,
+        301376
+      ],
+      "producerLate": 4690,
+      "producerRefused": 73,
+      "operatorForwardedMbps": {
+        "intervals": 18,
+        "min": 20.0,
+        "max": 23.8
+      },
+      "operatorPeakMs": 54286,
+      "operatorPeakDrops": 76,
+      "stageGapsOver20ms": 521
+    },
+    {
+      "run": "same50",
+      "passed": false,
+      "stageMs": 192140,
+      "frozen": 0,
+      "minimum": 0,
+      "windows": 174,
+      "cohorts": [
+        {
+          "n": 50,
+          "reports": 50,
+          "misses": 2952,
+          "waits": 0
+        }
+      ],
+      "continuity": {
+        "windows": 174,
+        "elapsedMs": 180480,
+        "maxIntervalMs": 1171,
+        "maxSampleMs": 169,
+        "all": {
+          "players": 50,
+          "minimum": 0,
+          "drops": 4,
+          "firstDropMs": 1024,
+          "longestMs": 115156,
+          "currentMs": 61210
+        },
+        "cohorts": [
+          {
+            "players": 50,
+            "minimum": 0,
+            "drops": 4,
+            "firstDropMs": 1024,
+            "longestMs": 115156,
+            "currentMs": 61210
+          }
+        ]
+      },
+      "resultsSha256": "7c0565e01e8f2f88f52bf6ce75c931b0d4f009bda8141dfecccaf8775aabcf26",
+      "starts": {
+        "rate": 50,
+        "accepted": 50,
+        "deferred": 49,
+        "refused": 0,
+        "longestMs": 500
+      },
+      "operatorHost": "M4",
+      "targetSeconds": 180,
+      "viewerPlacement": {
+        "m4": 50,
+        "m1": 0
+      },
+      "saveData": 50,
+      "operatorMaxSlipMs": 355.4,
+      "stageGapsOver150ms": 412,
+      "m4IdlePercent": {
+        "median": 13.19,
+        "minimum": 3.47,
+        "samples": 58,
+        "under25": 54
+      },
+      "m1IdlePercent": null,
+      "observedMs": 180480,
+      "slowestScreenP95Ms": 3297,
+      "galleryP95Ms": 2809,
+      "frameDropsP95Percent": 11.24,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 158,
+      "uploadKbps": [
+        239.3,
+        144.87,
+        144.42,
+        144.79,
+        145.25,
+        143.38,
+        137.81,
+        143.82,
+        137.36,
+        143.27,
+        131.44,
+        146.12,
+        136.39,
+        143.32,
+        140.75,
+        241.98
+      ],
+      "severeWindows": 1,
+      "worstFrameGapMs": 376,
+      "minPresentedFps": 26.65,
+      "receiverStopMs": 19,
+      "slowCuts": 0,
+      "clearedMs": 92,
+      "cuts": 6,
+      "toneChecks": 1445248,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 50,
+      "playersMissingLocalMic": 0,
+      "playersMissingEveryRemoteMic": 50,
+      "missesByMic": [
+        181,
+        0,
+        141,
+        175,
+        190,
+        221,
+        214,
+        221,
+        227,
+        220,
+        173,
+        219,
+        192,
+        193,
+        205,
+        180
+      ],
+      "producerRemoteMicGapsOver20ms": [
+        4,
+        null,
+        5,
+        5,
+        3,
+        4,
+        4,
+        4,
+        4,
+        4,
+        6,
+        6,
+        5,
+        5,
+        4,
+        5
+      ],
+      "producerScreenGapsOver20ms": [
+        4,
+        5
+      ],
+      "producerRemoteMicGapSamples": [
+        20736,
+        null,
+        19520,
+        21760,
+        21760,
+        24096,
+        24256,
+        25024,
+        27440,
+        25396,
+        24120,
+        28257,
+        24897,
+        24896,
+        22784,
+        23232
+      ],
+      "producerLate": 215,
+      "producerRefused": 150,
+      "operatorForwardedMbps": {
+        "intervals": 37,
+        "min": 21.19,
+        "max": 22.47
+      },
+      "operatorPeakMs": 8975,
+      "operatorPeakDrops": 0,
+      "stageGapsOver20ms": 1281
+    },
+    {
+      "run": "separate50",
+      "passed": false,
+      "stageMs": 191869,
+      "frozen": 105,
+      "minimum": 0,
+      "windows": 174,
+      "cohorts": [
+        {
+          "n": 50,
+          "reports": 50,
+          "misses": 108789,
+          "waits": 0
+        }
+      ],
+      "continuity": {
+        "windows": 174,
+        "elapsedMs": 180129,
+        "maxIntervalMs": 1155,
+        "maxSampleMs": 155,
+        "all": {
+          "players": 50,
+          "minimum": 0,
+          "drops": 34,
+          "firstDropMs": 37559,
+          "longestMs": 37599,
+          "currentMs": 29937
+        },
+        "cohorts": [
+          {
+            "players": 50,
+            "minimum": 0,
+            "drops": 34,
+            "firstDropMs": 37559,
+            "longestMs": 37599,
+            "currentMs": 29937
+          }
+        ]
+      },
+      "resultsSha256": "89df44d8bdf05a7cce5b7e212495669e86d5309d0b9938ea5319abbbdf7ea3cd",
+      "starts": {
+        "rate": 50,
+        "accepted": 50,
+        "deferred": 49,
+        "refused": 0,
+        "longestMs": 732
+      },
+      "operatorHost": "M1",
+      "targetSeconds": 180,
+      "viewerPlacement": {
+        "m4": 50,
+        "m1": 0
+      },
+      "saveData": 50,
+      "operatorMaxSlipMs": 1395.2,
+      "stageGapsOver150ms": 4003,
+      "m4IdlePercent": {
+        "median": 25.59,
+        "minimum": 6.58,
+        "samples": 59,
+        "under25": 29
+      },
+      "m1IdlePercent": {
+        "median": 65.16,
+        "minimum": 13.36,
+        "samples": 62,
+        "under25": 1
+      },
+      "observedMs": 180129,
+      "slowestScreenP95Ms": 3386,
+      "galleryP95Ms": 2744,
+      "frameDropsP95Percent": 6.25,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 336,
+      "uploadKbps": [
+        239.24,
+        144.07,
+        144.71,
+        144.92,
+        145.06,
+        143.73,
+        136.77,
+        143.88,
+        138.26,
+        142.98,
+        130.75,
+        146.73,
+        136.71,
+        144.6,
+        139.99,
+        242.04
+      ],
+      "severeWindows": 25,
+      "worstFrameGapMs": 209,
+      "minPresentedFps": 27.03,
+      "receiverStopMs": 21,
+      "slowCuts": 0,
+      "clearedMs": 87,
+      "cuts": 6,
+      "toneChecks": 1444352,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 50,
+      "playersMissingLocalMic": 0,
+      "playersMissingEveryRemoteMic": 50,
+      "missesByMic": [
+        7137,
+        0,
+        7018,
+        7050,
+        7127,
+        7200,
+        7073,
+        7098,
+        7171,
+        7385,
+        7362,
+        7342,
+        7408,
+        7421,
+        7473,
+        7524
+      ],
+      "producerRemoteMicGapsOver20ms": [
+        30,
+        null,
+        30,
+        30,
+        29,
+        25,
+        30,
+        26,
+        26,
+        25,
+        25,
+        25,
+        27,
+        28,
+        26,
+        26
+      ],
+      "producerScreenGapsOver20ms": [
+        30,
+        28
+      ],
+      "producerRemoteMicGapSamples": [
+        709235,
+        null,
+        705742,
+        701769,
+        708274,
+        711039,
+        702589,
+        702064,
+        712346,
+        732992,
+        728058,
+        724393,
+        734757,
+        731037,
+        736369,
+        741380
+      ],
+      "producerLate": 10020,
+      "producerRefused": 1497,
+      "operatorForwardedMbps": {
+        "intervals": 38,
+        "min": 20.1,
+        "max": 23.49
+      },
+      "operatorPeakMs": 107936,
+      "operatorPeakDrops": 172,
+      "stageGapsOver20ms": 7570
+    }
+  ],
+  "codeSha256": {
+    "test/realtime-viewers.mjs": "3dfd261959f5fb046f60f58fb5c29195e0a4087b50c2224eeb88b57c88ff77f9",
+    "test/realtime-stage.mjs": "9e01e8fe9ce0b7fd09b5737700da1da7ecfac31b8178eba1305ce9b76147f2ad",
+    "experiments/meeting-audience/stage-rehearsal.mjs": "1f5904350822c8f2c995bf3eb94af98253be558324964f77053ab02c2a970209",
+    "test/realtime-audience.mjs": "5a92abdc9ecbd0d6436fb5be834f0b430cd2b8edc3315ee59adee98e0cb4c690",
+    "test/realtime-call.mjs": "860229994d011a4e6978496733ad743cbdeeef616da8d7f83875768a720fd840",
+    "experiments/meeting-audience/scene-failure.mjs": "5702942ad8711643b7fd96a96734d616654d9b06d30146e0e7f17d2a79be0b44"
+  },
+  "artifacts": {
+    "fixtureSha256": "e7f9d090aa665b4a78d931c674dbf54e0df52d432a319188f4f5bf2717582907",
+    "audioOperatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+    "operatorSha256": "d6f75b7656718dccf030ea2b42452f6c74880e3cbb0d633f7a6defc333f7c3bd",
+    "programmeSha256": "4a5f882ba092c14676b9be5c506755e80982f78ef162b9501a3d3ec88da6ce26"
+  }
+}

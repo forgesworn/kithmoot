@@ -54,6 +54,10 @@ export interface SignalBody {
   type: SignalType
   roomId: string
   sdp?: string
+  /** Signed profile and both current call joins. Never copied into SDP. */
+  fleetwing?: string
+  /** One directional grant for the four slots. Treat as secret. */
+  fleetwingGrant?: string
   candidate?: string
   trackHints?: TrackAdvert[]
   /** For an `assist` signal: the far end of the pair being asked about. The
@@ -280,6 +284,13 @@ function validRx(value: unknown): value is Partial<Record<TrackRole, 'ok' | 'dea
  * spec, not wire-shape ones.
  */
 export function validSignalExtensions(body: SignalBody): boolean {
+  if (body.fleetwing !== undefined) {
+    if (typeof body.fleetwing !== 'string' || !/^fleetwing-signed-v1\/[0-9a-f]{32}\/\d{1,16}\/[0-9a-f]{32}\/[0-9a-f]{32}$/.test(body.fleetwing) ||
+        body.gen === undefined || body.conn === undefined) return false
+    if (body.type === 'offer' || body.type === 'answer') {
+      if (typeof body.fleetwingGrant !== 'string' || !/^[0-9a-f]{704}$/.test(body.fleetwingGrant)) return false
+    } else if (body.fleetwingGrant !== undefined) return false
+  } else if (body.fleetwingGrant !== undefined) return false
   if (body.gen !== undefined && !isPositiveInt(body.gen)) return false
   if (body.conn !== undefined && !isHex16(body.conn)) return false
   if (body.peerConn !== undefined && !isHex16(body.peerConn)) return false

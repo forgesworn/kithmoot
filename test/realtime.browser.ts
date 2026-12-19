@@ -1,6 +1,6 @@
 /// <reference path="../app/src/desktop.d.ts" />
 // Generated media only. No OS camera, microphone or screen is captured here.
-import { AudioFlight } from './realtime-flight.js'
+import { AudioFlight, ProducerCadence } from './realtime-flight.js'
 import { datagramPublication } from '../src/realtime/wire.js'
 import { RealtimeCallAdapter, planRealtimeSubscriptions, loadRealtimeRuntime, connectRealtimeService, newPublication, discoverRealtimeServices,
   createRealtimeAudioMixer, type RealtimePcmAudioMixer, type SourceBinding, type LocalSource, type TransportRuntime, type QueueFactory } from '../src/realtime/index.js'
@@ -90,11 +90,20 @@ function markerChecksum(stamp: number): number {
   }
   return check
 }
+// Use the existing 50 ms camera callback to observe stage page scheduling.
+// Retain only the longest interval ending in each sample, on this page's clock.
+let cameraIntervalMs: number | undefined
 function generatedPicture(index: number, audience: boolean): MediaStream {
   const canvas = document.createElement('canvas'); canvas.width = 320; canvas.height = 180
   const context = canvas.getContext('2d')!
   let frame = 0
+  let previousPaint: number | undefined
   const paint = () => {
+    if (audience) {
+      const now = performance.now()
+      if (previousPaint !== undefined) cameraIntervalMs = Math.max(cameraIntervalMs ?? 0, Math.round(now - previousPaint))
+      previousPaint = now
+    }
     context.fillStyle = `hsl(${index * 43},70%,40%)`; context.fillRect(0, 0, 320, 180)
     context.fillStyle = '#ffffff'; context.fillRect((frame++ * 7) % 300, 10, 20, 15)
     context.fillStyle = '#000000'; context.fillText(String(index), 10, 80)
@@ -156,7 +165,8 @@ async function protectedShare(): Promise<void> {
   local.push({ ...binding('screen'), stream })
 }
 let outgoing: AudioFlight[] | undefined, incomingFlights: AudioFlight[] | undefined
-async function begin(options: { trace?: { send: string[]; receive: string[] }; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; pageable?: boolean; prioritiseAudio?: boolean; otherClock?: string[] }) {
+let producerCadence: Map<string, ProducerCadence> | undefined
+async function begin(options: { audience?: boolean; producer?: boolean; trace?: { send: string[]; receive: string[] }; remote: SourceBinding[]; roomKey: string; operator?: string; visibleCameraIds?: string[]; pageable?: boolean; prioritiseAudio?: boolean; otherClock?: string[] }) {
   const roomKey = fromHex(options.roomKey)
   otherClock = new Set(options.otherClock)
   if (lightPeerIndex !== undefined) {
@@ -172,31 +182,39 @@ async function begin(options: { trace?: { send: string[]; receive: string[] }; r
   const remote = options.pageable ? options.remote : plan?.remote ?? options.remote
   const NativeDecoder = window.AudioDecoder
   if (options.trace?.send.length) outgoing = options.trace.send.map(id => new AudioFlight(id))
-  if (options.trace?.receive.length) {
-    const probes = incomingFlights = options.trace.receive.map(id => new AudioFlight(id))
+  if (options.trace?.receive.length || options.producer) {
+    const probes = incomingFlights = options.trace?.receive.map(id => new AudioFlight(id))
     // Adapter construction creates one decoder per audio binding, in order.
     const bindings = remote.flatMap(s => s.audio ? [s.audio.id] : [])
+    if (options.producer) producerCadence = new Map(bindings.map(id => [id, new ProducerCadence()]))
     window.AudioDecoder = class extends NativeDecoder {
       // This fixture submits single 20 ms Opus packets. WebCodecs can
       // reconstruct a continuous output clock rather than echo capture
       // timestamps. Match one output per accepted input in decode order.
       readonly pending: number[]
       readonly probe?: AudioFlight
+      readonly cadence?: ProducerCadence
       constructor(init: AudioDecoderInit) {
         const publication = bindings.shift()
-        const probe = probes.find(p => p.publication === publication)
+        const probe = probes?.find(p => p.publication === publication)
+        const cadence = publication ? producerCadence?.get(publication) : undefined
         const pending: number[] = []
-        super(probe ? { ...init, output: frame => {
-          const timestamp = pending.shift()
-          if (timestamp !== undefined) probe.decoder(timestamp, 'decoded')
+        super(probe || cadence ? { ...init, output: frame => {
+          cadence?.decoded.mark(performance.now())
+          if (probe) {
+            const timestamp = pending.shift()
+            if (timestamp !== undefined) probe.decoder(timestamp, 'decoded')
+          }
           init.output(frame)
         } } : init)
         this.pending = pending
         this.probe = probe
+        this.cadence = cadence
       }
       override decode(chunk: EncodedAudioChunk) {
         this.probe?.decoder(chunk.timestamp, 'submitted')
         super.decode(chunk)
+        this.cadence?.submitted.mark(performance.now())
         if (this.probe) this.pending.push(chunk.timestamp)
       }
       override reset() { this.pending.length = 0; super.reset() }
@@ -205,7 +223,9 @@ async function begin(options: { trace?: { send: string[]; receive: string[] }; r
   try {
     adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote,
       audioMixer: usePcmPlayout ? (options.prioritiseAudio ? pressureMixer : mixer) : undefined,
-      config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 }, onError: error,
+      config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 },
+      screenVideo: options.audience ? { width: 1280, height: 720, framerate: 12, videoBitrate: 1_600_000 } : undefined,
+      onError: error,
       onKeyFrameRequired: id => connection?.requestKeyFrame(id), onRemoteStream: (source, stream) => {
         let video: HTMLVideoElement | undefined
         if (source.video) {
@@ -217,7 +237,7 @@ async function begin(options: { trace?: { send: string[]; receive: string[] }; r
         received.push({ source, video })
       } })
   } finally {
-    if (options.trace?.receive.length) window.AudioDecoder = NativeDecoder
+    if (options.trace?.receive.length || options.producer) window.AudioDecoder = NativeDecoder
   }
   if (options.operator) await replace(options.operator, plan?.subscriptions, options.prioritiseAudio, options.pageable)
   else mesh = await createMeshTransport({ runtime, session, remotePubkeys: [...new Set(options.remote.map(v => v.sender))],
@@ -247,6 +267,7 @@ async function replace(operator: string, planned?: string[], prioritiseAudio = f
     gallery: pageable ? adapter!.gallery : undefined,
     audioPriority: prioritiseAudio ? { remote, sample: () => adapter!.snapshot() } : undefined,
     onDatagram: bytes => {
+      if (producerCadence) producerCadence.get(datagramPublication(bytes) ?? '')?.received.mark(performance.now())
       if (incomingFlights) for (const probe of incomingFlights) probe.packet(bytes, 'received')
       if (requested) {
         const id = datagramPublication(bytes) ?? ''
@@ -335,7 +356,7 @@ async function metrics(includeIce = false) {
       }
     }
     return { role: row.source.role, rms, videoTime: row.video?.currentTime ?? 0, audioTime: audioSink.currentTime,
-      width: row.video?.videoWidth ?? 0, pixels, latencyMs, markerValid, audible: !audioSink.paused && !audioSink.muted,
+      width: row.video?.videoWidth ?? 0, height: row.video?.videoHeight ?? 0, pixels, latencyMs, markerValid, audible: !audioSink.paused && !audioSink.muted,
       audioError: audioSink.error?.code ?? null, videoError: row.video?.error?.code ?? null }
   })
   const report = connection && (!opusLoad || includeIce) ? await connection.pc.getStats() : new Map()
@@ -345,7 +366,11 @@ async function metrics(includeIce = false) {
   const selectedId = stats.find(v => v.type === 'transport' && v.selectedCandidatePairId)?.selectedCandidatePairId
   const pair = selectedId ? report.get(selectedId) : stats.find(v => v.type === 'candidate-pair' && v.nominated && v.state === 'succeeded')
   const localCandidate = pair ? report.get(pair.localCandidateId) : undefined, remoteCandidate = pair ? report.get(pair.remoteCandidateId) : undefined
-  return { adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops, unrequestedDatagrams,
+  const longest = cameraIntervalMs
+  cameraIntervalMs = undefined
+  const now = performance.now()
+  return { producerCadence: producerCadence && Array.from(producerCadence.values(), probe => probe.take(now)),
+    cameraIntervalMs: longest, adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops, unrequestedDatagrams,
     wireAudioFrames: opusLoad?.frames(),
     candidate: { local: localCandidate?.candidateType, remote: remoteCandidate?.candidateType, relayProtocol: localCandidate?.relayProtocol,
       roundTripTimeMs: typeof pair?.currentRoundTripTime === 'number' ? pair.currentRoundTripTime * 1000 : null },

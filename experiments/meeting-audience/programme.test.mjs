@@ -3,18 +3,20 @@ import { EventEmitter, once } from 'node:events'
 import { createServer, get } from 'node:http'
 import test from 'node:test'
 import { runInNewContext } from 'node:vm'
+import { gunzipSync } from 'node:zlib'
 import { observeDecoder } from './stage-rehearsal.mjs'
 import { sceneFailure } from './scene-failure.mjs'
 import { prepareProgrammeLoad } from './programme-load.mjs'
+import { whipPublisher } from './whip.mjs'
 import { programmeRoute } from './programme.mjs'
 
 // Hold origin replies until the HTTP requests have actually reached the
 // route. No scheduling sleeps, external services or private media.
-async function fixture(t, signal, onFirstResponse, lowLatency = false, audioEvent) {
+async function fixture(t, signal, onFirstResponse, lowLatency = false, audioEvent, lowEvent, whipIngest = false) {
   const reads = []
   const source = createServer((request, response) => reads.push({ path: request.url, response }))
   await once(source.listen(0, '127.0.0.1'), 'listening')
-  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency, audioEvent }, signal)
+  const route = programmeRoute({ port: source.address().port, event: 'event-test', lowLatency, audioEvent, lowEvent, whipIngest }, signal)
   let received = 0
   const audience = createServer((req, res) => {
     received++
@@ -37,28 +39,33 @@ async function fixture(t, signal, onFirstResponse, lowLatency = false, audioEven
     }
   })
   return {
-    reads,
+    reads, traffic: route.traffic,
     async ready(clients, sources) {
       while (received < clients) await once(audience, 'request')
       while (reads.length < sources) await once(source, 'request')
     },
-    viewer(file) {
-      let request
+    viewer(file, encoding) {
+      let request, headers
+      const accept = encoding ? { 'accept-encoding': encoding } : {}
       const done = new Promise((resolve, reject) => {
-        request = get({ host: '127.0.0.1', port: audience.address().port, path: '/programme/' + file, agent: false }, response => {
+        request = get({ host: '127.0.0.1', port: audience.address().port, path: '/programme/' + file, agent: false, headers: accept }, response => {
+          headers = response.headers
           const chunks = []
           response.on('data', chunk => chunks.push(chunk))
           response.once('error', reject)
-          response.once('end', () => resolve([response.statusCode, Buffer.concat(chunks).toString()]))
+          response.once('end', () => {
+            const body = Buffer.concat(chunks)
+            resolve([response.statusCode, encoding ? body : body.toString()])
+          })
         }).once('error', reject)
       })
-      return { done, cancel: () => request.destroy() }
+      return { done, headers: () => headers, cancel: () => request.destroy() }
     },
   }
 }
 
 test('low-latency viewers share the first manifest wait and never replay it', { timeout: 5000 }, async t => {
-  const { reads, viewer, ready } = await fixture(t, undefined, undefined, true)
+  const { reads, viewer, ready, traffic } = await fixture(t, undefined, undefined, true)
   const first = viewer('index.m3u8')
   await ready(1, 1)
   reads[0].response.writeHead(404).end('private origin details')
@@ -67,11 +74,83 @@ test('low-latency viewers share the first manifest wait and never replay it', { 
   await ready(2, 2)
   reads[1].response.end('ready')
   for (const client of [first, late]) assert.deepEqual(await client.done, [200, 'ready'])
+  assert.deepEqual(traffic().playlists, { requests: 2, shared: 1, originReads: 2, originBytes: 5, queuedBytes: 10 })
   const again = viewer('index.m3u8')
   await ready(3, 3)
   reads[2].response.writeHead(404).end('private origin details')
   assert.deepEqual(await again.done, [404, ''])
   assert.equal(reads.length, 3)
+})
+
+test('early viewers share retries until the first usable playlist, even after a whole-segment miss', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t)
+  const initial = viewer('index.m3u8')
+  await ready(1, 1)
+  reads[0].response.writeHead(404).end()
+  assert.deepEqual(await initial.done, [404, ''])
+
+  const wave = Array.from({ length: 10 }, () => viewer('index.m3u8').done)
+  const replies = Promise.all(wave)
+  await ready(11, 2)
+  reads[1].response.writeHead(404).end()
+  // Either the group retries once at the origin or the clients get
+  // another miss. An immediate response must fail the check.
+  await Promise.race([ready(11, 3), replies])
+  assert.equal(reads.length, 3)
+  reads[2].response.end('live')
+  for (const reply of await replies) assert.deepEqual(reply, [200, 'live'])
+
+  const later = viewer('index.m3u8')
+  await ready(12, 4)
+  reads[3].response.writeHead(404).end()
+  assert.deepEqual(await later.done, [404, ''])
+  assert.equal(reads.length, 4)
+})
+
+test('a shared retry stops when the last viewer leaves and can restart for a new viewer', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t)
+  const first = viewer('index.m3u8')
+  await ready(1, 1)
+  reads[0].response.writeHead(404).end()
+  assert.deepEqual(await first.done, [404, ''])
+
+  const leaving = viewer('index.m3u8')
+  await ready(2, 2)
+  reads[1].response.writeHead(404).end()
+  await ready(2, 3)
+  const closed = once(reads[2].response, 'close')
+  leaving.cancel()
+  await assert.rejects(leaving.done)
+  await closed
+  const next = viewer('index.m3u8')
+  await ready(3, 4)
+  reads[3].response.end('ready')
+  assert.deepEqual(await next.done, [200, 'ready'])
+})
+
+test('audio readiness is independent of picture startup and withdrawal interrupts a later wave', { timeout: 5000 }, async t => {
+  const control = new AbortController()
+  const { reads, viewer, ready } = await fixture(t, control.signal, undefined, false, 'event-radio')
+  const picture = viewer('index.m3u8')
+  await ready(1, 1)
+  reads[0].response.writeHead(404).end()
+  assert.deepEqual(await picture.done, [404, ''])
+
+  const audio = viewer('audio/index.m3u8')
+  await ready(2, 2)
+  reads[1].response.end('#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n'
+    + '#EXT-X-STREAM-INF:BANDWIDTH=160000,AVERAGE-BANDWIDTH=128000,CODECS="mp4a.40.2"\nstream.m3u8\n')
+  assert.equal((await audio.done)[0], 200)
+  const wave = [viewer('index.m3u8'), viewer('index.m3u8')]
+  await ready(4, 3)
+  reads[2].response.writeHead(404).end()
+  await ready(4, 4)
+  const closed = once(reads[3].response, 'close')
+  control.abort()
+  await closed
+  for (const client of wave) assert.deepEqual(await client.done, [410, ''])
+  assert.deepEqual(await viewer('index.m3u8').done, [410, ''])
+  assert.equal(reads.length, 4)
 })
 
 test('withdrawing during startup closes the shared origin read and every viewer', { timeout: 5000 }, async t => {
@@ -116,6 +195,69 @@ test('one overlapping request per exact live cursor, with no cache after complet
   await ready(102, 3)
   reads[2].response.writeHead(404).end('private origin details')
   assert.deepEqual(await again.done, [404, ''])
+})
+
+test('traffic snapshots separate media kinds and count each overlapping read once', async t => {
+  const { reads, viewer, ready, traffic } = await fixture(t, undefined, undefined, true, undefined, 'event-small', true)
+  const before = traffic()
+  const files = ['camera_init.mp4', 'camera_seg9.mp4', 'camera_part9.mp4', 'camera_part9.mp4', 'low/camera_part9.mp4']
+  const clients = files.map(file => viewer(file))
+  await ready(5, 4)
+  for (const { response } of reads) response.end('abc')
+  for (const client of clients) assert.deepEqual(await client.done, [200, 'abc'])
+  const single = { requests: 1, shared: 0, originReads: 1, originBytes: 3, queuedBytes: 3 }
+  assert.deepEqual(traffic(), {
+    playlists: { requests: 0, shared: 0, originReads: 0, originBytes: 0, queuedBytes: 0 },
+    queuedByRendition: { full: 12, low: 3, audio: 0 },
+    segments: single, init: single, refused: 0, playlistBytesSaved: 0,
+    parts: { requests: 3, shared: 1, originReads: 2, originBytes: 6, queuedBytes: 9 },
+  })
+  assert.equal(before.parts.requests, 0)
+  assert.equal(before.segments.originBytes, 0)
+})
+
+test('one live playlist read serves gzip and identity viewers without retaining the response', async t => {
+  const { reads, viewer, ready, traffic } = await fixture(t)
+  const file = 'stream.m3u8?_HLS_msn=4&_HLS_part=0'
+  const playlist = Buffer.from('#EXTM3U\n' + '#EXTINF:1.0,\nlive_seg3.mp4\n'.repeat(80))
+  const clients = ['gzip;q=0', 'br, GZip', 'identity', 'gzip;q=1.0'].map(value => viewer(file, value))
+  await ready(4, 1)
+  reads[0].response.end(playlist)
+  let bytes = 0
+  for (const [i, client] of clients.entries()) {
+    const [status, body] = await client.done
+    const headers = client.headers()
+    assert.equal(status, 200)
+    assert.equal(headers.vary, 'Accept-Encoding')
+    assert.equal(headers['cache-control'], 'no-store')
+    assert.equal(headers['content-encoding'], i % 2 ? 'gzip' : undefined)
+    assert.equal(Number(headers['content-length']), body.length)
+    assert.deepEqual(i % 2 ? gunzipSync(body) : body, playlist)
+    bytes += body.length
+  }
+  assert(bytes < 3 * playlist.length)
+  assert.deepEqual(traffic().playlists, { requests: 4, shared: 3, originReads: 1,
+    originBytes: playlist.length, queuedBytes: bytes })
+  assert.equal(traffic().playlistBytesSaved, 4 * playlist.length - bytes)
+  assert.deepEqual(traffic().queuedByRendition, { full: bytes, low: 0, audio: 0 })
+  const again = viewer(file, 'gzip')
+  await ready(5, 2)
+  reads[1].response.end('fresh')
+  assert.deepEqual(await again.done, [200, Buffer.from('fresh')])
+  assert.equal(again.headers()['content-encoding'], undefined)
+})
+
+test('never recompresses media or large playlists', async t => {
+  const { reads, viewer, ready, traffic } = await fixture(t)
+  const files = ['live_part1.mp4', 'live_seg1.mp4', 'live_init.mp4', 'stream.m3u8']
+  const clients = files.map(file => viewer(file, 'gzip'))
+  await ready(4, 4)
+  for (const { path, response } of reads) response.end(Buffer.alloc(path.endsWith('m3u8') ? 32769 : 4096))
+  for (const [i, client] of clients.entries()) {
+    assert.deepEqual(await client.done, [200, Buffer.alloc(i === 3 ? 32769 : 4096)])
+    assert.equal(client.headers()['content-encoding'], undefined)
+  }
+  assert.equal(traffic().playlistBytesSaved, 0)
 })
 
 test('a leaving viewer cannot interrupt a shared part, and the last departure cancels the origin', { timeout: 5000 }, async t => {
@@ -204,7 +346,7 @@ test('withdrawal can interrupt delivery between batches of the same fragment', {
 
 test('isolated readers report failed connections and reject one wrong media digest', { timeout: 10000 }, async t => {
   let ready = false, media = 0
-  const playlist = '#EXTM3U\n#EXT-X-MAP:URI="live_init.mp4"\nlive_seg1.mp4\n'
+  const playlist = '#EXTM3U\n' + '# Comment\n'.repeat(140) + '#EXT-X-MAP:URI="live_init.mp4"\nlive_seg1.mp4\n'
   const source = createServer((request, response) => {
     response.end(request.url.endsWith('.m3u8') ? playlist : 'good')
   })
@@ -230,6 +372,7 @@ test('isolated readers report failed connections and reject one wrong media dige
   try {
     await assert.rejects(readers.run(), /deep-equal/)
     assert.equal(media, 20)
+    assert(route.traffic().playlistBytesSaved > 0)
   } finally {
     await readers.close()
   }
@@ -241,7 +384,7 @@ test('a failed scene retains each available meter in order and bounds disconnect
     document: { querySelector: () => video }, window,
   }) })
   const started = page({
-    joinStats: () => ({ firstGalleryMs: 2100, ticks: 9, missingTones: 4, stalls: 0, waits: 1 }),
+    joinStats: () => ({ firstGalleryMs: 2100, ticks: 9, missingTones: 4, missesByMic: [1, 3], stalls: 0, waits: 1 }),
     progress: () => ({ frames: 12 }),
     lastSample: { tones: [-41], time: 1.1 },
   })
@@ -254,11 +397,35 @@ test('a failed scene retains each available meter in order and bounds disconnect
   assert.deepEqual(JSON.parse(JSON.stringify(result.players)), [
     null,
     { mediaMs: 1251, paused: false, readyState: 3, firstGalleryMs: 2100, frames: 12, ticks: 9,
-      missingTones: 4, waits: 1, stalls: 0, observation: { tones: [-41], time: 1.1 } },
+      missingTones: 4, missesByMic: [1, 3], waits: 1, stalls: 0, observation: { tones: [-41], time: 1.1 } },
     null,
     { mediaMs: 1251, paused: false, readyState: 3, firstGalleryMs: null, frames: null, ticks: null,
-      missingTones: null, waits: null, stalls: null, observation: null },
+      missingTones: null, missesByMic: null, waits: null, stalls: null, observation: null },
   ])
+})
+
+test('only programme downloads on the current origin use the limited link', async () => {
+  const calls = []
+  const session = new EventEmitter()
+  session.send = async (name, params) => {
+    if (name === 'Media.enable') return
+    calls.push({ name, params })
+    return { ruleIds: ['opaque'] }
+  }
+  const page = {
+    url: () => 'http://127.0.0.1:11223/watch?chat=private',
+    context: () => ({ newCDPSession: async () => session }),
+  }
+  await observeDecoder(page, { name: 'control' })
+  assert.deepEqual(calls, [])
+  await observeDecoder(page, { name: 'limited', latencyMs: 80, downloadKbps: 2000 })
+  assert.deepEqual(calls, [{
+    name: 'Network.emulateNetworkConditionsByRule',
+    params: { offline: false, matchedNetworkConditions: [{
+      urlPattern: 'http://127.0.0.1:11223/programme/*',
+      latency: 80, downloadThroughput: 250000, uploadThroughput: -1,
+    }] },
+  }])
 })
 
 test('each viewer reports only the observed decoder class, including changes', async () => {
@@ -355,4 +522,101 @@ test('refuse a misconfigured picture feed before a listener downloads any video'
     reads[i].response.end(body)
     assert.deepEqual(await pending, i ? [503, ''] : [200, master])
   }
+})
+
+test('lower-data video must have its own operator-selected event', async t => {
+  const { viewer } = await fixture(t)
+  assert.deepEqual(await viewer('low/index.m3u8').done, [404, ''])
+  for (const lowEvent of ['event-test', 'event-radio', '', 'event-x/other', 'event-x?name=y', null]) {
+    assert.throws(() => programmeRoute({ port: 9000, event: 'event-test', audioEvent: 'event-radio', lowEvent }))
+  }
+})
+
+test('the lower-data route accepts a single local H.264 and AAC feed within its advertised budget', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t, undefined, undefined, false, undefined, 'event-small')
+  const master = '#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n\n'
+    + '#EXT-X-STREAM-INF:BANDWIDTH=920000,AVERAGE-BANDWIDTH=750000,CODECS="avc1.4d400d,mp4a.40.2"\nstream.m3u8\n'
+  for (const [i, body] of [master, master.replace('"\nstream', '",FRAME-RATE=30.000\nstream'),
+    master.replace('avc1.4d400d,', ''), master.replace(',mp4a.40.2', ''), master.replace('mp4a.40.2', 'Opus'), master + master,
+    master.replace('stream.m3u8', '../stream.m3u8'), master.replace('920000', '3000000'),
+    master.replace('920000', '1300000').replace('750000', '1200000'), master.replace('750000', '930000')].entries()) {
+    const pending = viewer('low/index.m3u8').done
+    await ready(i + 1, i + 1)
+    assert.equal(reads[i].path, '/live/event-small/index.m3u8')
+    reads[i].response.end(body)
+    assert.deepEqual(await pending, i < 2 ? [200, body] : [503, ''])
+  }
+})
+
+test('low and full video share withdrawal but never a fragment or playlist', { timeout: 5000 }, async t => {
+  const lifetime = new AbortController()
+  const { reads, viewer, ready } = await fixture(t, lifetime.signal, undefined, false, 'event-radio', 'event-small')
+  const wave = ['clip_seg3.mp4', 'low/clip_seg3.mp4', 'low/clip_seg3.mp4', 'audio/clip_seg3.mp4'].map(path => viewer(path).done)
+  await ready(4, 3)
+  for (const { path, response } of reads) response.end(path)
+  const values = await Promise.all(wave)
+  assert.deepEqual(values, ['test', 'small', 'small', 'radio'].map(name => [200, '/live/event-' + name + '/clip_seg3.mp4']))
+  const waiting = ['stream.m3u8', 'low/stream.m3u8?_HLS_msn=10', 'audio/stream.m3u8'].map(path => viewer(path).done)
+  await ready(7, 6)
+  lifetime.abort()
+  assert.deepEqual(await Promise.all(waiting), [[410, ''], [410, ''], [410, '']])
+  assert.deepEqual(await viewer('low/index.m3u8').done, [410, ''])
+})
+
+test('only the WHIP lower-data feed expects Opus and keeps the same bitrate limits', { timeout: 5000 }, async t => {
+  const { reads, viewer, ready } = await fixture(t, undefined, undefined, true, undefined, 'event-small', true)
+  const master = '#EXTM3U\n#EXT-X-VERSION:9\n#EXT-X-INDEPENDENT-SEGMENTS\n\n'
+    + '#EXT-X-STREAM-INF:BANDWIDTH=920000,AVERAGE-BANDWIDTH=750000,CODECS="avc1.4d400d,Opus"\nstream.m3u8\n'
+  for (const [i, body] of [master, master.replace('Opus', 'mp4a.40.2'), master.replace('920000', '1600000'),
+    master.replace('stream.m3u8', '../stream.m3u8')].entries()) {
+    const pending = viewer('low/index.m3u8').done
+    await ready(i + 1, i + 1)
+    reads[i].response.end(body)
+    assert.deepEqual(await pending, i === 0 ? [200, body] : [503, ''])
+  }
+})
+
+async function whipOrigin(t, respond) {
+  const calls = []
+  const server = createServer((req, res) => {
+    calls.push([req.method, req.url, req.headers.authorization])
+    respond(req, res, 'http://127.0.0.1:' + server.address().port)
+  })
+  await once(server.listen(0, '127.0.0.1'), 'listening')
+  t.after(() => { server.close(); server.closeAllConnections() })
+  return { calls, publisher: whipPublisher(server.address().port, 'fixture', 'event-full', 'event-small') }
+}
+
+test('withdrawal waits for an outstanding WHIP answer and removes each session once', async t => {
+  const { promise, resolve } = Promise.withResolvers()
+  const { calls, publisher } = await whipOrigin(t, (req, res, base) => {
+    if (req.method === 'DELETE') return res.end()
+    const low = req.url.endsWith('small')
+    const reply = () => res.writeHead(201, { Location: base + '/whip/session/' + (low ? 'b' : 'a').repeat(32) }).end('answer')
+    if (low) resolve(reply)
+    else reply()
+  })
+  assert.equal(await publisher.offer('full', 'offer'), 'answer')
+  await assert.rejects(publisher.offer('full', 'repeat'), /repeated/)
+  const low = publisher.offer('low', 'offer')
+  const reply = await promise
+  const closing = publisher.close()
+  reply()
+  assert.equal(await low, 'answer')
+  assert.equal(await closing, 2)
+  assert.equal(await publisher.close(), 2)
+  assert.equal(calls.length, 4)
+  assert(calls.every(([, , auth]) => auth === 'Bearer producer:fixture'))
+  assert.deepEqual(calls.slice(2).map(([method, path]) => method + ' ' + path).sort(),
+    ['a', 'b'].map(id => 'DELETE /whip/session/' + id.repeat(32)))
+})
+
+test('a WHIP session must stay at the local controller origin', async t => {
+  const { calls, publisher } = await whipOrigin(t, (_req, res, base) => {
+    res.writeHead(201, { Location: base + '/whip/session/' + 'a'.repeat(32) + '?unexpected' }).end()
+  })
+  await assert.rejects(publisher.offer('full', 'offer'), /Unexpected/)
+  assert.equal(await publisher.close(), 0)
+  await assert.rejects(publisher.offer('low', 'offer'), /Invalid/)
+  assert.equal(calls.length, 1)
 })

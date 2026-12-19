@@ -340,6 +340,16 @@ namespace nor this transport key is a room/media key.
 node dist/realtime-forwarder.mjs /private/path/operator.json
 ```
 
+The default `"stageAudioBatchMs": "adaptive"` starts at 4 ms. When
+at least 16 peers publish, two slow audio flushes in one 20 ms period
+temporarily select 8 ms for new batches. This can reduce channel sends
+at the cost of up to 4 ms more waiting and more speech affected by a
+lost packet. Only receivers that negotiated batching are eligible.
+To compare fixed windows, set `stageAudioBatchMs` to the number `4`
+or `8`. Smaller stages always use 4 ms. See the
+[wire rules](realtime-wire.md#optional-audio-batching) and
+[measurements under load](programme-listening.md#adaptive-audio-batching).
+
 For TURN, supply operator-issued `iceServers` and select `relay`; an empty
 relay-only configuration cannot connect. Each browser receives its own
 short-lived profile independently. No TURN credential is put into the room
@@ -487,6 +497,36 @@ machine's operator.
 
 #### Finding pauses in generated stage audio
 
+For a 16-person forwarded stage with batching enabled, compare
+`REALTIME_STAGE_AUDIO_BATCH_MS=adaptive`, `4` and `8`. Read the selected
+policy in `stage.stageAudioBatchMs`. For each counter under `forwarding`,
+subtract `operatorSamples.measurementStart` from
+`operatorSamples.measurementEnd`. The ratio of `extendedAudioWindows`
+to `audioWindows` gives the fraction of opened windows that selected
+8 ms. These counts measure window choices. A full packet can leave
+early and a delayed timer can flush late.
+
+An audience run records `measurement.audienceTiming.producerCadence`
+throughout playback, even after the packet trace fills. Match its arrays
+to `producerInputs` by index. Each input has three peak callback intervals
+in milliseconds. The browser observes receipt before authentication,
+successful decoder submission and decoder output. An interval includes
+time since the last callback if no new one has arrived by the sample
+boundary. For the first 12 sampling windows containing a producer playout
+gap over 150 ms, compare counts and longest intervals with the preceding
+window. The first preceding window can include setup. A long receipt
+interval can reflect browser scheduling as well as a delayed sender or
+forwarder. These measurements cannot establish network transit time.
+
+For the worst operator delay, inspect `measurement.operatorTimer.peakTick`.
+`wallMs` includes the expected 10 ms period. `calls` counts synchronous
+send attempts and `sendMs` sums their elapsed time. On Node versions
+with per-thread accounting, `threadMs` measures user and system CPU on
+the operator thread over the same tick. It excludes other native threads.
+The measurements overlap. A long send can include time waiting to run.
+The summary omits this detail when the tick began before measurement.
+A tick can cross the boundary between five-second snapshots.
+
 Add `REALTIME_TRACE_AUDIO=presenters` to either stage command above.
 This works with one or two browsers and direct ICE. It follows the first
 and last participants' microphones and protected presentation audio in
@@ -560,6 +600,14 @@ behind that baseline and clears expired decoder work before resuming after a
 long gap. The estimate allows for clock drift and rebases after a sustained
 change in delivery delay. The fixture requires stale packets to be discarded,
 fresh playback to recover and both directions to meet the normal cadence gate.
+
+A steady new route can follow a period of increasing delay. If one second
+of arrivals carries less than 800 ms of speech, the receiver keeps its
+existing delay limit and starts measuring progress again at the latest
+packet. Otherwise a slow first second can prevent recovery indefinitely
+even when fresh packets arrive at playback speed. A gap over 250 ms still
+breaks the run. The [recovery comparison](programme-listening.md#recovering-after-a-growing-audio-delay)
+covers both a controlled slowdown and a separate delivery stall.
 
 The optional PCM mixer transfers decoded blocks from multiple sources to
 one AudioWorklet in a short batch. The foreground path reserves 8 ms for

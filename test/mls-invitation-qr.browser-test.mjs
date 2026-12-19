@@ -11,6 +11,8 @@ test('private codes stay local, require a contact pin and stop the camera', { ti
       import { renderQr } from './app/src/qr.ts'
       import { renderInvitationScreens, readResponseScreens } from './app/src/mls-invitation-qr-lab.ts'
       const input = document.createElement('canvas')
+      const source = document.createElement('canvas')
+      input.width = input.height = 512
       const auth = btoa('a'.repeat(310)), response = btoa('r'.repeat(620))
       const incoming = invitationQrFrames(auth)
       const outgoing = invitationQrFrames(response, auth)
@@ -19,7 +21,13 @@ test('private codes stay local, require a contact pin and stop the camera', { ti
       Object.defineProperty(navigator, 'mediaDevices', { configurable: true, value: {
         getUserMedia: async args => {
           if (args.audio !== false) throw Error('Unexpected audio')
+          // Keep sending the current code like a camera. A single change
+          // between capture ticks can be lost when the worker replies early.
           const stream = input.captureStream(10)
+          const timer = setInterval(() => {
+            if (stream.active) input.getContext('2d').drawImage(source, 0, 0, 512, 512)
+            else clearInterval(timer)
+          }, 100)
           tracks.push(...stream.getTracks())
           if (delayed) await new Promise(r => { resolve = r })
           return stream
@@ -29,7 +37,7 @@ test('private codes stay local, require a contact pin and stop the camera', { ti
       const close = installInvitationQr(outer)
       outer.showModal()
       window.scanTest = {
-        draw(i, back) { return renderQr(input, (back ? outgoing : incoming)[i], 512) },
+        draw(i, back) { return renderQr(source, (back ? outgoing : incoming)[i], 512) },
         pending() { delayed = true },
         release() { resolve() },
         close, tracks: () => tracks.map(t => t.readyState),
@@ -55,7 +63,7 @@ test('private codes stay local, require a contact pin and stop the camera', { ti
   try {
     const page = await browser.newPage()
     const requests = [], errors = []
-    page.on('request', req => requests.push(req.resourceType()))
+    page.on('request', req => requests.push([new URL(req.url()).protocol, req.resourceType()]))
     page.on('pageerror', e => errors.push(e.name))
     await page.setContent('<dialog><input data-expected-inviter><label><textarea data-private-invitation></textarea></label><label><textarea data-private-response>old</textarea></label><p data-status></p></dialog>')
     await page.addScriptTag({ content: outputFiles[0].text })
@@ -96,6 +104,7 @@ test('private codes stay local, require a contact pin and stop the camera', { ti
     await page.waitForFunction(() => window.scanTest.tracks().every(t => t === 'ended'))
     assert.deepEqual(await tracks(), ['ended', 'ended', 'ended'])
     assert.deepEqual(errors, [])
-    assert.deepEqual(requests, [])
+    // Two inline workers, one per active scan. No network requests.
+    assert.deepEqual(requests, [['blob:', 'script'], ['blob:', 'script']])
   } finally { await browser.close() }
 })

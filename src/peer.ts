@@ -276,18 +276,27 @@ export interface PeerFactory {
   /** Opt in to bounded media overlap during replacement. The signalling
    * owner still closes the old connection; suppress its connectivity repairs. */
   onRetiring?: (peer: RTCPeerConnectionLike) => void
+  /** A relay-only call can answer crossed first audio offers on a new
+   * connection on the same route before any media is established. */
+  freshRelayAnswer?: boolean
   /** Override the disconnection grace for a connection with a known recovery path. */
   iceRestartGraceMs?: (peer: RTCPeerConnectionLike) => number | undefined
   /** Own ICE recovery when credentials must be refreshed first. Either
    * replace/close this connection or call restart once it is ready. The
-   * continuation ignores a connection already closed or replaced. */
-  onIceRestart?: (peer: RTCPeerConnectionLike, restart: () => void) => void
+   * continuation ignores a connection already closed or replaced. A
+   * mesh endpoint can also replace just this transport if an ICE restart
+   * restores connectivity but the sender remains silent. */
+  onIceRestart?: (peer: RTCPeerConnectionLike, restart: () => void, rebuild?: () => void) => void
   /** Let the app reduce only this connection's camera budget while
    * microphone packets are being lost. */
   onCameraBudgetReady?: (peer: RTCPeerConnectionLike, reduce: (on: boolean) => void) => void
   /** Register the protocol's restart after its handlers are installed. A
-   * credential owner can then initiate recovery without bypassing signalling. */
-  onIceRestartReady?: (peer: RTCPeerConnectionLike, restart: () => void) => void
+   * credential owner can then initiate recovery without bypassing signalling.
+   * `settled` ends a restart episode the owner has proven complete on a
+   * connection that never left `connected`, so the next disconnection gets
+   * its usual grace restart. Mesh endpoints pass the same optional
+   * silent-sender repair callback as for a browser-triggered restart. */
+  onIceRestartReady?: (peer: RTCPeerConnectionLike, restart: () => void, settled?: () => void, rebuild?: () => void) => void
 }
 
 /**
@@ -493,6 +502,8 @@ export interface PeerOptions {
    * signal for that. Optional, because most callers never care.
    */
   onConnectionState?: (state: RTCPeerConnectionState) => void
+  /** Replace this endpoint on the current route after an unsuccessful media recovery. */
+  onRebuild?: () => void
   /**
    * How a connection that was up is given the chance to come back before it
    * is reported failed. Defaults to `ICE_RESTART_GRACE_MS` and
@@ -823,7 +834,10 @@ export class Peer implements NegotiatingPeer {
       this.#cameraBudget.reduced = on
       this.#applyCameraRung()
     })
-    opts.factory.onIceRestartReady?.(this.#pc, () => { if (!this.#closed && this.#pc.signalingState !== 'closed') this.#restartIce(true) })
+    opts.factory.onIceRestartReady?.(this.#pc, () => { if (!this.#closed && this.#pc.signalingState !== 'closed') this.#restartIce(true) }, () => {
+      if (this.#closed || this.#pc.connectionState !== 'connected') return
+      this.#clearRestartTimers(); this.#restarted = false
+    }, opts.onRebuild)
   }
 
   #armAudioSenderStartCheck(): void {
@@ -963,7 +977,9 @@ export class Peer implements NegotiatingPeer {
     this.#restarted = true
     this.#clearRestartTimers()
     if (!delegated && this.#opts.factory.onIceRestart) {
-      this.#opts.factory.onIceRestart(this.#pc, () => { if (this.#pc.signalingState !== 'closed') this.#restartIce(true) })
+      this.#opts.factory.onIceRestart(this.#pc, () => {
+        if (this.#pc.signalingState !== 'closed') this.#restartIce(true)
+      }, this.#opts.onRebuild)
       return
     }
     this.#pc.restartIce?.()
@@ -1616,8 +1632,12 @@ export class Peer implements NegotiatingPeer {
     // WebKit has no RTP extension control. After the first offers cross, it
     // can remember incompatible IDs even after rollback. Its first answer can
     // use a fresh connection on the same route before this pair carries media.
+    // Chromium can also report decoded sound while its rolled-back
+    // receiver stays muted. A standby can't help a broken receiver.
+    const crossedAudio = this.#opts.factory.freshRelayAnswer && !this.#everConnected &&
+      pending.some(t => t.sender.track?.kind === 'audio') && /^m=audio /m.test(sdp ?? '')
     if (!this.#remoteSession && this.#opts.onRemoteRestart &&
-        firstOffersNeedFreshConnection(this.#pc.localDescription?.sdp, sdp, pending)) {
+        (crossedAudio || firstOffersNeedFreshConnection(this.#pc.localDescription?.sdp, sdp, pending))) {
       this.#handOnRemoteRestart(sdp, seq, true)
       return
     }

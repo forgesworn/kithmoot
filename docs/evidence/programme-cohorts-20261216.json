@@ -1,0 +1,467 @@
+{
+  "base": "fefbc2c65cf19fbe960ad1b62dced0fd7fa28737",
+  "pins": {
+    "format": 1,
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f",
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df"
+  },
+  "stage": "M4 Max",
+  "remoteAudience": "M1",
+  "stagePublishers": 16,
+  "protectedShares": 2,
+  "generatedMediaOnly": true,
+  "physicalDevices": false,
+  "sapflowOrigin": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "ffmpeg": "Homebrew 8.0.1 VideoToolbox",
+  "originHashes": [
+    "49ecf6076db89e2a374660d9e8ab5c3228d1ef64b3fda8a07307d879e2ac82f1",
+    "a99a1fe921b141eadf65534e1a3eee2c5384e598c93d267559fdf5d9de0986b4"
+  ],
+  "runs": [
+    {
+      "run": "separate10",
+      "passed": true,
+      "stageMs": 99380,
+      "frozen": 0,
+      "minimum": 10,
+      "windows": 85,
+      "cohorts": [
+        {
+          "n": 10,
+          "reports": 10,
+          "misses": 0,
+          "waits": 0
+        }
+      ],
+      "continuity": {
+        "windows": 85,
+        "elapsedMs": 89067,
+        "maxIntervalMs": 1240,
+        "maxSampleMs": 240,
+        "all": {
+          "players": 10,
+          "minimum": 10,
+          "drops": 0,
+          "firstDropMs": null,
+          "longestMs": 89067,
+          "currentMs": 89067
+        },
+        "cohorts": [
+          {
+            "players": 10,
+            "minimum": 10,
+            "drops": 0,
+            "firstDropMs": null,
+            "longestMs": 89067,
+            "currentMs": 89067
+          }
+        ]
+      },
+      "resultsSha256": "e83b08db367fe32be6141e04fd706f5c62296e8266ddb048b882e3477989edcb",
+      "starts": {
+        "rate": 50,
+        "accepted": 10,
+        "deferred": 9,
+        "refused": 0,
+        "longestMs": 178
+      },
+      "targetSeconds": 90,
+      "viewerPlacement": {
+        "m4": 0,
+        "m1": 10
+      },
+      "operatorMaxSlipMs": 48.2,
+      "stageGapsOver150ms": 0,
+      "m4IdlePercent": {
+        "median": 34.17,
+        "minimum": 15.38,
+        "samples": 34,
+        "under25": 1
+      },
+      "m1IdlePercent": {
+        "median": 9.48,
+        "minimum": 2.83,
+        "samples": 33,
+        "under25": 31
+      },
+      "observedMs": 89067,
+      "slowestScreenP95Ms": 3334,
+      "galleryP95Ms": 2702,
+      "frameDropsP95Percent": 6.07,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 157,
+      "uploadKbps": [
+        238.32,
+        143.14,
+        143.19,
+        143.72,
+        144.89,
+        142.91,
+        135.75,
+        143.64,
+        137.7,
+        143.51,
+        131.09,
+        146.69,
+        136.4,
+        145.59,
+        138.17,
+        239.84
+      ],
+      "severeWindows": 0,
+      "clearedMs": 489,
+      "cuts": 2,
+      "toneChecks": 144384,
+      "bufferingP95Percent": 0,
+      "platformDecoders": 10
+    },
+    {
+      "run": "distributed50",
+      "passed": false,
+      "stageMs": 107077,
+      "frozen": 105,
+      "cohorts": [
+        {
+          "n": 40,
+          "reports": 40,
+          "misses": 283958,
+          "waits": 572
+        },
+        {
+          "n": 10,
+          "reports": 10,
+          "misses": 61398,
+          "waits": 0
+        }
+      ],
+      "continuity": {
+        "windows": 81,
+        "elapsedMs": 90245,
+        "maxIntervalMs": 1515,
+        "maxSampleMs": 513,
+        "all": {
+          "players": 50,
+          "minimum": 0,
+          "drops": 53,
+          "firstDropMs": 1103,
+          "longestMs": 29738,
+          "currentMs": 0
+        },
+        "cohorts": [
+          {
+            "players": 40,
+            "minimum": 0,
+            "drops": 53,
+            "firstDropMs": 1103,
+            "longestMs": 29738,
+            "currentMs": 0
+          },
+          {
+            "players": 10,
+            "minimum": 0,
+            "drops": 50,
+            "firstDropMs": 1103,
+            "longestMs": 31827,
+            "currentMs": 0
+          }
+        ]
+      },
+      "resultsSha256": "38b2d8e11d624190339ab5187a9552678d287d776a3d62fa5d2525f301c2f2f3",
+      "starts": {
+        "rate": 50,
+        "accepted": 50,
+        "deferred": 49,
+        "refused": 0,
+        "longestMs": 695
+      },
+      "targetSeconds": 180,
+      "viewerPlacement": {
+        "m4": 40,
+        "m1": 10
+      },
+      "operatorMaxSlipMs": 2481.2,
+      "stageGapsOver150ms": 18409,
+      "m4IdlePercent": {
+        "median": 1.14,
+        "minimum": 0.1,
+        "samples": 32,
+        "under25": 31
+      },
+      "m1IdlePercent": {
+        "median": 37.1,
+        "minimum": 7.27,
+        "samples": 35,
+        "under25": 13
+      },
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 1195,
+      "uploadKbps": [
+        238.64,
+        143.24,
+        142.8,
+        144.75,
+        144.25,
+        141.33,
+        136.63,
+        142.97,
+        137.58,
+        141.6,
+        131.56,
+        146.21,
+        135.98,
+        144.3,
+        139.65,
+        240.44
+      ],
+      "severeWindows": 65,
+      "partial": true
+    },
+    {
+      "run": "repeat50",
+      "passed": false,
+      "stageMs": 200008,
+      "frozen": 91,
+      "minimum": 0,
+      "windows": 165,
+      "cohorts": [
+        {
+          "n": 40,
+          "reports": 40,
+          "misses": 375406,
+          "waits": 959
+        },
+        {
+          "n": 10,
+          "reports": 10,
+          "misses": 69412,
+          "waits": 0
+        }
+      ],
+      "continuity": {
+        "windows": 165,
+        "elapsedMs": 180571,
+        "maxIntervalMs": 1518,
+        "maxSampleMs": 518,
+        "all": {
+          "players": 50,
+          "minimum": 0,
+          "drops": 87,
+          "firstDropMs": 24342,
+          "longestMs": 29578,
+          "currentMs": 0
+        },
+        "cohorts": [
+          {
+            "players": 40,
+            "minimum": 0,
+            "drops": 87,
+            "firstDropMs": 24342,
+            "longestMs": 29578,
+            "currentMs": 0
+          },
+          {
+            "players": 10,
+            "minimum": 0,
+            "drops": 75,
+            "firstDropMs": 31129,
+            "longestMs": 31674,
+            "currentMs": 0
+          }
+        ]
+      },
+      "resultsSha256": "4b88ee1a1d78e89f9803ec5e08f5651ed99220597dca043572a11919dbf79229",
+      "starts": {
+        "rate": 50,
+        "accepted": 50,
+        "deferred": 49,
+        "refused": 0,
+        "longestMs": 848
+      },
+      "medianCpuCores": {
+        "m4": {
+          "fixture": 7.75,
+          "outside": 5.92
+        },
+        "m1": {
+          "fixture": 0.78,
+          "outside": 2.06
+        }
+      },
+      "targetSeconds": 180,
+      "viewerPlacement": {
+        "m4": 40,
+        "m1": 10
+      },
+      "operatorMaxSlipMs": 1313.6,
+      "stageGapsOver150ms": 35031,
+      "m4IdlePercent": {
+        "median": 4.21,
+        "minimum": 0.1,
+        "samples": 59,
+        "under25": 51
+      },
+      "m1IdlePercent": {
+        "median": 53.78,
+        "minimum": 31.74,
+        "samples": 64,
+        "under25": 0
+      },
+      "observedMs": 180571,
+      "slowestScreenP95Ms": 20197,
+      "galleryP95Ms": 2641,
+      "frameDropsP95Percent": 18.91,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 547,
+      "uploadKbps": [
+        239.41,
+        143.69,
+        144.07,
+        145.8,
+        145.46,
+        142.95,
+        135.01,
+        142.48,
+        138.58,
+        143.09,
+        130.6,
+        147.06,
+        136.45,
+        145.14,
+        140.09,
+        240.81
+      ],
+      "severeWindows": 99,
+      "clearedMs": 340,
+      "cuts": 6,
+      "toneChecks": 1448976,
+      "bufferingP95Percent": 18.7672,
+      "platformDecoders": 50
+    },
+    {
+      "run": "even50",
+      "passed": false,
+      "stageMs": 199765,
+      "frozen": 0,
+      "minimum": 0,
+      "windows": 145,
+      "cohorts": [
+        {
+          "n": 25,
+          "reports": 25,
+          "misses": 21652,
+          "waits": 0
+        },
+        {
+          "n": 25,
+          "reports": 25,
+          "misses": 22130,
+          "waits": 9
+        }
+      ],
+      "continuity": {
+        "windows": 145,
+        "elapsedMs": 180338,
+        "maxIntervalMs": 3045,
+        "maxSampleMs": 2045,
+        "all": {
+          "players": 50,
+          "minimum": 0,
+          "drops": 46,
+          "firstDropMs": 1576,
+          "longestMs": 39665,
+          "currentMs": 39665
+        },
+        "cohorts": [
+          {
+            "players": 25,
+            "minimum": 0,
+            "drops": 35,
+            "firstDropMs": 6743,
+            "longestMs": 41828,
+            "currentMs": 41828
+          },
+          {
+            "players": 25,
+            "minimum": 0,
+            "drops": 40,
+            "firstDropMs": 1576,
+            "longestMs": 40025,
+            "currentMs": 39665
+          }
+        ]
+      },
+      "resultsSha256": "ab8db1ebee6abdab386fef55b6f218cb30fc687722d38a3626dd65f4d76616c9",
+      "starts": {
+        "rate": 50,
+        "accepted": 50,
+        "deferred": 49,
+        "refused": 0,
+        "longestMs": 748
+      },
+      "medianCpuCores": {
+        "m4": {
+          "fixture": 6.93,
+          "outside": 6.19
+        },
+        "m1": {
+          "fixture": 2.29,
+          "outside": 3.15
+        }
+      },
+      "targetSeconds": 180,
+      "viewerPlacement": {
+        "m4": 25,
+        "m1": 25
+      },
+      "operatorMaxSlipMs": 334.3,
+      "stageGapsOver150ms": 1660,
+      "m4IdlePercent": {
+        "median": 8.74,
+        "minimum": 0.77,
+        "samples": 60,
+        "under25": 35
+      },
+      "m1IdlePercent": {
+        "median": 0.84,
+        "minimum": 0.0,
+        "samples": 52,
+        "under25": 46
+      },
+      "observedMs": 180338,
+      "slowestScreenP95Ms": 6625,
+      "galleryP95Ms": 4435,
+      "frameDropsP95Percent": 6.66,
+      "stageCopies": 1,
+      "syntheticAgeP95Ms": 190,
+      "uploadKbps": [
+        240.53,
+        143.38,
+        144.68,
+        145.91,
+        146.06,
+        143.84,
+        136.45,
+        142.66,
+        138.86,
+        142.82,
+        131.45,
+        146.35,
+        136.97,
+        145.97,
+        139.45,
+        240.24
+      ],
+      "severeWindows": 17,
+      "clearedMs": 381,
+      "cuts": 6,
+      "toneChecks": 1482080,
+      "bufferingP95Percent": 0.4149,
+      "platformDecoders": 50
+    }
+  ],
+  "codeSha256": {
+    "test/realtime-viewers.mjs": "d1d1361e24beb87e7cc2fbf3cd632ce26d72807d432be3fb41366c0af8a2b98b",
+    "test/realtime-audience.mjs": "5a92abdc9ecbd0d6436fb5be834f0b430cd2b8edc3315ee59adee98e0cb4c690",
+    "test/realtime-call.mjs": "67313ea1b6719f0b87d562b0b35d2aafbcda9271a3ce6cd2b75d24a3c80e7e20"
+  }
+}

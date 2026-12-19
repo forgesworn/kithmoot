@@ -15,6 +15,18 @@ describe('forwarded stage measurements', () => {
     expect(stageProfile({ ...split, REALTIME_SECOND_BROWSER_WS: 'ws://127.0.0.1:62363/test' }, [16], true)).toMatchObject({ second: 2, cameras: 4 })
   })
 
+  it('only enables a longer batch comparison on the full negotiated stage', () => {
+    const env = { REALTIME_STAGE_CAMERAS: '4', REALTIME_STAGE_AUDIO_BATCH_MS: '8' }
+    expect(stageProfile({ REALTIME_STAGE_CAMERAS: '4' }, [16], true).stageAudioBatchMs).toBe('adaptive')
+    expect(stageProfile({ ...env, REALTIME_STAGE_AUDIO_BATCH_MS: 'adaptive' }, [16], true).stageAudioBatchMs).toBe('adaptive')
+    expect(stageProfile({ ...env, REALTIME_STAGE_AUDIO_BATCH_MS: '4' }, [16], true).stageAudioBatchMs).toBe(4)
+    expect(stageProfile(env, [16], true).stageAudioBatchMs).toBe(8)
+    expect(() => stageProfile({ ...env, REALTIME_STAGE_AUDIO_BATCH_MS: '9' }, [16], true)).toThrow()
+    expect(() => stageProfile({ ...env, REALTIME_AUDIO_BATCHING: '0' }, [16], true)).toThrow()
+    expect(() => stageProfile(env, [8, 16], true)).toThrow()
+    expect(() => stageProfile({ REALTIME_STAGE_AUDIO_BATCH_MS: '8' }, [16], true)).toThrow()
+  })
+
   it('can put the entire stage on a private browser while reserving a separate producer port', () => {
     const env = { REALTIME_STAGE_CAMERAS: 'all', REALTIME_STAGE_PORT: '62360', REALTIME_RELAY_PORT: '62361',
       REALTIME_SECOND_BROWSER_DEVICES: '16', REALTIME_SECOND_BROWSER_WS: 'ws://127.0.0.1:62363/stage' }
@@ -25,6 +37,7 @@ describe('forwarded stage measurements', () => {
     expect(producerPort(env, [16], stage, false)).toBe(0)
     expect(producerPort(env, [16], { ...stage, second: 14 }, audience)).toBe(0)
     expect(() => producerPort(env, [16], stage, audience)).toThrow()
+    expect(producerPort(env, [16], stage, { ...audience, ingest: 'whip' })).toBe(0)
     for (const port of ['1', '1024.5', '65536', '62360', '62361', '62362', 'NaN']) {
       expect(() => producerPort({ ...env, REALTIME_PRODUCER_PORT: port }, [16], stage, audience)).toThrow()
     }
@@ -126,10 +139,92 @@ describe('forwarded stage measurements', () => {
     monitor.observe(row(1), 510)
     monitor.observe(row(3), 1060)
     monitor.observe(row(4), 1590)
-    expect(monitor.finish([[0], [0, 0]], 1590).gapWindows).toEqual([
+    const report = monitor.finish([[0], [0, 0]], 1590)
+    expect(report.producerInputs).toEqual([
+      { sender: 0, role: 'camera', firstGapOver20ms: null, gapsOver20ms: 0, gapsOver150ms: 0,
+        gapSamples: 0, missedSamples: 0, late: 0, decoderQueue: 0, playoutQueue: 0 },
+      { sender: 0, role: 'screen', firstGapOver20ms: { fromMs: 510, toMs: 1060 }, gapsOver20ms: 3, gapsOver150ms: 3,
+        gapSamples: 24000, missedSamples: 0, late: 0, decoderQueue: 0, playoutQueue: 0 },
+    ])
+    expect(report.gapWindows).toEqual([
       { fromMs: 510, toMs: 1060, over20ms: 4, over150ms: 4, producerOver20ms: 2, producerOver150ms: 2 },
       { fromMs: 1060, toMs: 1590, over20ms: 2, over150ms: 2, producerOver20ms: 1, producerOver150ms: 1 },
     ])
+  })
+
+  it('keeps arrival and decoder peaks for each producer input and two intervals around a resumed gap', () => {
+    const interval = (longestMs: number) => ({ count: 22, longestMs })
+    const row = (n: number, rx: number, output: number) => [{
+      producerCadence: [{ received: interval(rx), submitted: interval(50), decoded: interval(output) }],
+      adapter: { decoders: [{ audioFrames: n, audioDecodeDrops: { late: n, decoderQueue: 0, playoutQueue: 0 },
+        pcmRender: { renderedSamples: n * 960, missedSamples: 0, gapSamples: n * 8000, gaps: n, gapsOver20ms: n, gapsOver150ms: n } }] },
+      media: [{ width: 0 }], sourceTracksLive: true, transport: { ready: true }, errors: [],
+    }]
+    const monitor = stageMonitor([[{ sender: 'B', role: 'camera' }]], ['A', 'B'], () => false, row(1, 500, 501), 0, true)
+    monitor.observe(row(1, 250, 100), 500)
+    monitor.observe(row(2, 30, 320), 1000)
+    for (let n = 3; n <= 20; n++) monitor.observe(row(n, 51, 60), n * 500)
+    const { peaks, examples } = monitor.finish([[0]], 10000).producerCadence
+    expect(peaks[0].received).toEqual({ longestMs: 250, fromMs: 0, toMs: 500 })
+    expect(peaks[0].decoded).toEqual({ longestMs: 320, fromMs: 500, toMs: 1000 })
+    expect(examples).toHaveLength(12)
+    expect(examples[0].previous[0].received).toEqual(interval(250))
+    expect(examples[0].current[0].decoded).toEqual(interval(320))
+    const missing = row(21, 22, 23).map(({ producerCadence, ...other }) => other)
+    expect(() => monitor.observe(missing, 10500)).toThrow('Missing producer audio timing')
+    expect(() => monitor.observe(row(21, NaN, 60), 10500)).toThrow('Missing producer audio timing')
+  })
+
+  it('separates affected paths from repeat gaps and relates them to browser work without exposing identities', () => {
+    const clients = ['private-presenter', 'private-producer', 'private-speaker']
+    const plan = clients.map(listener => clients.flatMap((sender, i) => sender === listener ? []
+      : [{ sender, role: 'camera' }, ...(i === 0 ? [{ sender, role: 'screen' }] : [])]))
+    const rows = (counts: number[][], intervals: number[]) => counts.map((ns, index) => ({
+      cameraIntervalMs: intervals[index], sourceTracksLive: true, transport: { ready: true }, errors: [],
+      media: ns.map(() => ({ width: 0 })),
+      adapter: { decoders: ns.map(n => ({
+        audioFrames: n, audioDecodeDrops: { late: n, decoderQueue: 0, playoutQueue: 0 },
+        pcmRender: { renderedSamples: n * 960, missedSamples: 0, gapSamples: n * 8000,
+          gaps: n, gapsOver20ms: n, gapsOver150ms: n },
+      })) },
+    }))
+    const before = [[1, 1], [1, 1, 1], [1, 1, 1]]
+    const monitor = stageMonitor(plan, clients, () => false, rows(before, [800, 50, 50]), 1, true)
+    monitor.observe(rows(before, [212, 51, 52]), 500)
+    const after = [[1, 1], [3, 2, 2], [2, 1, 1]]
+    monitor.observe(rows(after, [50, 305, 60]), 1010)
+    monitor.observe(rows(after, [50, 50, 50]), 1510)
+    const report = monitor.finish(before, 1510).severeAudio
+    expect(report).toEqual({
+      windows: 1, examples: [{
+        fromMs: 500, toMs: 1010, cameraIntervalMs: [50, 305, 60], previousCameraIntervalMs: [212, 51, 52],
+        // Listener, sender, source, resumed gap count and late decoder drops.
+        paths: [[1, 0, 'camera', 2, 2], [1, 0, 'screen', 1, 1], [1, 2, 'camera', 1, 1], [2, 0, 'camera', 1, 1]],
+      }],
+    })
+    expect(JSON.stringify(report)).not.toContain('private-')
+  })
+
+  it('bounds examples, counts all severe windows and excludes setup timings', () => {
+    const plan = [[{ sender: 'B', role: 'camera' }]]
+    const row = (n: number) => [{
+      cameraIntervalMs: n === 0 ? 900 : undefined,
+      sourceTracksLive: true, transport: { ready: true }, errors: [], media: [{ width: 0 }],
+      adapter: { decoders: [{
+        audioFrames: n, audioDecodeDrops: { late: 0, decoderQueue: 0, playoutQueue: 0 },
+        pcmRender: { renderedSamples: n * 960, missedSamples: 0, gapSamples: n * 8000,
+          gaps: n, gapsOver20ms: n, gapsOver150ms: n },
+      }] },
+    }]
+    const monitor = stageMonitor(plan, ['A', 'B'], () => false, row(0), 0, true)
+    for (let n = 1; n <= 20; n++) monitor.observe(row(n), n * 500)
+    const report = monitor.finish([[0]], 10000)
+    expect(report.severeAudio.windows).toBe(20)
+    expect(report.severeAudio.examples).toHaveLength(12)
+    expect(report.severeAudio.examples[0]).toEqual({
+      fromMs: 0, toMs: 500, cameraIntervalMs: [null], previousCameraIntervalMs: null, paths: [[0, 1, 'camera', 1, 0]],
+    })
+    expect(report.gapWindows).toHaveLength(20)
   })
 
   it('keeps early faults and exact counter deltas across a sustained stage run', () => {
@@ -156,6 +251,8 @@ describe('forwarded stage measurements', () => {
       render: { shares: { directions: 1, gapsOver20ms: 1 }, microphones: { directions: 1, renderedSamples: 6912000 } },
       gapWindows: [{ fromMs: 0, toMs: 500, over20ms: 1, producerOver20ms: 1 }],
     })
+    expect(report.producerInputs).toHaveLength(2)
+    expect(report.producerInputs[1]).toMatchObject({ firstGapOver20ms: { fromMs: 0, toMs: 500 }, late: 7200 })
     expect(report.stalledDirectionsPerWindow).toHaveLength(7200)
     expect(report.stalledDirectionsPerWindow.slice(0, 2)).toEqual([2, 0])
   })
@@ -204,8 +301,58 @@ describe('audience decoder qualification', () => {
     assertAudienceTiming(report)
     expect(() => assertAudienceTiming({ ...report, windows: [{ elapsedMs: 299999 }] })).toThrow(/duration/)
     expect(() => assertAudienceTiming({ ...report, screenChanges: screenChanges.slice(0, 2) })).toThrow(/screen/)
+    const short = { ...report, sampleSeconds: 65, screenChanges: screenChanges.slice(0, 2) }
+    assertAudienceTiming({ ...short, windows: [{ elapsedMs: 65000 }] })
+    expect(() => assertAudienceTiming({ ...short, windows: [{ elapsedMs: 6040 }] })).toThrow(/duration/)
     screenChanges[9].p95Ms = 5001
     expect(() => assertAudienceTiming(report)).toThrow(/screen/)
+  })
+
+  it('restarts the shared playback clock on a drop and preserves healthy cohorts', async () => {
+    const { playbackContinuity } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const windows = [[], [], [1, 2], [], [3], []].map((failed, i) => ({
+      elapsedMs: (i + 1) * 1020, sampleMs: 20, advancing: 4 - failed.length, failed,
+    }))
+    const report = playbackContinuity([1, 2, 1], windows)
+    expect(report).toMatchObject({
+      windows: 6, elapsedMs: 6120, maxIntervalMs: 1020, maxSampleMs: 20,
+      all: { players: 4, minimum: 2, drops: 2, firstDropMs: 3060, longestMs: 2040, currentMs: 1020 },
+      cohorts: [
+        { players: 1, minimum: 1, drops: 0, firstDropMs: null, longestMs: 6120, currentMs: 6120 },
+        { players: 2, minimum: 0, drops: 1, firstDropMs: 3060, longestMs: 3060, currentMs: 3060 },
+        { players: 1, minimum: 0, drops: 1, firstDropMs: 5100, longestMs: 4080, currentMs: 1020 },
+      ],
+    })
+    expect(playbackContinuity([4], [])).toMatchObject({ windows: 0, all: { minimum: null, longestMs: 0 } })
+    expect(() => playbackContinuity([3], windows)).toThrow()
+    expect(() => playbackContinuity([4], [windows[0], windows[0]])).toThrow()
+  })
+
+  it('keeps browser boundaries distinct at the configured 2,000-player limit', async () => {
+    const { playbackContinuity } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const cohorts = Array(40).fill(50)
+    const sample = { elapsedMs: 1100, sampleMs: 100, advancing: 1996, failed: [0, 49, 50, 1999] }
+    const result = playbackContinuity(cohorts, [sample])
+    expect(result.all.minimum).toEqual(1996)
+    expect(result.cohorts.map((c: { minimum: number }) => c.minimum))
+      .toEqual([48, 49, ...Array(37).fill(50), 49])
+    for (const failed of [[0, 49, 49, 50], [0, 49, 50, 2000]]) {
+      expect(() => playbackContinuity(cohorts, [{ ...sample, failed }])).toThrow()
+    }
+  })
+
+  it('retains completed viewer windows when a later screen change fails', async () => {
+    const { measureViewers } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    let n = 0
+    const observed: unknown[] = []
+    let fail!: () => void
+    const cut = new Promise<void>((_, reject) => { fail = () => reject(new Error('cut timed out')) })
+    await expect(measureViewers(async () => {
+      ++n
+      if (n === 2) fail()
+      return [{ time: n, frames: n, ticks: n, audio: n, missing: 0, paused: false }]
+    }, () => cut, 0, (windows: unknown[]) => observed.push(...windows))).rejects.toThrow('cut timed out')
+    expect(observed).toMatchObject([{ advancing: 1, failed: [] }])
   })
 
   it('takes a final whole playback window when the timer ends between samples', async () => {
@@ -220,6 +367,17 @@ describe('audience decoder qualification', () => {
     expect(windows[0].elapsedMs).toBeGreaterThanOrEqual(950)
   })
 
+  it('continues to sample all players after the last HTTP wave finishes', async () => {
+    const { measureViewers } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    let n = 0
+    const windows = await measureViewers(async () => {
+      ++n
+      return [{ time: n, frames: n, ticks: n, audio: n, missing: 0, paused: false }]
+    }, async () => {}, 1800)
+    expect(windows.at(-1).elapsedMs).toBeGreaterThanOrEqual(1800)
+    expect(windows.every((w: { advancing: number }) => w.advancing === 1)).toBe(true)
+  })
+
   it('requires a timely gallery, both protected changes and low buffering even when every viewer kept playing', async () => {
     const { assertAudienceTiming } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     const quality = { galleryP95Ms: 3000, bufferingP95Percent: .5 }
@@ -232,16 +390,74 @@ describe('audience decoder qualification', () => {
     }
   })
 
+  it('keeps the lower 720p video ceiling opt-in and independent of the simulated connection', async () => {
+    const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const cap = { KITHMOOT_AUDIENCE_FULL_KBPS: '1000' }
+    expect(audienceProfile({ KITHMOOT_AUDIENCE_LINK: 'limited' }).fullKbps).toBeUndefined()
+    expect(audienceProfile(cap).fullKbps).toBe(1000)
+    expect(() => audienceProfile(cap, 'capture')).toThrow(/Full detail/)
+    expect(() => audienceProfile({ ...cap, KITHMOOT_AUDIENCE_SAVE_DATA: '10' })).toThrow(/Full detail/)
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_FULL_KBPS: '0' })).toThrow(/Full detail/)
+  })
+
+  it('checks fine strokes on every full-size share independently of the gallery and Save data', async () => {
+    const { assertShareDetail } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const full = { width: 1280, height: 720, bandContrast: 128 }
+    const low = { width: 640, height: 360, bandContrast: 22 }
+    const check = (change: object) => assertShareDetail([[], [low, full], [low, { ...full, ...change }]], 2, 1)
+    expect(() => check({})).not.toThrow()
+    for (const patch of [low, { bandContrast: 127 }, { bandContrast: 256 }, { bandContrast: undefined }]) {
+      expect(() => check(patch)).toThrow(/contrast/)
+    }
+  })
+
+  it('limits only the generated audience and leaves ordinary runs alone', async () => {
+    const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const limited = { KITHMOOT_AUDIENCE_LINK: 'limited' }
+    expect(audienceProfile({}).link).toBeUndefined()
+    expect(audienceProfile({ KITHMOOT_AUDIENCE_LINK: 'control' }).link).toEqual({ name: 'control' })
+    expect(audienceProfile(limited).link).toEqual({ name: 'limited', latencyMs: 80, downloadKbps: 2000 })
+    expect(() => audienceProfile(limited, 'capture')).toThrow(/audience link/)
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_LINK: 'slow' })).toThrow(/audience link/)
+  })
+
+  it('requires low WHIP video to compare a Save data frame limit', async () => {
+    const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const env = { KITHMOOT_AUDIENCE_INGEST: 'whip', KITHMOOT_AUDIENCE_SAVE_DATA: '5' }
+    expect(audienceProfile(env).saveDataFps).toBeUndefined()
+    const capped = { ...env, KITHMOOT_AUDIENCE_SAVE_DATA_FPS: '15' }
+    expect(audienceProfile(capped).saveDataFps).toBe(15)
+    for (const change of [{ KITHMOOT_AUDIENCE_INGEST: 'rtmps' }, { KITHMOOT_AUDIENCE_SAVE_DATA: '0' },
+      ...['', '15.5', '0', '60'].map(value => ({ KITHMOOT_AUDIENCE_SAVE_DATA_FPS: value }))]) {
+      expect(() => audienceProfile({ ...capped, ...change })).toThrow(/15 fps/)
+    }
+  })
+
+  it('publishes stage tracks directly and keeps the MediaRecorder receiver explicit', async () => {
+    const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
+    const rtmps = { ingest: 'rtmps', localBrowser: 'shell', keyframeSeconds: 2 }
+    expect(audienceProfile({})).toMatchObject({ ingest: 'whip', localBrowser: 'chromium', keyframeSeconds: 1 })
+    expect(audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'rtmps', KITHMOOT_AUDIENCE_VIDEO_ENCODER: 'x264' })).toMatchObject(rtmps)
+    expect(audienceProfile({}, 'capture')).toMatchObject(rtmps)
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'whip' }, 'capture')).toThrow(/MediaRecorder/)
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_VIDEO_ENCODER: 'x264' })).toThrow(/rtmps/)
+  })
+
   it('allocates each player once and keeps browser control on loopback', async () => {
     const { audienceProfile } = await import(new URL('./realtime-viewers.mjs', import.meta.url).href)
     expect(audienceProfile({})).toMatchObject({ local: 10, total: 10, port: 0, remote: [] })
-    expect(audienceProfile(split)).toEqual({ local: 10, localBrowser: 'shell', total: 50, port: 63200, remote: [remote], joinMs: 0, batch: 10,
-      warmupMs: 0, keyframeSeconds: 2, sampleSeconds: 0 })
+    expect(audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'whip' }).ingest).toBe('whip')
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'other' })).toThrow()
+    expect(() => audienceProfile({ KITHMOOT_AUDIENCE_INGEST: 'whip', KITHMOOT_AUDIENCE_VIDEO_ENCODER: 'x264' })).toThrow()
+    expect(audienceProfile(split)).toEqual({ ingest: 'whip', local: 10, localBrowser: 'chromium', total: 50, saveData: 0, port: 63200, remote: [remote], joinMs: 0, batch: 10,
+      warmupMs: 0, keyframeSeconds: 1, sampleSeconds: 0 })
     expect(audienceProfile({ KITHMOOT_AUDIENCE_WARMUP_MS: '9000', KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '1' }))
       .toMatchObject({ warmupMs: 9000, keyframeSeconds: 1 })
+    expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_SAVE_DATA: '50' }).saveData).toBe(50)
     expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_PLAYERS: '40' }).local).toBe(0)
     expect(audienceProfile({ ...split, KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS: '1500' }).joinMs).toBe(1500)
     for (const change of [
+      { KITHMOOT_AUDIENCE_SAVE_DATA: '-1' }, { KITHMOOT_AUDIENCE_SAVE_DATA: '51' }, { KITHMOOT_AUDIENCE_SAVE_DATA: '1.5' },
       { KITHMOOT_AUDIENCE_LOCAL_BROWSER: 'chrome' }, { KITHMOOT_AUDIENCE_LOCAL_BROWSER: '' },
       { KITHMOOT_AUDIENCE_WARMUP_MS: '15001' }, { KITHMOOT_AUDIENCE_WARMUP_MS: '-1' },
       { KITHMOOT_AUDIENCE_WARMUP_MS: '1.5' }, { KITHMOOT_AUDIENCE_KEYFRAME_SECONDS: '1.5' },
@@ -363,6 +579,29 @@ describe('forwarding operator timer', () => {
     expect(operatorTimerSummary({ measurementStart, measurementEnd: end, periodic }).sends)
       .toEqual({ calls: 8, totalMs: 71, maxMs: 32, over1ms: 4, over20ms: 2 })
     expect(operatorTimerSummary({ measurementStart, measurementEnd: end, periodic: [middle] })).not.toHaveProperty('sends')
+  })
+
+  it('takes CPU and send cost from the worst complete tick, including across snapshots', () => {
+    const first = sample(1000, 1500, 30)
+    const peakTick = { wallMs: 109, threadMs: 20, calls: 45, sendMs: 90 }
+    const end = { timer: { ...measurementEnd.timer, peakAtMs: 1560, peakTick } }
+    const periodic = [{ timer: { ...first.timer, peakTick: { wallMs: 40, calls: 1, sendMs: 1 } } }]
+    expect(operatorTimerSummary({ measurementStart, periodic, measurementEnd: end }).peakTick).toEqual(peakTick)
+    expect(operatorTimerSummary({ measurementStart, periodic, measurementEnd })).not.toHaveProperty('peakTick')
+    const early = { timer: { ...sample(1000, 1500, 160).timer, peakAtMs: 1100, peakTick: { ...peakTick, wallMs: 170 } } }
+    expect(operatorTimerSummary({ measurementStart, periodic: [early], measurementEnd: end })).not.toHaveProperty('peakTick')
+  })
+
+  it('counts datagrams dropped only during the worst timer interval and refuses reset counters', () => {
+    const first = { ...measurementStart, forwarding: { dropped: 60 } }
+    const middle = { ...sample(1000, 1500, 30), forwarding: { dropped: 75 } }
+    const last = { ...measurementEnd, forwarding: { dropped: 78 } }
+    const summary = (end: typeof last) => operatorTimerSummary({ measurementStart: first, periodic: [middle], measurementEnd: end })
+    expect(summary(last).peakInterval).toEqual({ fromMs: 500, toMs: 1000, droppedDatagrams: 3 })
+    expect(summary({ ...last, forwarding: { dropped: 50 } })).not.toHaveProperty('peakInterval')
+    const slow = { ...middle, timer: { ...middle.timer, maxSlipMs: 200 } }
+    expect(operatorTimerSummary({ measurementStart: first, periodic: [slow], measurementEnd: last }).peakInterval)
+      .toEqual({ fromMs: 0, toMs: 500, droppedDatagrams: 15 })
   })
 
   it('handles short runs and reports missing coverage as unknown', () => {

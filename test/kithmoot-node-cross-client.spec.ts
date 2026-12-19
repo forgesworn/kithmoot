@@ -15,7 +15,10 @@ import { HOME as DESKTOP_HOME, ORIGIN as DESKTOP_ORIGIN } from '../desktop/polic
 // Explicit disposable-emulator qualification only. No public trust/NAT claim.
 test('browser keeper and native guest sustain local relay video both ways and revoke', async ({ baseURL }, info) => {
   test.skip(process.env.E2E_NODE_CROSS_CLIENT !== 'local-only', 'explicit private local cross-client qualification')
-  test.setTimeout(600_000)
+  // Longer runs cover several scheduled login renewals and outlive each old login.
+  const sustain = Number(process.env.E2E_NODE_CROSS_SUSTAIN_SECONDS ?? 300)
+  expect(Number.isInteger(sustain / 30) && sustain >= 300).toBe(true)
+  test.setTimeout((sustain + 480) * 1000)
   const serial = process.env.E2E_NODE_ANDROID_SERIAL!, adb = process.env.E2E_NODE_ADB!
   const relayIp = process.env.E2E_NODE_NATIVE_RELAY_IP!, apk = process.env.E2E_NODE_ANDROID_APK!, testApk = process.env.E2E_NODE_ANDROID_TEST_APK!
   expect(serial).toMatch(/^emulator-[0-9]{4,5}$/)
@@ -175,7 +178,7 @@ test('browser keeper and native guest sustain local relay video both ways and re
     device('shell', 'run-as', 'dev.forgesworn.kithmoot', 'chmod', '600', 'files/node-cross-config.json')
     device('shell', 'rm', '/data/local/tmp/kithmoot-node-cross.json')
     instrument = spawn(adb, ['-s', serial, 'shell', 'am', 'instrument', '-w', '-e', 'class',
-      'dev.forgesworn.kithmoot.node.NodeNativeMediaTest#browserKeeperAndNativeGuestExchangeRelayMedia', '-e', 'nodeConfig',
+      'dev.forgesworn.kithmoot.node.NodeNativeMediaTest#browserKeeperAndNativeGuestExchangeRelayMedia', '-e', 'sustainSeconds', String(sustain), '-e', 'nodeConfig',
       '/data/user/0/dev.forgesworn.kithmoot/files/node-cross-config.json', 'dev.forgesworn.kithmoot.test/androidx.test.runner.AndroidJUnitRunner'], { stdio: ['ignore', 'pipe', 'pipe'] })
     for (const stream of [instrument.stdout, instrument.stderr]) stream?.on('data', chunk => { if (nativeLog.length < 2_000_000) nativeLog += String(chunk) })
     exit = new Promise((resolve, reject) => { instrument!.once('error', reject); instrument!.once('exit', resolve) })
@@ -202,25 +205,47 @@ test('browser keeper and native guest sustain local relay video both ways and re
       }
       return values
     })
-    let previous = await videoCounters(), totalFrames = 0
+    const pcsAtStart = await page.evaluate(() => ((window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []).length)
+    let previous = await videoCounters(), totalFrames = 0, best = 0
     const started = performance.now()
-    for (let i = 0; i < 10; i++) {
-      await page.waitForTimeout(30_000)
+    const intervals = sustain / 30
+    for (let i = 0; i < intervals; i++) {
+      // Chrome restarts its inbound counters whenever the selected candidate pair
+      // changes, which every ICE restart does. Sum short deltas so two resets
+      // inside one interval (one per side's renewal) cannot hide the frames
+      // decoded between them; a reset loses at most one tick.
+      let newFrames = 0, resets = 0
+      for (let tick = 0; tick < 15; tick++) {
+        await page.waitForTimeout(2_000)
+        const counters = await videoCounters()
+        for (const [key, frames] of Object.entries(counters)) {
+          const before = previous[key] ?? 0
+          if (frames < before) resets++
+          newFrames += frames < before ? frames : frames - before
+        }
+        previous = counters
+      }
       const received = await page.evaluate(inbound)
-      const counters = await videoCounters()
-      // libwebrtc can reset a counter while keeping its stats id and SSRC
-      // during renegotiation. Count fresh frames in the new counter epoch.
-      const resets = Object.entries(counters).filter(([key, frames]) => previous[key] !== undefined && frames < previous[key]).length
-      const newFrames = Object.entries(counters).reduce((sum, [key, frames]) => {
-        const before = previous[key] ?? 0
-        return sum + (frames < before ? frames : frames - before)
-      }, 0)
       expect(newFrames, 'video must arrive in every 30 second interval, including after ICE renewal').toBeGreaterThan(0)
-      previous = counters; totalFrames += newFrames
+      // A renewal may cost a tick, never most of an interval.
+      if (i > 0) expect(newFrames, `interval ${i + 1} frames against the best interval`).toBeGreaterThanOrEqual(Math.floor(best / 2))
+      best = Math.max(best, newFrames); totalFrames += newFrames
       samples.push({ seconds: Math.floor((performance.now() - started) / 1000), ...received, newFrames, counterResets: resets, cumulativeNewFrames: totalFrames })
-      console.log(`Browser/native media sample ${i + 1}/10: ${received.framesDecoded} browser frames`)
+      console.log(`Browser/native media sample ${i + 1}/${intervals} at ${new Date().toISOString()}: ${newFrames} new browser frames, ${resets} counter resets`)
     }
-    await expect(page.locator('#chatLog')).toContainText('Native guest completed 300 seconds of browser video', { timeout: 45_000 })
+    await expect(page.locator('#chatLog')).toContainText(`Native guest completed ${sustain} seconds of browser video`, { timeout: 45_000 })
+    const rotation = await page.evaluate(() => (window as unknown as { __kithmootNodeRotation?: () => { kept: number; fellBack: number } | undefined }).__kithmootNodeRotation?.())
+    const created = await page.evaluate(() => ((window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []).length) - pcsAtStart
+    const native = /Native node rotation: kept=(\d+) fellBack=(\d+) renewals=(\d+) links=(\d+)/.exec(await page.locator('#chatLog').innerText())
+    console.log(`Browser node rotation: ${JSON.stringify(rotation)} connectionsCreated=${created}; ${native?.[0]}`)
+    samples.push({ rotation, created, native: native?.slice(1).map(Number) })
+    if (sustain >= 600) {
+      // A kept rotation adds no connection on either end; only a fallback rebuilds the pair.
+      expect(native).not.toBeNull()
+      const fallbacks = (rotation?.fellBack ?? 0) + Number(native![2])
+      expect(Number(native![4]) - 1, 'native links beyond the first').toBeLessThanOrEqual(fallbacks)
+      expect(created, 'browser connections created during the sustained run').toBeLessThanOrEqual(fallbacks)
+    }
     const selected = await page.evaluate(async () => {
       const peers = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? []
       return Promise.all(peers.filter(pc => pc.connectionState !== 'closed').map(async pc => {

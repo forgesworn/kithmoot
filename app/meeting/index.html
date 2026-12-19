@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Private meeting · KithMoot</title>
+<link href="/meeting.css" rel="stylesheet">
+<script type="module" src="/meeting.js"></script>
+<main>
+<header><strong>KithMoot</strong><span>Private meeting · Preview</span></header>
+<h1 id="status" role="status">Checking the invitation…</h1>
+<p id="hint"></p>
+<p id="error" role="alert"></p>
+<section id="lobby" hidden>
+  <label>Your name<input id="name" maxlength="36" autocomplete="off"></label>
+  <details id="settings"><summary>Host or paired guest</summary>
+    <label>Dedicated meeting key file<input id="file" type="file" accept=".json"></label>
+    <label id="duration">Minutes until automatic closure<input id="minutes" type="number" value="90" min="1" max="240"></label>
+    <p>Use a separate meeting key. Never load your account key.</p>
+  </details>
+  <button id="join">Request to join</button>
+  <button id="refresh">Check again</button>
+</section>
+<div id="inside" hidden>
+  <div class="controls">
+    <button id="mic">Unmute</button><button id="camera">Start camera</button>
+    <button id="screen">Share screen</button><button id="hand">Raise hand</button>
+    <button id="sound" hidden>Play sound</button>
+    <button id="end" class="danger">End for everyone</button>
+  </div>
+  <div id="media"></div>
+  <div class="panels">
+    <section><h2>People</h2><div id="people"></div><div id="waiting"></div></section>
+    <section><h2>Chat</h2><ol id="messages" aria-live="polite"></ol>
+      <form id="chat"><input id="message" aria-label="Message" maxlength="1000" autocomplete="off" required>
+      <button>Send</button></form>
+    </section>
+  </div>
+</div>
+<button id="leave" hidden>Leave</button>
+<footer>Experimental encryption · Participants can record. Check identities separately. <a href="/notices.txt">Licences</a></footer>
+</main>
+</html>

@@ -6,6 +6,12 @@ export interface DatagramSender { send(bytes: Uint8Array, options?: { deadlineMs
 interface PendingAudio { from: AttachedPeer; bytes: Uint8Array; deadlineMs: number }
 interface AudioQueue { entries: PendingAudio[]; size: number }
 interface AttachedPeer { id: string; link: DatagramSender; publications: Set<string>; subscriptions: Set<string>; paused?: Set<string>; hidden?: Set<string>; audio?: AudioQueue }
+export type StageAudioBatchMs = 4 | 8 | 'adaptive'
+// With fifteen recipients, 2.5 ms is about 167 µs per channel send.
+// Two slow flushes in one microphone period indicate sustained pressure.
+const SLOW_FLUSH_MS = 2.5
+const AUDIO_PERIOD_MS = 20
+const RECOVERY_MS = 1000
 const ID = /^[0-9a-f]{32}$/
 
 /** A transport operator explicitly attaches authenticated links. This object
@@ -14,12 +20,16 @@ const ID = /^[0-9a-f]{32}$/
 export class RealtimeForwarder {
   #peers = new Map<string, AttachedPeer>()
   #owners = new Map<string, string>()
+  #publishers = 0
   #pendingAudio = new Set<AttachedPeer>()
   #audioTimer?: ReturnType<typeof setTimeout>
   #flushAt = Infinity
+  #lastSlowFlush = -Infinity
+  #busyUntil = -Infinity
   #closed = false
-  #counters = { receivedDatagrams: 0, receivedBytes: 0, forwardedDatagrams: 0, forwardedBytes: 0, forwardedPackets: 0, rejected: 0, dropped: 0 }
-  constructor(readonly maxPeers = 16, readonly now = () => performance.now()) {
+  #counters = { receivedDatagrams: 0, receivedBytes: 0, forwardedDatagrams: 0, forwardedBytes: 0, forwardedPackets: 0, audioWindows: 0, extendedAudioWindows: 0, rejected: 0, dropped: 0 }
+  constructor(readonly maxPeers = 16, readonly now = () => performance.now(), readonly stageAudioBatchMs: StageAudioBatchMs = 'adaptive') {
+    if (stageAudioBatchMs !== 'adaptive' && stageAudioBatchMs !== 4 && stageAudioBatchMs !== 8) throw new Error('Invalid stage audio batch duration')
     if (!Number.isSafeInteger(maxPeers) || maxPeers < 2 || maxPeers > 64) throw new Error('Invalid forwarding capacity')
   }
   attach(id: string, link: DatagramSender, publications: readonly string[], subscriptions: readonly string[], batchAudio = false): void {
@@ -30,6 +40,7 @@ export class RealtimeForwarder {
     const peer: AttachedPeer = { id, link, publications: new Set(publications), subscriptions: new Set(subscriptions) }
     if (batchAudio) peer.audio = { entries: [], size: AUDIO_BATCH_HEADER_BYTES }
     this.#peers.set(id, peer)
+    if (peer.publications.size) this.#publishers++
     for (const publication of publications) this.#owners.set(publication, id)
   }
   /** Replace only this link's temporary video omissions. Invalid sets
@@ -82,8 +93,16 @@ export class RealtimeForwarder {
     queue.entries.push(pending)
     queue.size += size
     if (this.#audioTimer === undefined) {
-      this.#flushAt = arrived + AUDIO_BATCH_WAIT_MS
-      this.#audioTimer = setTimeout(() => this.#flushPendingAudio(), AUDIO_BATCH_WAIT_MS)
+      // On a full stage each 20 ms microphone block can trigger fifteen native
+      // sends. Give negotiated receivers up to 8 ms to share a channel message.
+      // Never extend an open batch or move the expiry of its first datagram.
+      const extended = this.#publishers >= 16 && (this.stageAudioBatchMs === 8
+        || (this.stageAudioBatchMs === 'adaptive' && arrived < this.#busyUntil))
+      const wait = extended ? 8 : AUDIO_BATCH_WAIT_MS
+      this.#counters.audioWindows++
+      if (extended) this.#counters.extendedAudioWindows++
+      this.#flushAt = arrived + wait
+      this.#audioTimer = setTimeout(() => this.#flushPendingAudio(), wait)
     }
   }
   #flushPendingAudio(): void {
@@ -92,7 +111,14 @@ export class RealtimeForwarder {
     this.#flushAt = Infinity
     const peers = this.#pendingAudio
     this.#pendingAudio = new Set()
+    const measure = this.stageAudioBatchMs === 'adaptive' && this.#publishers >= 16
+    const started = measure ? this.now() : 0
     for (const recipient of peers) this.#flushAudio(recipient)
+    if (!measure || this.#publishers < 16) return
+    const end = this.now()
+    if (end - started < SLOW_FLUSH_MS) return
+    if (end - this.#lastSlowFlush <= AUDIO_PERIOD_MS) this.#busyUntil = end + RECOVERY_MS
+    this.#lastSlowFlush = end
   }
   #flushAudio(peer: AttachedPeer): void {
     const queue = peer.audio
@@ -127,6 +153,9 @@ export class RealtimeForwarder {
     const peer = this.#peers.get(id)
     if (!peer) return
     this.#peers.delete(id)
+    if (peer.publications.size && --this.#publishers < 16) {
+      this.#lastSlowFlush = this.#busyUntil = -Infinity
+    }
     if (peer.audio) {
       this.#counters.dropped += peer.audio.entries.length
       peer.audio.entries = []

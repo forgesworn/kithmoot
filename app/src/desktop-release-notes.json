@@ -1,5 +1,121 @@
 [
   {
+    "desktopVersion": "0.1.282",
+    "date": "18 December 2026",
+    "title": "Updates can install themselves when you are idle",
+    "changes": [
+      "On the Mac, Windows and Linux, an update can install itself when you are not using KithMoot, after a 10-second countdown that Cancel holds off for an hour. It waits during calls, with unsent work, a recording or a draft, and while your call relay is running.",
+      "KithMoot checks for updates about every ten minutes on every desktop, and waits longer after a failed attempt. On the Mac, KithMoot now fetches the update itself, so the system updater no longer tells our server which version you run."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.281",
+    "date": "18 December 2026",
+    "title": "Check a frozen call picture",
+    "changes": [
+      "If video freezes, open Diagnostics in the room during the call and choose Copy diagnostics. The report shows how many frames this device sent, received, decoded and counted on the video tile in the last few seconds.",
+      "You can see when KithMoot paused your camera to keep speech clear. These extra details stay on this device unless you share the copy.",
+      "In a two-person call, both voice meters line up when your preview is in a bottom corner. On narrow calls, the controls switch to icons so labels stay clear of neighbouring buttons."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.280",
+    "date": "18 December 2026",
+    "title": "Recover a frozen call picture",
+    "changes": [
+      "If a visible camera picture stays frozen for 15 seconds while packets keep arriving, KithMoot can restart that picture while the sound continues.",
+      "On Mac, KithMoot keeps the bottom of its window above the Dock.",
+      "Close Stats with its × button, press Stats again or click outside the panel.",
+      "Detailed call diagnostics now show recent packet and frame counts, freezes reported by the browser and repeated connections. They also explain when this device has no microphone, camera or screen track."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.279",
+    "date": "18 December 2026",
+    "title": "Screen drawings fade away together",
+    "changes": [
+      "The last mark and its author’s name now disappear from both the preview and the expanded view when a screen drawing fades."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.278",
+    "date": "18 December 2026",
+    "title": "Recover sooner when a call relay goes quiet",
+    "changes": [
+      "If your primary call relay stops responding, KithMoot can switch to your approved standby relay sooner.",
+      "When both callers connect at once through a relay with a standby, KithMoot can start a fresh connection to avoid one-way sound.",
+      "Unmuting now discards the first small block of microphone input in case it includes sound from just before the click."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.277",
+    "date": "18 December 2026",
+    "title": "Speak sooner after switching relays",
+    "changes": [
+      "If your call switches to a standby relay while you’re muted, other people can hear you sooner when you unmute.",
+      "Your microphone stays muted throughout the switch. Audio from a shared window keeps its own controls."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.276",
+    "date": "18 December 2026",
+    "title": "Fresh audio when you unmute",
+    "changes": [
+      "Unmuting now clears queued microphone audio so a brief sound from while you were muted doesn't play into the call.",
+      "You can still check your microphone level while muted. Your chosen voice effect stays in place when you start speaking again."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.275",
+    "date": "17 December 2026",
+    "title": "Steadier node calls",
+    "changes": [
+      "Calls in a room on a KithMoot node try to renew their relay login on the existing connections instead of rebuilding them every few minutes. Rebuilds caused video to drop out or turn blocky. A device still on an older version keeps rebuilding its own connections.",
+      "If a connection cannot be shown to have moved to the new login, it is replaced before the old login ends, as before."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.274",
+    "date": "17 December 2026",
+    "title": "Clearer Mac updates",
+    "changes": [
+      "On a Mac, KithMoot checks the running version before asking you to restart. If your last update was interrupted, it tells you which version you can retry.",
+      "If another copy of KithMoot is running, you can close it before restarting for an update."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.273",
+    "date": "17 December 2026",
+    "title": "Broadcast with Sapflow",
+    "changes": [
+      "If your operator gives you a Sapflow ticket, paste it into the usual broadcast window. A compatible browser encodes the picture and stereo sound, so the receiver can publish without FFmpeg.",
+      "The stream key stays with the operator. Existing receiver tickets still work."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.272",
+    "date": "16 December 2026",
+    "title": "Getting your voice back after a relay switch",
+    "changes": [
+      "If your call switches to your standby relay and someone still can’t hear you, KithMoot checks whether your microphone is picking up sound but sending no audio. It reconnects you to that person on the standby relay without leaving the room.",
+      "Your microphone stays muted if you muted it.",
+      "When your connection becomes too weak to send your camera in a call with several people, KithMoot now pauses it sooner, so people hear you again more quickly."
+    ]
+  },
+  {
+    "desktopVersion": "0.1.271",
+    "date": "16 December 2026",
+    "title": "Ask before letting people in",
+    "changes": [
+      "The privacy dial's \"Decide who can join\" step is now a switch: Ask before letting people in. When it's on, anyone who opens the room's invite link waits until they're let in. The person who made the room, or its admins, can turn it on. Everyone else sees who can.",
+      "Until everyone in a room has updated, an older version of KithMoot may still let people in without asking.",
+      "Every step on the privacy dial now offers its fix where you are, or says who can change it.",
+      "Copy text on a long message now copies all of it, not just the part shown.",
+      "In a call with several people, when your connection is too weak to send your camera to any of them, KithMoot now pauses it for everyone, so your voice comes through more reliably. The call says why, and Show camera anyway sends it again for the rest of the call.",
+      "On an invited stage, a seat stays with the connection that took it. If you rejoin, you and the host are now told so, your raised hand reaches the host, and the host can choose Invite again to offer you the same seat. A second device in the call says your seat is with your other device."
+    ]
+  },
+  {
     "desktopVersion": "0.1.270",
     "date": "14 December 2026",
     "title": "Clearer meetings and large text that fits",

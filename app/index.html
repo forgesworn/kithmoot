@@ -23,6 +23,7 @@
     <noscript><p>KithMoot needs JavaScript to open encrypted rooms. Enable it for this site, then reload.</p></noscript>
     <aside id="updateNotice" hidden role="status" aria-atomic="true">
       <div><strong>Update ready</strong><span>Update when you are ready. Your room will reopen.</span></div>
+      <button id="updateCancel" type="button" hidden aria-label="Cancel the update">Cancel</button>
       <button id="updateApp" type="button">Update now</button>
       <button id="updateChanges" type="button">What’s new</button>
     </aside>
@@ -363,6 +364,9 @@
           <label class="checkboxRow"><input id="speechPriority" type="checkbox" aria-describedby="speechPriorityNote" /> <span>Prioritise speech</span></label>
           <p class="note" id="speechPriorityNote">Set on by default. If your voice is breaking up on a connection, or your device is too busy to send it properly, KithMoot stops sending your camera picture so you can be heard, and says so in the call. A struggling connection stays paused for the rest of the call; a busy device resumes when it keeps up again. Other people then stop receiving your picture, not your voice. You can choose Show camera anyway in the call. Screen sharing is not paused. Untick this to keep sending your camera whatever happens.</p>
           <p class="note" id="speechPriorityStatus" role="status" hidden>Your camera is paused so you can be heard.</p>
+          <label class="checkboxRow"><input id="fleetwing" type="checkbox" aria-describedby="fleetwingNote fleetwingStatus" /> <span>Require Fleetwing for calls (experimental)</span></label>
+          <p class="note" id="fleetwingNote">Adds encryption and a signature to each microphone, camera and screen share frame. Everyone needs to switch it on and reopen the room. Devices with different settings cannot exchange media. Chat and relay settings stay the same.</p>
+          <p class="note" id="fleetwingStatus" role="status" hidden></p>
           <div class="relayFacts">
             <p id="callsHead" class="relayHead" aria-live="polite"></p>
             <p id="callsBody" class="relayFact"></p>
@@ -716,6 +720,7 @@
             </div>
             <div class="callBroadcastStatus callShareStatus" data-broadcast-notice hidden></div>
             <p id="recordingAuthorityHint" class="note" hidden>Join the call to record it.</p>
+            <p id="fleetwingCall" class="indicator" role="status" hidden></p>
             <p id="micIndicator" class="indicator"></p>
             <!-- Speech first: the camera is paused so the microphone gets through.
                  Filled by the speechPriority callback in app/src/main.ts. -->
@@ -916,7 +921,7 @@
             </div>
             </div>
 
-            <button id="leaveCall" type="button" class="danger" aria-label="Leave call"><svg class="callIcon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15.5c5-4.6 13-4.6 18 0l-2.4 2.4-3.4-1.6v-2.6a12 12 0 0 0-6.4 0v2.6l-3.4 1.6z"/></svg><span class="callFull">Leave call</span><span class="callShort">Leave</span></button>
+            <button id="leaveCall" type="button" class="danger" aria-label="Leave call" title="Leave call"><svg class="callIcon" viewBox="0 0 24 24" width="20" height="20" aria-hidden="true" focusable="false" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 15.5c5-4.6 13-4.6 18 0l-2.4 2.4-3.4-1.6v-2.6a12 12 0 0 0-6.4 0v2.6l-3.4 1.6z"/></svg><span class="callFull">Leave call</span><span class="callShort">Leave</span></button>
 
             <div id="local"></div>
           </section>
@@ -1555,7 +1560,7 @@
             <input id="broadcastReceiver" type="text" required maxlength="512" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="wss://">
           </label>
           <label class="studioSourceLabel" for="broadcastReceiverTicket">Single-use receiver ticket
-            <input id="broadcastReceiverTicket" type="password" required maxlength="64" autocomplete="off" autocapitalize="off" spellcheck="false">
+            <input id="broadcastReceiverTicket" type="password" required maxlength="68" autocomplete="off" autocapitalize="off" spellcheck="false">
           </label>
         </div>
         <div id="broadcastAudioFields" hidden>
@@ -2595,6 +2600,10 @@
             they follow the link.
           </p>
           <button id="ownLink" type="button" hidden>Make a link from this device</button>
+          <div id="askFirstRow" class="toggles switchRow" hidden>
+            <button id="toggleAskFirst" class="toggle" data-on="false" aria-pressed="false" aria-describedby="askFirstNote">Ask before letting people in</button>
+            <span id="askFirstNote" class="note inline"></span>
+          </div>
           <div id="knockRow" class="toggles switchRow" hidden>
             <button id="toggleKnock" class="toggle" data-on="false" aria-pressed="false">Ask me before letting people in</button>
             <span id="knockNote" class="note inline"></span>
@@ -3014,7 +3023,10 @@
          device), the room bar's (this room) and the call bar's (this call).
          Filled and placed by app/src/diagnostics-panel.ts. -->
     <div id="diagnosticsPanel" class="diagnosticsPanel" popover="auto" role="dialog" aria-labelledby="diagnosticsPanelTitle" aria-describedby="diagnosticsPanelScope">
-      <h2 id="diagnosticsPanelTitle" tabindex="-1">Diagnostics</h2>
+      <div class="diagnosticsPanelHeader">
+        <h2 id="diagnosticsPanelTitle" tabindex="-1">Diagnostics</h2>
+        <button id="diagnosticsPanelClose" class="quiet" type="button" aria-label="Close diagnostics" popovertarget="diagnosticsPanel" popovertargetaction="hide"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
+      </div>
       <p id="diagnosticsPanelScope" class="note"></p>
       <p id="diagnosticsPanelSharing" class="note"></p>
       <label id="diagnosticsPanelSwitchRow" class="checkboxRow" hidden><input id="diagnosticsPanelSwitch" type="checkbox" role="switch" aria-describedby="diagnosticsPanelSharing" /> <span>Detailed statistics in this room</span></label>
@@ -3102,6 +3114,10 @@
             <p class="privacyDialHow" data-dial-how></p>
             <p class="privacyDialEvidence" data-dial-evidence hidden></p>
             <ul class="privacyDialRequirements" data-dial-requirements hidden></ul>
+          </div>
+          <div class="privacyDialSwitch" data-dial-switch hidden>
+            <label class="checkboxRow"><input type="checkbox" role="switch" data-dial-switch-input /> <span data-dial-switch-label></span></label>
+            <p class="note privacyDialSwitchNote" data-dial-switch-note hidden></p>
           </div>
           <div class="privacyDialActions">
             <button class="privacyDialOpen" type="button" data-dial-action hidden></button>

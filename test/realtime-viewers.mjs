@@ -2,13 +2,34 @@
 import assert from 'node:assert/strict'
 import { setTimeout as delay } from 'node:timers/promises'
 
-export function audienceProfile(env) {
-  const localBrowser = env.KITHMOOT_AUDIENCE_LOCAL_BROWSER ?? 'shell'
+export function audienceProfile(env, source = 'stage') {
+  assert(source === 'stage' || source === 'capture')
+  // Only the generated stage can publish tracks directly. The separate
+  // MediaRecorder exercise must continue to test the RTMPS receiver.
+  const ingest = env.KITHMOOT_AUDIENCE_INGEST ?? (source === 'stage' ? 'whip' : 'rtmps')
+  assert(ingest === 'rtmps' || ingest === 'whip', 'Choose rtmps or whip for local audience ingest')
+  assert(source !== 'capture' || ingest === 'rtmps', 'MediaRecorder capture requires RTMPS')
+  assert(ingest !== 'whip' || !env.KITHMOOT_AUDIENCE_VIDEO_ENCODER,
+    'WHIP uses browser H.264 encoding. Set KITHMOOT_AUDIENCE_INGEST=rtmps to compare FFmpeg encoders')
+  const localBrowser = env.KITHMOOT_AUDIENCE_LOCAL_BROWSER ?? (ingest === 'whip' ? 'chromium' : 'shell')
   assert(localBrowser === 'shell' || localBrowser === 'chromium', 'Choose shell or chromium for the local audience browser')
+  const name = env.KITHMOOT_AUDIENCE_LINK
+  if (name !== undefined) assert(source === 'stage' && ['control', 'limited'].includes(name),
+    'Choose control or limited only for the generated stage audience link')
+  const link = name === 'limited' ? { name, latencyMs: 80, downloadKbps: 2000 } : name && { name }
   const total = Number(env.KITHMOOT_AUDIENCE_PLAYERS ?? 10)
+  const saveData = Number(env.KITHMOOT_AUDIENCE_SAVE_DATA ?? 0)
+  assert(Number.isInteger(saveData) && saveData >= 0 && saveData <= total,
+    'Choose a Save data player count within the audience')
+  const full = env.KITHMOOT_AUDIENCE_FULL_KBPS
+  if (full !== undefined) assert(ingest === 'whip' && saveData < total && full === '1000',
+    'Choose 1000 kbit/s only for a WHIP rehearsal with Full detail viewers')
+  const cap = env.KITHMOOT_AUDIENCE_SAVE_DATA_FPS
+  if (cap !== undefined) assert(ingest === 'whip' && saveData > 0 && cap === '15',
+    'Choose 15 fps only for a WHIP rehearsal with Save data viewers')
   const port = Number(env.KITHMOOT_AUDIENCE_PORT ?? 0)
   const warmupMs = Number(env.KITHMOOT_AUDIENCE_WARMUP_MS ?? 0)
-  const keyframeSeconds = Number(env.KITHMOOT_AUDIENCE_KEYFRAME_SECONDS ?? 2)
+  const keyframeSeconds = Number(env.KITHMOOT_AUDIENCE_KEYFRAME_SECONDS ?? (ingest === 'whip' ? 1 : 2))
   assert(Number.isInteger(warmupMs) && warmupMs >= 0 && warmupMs <= 15000, 'Choose 0 to 15,000 ms before the first join')
   assert(keyframeSeconds === 1 || keyframeSeconds === 2, 'Choose a one or two second keyframe interval')
   const sampleSeconds = Number(env.KITHMOOT_AUDIENCE_SAMPLE_SECONDS ?? 0)
@@ -42,7 +63,7 @@ export function audienceProfile(env) {
     local -= players
   }
   assert(local >= 0 && local <= 50, 'Assign all but 0 to 50 players to remote browsers')
-  return { local, localBrowser, total, port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
+  return { ingest, link, local, localBrowser, total, saveData, ...(full && { fullKbps: Number(full) }), ...(cap && { saveDataFps: Number(cap) }), port, remote, joinMs, batch, warmupMs, keyframeSeconds, sampleSeconds }
 }
 
 export async function withViewers(chromium, browser, profile, run) {
@@ -72,7 +93,7 @@ export async function withViewers(chromium, browser, profile, run) {
       } finally { await session.detach() }
       cohorts.push({ browser: peer, players })
     }
-    return await run({ cohorts, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
+    return await run({ cohorts, link: profile.link, fullKbps: profile.fullKbps, ingest: profile.ingest, saveData: profile.saveData, saveDataFps: profile.saveDataFps, port: profile.port, joinMs: profile.joinMs, batch: profile.batch,
       sampleSeconds: profile.sampleSeconds, warmupMs: profile.warmupMs, keyframeSeconds: profile.keyframeSeconds, measureDecoder: true })
   } finally {
     await Promise.allSettled(connected.map(peer => peer.close()))
@@ -80,6 +101,18 @@ export async function withViewers(chromium, browser, profile, run) {
 }
 
 const p95 = values => values.sort((a, b) => a - b)[Math.ceil(.95 * values.length) - 1]
+
+// A 720p canvas can contain an enlarged thumbnail. Require a majority
+// of the original light/dark separation on every Full detail cut.
+export function assertShareDetail(scenes, players, saveData) {
+  for (const samples of scenes.slice(1)) {
+    assert.equal(samples.length, players)
+    for (const s of samples.slice(saveData)) {
+      assert(s.width === 1280 && s.height === 720 && Number.isInteger(s.bandContrast)
+        && s.bandContrast >= 128 && s.bandContrast <= 255, 'Full detail lost protected share contrast')
+    }
+  }
+}
 
 // Keep cuts separate. A slow second share can disappear in a pooled
 // percentile. Each confirmation includes the decoded mask and sound.
@@ -126,7 +159,7 @@ export function assertAudienceTiming({ quality, screenChanges, windows, sampleSe
   const within = (n, limit) => Number.isFinite(n) && n >= 0 && n <= limit
   assert(within(quality.galleryP95Ms, 3000), 'Audience gallery p95 must be within three seconds')
   assert(within(quality.bufferingP95Percent, .5), 'Audience buffering p95 must be at most 0.5%')
-  if (sampleSeconds > 120) {
+  if (sampleSeconds > 0) {
     assert(windows.at(-1)?.elapsedMs >= sampleSeconds * 1000, 'Playback must cover the requested duration')
   }
   assert(screenChanges.length === 2 * screenRounds(sampleSeconds).length && screenChanges.every(change =>
@@ -147,7 +180,52 @@ export function progressWindow(before, after) {
   return { advancing: after.length - failed.length, failed }
 }
 
-export async function measureViewers(sample, run, minimumMs = 0) {
+// Keep only counts by browser, in the original page order. A failed
+// interval contributes no time to the next uninterrupted run, even if
+// all players have recovered by the following observation.
+export function playbackContinuity(cohorts, windows) {
+  assert(cohorts.length && cohorts.every(n => Number.isSafeInteger(n) && n > 0))
+  const total = cohorts.reduce((sum, n) => sum + n, 0)
+  const group = players => ({ players, minimum: null, drops: 0, firstDropMs: null, longestMs: 0, currentMs: 0 })
+  const result = { windows: windows.length, elapsedMs: 0, maxIntervalMs: 0, maxSampleMs: 0,
+    all: group(total), cohorts: cohorts.map(group) }
+  function record(row, advancing, elapsedMs, interval) {
+    row.minimum = Math.min(row.minimum ?? row.players, advancing)
+    if (advancing < row.players) {
+      row.firstDropMs ??= elapsedMs
+      row.drops++
+      row.currentMs = 0
+    } else {
+      row.currentMs += interval
+      row.longestMs = Math.max(row.longestMs, row.currentMs)
+    }
+  }
+  for (const { elapsedMs, sampleMs, advancing, failed } of windows) {
+    const interval = elapsedMs - result.elapsedMs
+    assert(Number.isSafeInteger(interval) && interval > 0)
+    assert(advancing === total - failed.length)
+    result.maxIntervalMs = Math.max(result.maxIntervalMs, interval)
+    result.maxSampleMs = Math.max(result.maxSampleMs, sampleMs)
+    result.elapsedMs = elapsedMs
+    record(result.all, advancing, elapsedMs, interval)
+    // progressWindow lists failed page indices in ascending order.
+    let start = 0, i = 0
+    for (const row of result.cohorts) {
+      const end = start + row.players
+      const from = i
+      while (i < failed.length && failed[i] < end) {
+        assert(Number.isInteger(failed[i]) && failed[i] >= start && (!i || failed[i] > failed[i - 1]))
+        i++
+      }
+      record(row, row.players - (i - from), elapsedMs, interval)
+      start = end
+    }
+    assert.equal(i, failed.length)
+  }
+  return result
+}
+
+export async function measureViewers(sample, run, minimumMs = 0, onFinish) {
   let before = await sample()
   const start = performance.now()
   const windows = []
@@ -167,15 +245,21 @@ export async function measureViewers(sample, run, minimumMs = 0) {
       await observe()
     }
   }
-  // Finish all in-flight observations before tearing down the pages.
-  const results = await Promise.allSettled([task, monitor()])
-  for (const result of results) if (result.status === 'rejected') throw result.reason
-  // The duration timer usually ends between samples. Finish the last
-  // interval before pausing, leaving enough time for the playback checks.
-  const lastMs = windows.at(-1)?.elapsedMs ?? 0
-  if (lastMs < minimumMs) {
-    await delay(Math.max(0, start + lastMs + 1000 - performance.now()))
-    await observe()
+  try {
+    // Finish all in-flight observations before tearing down the pages.
+    const results = await Promise.allSettled([task, monitor()])
+    for (const result of results) if (result.status === 'rejected') throw result.reason
+    // Screen changes and the fixed HTTP waves can finish well before
+    // the requested watch interval. Keep sampling the same players until
+    // a complete observation covers it, including on short runs.
+    while ((windows.at(-1)?.elapsedMs ?? 0) < minimumMs) {
+      const lastMs = windows.at(-1)?.elapsedMs ?? 0
+      await delay(Math.max(0, start + lastMs + 1000 - performance.now()))
+      await observe()
+    }
+    return windows
+  } finally {
+    // A later screen timeout must not erase earlier observations.
+    onFinish?.(windows)
   }
-  return windows
 }

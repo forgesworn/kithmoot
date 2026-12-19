@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 // Only the generated stage fixture imports this producer. It exercises the
 // live graph with simulated lease messages, never an account or real room.
+import { WhipProgramme } from './realtime-whip.browser.js'
 import { LiveProgramme } from '../app/src/live-programme.js'
 import { RecordingVideo } from '../app/src/recording-video.js'
 import { fitRect, gridRects } from '../app/src/call-layout.js'
@@ -13,7 +14,7 @@ interface Inputs {
   mixer: RealtimeProgrammeMixer
 }
 
-interface Output { url: string; destination: string; ticket: string; clients: string[] }
+interface Output { whip?: boolean; low?: boolean; saveDataFps?: 15; fullKbps?: 1000; url: string; destination: string; ticket: string; clients: string[] }
 
 function leases(clients: string[], destination: string, producerIndex: number) {
   const endpoints = clients.map((key, i) => ({ device: key, participant: key, join: (i + 1).toString(16).padStart(32, '0') }))
@@ -43,14 +44,15 @@ export async function produce({ local, received, mixer }: Inputs, { clients, ...
   const { permission, withdraw } = leases(clients, output.destination, index)
   const signal = permission.signal
   const fail = (reason: string) => permission.stop(new Error(reason))
-  const programme = new LiveProgramme(fail)
+  const programme = output.whip ? new WhipProgramme(fail) : new LiveProgramme(fail)
   let video: RecordingVideo | undefined, sending: Promise<void> | undefined
   let selected = -1
   const close = async () => {
     permission.stop()
-    programme.close()
-    video?.close()
-    await sending
+    try { await sending } finally {
+      programme.close()
+      video?.close()
+    }
   }
   try {
     permission.assert()

@@ -4,8 +4,9 @@
 import { chromium } from '@playwright/test';
 import { build } from 'esbuild';
 import { createServer } from 'node:http';
+import { createReadStream } from 'node:fs';
 import { readFile, writeFile, mkdir, mkdtemp, rm, stat } from 'node:fs/promises';
-import { join, resolve, extname } from 'node:path';
+import { isAbsolute, join, resolve, extname } from 'node:path';
 import { tmpdir } from 'node:os';
 import { pathToFileURL } from 'node:url';
 import { spawn, execFileSync } from 'node:child_process';
@@ -14,7 +15,7 @@ import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
 import { continuitySummary, flightSummary } from './realtime-flight.mjs';
 import { stageProfile, producerPort, stageSources, stageMonitor, operatorTimerSummary } from './realtime-stage.mjs';
-import { assertAudienceTiming, audienceProfile, withViewers } from './realtime-viewers.mjs';
+import { assertShareDetail, assertAudienceTiming, audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
 const root = resolve(import.meta.dirname, '..');
@@ -44,8 +45,8 @@ const videoEncoder = process.env.KITHMOOT_AUDIENCE_VIDEO_ENCODER ?? 'x264';
 const audience = process.env.REALTIME_STAGE_AUDIENCE === '1' && audienceProfile(process.env);
 if (audience) {
   assert(videoEncoder === 'x264' || videoEncoder === 'videotoolbox', 'Choose x264 or videotoolbox as the video encoder');
-  assert(stage && audioPlayout === 'pcm' && process.env.KITHMOOT_SAPFLOW_BIN,
-    'The audience needs a forwarded stage, PCM and a loopback Sapflow binary');
+  assert(stage && audioPlayout === 'pcm' && isAbsolute(process.env.KITHMOOT_SAPFLOW_BIN ?? ''),
+    'The audience needs a forwarded stage, PCM and an absolute path to the loopback Sapflow binary');
 }
 const ingressPort = producerPort(process.env, counts, stage, audience);
 const tracePresenters = process.env.REALTIME_TRACE_AUDIO === 'presenters';
@@ -78,8 +79,10 @@ const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', 
   media, audioPlayout, receiveAudioBatches, audioBurstSize, audioDelayMs, physicalDevice: false, certificateBypass: false,
   clientNetwork: stage?.second ? 'two browser processes, separate clocks assumed' : 'one host',
   ...(audience && { audienceBrowsers: { localPlayers: audience.local, localBrowser: audience.local ? audience.localBrowser : null, remotePlayers: audience.remote.map(c => c.players) },
-    audienceStartup: { warmupMs: audience.warmupMs, keyframeSeconds: audience.keyframeSeconds,
-      videoEncoder,
+    audienceStartup: { link: audience.link, warmupMs: audience.warmupMs, keyframeSeconds: audience.keyframeSeconds,
+      ingest: audience.ingest, videoEncoder: audience.ingest === 'whip' ? 'browser-h264' : videoEncoder,
+      fullKbps: audience.ingest === 'whip' ? audience.fullKbps ?? 3000 : undefined,
+      saveData: audience.saveData, saveDataFps: audience.saveDataFps,
       hlsMode: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency' } }),
   publicSpry: !!profiles,
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
@@ -206,7 +209,7 @@ async function exerciseAudioPriority(pages, expected, target, playout = false) {
 async function operator(secretKey, clients, namespace, relay, name) {
   const config = join(scratch, name + '.json');
   await writeFile(config, JSON.stringify({ secretKey: secretKey.toString('hex'), allowedClients: clients, namespace, relays: [relay],
-    maxPeers: Math.max(16, clients.length), ...await profile(name) }), { mode: 0o600 });
+    maxPeers: Math.max(16, clients.length), ...await profile(name), stageAudioBatchMs: stage?.stageAudioBatchMs }), { mode: 0o600 });
   const child = diagnoseOperator
     ? start(diagnosticOperator, [config, join(root, 'dist/realtime-runtime')], {}, true)
     : start('dist/realtime-forwarder.mjs', [config]);
@@ -319,7 +322,11 @@ try {
   }
   const manifest = JSON.parse(await readFile(join(root, 'dist/realtime-runtime/manifest.json'), 'utf8'));
   const backend = JSON.parse(await readFile(join(root, 'dist/realtime-runtime/operator-backend.json'), 'utf8'));
-  const digest = async path => createHash('sha256').update(await readFile(path)).digest('hex');
+  const digest = async path => {
+    const hash = createHash('sha256');
+    for await (const chunk of createReadStream(path)) hash.update(chunk);
+    return hash.digest('hex');
+  };
   for (const [name, hash] of Object.entries(manifest.assets)) assert.equal(await digest(join(root, 'dist/realtime-runtime', name)), hash);
   for (const [name, hash] of Object.entries(manifest.nativeAssets ?? {})) assert.equal(await digest(join(root, 'dist/realtime-runtime', name)), hash);
   const operatorSha256 = await digest(join(root, 'dist/realtime-forwarder.mjs'));
@@ -327,6 +334,10 @@ try {
   results.artifacts = { sources: manifest.sources, assets: manifest.assets, backend,
     fixtureSha256: await digest(join(prepared, 'fixture.mjs')), operatorSha256 };
   if (audience) {
+    // This standalone HLS origin is independent of the realtime WASM pin.
+    results.artifacts.sapflowOriginSha256 = await digest(process.env.KITHMOOT_SAPFLOW_BIN);
+    if (process.env.KITHMOOT_SAPFLOW_SHA256 !== undefined)
+      assert.equal(results.artifacts.sapflowOriginSha256, process.env.KITHMOOT_SAPFLOW_SHA256, 'Unexpected Sapflow origin binary');
     const programme = join(output, 'programme.mjs');
     await build({ entryPoints: [join(root, 'test/realtime-programme.browser.ts')], bundle: true, platform: 'browser', format: 'esm',
       define: { 'import.meta.env.BASE_URL': '"/"' }, outfile: programme });
@@ -401,7 +412,7 @@ try {
     const target = audience || stage?.second >= 2 ? count - 2 : 1;
     const secondary = index => index >= count - (stage?.second ?? 0);
     const group = { participants: count, playbackEndpoints: oneListener ? 1 : count,
-      ...(stage && { stage: { camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(producer),
+      ...(stage && { stage: { stageAudioBatchMs: stage.stageAudioBatchMs, camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(producer),
         ...(audience && { producerCameras: count - 1 }) } }),
       protectedShare: !!shareCount, forwarderReplacement: false };
     try {
@@ -450,6 +461,7 @@ try {
         : descriptions.filter((_, j) => i !== j && (!listenerSubscriptions || i === 0 || j === 0)).flat());
       const operatorKey = meshBaseline ? {} : { operator: getPublicKey(a) };
       const begin = (page, i) => call(page, 'begin', { roomKey: key, ...operatorKey,
+        audience: !!audience, producer: i === producer,
         trace: traceAudio ? {
           send: routes.filter(r => r.from === i).map(publication),
           receive: routes.filter(r => r.to === i).map(publication),
@@ -497,6 +509,8 @@ try {
       const windows = (stage?.seconds ?? 4) * 2;
       const startedMeasurement = performance.now();
       const baseline = await Promise.all(pages.map(page => call(page, 'metrics'))), samples = [];
+      if (audience) assert.equal(baseline[producer].producerCadence?.length, expected[producer].length,
+        'Rebuild the stage fixture to measure all producer inputs');
       // Retain stage health checks throughout audience setup, media load,
       // picture changes and withdrawal, even if they exceed the minimum.
       const phases = {};
@@ -510,7 +524,9 @@ try {
       const programme = audience && import('./realtime-audience.mjs')
         .then(({ watchStage }) => withViewers(chromium, browser, audience, viewers =>
           watchStage(browser, pages[producer], clients, {
-            ...viewers, onSceneFailure: failure => { group.audienceSceneFailure = failure; },
+            ...viewers,
+            onContinuity: report => { group.audienceContinuity = report; },
+            onSceneFailure: failure => { group.audienceSceneFailure = failure; },
           }, mark, secondary(producer) ? ingressPort : 0)))
         .then(result => { group.audience = result; }, error => { failure = error; })
         .finally(() => { complete = true; });
@@ -550,7 +566,8 @@ try {
       const monitored = monitor && monitor.finish(group.measurement.decodedVideoFrames, durationMs);
       if (monitored) {
         if (audioPlayout === 'pcm') group.measurement.render = monitored.render;
-        if (audience) group.measurement.audienceTiming = { phases, gapWindows: monitored.gapWindows };
+        if (audience) group.measurement.audienceTiming = { phases, gapWindows: monitored.gapWindows,
+          producerInputs: monitored.producerInputs, producerCadence: monitored.producerCadence, severeAudio: monitored.severeAudio };
         group.measurement.audioPaths = monitored.audioPaths;
         group.measurement.downloadBytes = final.map((r,i) => r.transport.receivedBytes - baseline[i].transport.receivedBytes);
         group.measurement.video = monitored.video;
@@ -568,6 +585,10 @@ try {
       if (group.operatorSamples) group.measurement.operatorTimer = operatorTimerSummary(group.operatorSamples);
       if (failure) throw failure;
       if (audience) {
+        const screens = final.flatMap(row => row.media.filter(m => m.role === 'screen'));
+        assert(screens.length === shareCount * (count - 1) && screens.every(m => m.width === 1280 && m.height === 720),
+          'Expected 720p stage shares');
+        if (audience.ingest === 'whip') assertShareDetail(group.audience.scenes, audience.total, audience.saveData);
         assert(group.audience.joins.length === audience.total && group.audience.joins.every(p =>
           Number.isFinite(p.firstGalleryMs) && p.firstGalleryMs >= 0 && !p.missingTones && !p.stalls),
           'An early viewer lost picture or sound while others joined');

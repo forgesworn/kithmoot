@@ -7,6 +7,7 @@ import { readNodeTurnPorts, type NodeTurnPorts } from '@forgesworn/fold-kit/node
 import { pollHex, VEIL_POLL_ROUTES } from '../../veil-room-poll.js'
 import { RECAP_ROUTES } from '../../veil-recap-routes.js'
 import { NODE_VERSION } from './version.js'
+import { HOST_ROUTES } from '../../host-routes.js'
 
 const digest = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
 function object(value: unknown, fields: string[]): asserts value is Record<string, unknown> {
@@ -26,8 +27,10 @@ type Rate = { start: number; count: number; strangers: number; preflights: numbe
 export const LIMITS = { inFlight: 64, perAddress: 1200, strangers: 240, addresses: 2048 }
 export function nodeHttp(supervisor: NodeSupervisor, options: {
   origin: string; origins: string[]; serviceKey: string; turnPorts?: NodeTurnPorts; secondBellWatch?: boolean; limits?: typeof LIMITS
+  /** One line for each refused host request: the path and the reason, never a key or a room. */
+  log?: (line: string) => void
 }): Server {
-  const limits = options.limits ?? LIMITS
+  const limits = options.limits ?? LIMITS, hosts = supervisor.ledger.hosts, hostPaths = new Set<string>(Object.values(HOST_ROUTES))
   const audience = new URL(options.origin), ports = readNodeTurnPorts(options.turnPorts)
   if (!ports) throw Error('Invalid node TURN ports')
   if (audience.protocol !== 'https:' || audience.origin !== options.origin || audience.hostname !== supervisor.host) throw Error('Invalid node HTTPS audience')
@@ -46,6 +49,7 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     const tags = new Map(event.tags.map(t => [t[0], t[1]]))
     if (tags.size !== 4 || tags.get('u') !== options.origin + path || tags.get('method') !== 'POST'
       || tags.get('payload') !== digest(body) || !/^[A-Za-z0-9_-]{43}$/.test(tags.get('nonce') ?? '')) throw new NodeRefusal(401, 'invalid-authentication')
+    if (hosts.blocked(event.pubkey)) throw new NodeRefusal(403, 'key-blocked')
     supervisor.ledger.consumeNonce(digest(event.pubkey + ':' + tags.get('nonce')), now + 120, event.pubkey)
     return event.pubkey
   }
@@ -54,6 +58,7 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
   const callsFull = () => { const capacity = supervisor.callCapacity(); return capacity ? { callCapacity: { v: 1, full: capacity.full } } : {} }
   const recapPaths = new Set<string>(Object.values(RECAP_ROUTES))
   const bellPolicy = options.secondBellWatch === true ? { secondBellWatch: true } : {}
+  const proved = new WeakSet<IncomingMessage>(), logged = new Map<string, number>()
   const dispatch = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
     response.setHeader('Cache-Control', 'no-store')
     response.setHeader('Referrer-Policy', 'no-referrer')
@@ -72,19 +77,26 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     }
     const reply = (value: unknown) => { response.writeHead(200, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(value)) }
     if (request.method === 'GET' && path === '/node/v1/info') return reply({ v: 1, profile: 'kithmoot-node/1', version: NODE_VERSION, origin: options.origin,
-      serviceKey: options.serviceKey, relay: `wss://${audience.host}/events`, files: 'off', calls: 'relay-only', existingRooms: true, ...(supervisor.ledger.recapPilot ? { recapPilot: true } : {}),
+      serviceKey: options.serviceKey, relay: `wss://${audience.host}/events`, files: 'off', calls: 'relay-only', existingRooms: true, ...(supervisor.ledger.recapPilot ? { recapPilot: true } : {}), hosts: true,
       ...(supervisor.ledger.collectiveRequests ? { collectiveRequests: true } : {}), ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) })
     if (request.method === 'GET' && path === '/node/v1/status') return reply(supervisor.status())
-    if (request.method !== 'POST' || !['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
-      '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit',
+    if (request.method !== 'POST' || !['/node/v1/claim', '/node/v1/move-proof', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
+      '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', ...Object.values(HOST_ROUTES),
       ...Object.values(VEIL_POLL_ROUTES), ...recapPaths].includes(path)) throw new NodeRefusal(404, 'not-found')
     if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.headers['content-type'] ?? '') || request.headers['content-encoding']) throw new NodeRefusal(415, 'json-required')
-    const limit = path === '/groups/v1/events' ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : 65536
+    const limit = path === '/node/v1/move-proof' ? 128 : path === '/groups/v1/events' || path === HOST_ROUTES.events ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : 65536
     const chunks: Buffer[] = []; let bytes = 0
     for await (const chunk of request) { bytes += chunk.length; if (bytes > limit) throw new NodeRefusal(413, 'request-too-large'); chunks.push(Buffer.from(chunk)) }
     const body = Buffer.concat(chunks)
     const payload = (): unknown => {
       try { return JSON.parse(body.toString('utf8')) } catch { throw new NodeRefusal(400, 'invalid-json') }
+    }
+    if (path === '/node/v1/move-proof') {
+      if (request.headers.authorization !== undefined || request.headers.cookie !== undefined) throw new NodeRefusal(400, 'invalid-request')
+      const value = payload()
+      object(value, ['nonce'])
+      if (typeof value.nonce !== 'string' || !/^[0-9a-f]{64}$/.test(value.nonce)) throw new NodeRefusal(400, 'invalid-request')
+      return reply(supervisor.moveProof(options.origin, value.nonce))
     }
     if (path === VEIL_POLL_ROUTES.view || path === VEIL_POLL_ROUTES.ballot) {
       if (request.headers.authorization !== undefined || request.headers.cookie !== undefined) throw new NodeRefusal(400, 'poll-identity-not-accepted')
@@ -108,7 +120,16 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     // Signed requests from the owner or a device holding a live grant do not
     // spend the stranger budget: every device in a household shares one IP.
     const slot = slots.get(request)
-    if (slot && (supervisor.ledger.meta('owner') === actor || supervisor.ledger.active().some(g => g.device === actor))) slot.strangers--
+    if (slot && (supervisor.ledger.meta('owner') === actor || hosts.operator(actor) || supervisor.ledger.active().some(g => g.device === actor))) slot.strangers--
+    // From here a refusal is one given to a key that proved itself.
+    proved.add(request)
+    // Hosting that has never been used stays out of sight of everyone but the operator.
+    if (hostPaths.has(path) && !hosts.enabled && !hosts.operator(actor)) throw new NodeRefusal(404, 'not-found')
+    // Anyone but the owner enrols under their own host grant, or not at all:
+    // settled before what they sent is parsed.
+    // A node that has never hosted answers a stranger exactly as it always did.
+    const host = path !== '/node/v1/enrol' || !hosts.enabled || supervisor.ledger.meta('owner') === actor ? undefined : actor
+    if (host !== undefined) hosts.authorise(host, supervisor.now())
     const value = payload()
     const owner = (): void => { if (supervisor.ledger.meta('owner') !== actor) throw new NodeRefusal(403, 'owner-required') }
     switch (path) {
@@ -136,9 +157,20 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
         return reply({ paired: true })
       }
       case '/node/v1/enrol': {
-        owner(); object(value, ['room', 'authority', 'inviter', 'ends', 'existing', 'veil'])
+        if (!hosts.enabled) owner()
+        object(value, ['room', 'authority', 'inviter', 'ends', 'existing', 'veil'])
         const { veil, ...room } = value
-        await supervisor.enrol(room as unknown as NodeRoom, veil); return reply({ enrolled: true })
+        await supervisor.enrol(room as unknown as NodeRoom, veil, host); return reply({ enrolled: true })
+      }
+      case HOST_ROUTES.events: {
+        const answer = await supervisor.hostEvent(actor, value)
+        if (answer.status === 'refused') options.log?.(`host message refused reason=${answer.reason}`)
+        return reply(answer)
+      }
+      case HOST_ROUTES.report:
+      case HOST_ROUTES.mine: {
+        object(value, [])
+        return reply(path === HOST_ROUTES.report ? hosts.report(actor) : hosts.mine(actor))
       }
       case '/node/v1/veil/challenge':
       case '/node/v1/veil/admit': {
@@ -167,6 +199,9 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
           return reply({ state: 'active', event: own.event, ...bellPolicy, ...(own.scopes.includes('turn') ? { offer: await supervisor.offer(value.room, actor), ...callsFull() } : {}) })
         }
         const closed = supervisor.ledger.closedProof(value.room)
+        // The node closed this room itself. It holds no room authority, so it
+        // can only say so: this is not the keeper's signed closure statement.
+        if ((closed?.proof as { keep?: unknown } | null | undefined)?.keep === true) return reply({ state: 'closed', closedAt: closed!.closedAt, proof: null, by: 'keep' })
         if (closed) return reply({ state: 'closed', ...closed })
         const revoked = supervisor.ledger.revocation(value.room, actor, value.grant)
         if (revoked) return reply({ state: 'removed', event: revoked })
@@ -211,6 +246,12 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     else rate.strangers++
     if (!refused) { rates.set(source, rate); slots.set(request, rate) }
     const fail = (error: unknown): void => {
+      const route = (request.url ?? '').split('?')[0]!
+      if (proved.has(request) && error instanceof NodeRefusal && error.status !== 404 && (hostPaths.has(route) || route === '/node/v1/enrol' && error.code.startsWith('host-'))) {
+        // One line a minute for each path and reason: any key can sign a request, and none may fill the log.
+        const line = `host request refused path=${route} reason=${error.code}`, minute = Math.floor(supervisor.now() / 60)
+        if (logged.get(line) !== minute) { if (logged.size >= 64) logged.clear(); logged.set(line, minute); options.log?.(line) }
+      }
       if (response.headersSent) { response.destroy(); return }
       response.writeHead(error instanceof NodeRefusal ? error.status : 503, { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' })
       response.end(JSON.stringify({ error: error instanceof NodeRefusal ? error.code : 'node-unavailable' }))

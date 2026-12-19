@@ -41,3 +41,42 @@ export function restoreBounds(saved, displays, sizes = DEFAULTS) {
   }
   return fallback
 }
+
+/** Keep the main Mac window inside the usable rectangle, in screen points.
+ * A restored origin can put the bottom under the Dock even at a valid size.
+ * A native zoom can also include the Dock while its work area settles. */
+export function fitMacWindow(win, screen) {
+  if (win.isDestroyed() || win.isFullScreen() || win.isMinimized()) return
+  const bounds = win.getBounds()
+  const area = screen.getDisplayMatching(bounds).workArea
+  if (!area || area.width <= 0 || area.height <= 0) return
+  const minWidth = Math.min(DEFAULTS.minWidth, area.width)
+  const minHeight = Math.min(DEFAULTS.minHeight, area.height)
+  const [oldWidth, oldHeight] = win.getMinimumSize()
+  if (minWidth !== oldWidth || minHeight !== oldHeight) win.setMinimumSize(minWidth, minHeight)
+  const width = Math.min(Math.max(bounds.width, minWidth), area.width)
+  const height = Math.min(Math.max(bounds.height, minHeight), area.height)
+  const x = Math.max(area.x, Math.min(bounds.x, area.x + area.width - width))
+  const y = Math.max(area.y, Math.min(bounds.y, area.y + area.height - height))
+  if (bounds.x !== x || bounds.y !== y || bounds.width !== width || bounds.height !== height) {
+    win.setBounds({ x, y, width, height })
+  }
+}
+
+export function watchMacWorkArea(win, screen) {
+  // Wait for the native zoom or display transition to settle. Leave ordinary
+  // dragging and resizing alone while the user positions a window.
+  let timer
+  const fit = () => {
+    clearTimeout(timer)
+    timer = setTimeout(() => fitMacWindow(win, screen), 150)
+  }
+  const displayEvents = ['display-metrics-changed', 'display-removed', 'display-added']
+  for (const event of displayEvents) screen.on(event, fit)
+  for (const event of ['maximize', 'restore', 'show', 'leave-full-screen', 'moved', 'resized']) win.on(event, fit)
+  win.once('closed', () => {
+    clearTimeout(timer)
+    for (const event of displayEvents) screen.off(event, fit)
+  })
+  fit()
+}

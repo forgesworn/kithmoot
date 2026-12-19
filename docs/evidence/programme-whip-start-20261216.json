@@ -1,0 +1,309 @@
+{
+  "base": "b34959a3faf1c82fa64bc3bf4fb0ec3dbc9c6b70",
+  "pins": {
+    "format": 1,
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f",
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df"
+  },
+  "stage": "M4 Max",
+  "generatedMediaOnly": true,
+  "physicalDevices": false,
+  "sapflowOrigin": "8546dd3abdd682e282ee73a53794096adcf52f08",
+  "sapflowSha256": "49ecf6076db89e2a374660d9e8ab5c3228d1ef64b3fda8a07307d879e2ac82f1",
+  "artifacts": {
+    "fixtureSha256": "276d30ee2a1f0e16ec57c88171e3325b97407133c9f1d90c2fa424d28963c8c2",
+    "audioOperatorSha256": "fde6eeae61f766cfef27d784432139851858243c134f780126465f1070888a7e",
+    "operatorSha256": "d6f75b7656718dccf030ea2b42452f6c74880e3cbb0d633f7a6defc333f7c3bd",
+    "programmeSha256": "3eda6738a1c13b8cac1a75dc9cdbe2e6a2c9299f1ec02dc64a1df199e8d0b9a5"
+  },
+  "runs": [
+    {
+      "parts": "allShort",
+      "watchSha256": "cd3d1d2e3f5a4a89049504c8b8bbd59c5b3946aa958844eb901ec0a89cb4b906",
+      "stageGapsOver20ms": 0,
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "extended",
+      "passed": true,
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 180,
+      "producerStartToJoinMs": 149,
+      "startToEveryoneMs": 2866,
+      "galleryP95Ms": 2688,
+      "screensP95Ms": [
+        2691,
+        2778,
+        2700,
+        2708,
+        2703,
+        2766
+      ],
+      "checks": 289360,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.8,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 180851,
+        "currentMs": 180851
+      },
+      "clearedMs": 37,
+      "deletedWhipSessions": 2,
+      "resultSha256": "f3c79f3278b3fa7ce6b7c5b0fd7de95d69b1ed1e878d0d66bf967a09289cc3cb"
+    },
+    {
+      "parts": "allShort",
+      "watchSha256": "cd3d1d2e3f5a4a89049504c8b8bbd59c5b3946aa958844eb901ec0a89cb4b906",
+      "stageGapsOver20ms": 606,
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "full",
+      "passed": false,
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 0,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 90,
+      "producerStartToJoinMs": 153,
+      "startToEveryoneMs": 3014,
+      "galleryP95Ms": 2791,
+      "screensP95Ms": [
+        2844,
+        2918
+      ],
+      "checks": 144096,
+      "misses": 193,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.6,
+      "advancing": {
+        "players": 10,
+        "minimum": 0,
+        "drops": 2,
+        "firstDropMs": 3047,
+        "longestMs": 85458,
+        "currentMs": 85458
+      },
+      "clearedMs": 24,
+      "deletedWhipSessions": 1,
+      "resultSha256": "7b18a4fd652f9c359848b0c27dab8a51daca12eb6afc58199f65933e758a5cf8"
+    },
+    {
+      "parts": "allShort",
+      "watchSha256": "cd3d1d2e3f5a4a89049504c8b8bbd59c5b3946aa958844eb901ec0a89cb4b906",
+      "stageGapsOver20ms": 0,
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "live",
+      "passed": false,
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 90,
+      "producerStartToJoinMs": 5146,
+      "startToEveryoneMs": 5625,
+      "galleryP95Ms": 448,
+      "screensP95Ms": [
+        3707,
+        3711
+      ],
+      "checks": 144064,
+      "misses": 576,
+      "waits": 2,
+      "stalls": 3,
+      "minimumFps": 26.9,
+      "advancing": {
+        "players": 10,
+        "minimum": 9,
+        "drops": 4,
+        "firstDropMs": 64338,
+        "longestMs": 63334,
+        "currentMs": 22093
+      },
+      "clearedMs": 33,
+      "deletedWhipSessions": 2,
+      "resultSha256": "945ae4a64306b62ea51b2395769bcce25141266be0011e7e3d12e09f2f7e3e11"
+    },
+    {
+      "parts": "allShort",
+      "watchSha256": "cd3d1d2e3f5a4a89049504c8b8bbd59c5b3946aa958844eb901ec0a89cb4b906",
+      "stageGapsOver20ms": 0,
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "repeat",
+      "passed": true,
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 90,
+      "producerStartToJoinMs": 158,
+      "startToEveryoneMs": 2884,
+      "galleryP95Ms": 2686,
+      "screensP95Ms": [
+        2772,
+        2779
+      ],
+      "checks": 144016,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.8,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 89391,
+        "currentMs": 89391
+      },
+      "clearedMs": 29,
+      "deletedWhipSessions": 2,
+      "resultSha256": "08c1792ff1f8c48e53e8979fa67deb2d2c7d59936969bfb17bb82f51faeb78b7"
+    },
+    {
+      "parts": "coldOnly",
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "stageGapsOver20ms": 0,
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "coldmixed",
+      "passed": true,
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 180,
+      "producerStartToJoinMs": 177,
+      "startToEveryoneMs": 2854,
+      "galleryP95Ms": 2626,
+      "screensP95Ms": [
+        2778,
+        2762,
+        2762,
+        2804,
+        2790,
+        2691
+      ],
+      "checks": 289280,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.9,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 180794,
+        "currentMs": 180794
+      },
+      "clearedMs": 32,
+      "deletedWhipSessions": 2,
+      "resultSha256": "cd2372e1d67dc8ae5a7564f789677e5f2f0ae07a8a3533e5a3d51f14d31bdf55"
+    },
+    {
+      "parts": "coldOnly",
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "stageGapsOver20ms": 0,
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "coldfull",
+      "passed": true,
+      "startup": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 0,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 90,
+      "producerStartToJoinMs": 142,
+      "startToEveryoneMs": 2837,
+      "galleryP95Ms": 2615,
+      "screensP95Ms": [
+        2694,
+        2763
+      ],
+      "checks": 144112,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.9,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 89432,
+        "currentMs": 89432
+      },
+      "clearedMs": 29,
+      "deletedWhipSessions": 1,
+      "resultSha256": "d8c8d28e230ef59bcf0573fefde6a13eedb8258ede90e1ba52a62e4685b5d894"
+    },
+    {
+      "parts": "coldOnly",
+      "watchSha256": "1a8d9d54e48454a184e96934faed91323472e2e83fd4a6b24a08ef41a0d1de49",
+      "stageGapsOver20ms": 0,
+      "whipShortSegmentTargetSeconds": 3.25,
+      "name": "warmmixed",
+      "passed": true,
+      "startup": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "seconds": 90,
+      "producerStartToJoinMs": 5161,
+      "startToEveryoneMs": 5654,
+      "galleryP95Ms": 413,
+      "screensP95Ms": [
+        3639,
+        3642
+      ],
+      "checks": 144112,
+      "misses": 0,
+      "waits": 0,
+      "stalls": 0,
+      "minimumFps": 27.9,
+      "advancing": {
+        "players": 10,
+        "minimum": 10,
+        "drops": 0,
+        "firstDropMs": null,
+        "longestMs": 89438,
+        "currentMs": 89438
+      },
+      "clearedMs": 30,
+      "deletedWhipSessions": 2,
+      "resultSha256": "e944f53bfc66984cadac96ff21196f1d73a019f4b6210371c3b3fe384d3ad3ff"
+    }
+  ]
+}

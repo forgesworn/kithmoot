@@ -11,7 +11,7 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 import { b64, fromB64, importPollKey, keyBytes, pollEventTag, pollOptions, suite, tokenSerial } from './protocol.mjs'
 
 import { programmeStarts } from './starts.mjs'
-import { programmeRoute } from './programme.mjs'
+import { acceptsGzip, programmeRoute } from './programme.mjs'
 import { createBlindSigner } from './issuer.mjs'
 
 const compress = promisify(gzip)
@@ -263,7 +263,10 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
     if (media) {
       const index = pages.get('/')
       const template = await readFile(join(assets, 'programme.html'), 'utf8')
-      const flags = (programme.audioEvent ? ' data-audio' : '') + (starts ? ' data-paced' : '')
+      const flags = (programme.audioEvent ? ' data-audio' : '')
+        + (programme.whipIngest ? ' data-whip' : '')
+        + (programme.whipIngest && programme.fullKbps === 1000 ? ' data-full-kbps="1000"' : '')
+        + (programme.lowEvent ? ' data-low' : '') + (starts ? ' data-paced' : '')
       const panel = template.replace('<section ', '<section' + flags + ' ')
       index.body = Buffer.from(index.body.toString().replace('<!-- programme -->', panel))
       pages.set('/watch.js', { body: await readFile(join(assets, 'watch.mjs')), mime: 'text/javascript' })
@@ -294,8 +297,7 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
           let body = asset.body
           if (asset.gzip) {
             response.setHeader('vary', 'Accept-Encoding')
-            const encodings = request.headers['accept-encoding'] ?? ''
-            if (encodings.split(',').some(value => /^\s*gzip\s*(?:;\s*q=1(?:\.0{0,3})?\s*)?$/i.test(value))) {
+            if (acceptsGzip(request)) {
               response.setHeader('content-encoding', 'gzip')
               body = asset.gzip
             }
@@ -358,6 +360,7 @@ export async function openMeeting(config, { state, assets, programme, clock = Da
     readers: () => readers.size,
     peakReaders: () => peakReaders,
     startStats: starts?.stats,
+    programmeTraffic: media?.traffic,
     async close() {
       shuttingDown = true
       endProgramme()

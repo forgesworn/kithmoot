@@ -5,11 +5,12 @@ import { readFile, writeFile, mkdir, rename, rm } from 'node:fs/promises'
 import { dirname, join } from 'node:path'
 import { homedir } from 'node:os'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
-import { generateSecretKey } from 'nostr-tools/pure'
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { InvitationDeclinedError } from '../invitation.js'
 import { nip19 } from 'nostr-tools'
 import { sanitiseLightningAddress } from '../donations.js'
 import { RoomAgent, DEFAULT_RELAYS } from '../agent.js'
-import type { KeeperState } from '../agent.js'
+import type { KeeperState, KnockNotice } from '../agent.js'
 import { parseKeeperState, serialiseKeeperState } from '../keeper-state.js'
 import { parseForwarderRef } from '../descriptor.js'
 import type { ForwarderRef } from '../types.js'
@@ -69,10 +70,26 @@ const USAGE = `kithmoot-agent - be in a KithMoot room without a browser
       --room-name puts a name on the link; --nudge lets members who signed in
       with a Nostr key ask to be DM'd (NIP-17, from this keeper's key, over the
       room's relays) when there are new messages and they are not in the room.
+      --ask-first makes a room whose link only knocks: each newcomer is put
+      to the room's admins as a card, and comes in only when one of them
+      answers "let in". It needs at least one --admin. A room that lets in
+      anyone with its link changes to asking first only from the room, when
+      an admin turns on "Ask before letting people in": the keeper then
+      retires the old link, rekeys and writes the new link to <file>.link.
+      From then on that switch only decides whether knocks are asked about
+      or let straight in.
+
+  kithmoot-agent keeper-info --state <file>
+      Print a keeper's two public values, and nothing else: its authority key
+      (authority <hex>) and its room id (room <hex>), as a storage node's
+      --group-keeper line wants them. Never the link, the state or a secret.
 
   kithmoot-agent join <link> --name <name> [options]
       Join the room behind a link, as an ordinary member, and answer that link
-      for the next arrival while the delegation lasts.
+      for the next arrival while the delegation lasts. On a link to a room that
+      asks first, knock and wait to be let in, for up to --wait <minutes>
+      (10 by default); a "not now" stops it. Once let in, the same identity is
+      let in again on every restart with no question.
 
   kithmoot-agent mcp <link> --name <name> [options]
       Join, and serve the room as an MCP server over stdio, so an MCP client is
@@ -177,8 +194,10 @@ Options
                            The nodes are also signed into the room, in this order
                            (at most 8, first is preferred): a client that
                            implements group storage keeps the group's files on
-                           them. Today that is the library (GroupStorage); the web
-                           app does not use them yet. A restart without these
+                           them: the library (GroupStorage) and the web, desktop
+                           and Android apps. Each node enrols this keeper before
+                           anyone joins (wildbloomd --group-keeper); the value is
+                           written to <state>.enrol. A restart without these
                            flags refuses to start while the room lists nodes (or
                            while <state>.grants names any): give the same flags
                            again, or --group-withdraw. Do not run an older keeper
@@ -212,6 +231,7 @@ KITHMOOT_MEMORY, KITHMOOT_BRAIN, KITHMOOT_MODEL, KITHMOOT_WHISPERX,
 KITHMOOT_LANGUAGE, KITHMOOT_CALL_ENDS_AFTER, KITHMOOT_OWNER_PROOF,
 KITHMOOT_FORWARDER (JSON, or a file path), KITHMOOT_LINK, KITHMOOT_ROOM_NAME,
 KITHMOOT_NUDGE (1 to turn it on), KITHMOOT_DESTRUCT (1 to turn it on), KITHMOOT_REKEY_EVERY (days),
+KITHMOOT_ASK_FIRST (1 to turn it on), KITHMOOT_WAIT (minutes),
 KITHMOOT_GROUP_NODES (comma separated), KITHMOOT_GROUP_BYTES, KITHMOOT_GROUP_RESET (1 to turn it on), KITHMOOT_GROUP_WITHDRAW (1 to turn it on),
 KITHMOOT_TURN_CREDENTIAL (user:pass). A flag wins over the environment. With --state, the room link is also written
 beside the state file as <state>.link, readable by the keeper's user only.
@@ -324,6 +344,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
       ends: { type: 'string' },
       destruct: { type: 'boolean', default: false },
       nudge: { type: 'boolean', default: false },
+      'ask-first': { type: 'boolean', default: false },
+      wait: { type: 'string' },
       'rekey-every': { type: 'string' },
       'group-node': { type: 'string', multiple: true },
       'group-bytes': { type: 'string' },
@@ -341,13 +363,17 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     },
   })
   const command = positionals[0]
-  if (values.help || !command || !['create', 'join', 'mcp', 'host', 'scribe', 'attest'].includes(command)) {
+  if (values.help || !command || !['create', 'join', 'mcp', 'host', 'scribe', 'attest', 'keeper-info'].includes(command)) {
     process.stderr.write(USAGE)
     process.exitCode = command ? 2 : 0
     return
   }
   if (command === 'attest') {
     await attest({ agent: values.agent, nsec: values.nsec, identity: values.identity ?? env('IDENTITY'), label: values.label, expires: values.expires })
+    return
+  }
+  if (command === 'keeper-info') {
+    await keeperInfo(values.state ?? env('STATE'))
     return
   }
   const name = values.name ?? env('NAME') ?? (command === 'host' ? 'Agent host' : undefined)
@@ -396,6 +422,12 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
   const statePath = values.state ?? env('STATE')
   const roomName = values['room-name'] ?? env('ROOM_NAME')
   const nudge = values.nudge || envFlag('NUDGE')
+  const askFirstFlag = values['ask-first'] || envFlag('ASK_FIRST')
+  if (askFirstFlag && command !== 'create') fail('--ask-first is for create: it is how the room is made')
+  if (askFirstFlag && values.ends !== undefined) fail('A room that asks first cannot be a conference room yet: drop --ends or --ask-first.')
+  const adminArgs = [...(values.admin ?? []), ...envList('ADMINS')]
+  if (askFirstFlag && !adminArgs.length) fail('An ask-first room needs at least one --admin to let people in.')
+  const waitMinutes = command === 'create' ? 10 : knockWait(values.wait ?? env('WAIT'))
   const rekeyEveryDays = rekeyEvery(values['rekey-every'] ?? env('REKEY_EVERY'))
   const log = common.quiet ? () => {} : (line: string) => process.stderr.write(`[kithmoot-agent] ${line}\n`)
   // Group storage nodes, refused here when the flags cannot work, before a lock is taken or a relay dialled.
@@ -455,7 +487,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
   // take it with it. A shared --memory directory loses its log.jsonl whole.
   const keptFiles = (room?: { roomId: string }): RoomFiles => ({
     files: [
-      ...(command === 'create' && statePath ? [statePath, `${statePath}.link`, `${statePath}.lock`, groupGrantLedgerPath(statePath), ...movedAsideLedgers(statePath)] : []),
+      ...(command === 'create' && statePath ? [statePath, `${statePath}.link`, `${statePath}.enrol`, `${statePath}.lock`, groupGrantLedgerPath(statePath), ...movedAsideLedgers(statePath)] : []),
       ...(command === 'join' && statePath ? [join(statePath, 'private.json')] : []),
       ...(common.memory ? [join(common.memory, 'log.jsonl')] : []),
       ...(values.context ? [values.context, `${values.context}.lock`] : []),
@@ -481,13 +513,16 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
       fail(`${statePath}: this room self-destructed; what this keeper kept for it is gone`)
     }
     if (state?.closed) fail(`${statePath}: this room was closed. Delete the state file to make a new one.`)
+    if (askFirstFlag && state && !state.askFirst) fail(`${statePath}: This room lets in anyone with its link. Recreate it, or wait for the switch (P7).`)
+    const askFirst = askFirstFlag || state?.askFirst === true
+    if (askFirst && !adminArgs.length) fail('An ask-first room needs at least one --admin to let people in.')
     // A room that already withdrew its storage nodes goes on revoking at the nodes its ledger names, with no flags needed.
     if (!groupGrants && state?.storage?.length === 0 && statePath) groupGrants = withdrawnGroupGrants(statePath, log)
     // No flags, and a state that does not say what the room lists (an older keeper dropped it, or the room ran with nodes under S4): its ledger decides.
     if (!groupGrants && !groupWithdraw && statePath) {
       try { await refuseSilentWithdrawal(statePath, state) } catch (err) { fail(err instanceof Error ? err.message : String(err)) }
     }
-    const admins = [...(values.admin ?? []), ...envList('ADMINS')].map(adminPubkey)
+    const admins = adminArgs.map(adminPubkey)
     const forwarders = await forwarderRefs([...(values.forwarder ?? []), ...(env('FORWARDER') ? [env('FORWARDER')!] : [])])
     const factory = common.listen ? await createWeriftFactory(iceFactoryOptions(common.ice, new URL(base).origin, turn)) : undefined
     const endsAt = values.ends !== undefined ? roomEnd(values.ends) : undefined
@@ -513,6 +548,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
       rekeyEverySeconds: Math.round(rekeyEveryDays * 86_400),
       ...(groupGrants ? { groupGrants } : {}),
       ...(groupWithdraw ? { groupWithdraw: true as const } : {}),
+      ...(askFirst ? { askFirst: true as const } : {}),
       onState: statePath ? (next) => (keeperWrites ? saveKeeperState(statePath, next) : undefined) : undefined,
     })
     if (statePath) {
@@ -529,10 +565,37 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     )
     if (admins.length) log(`admins: ${admins.map((a) => a.slice(0, 8)).join(', ')}`)
     else log('no admins: only this process can remove a member or close the room')
+    if (agent.keeperState?.askFirst) {
+      log(agent.keeperState.asking === false
+        ? `room ${agent.roomId.slice(0, 8)} lets people in on its link without asking: an admin switched asking off`
+        : `room ${agent.roomId.slice(0, 8)} asks before letting people in${askFirstFlag ? '' : ' (its state says so)'}`)
+    }
+    agent.onKnock((notice) => log(knockLine(notice)))
+    agent.onAskFirst((notice) => {
+      const by = notice.by ? ` by ${notice.by.slice(0, 8)}` : ''
+      if (notice.refused) { log(`ask first ${notice.on ? 'on' : 'off'}${by}: refused, ${notice.refused}`); return }
+      if (!notice.changed) return
+      if (notice.converted) {
+        // The new link, written where the old one was: the old one is retired.
+        if (statePath) void writeFile(`${statePath}.link`, agent.url + '\n', { mode: 0o600 }).catch(() => log(`could not write ${statePath}.link`))
+        log(`room ${agent.roomId.slice(0, 8)} now asks before letting people in${by}; its old link is retired.` +
+          (statePath ? ` link written to ${statePath}.link` : ` link: ${agent.url}`))
+        return
+      }
+      log(notice.on ? `room ${agent.roomId.slice(0, 8)} asks before letting people in again${by}` : `room ${agent.roomId.slice(0, 8)} lets people in without asking${by}`)
+    })
     if (groupGrants?.withdrawn) {
       log(`group storage: the room lists no storage nodes; no grant is minted or renewed, and a removal still revokes at the nodes in ${groupGrantLedgerPath(statePath!)}`)
     } else if (groupGrants) {
       log(`group storage: grants signed for ${groupGrants.nodes.length} node${groupGrants.nodes.length === 1 ? '' : 's'} (${groupGrants.nodes.map((n) => new URL(n).hostname).join(', ')}), up to ${groupGrants.bytes} bytes per device; ledger ${groupGrantLedgerPath(statePath!)}`)
+      // What each node's operator enrols, before anyone joins: a node that refuses this keeper as not enrolled is
+      // signed for no more until a daily probe. It names the room, so it goes beside the state like the link, not in
+      // the log; it holds only the room's public authority key and its id.
+      const authority = agent.link.invitation?.inviter
+      if (authority && statePath) {
+        await writeFile(`${statePath}.enrol`, `--group-keeper ${authority}:<group ceiling bytes>:${agent.roomId}\n`, { mode: 0o600 })
+        log(`group storage: what each node enrols for this room is written to ${statePath}.enrol`)
+      }
     }
     for (const f of forwarders) log(`forwarder: ${f.url}${f.pubkey ? ` (${f.pubkey.slice(0, 8)})` : ''}${f.label ? ` ${f.label}` : ''}, in the room descriptor`)
     log(
@@ -570,20 +633,34 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     }
     const factory = common.listen ? await createWeriftFactory(iceFactoryOptions(iceUrls, new URL(link).origin, turn)) : undefined
     log('joining…')
+    const asksFirst = !hosted && parseRoomLink(link).invitation?.ownerApprovedRoom !== undefined
+    const waitUntil = Date.now() + waitMinutes * 60_000
+    const joinOnce = () => RoomAgent.join({
+      link,
+      name: common.name,
+      zap: common.zap,
+      identity,
+      relays: common.relays.length ? common.relays : undefined,
+      factory,
+      owner,
+      ...(hosted ? {
+        deviceKeyForRoom: (room: string) => createHmac('sha256', participantSk).update('kithmoot-bot-node-device-v1:').update(room).digest(),
+        nodeOptions: { veil },
+      } : {}),
+    })
     try {
-      agent = await RoomAgent.join({
-        link,
-        name: common.name,
-        zap: common.zap,
-        identity,
-        relays: common.relays.length ? common.relays : undefined,
-        factory,
-        owner,
-        ...(hosted ? {
-          deviceKeyForRoom: (room: string) => createHmac('sha256', participantSk).update('kithmoot-bot-node-device-v1:').update(room).digest(),
-          nodeOptions: { veil },
-        } : {}),
-      })
+      if (asksFirst) log('this room asks first: waiting for an admin to let this agent in')
+      for (;;) {
+        try {
+          agent = await joinOnce()
+          break
+        } catch (err) {
+          // Nobody answered this knock: knock again, until --wait runs out.
+          // A "not now", a retired link or anything else stops here.
+          if (!asksFirst || !/not answering this invitation/.test((err as Error).message) || Date.now() >= waitUntil) throw err
+          log('waiting for an admin to let this agent in')
+        }
+      }
     } catch (err) {
       // A self-destructing room that is already over: nothing to join, and
       // whatever this agent kept for it from before goes.
@@ -591,6 +668,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
         await removeRoomFiles(keptFiles())
         fail('this room self-destructed; what this agent kept for it is gone')
       }
+      if (err instanceof InvitationDeclinedError) fail('an admin answered "not now": this agent was not let in')
+      if (asksFirst && /not answering this invitation/.test((err as Error).message)) fail(`nobody let this agent in within ${waitMinutes} minute${waitMinutes === 1 ? '' : 's'}`)
       throw err
     } finally { veil?.key.fill(0) }
     log(`joined room ${agent.roomId.slice(0, 8)} as ${agent.participant.slice(0, 8)}${agent.hosting ? ', answering the link' : ''}${agent.session.epoch ? `, epoch ${agent.session.epoch}` : ''}`)
@@ -736,7 +815,7 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
   // Removed, or the room closed under this agent: there is nothing left to
   // be in. A keeper closing its own room ends the same way, and its state
   // file already says closed, so a supervisor's restart makes no new room.
-  agent.onApprovalIgnored((ignored) => log(`approval ${ignored.id}: ignored "${ignored.verdict}" from ${ignored.by.slice(0, 8)} (${ignored.reason})`))
+  agent.onApprovalIgnored((ignored) => log(`approval ${ignored.id.startsWith('knock-') ? `knock ${ignored.id.slice(6, 14)}` : ignored.id}: ignored "${ignored.verdict}" from ${ignored.by.slice(0, 8)} (${ignored.reason})`))
   agent.onRemoved((notice) => {
     log(`removed from the room${notice.by ? ` by ${notice.by.slice(0, 8)}` : ''}`)
     stop()
@@ -953,7 +1032,47 @@ async function loadKeeperState(path: string): Promise<KeeperState | undefined> {
   try {
     return parseKeeperState(json)
   } catch (err) {
+    // JSON's own message quotes the file, which holds the room's keys.
+    if (err instanceof SyntaxError) return fail(`${path}: not a keeper state file (it is not valid JSON)`)
     return fail(`${path}: ${err instanceof Error ? err.message : String(err)}`)
+  }
+}
+
+/**
+ * `keeper-info`: the keeper's two public values on stdout, and nothing
+ * else, for a storage node's `--group-keeper` line. No identity, no lock,
+ * no relay; never the state, the link or a key.
+ */
+async function keeperInfo(path: string | undefined): Promise<void> {
+  if (!path) fail('keeper-info needs --state <file>: the keeper state to read')
+  const state = await loadKeeperState(path)
+  if (!state) fail(`${path}: no keeper state there`)
+  process.stdout.write(`authority ${getPublicKey(state.inviterSk)}\nroom ${deriveRoom(state.secret).roomId}\n`)
+}
+
+/** `--wait <minutes>`: how long `join` knocks on a room that asks first. */
+function knockWait(value: string | undefined): number {
+  if (value === undefined) return 10
+  const minutes = Number(value)
+  if (!Number.isFinite(minutes) || minutes <= 0 || minutes > 7 * 24 * 60) fail('--wait must be a number of minutes, above 0 and at most a week')
+  return minutes
+}
+
+/** One line for each knock, in short forms only: never a name, a full key or the link. */
+function knockLine(notice: KnockNotice): string {
+  const id = notice.request.slice(0, 8)
+  const who = notice.from === 'account' ? 'a signed-in account' : 'a guest'
+  switch (notice.outcome) {
+    case 'asked': return `knock ${id} from ${who}: asked ${notice.admins ?? 0} admin${notice.admins === 1 ? '' : 's'}`
+    case 'let in': return `knock ${id}: let in by an admin`
+    case 'not now': return `knock ${id}: not now`
+    case 'nobody answered': return `knock ${id}: nobody answered`
+    case 'known': return `knock ${id} from ${who}: let in, known to the room`
+    case 'removed': return `knock ${id} from ${who}: refused, removed from the room`
+    case 'busy': return `knock ${id} from ${who}: not asked, eight knocks already waiting`
+    case 'too late': return `knock ${id} from ${who}: not asked, too late to answer`
+    case 'failed': return `knock ${id}: the grant could not be sent`
+    case 'without asking': return `knock ${id} from ${who}: let in, asking is off`
   }
 }
 

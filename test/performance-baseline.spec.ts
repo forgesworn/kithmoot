@@ -10,6 +10,7 @@ import { chooseCallMore, createRoom, newDeviceContext, open, openCall, openCallM
 import { presentationFaults, readPresentations, type PresentationFrame } from './performance-presentations.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
 import { pairReport, matrix } from './performance-pairs.js'
+import { callGateVerdict } from './performance-gate.js'
 import {
   duplicateDelayMs, installListeningMedia, listeningSourceState, listeningWorklet, markerBands,
   markerDurationMs, markerOffsetMs, markerPeriodMs, readListening, scheduleListeningDuplicate,
@@ -35,11 +36,27 @@ const requestedSeedMessages = Number(process.env.PERF_SEED_MESSAGES ?? 0)
 const presentationPauseMs = Number(process.env.PERF_PRESENTATION_PAUSE_MS ?? 0)
 const presentationCodec = process.env.PERF_PRESENTATION_CODEC?.toLowerCase() || undefined
 const traceInvitations = process.env.PERF_TRACE_INVITATIONS === '1'
+const fleetwing = process.env.PERF_FLEETWING === '1'
 const listening = process.env.PERF_LISTENING === '1'
 // Call-load diagnostics. All of these need the device to run in its own browser
 // process, which is launched for it below. Device numbers are 1-based.
 const pairs = process.env.PERF_PAIRS === '1'
 const deviceList = (name: string) => (process.env[name] ?? '').split(',').map(v => v.trim()).filter(Boolean).map(Number)
+// The pre-deploy call gate (deploy/call-gate.mjs, test/performance-gate.ts). It judges
+// every ordered pair instead of only reporting them, and keeps every client on loopback.
+// PERF_IMPAIRED_DEVICES names the devices the run constrains through the relay's shaper;
+// starved devices count as impaired too.
+const gate = process.env.PERF_GATE === '1'
+const impairedDevices = deviceList('PERF_IMPAIRED_DEVICES')
+const LOOPBACK_HOSTS = ['localhost', '127.0.0.1', '[::1]']
+/** Asked for once per client: the gate's proof that its refusal works. */
+const GATE_PROBE_HOST = 'call-gate-probe.invalid'
+/** ICE server URLs whose host is not loopback, counted inside the page. */
+function offLoopbackIceServers(hosts: string[]) {
+  const pcs = (window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []
+  return pcs.flatMap(pc => (pc.getConfiguration().iceServers ?? []).flatMap(server => [server.urls].flat()))
+    .filter(url => !hosts.includes(/^(?:stuns?|turns?):(\[[^\]]+\]|[^:?]+)/i.exec(url)?.[1]?.toLowerCase() ?? '')).length
+}
 const starveDevices = deviceList('PERF_STARVE_DEVICES')
 const starveMode = process.env.PERF_STARVE_MODE ?? 'taskpolicy' // taskpolicy | cdp | both
 const starveRate = Number(process.env.PERF_STARVE_RATE ?? 6)
@@ -65,6 +82,9 @@ const fixtureOnly = requestedRelays?.length === 1 && requestedRelays[0] === TEST
 if (![1, 2].includes(shares)) throw new Error('PERF_SHARES must be 1 or 2')
 if (shares === 2 && (!fixtureOnly || workloads.some(value => value !== 'share') || docked || hidden || studio || popout || presentationPauseMs)) {
   throw new Error('Two shares need the offline share workload with foreground call tiles and no deliberate pause')
+}
+if (gate && (!pairs || !listening || impairedDevices.some(device => !Number.isInteger(device) || device < 1))) {
+  throw new Error('PERF_GATE needs PERF_PAIRS=1 and PERF_LISTENING=1; PERF_IMPAIRED_DEVICES are 1-based device numbers')
 }
 if (listening) {
   if (!fixtureOnly || hidden || workloads.some(value => !['audio', 'video', 'share'].includes(value))) {
@@ -261,8 +281,8 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
 
 type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'arm-listener' | 'find-call' | 'grant-speaker' | 'start-media' | 'complete'
 type ListeningReading = ReturnType<typeof readListening>
-const drawListening = (page: Page, startMs: number, endMs: number, sources: number[], sourceCount: number) =>
-  page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs(sourceCount) })
+const drawListening = (page: Page, startMs: number, endMs: number, sources: number[], sourceCount: number, maxAnchorIntervalLimitMs?: number) =>
+  page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs(sourceCount), maxAnchorIntervalLimitMs })
 
 // Chromium can report zero received energy on a muted output. Require
 // advancing packet and jitter-buffer counters on the quiet tab, plus a
@@ -508,6 +528,9 @@ for (const workload of workloads) {
         controls: null as Awaited<ReturnType<typeof runListeningControls>> | null,
       } : undefined,
       presentations: shares === 2 ? [] as { elapsedMs: number; receivers: PresentationFrame[][] }[] : undefined,
+      gate: gate ? null as ReturnType<typeof callGateVerdict> | null : undefined,
+      // Attempts to reach beyond loopback, as counts only: no addresses.
+      offLoopback: gate ? { requests: 0, sockets: 0, iceServers: 0, probes: 0, clients: 0 } : undefined,
       samples: [] as unknown[], failure: null as string | null,
     }
     try {
@@ -554,10 +577,24 @@ for (const workload of workloads) {
       }
       for (let device = 0; device < devices; device++) {
         const processIndex = dedicated.get(device) ?? (secondary ? Number(device < secondary.count) : device % localBrowserProcesses)
-        const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true })
+        // A gate run blocks service workers so every request the app makes passes the refusal below.
+        const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true, ...(gate ? { serviceWorkers: 'block' as const } : {}) })
         contexts.push(context)
+        if (fleetwing) await context.addInitScript(() => localStorage.setItem('kithmoot.call.fleetwing.v1', 'on'))
         if (listening) await context.clearPermissions()
-        if (fixtureOnly) await context.routeWebSocket(url => !fixtureRelays.has(url.href), socket => socket.close())
+        if (fixtureOnly) await context.routeWebSocket(url => !fixtureRelays.has(url.href), socket => {
+          if (gate && !LOOPBACK_HOSTS.includes(new URL(socket.url()).hostname)) result.offLoopback!.sockets++
+          socket.close()
+        })
+        if (gate) {
+          // A gate run stays on this machine: listening points STUN at loopback and
+          // relayed devices use the loopback relay; refuse any other request, and fail on it.
+          await context.route(url => ['http:', 'https:'].includes(url.protocol) && !LOOPBACK_HOSTS.includes(url.hostname), route => {
+            if (new URL(route.request().url()).hostname === GATE_PROBE_HOST) result.offLoopback!.probes++
+            else result.offLoopback!.requests++
+            return route.abort('blockedbyclient')
+          })
+        }
         result.clientPlacement.push(secondary && processIndex === 1 ? 'secondary' : 'coordinator')
         result.clientBrowserProcess.push(processIndex)
         result.syntheticBrowserClients++
@@ -640,6 +677,9 @@ for (const workload of workloads) {
           result.mediaFailure = await mediaFailureSnapshot(pages.slice(0, joinedDevices))
           throw error
         })
+        if (fleetwing && remoteSpeakers > 0) {
+          await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+        }
         if (!isSpeaker(index)) {
           expect(await page.evaluate(() => ((window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? [])
             .some(pc => pc.getSenders().some(sender => sender.track)))).toBe(false)
@@ -868,6 +908,13 @@ for (const workload of workloads) {
         })))
       }
       if (studio) await studioFrame(pages[0]!)
+      if (gate) {
+        // Prove the refusal on every client: a request it must not complete.
+        result.offLoopback!.clients = pages.length
+        const outcomes = await Promise.all(pages.map(page => page.evaluate(url =>
+          fetch(url, { mode: 'no-cors', cache: 'no-store' }).then(() => 'reached', () => 'refused'), `https://${GATE_PROBE_HOST}/`)))
+        expect(outcomes, 'Every client refuses a request beyond loopback').toEqual(pages.map(() => 'refused'))
+      }
       const pairStart = pairs && hasCall ? await mediaFailureSnapshot(pages) : undefined
       if (shapeGate) writeFileSync(shapeGate, '1')
       measurementStarted = Date.now()
@@ -934,13 +981,21 @@ for (const workload of workloads) {
             : studio && device === 0 ? 'studio' as const
               : docked && device === 1 ? 'dock' as const : 'call' as const,
           ...await drawListening(page, startMs, endMs,
-            presentation === 'share-popout' ? [] : Array.from({ length: speakers }, (_, index) => index + 1).filter(source => source !== device + 1), speakers),
+            presentation === 'share-popout' ? [] : Array.from({ length: speakers }, (_, index) => index + 1).filter(source => source !== device + 1), speakers,
+            // The gate slows this device's main thread, which posts the analyser's anchors.
+            gate && starveDevices.includes(device + 1) ? 1000 : undefined),
         })))
         await Promise.all(result.listening.sourceClocks.map(async source => {
           source.after = await pages[source.device - 1]!.evaluate(listeningSourceState)
         }))
+        // A source clock offset shifts every one of its markers by the same amount. Scoring
+        // takes a marker up to a tenth of a period early, so an offset within that cannot
+        // move one into another slot. The gate allows that much, because a loaded host
+        // reaches 130 ms while joining, and refuses one that moves 100 ms during measurement.
+        const driftLimitMs = gate ? markerPeriodMs / 10 : 100
         expect(result.listening.sourceClocks.filter(({ before, after }) => [before, after].some(source =>
-          source?.state !== 'running' || Math.abs(source.driftMs) > 100)), 'Synthetic microphone clock and capture state').toEqual([])
+          source?.state !== 'running' || Math.abs(source.driftMs) > driftLimitMs) ||
+          (gate && before && after && Math.abs(after.driftMs - before.driftMs) > 100)), 'Synthetic microphone clock and capture state').toEqual([])
         expect(result.listening.receivers.filter(receiver => !receiver.captureValid), 'Tab-output analyser clock and capture coverage').toEqual([])
         if (devices === 2 && speakers === 2 && workload === 'audio' && !docked) {
           const controls = result.listening.controls = await runListeningControls(pages[0]!, pages[1]!)
@@ -957,7 +1012,21 @@ for (const workload of workloads) {
             ? !source.scored || source.missing !== 0 || source.duplicated !== 0
             : source.unexpected !== 0)
           .map(source => ({ device: receiver.device, surface: receiver.presentation, ...source })))
-        expect(defects, 'Every remote marker plays once, with no local or popout echo').toEqual([])
+        // The gate judges the same markers per pair below, with looser limits where the run impairs a link.
+        if (!gate) expect(defects, 'Every remote marker plays once, with no local or popout echo').toEqual([])
+      }
+      if (gate) {
+        result.offLoopback!.iceServers = (await Promise.all(pages.map(page => page.evaluate(offLoopbackIceServers, LOOPBACK_HOSTS))))
+          .reduce((sum, count) => sum + count, 0)
+        result.gate = callGateVerdict({
+          devices, speakers, impaired: [...new Set([...impairedDevices, ...starveDevices])],
+          pairs: result.pairs ?? undefined, listening: result.listening?.receivers, markerDurationMs,
+          offLoopback: result.offLoopback,
+        })
+        for (const failure of result.gate.failures) {
+          console.log(`[gate] ${workload}: ${failure.sender ?? '-'} -> ${failure.receiver ?? '-'} ${failure.kind}: ${failure.detail}`)
+        }
+        expect(result.gate.failures, 'Every pair that should hear each other can').toEqual([])
       }
       if (result.presentations) {
         const samples = result.presentations
@@ -999,7 +1068,7 @@ for (const workload of workloads) {
         const file = path.join(directory, 'baseline.json')
         const invitationReads = traceInvitations ? targets.filter(target => target.presentation === 'primary')
           .map(({ device, monitor }) => ({ device: device + 1, reads: monitor.invitationReads })) : undefined
-        await writeFile(file, JSON.stringify({ ...result, invitationReads, endedAt: new Date().toISOString(),
+        await writeFile(file, JSON.stringify({ ...result, fleetwing, invitationReads, endedAt: new Date().toISOString(),
           measurementElapsedMs: measurementStarted === undefined ? null : (measurementEnded ?? Date.now()) - measurementStarted,
           loadAverageAtEnd: os.loadavg(),
         }, null, 2) + '\n', { mode: 0o600 })

@@ -36,7 +36,7 @@ interface StopMessage {
   type: 'stop'
 }
 
-type WorkletMessage = StopMessage | { type: 'noise-gate'; threshold: number | null } | { type: 'input-meter'; enabled: boolean }
+type WorkletMessage = StopMessage | { type: 'mute' } | { type: 'noise-gate'; threshold: number | null } | { type: 'input-meter'; enabled: boolean }
 
 class VoiceMaskProcessor extends AudioWorkletProcessor {
   /** One masker per channel. A conference microphone is mono and this is
@@ -47,6 +47,8 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
   readonly #gate: NoiseGate
   #gains = new Float32Array(0)
   #gated = new Float32Array(0)
+  #muted = false
+  #discardFrames = 0
   #meter = false
   #peak = 0
   #nextMeter = 0
@@ -57,16 +59,22 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
   /** Counted on the input, before the gate and the mask, on the first channel. */
   readonly #skips = new InputSkips(sampleRate)
 
-  constructor(options?: { processorOptions?: { settings?: VoiceSettings; gate?: number | null; meter?: boolean } }) {
+  constructor(options?: { processorOptions?: { settings?: VoiceSettings; gate?: number | null; meter?: boolean; muted?: boolean; unmuting?: boolean } }) {
     super()
     const settings = options?.processorOptions?.settings
     this.#gate = new NoiseGate(sampleRate, options?.processorOptions?.gate)
+    this.#muted = options?.processorOptions?.muted === true
+    // A new MediaStreamSource can still start with an input block
+    // spanning the click. Drain one 20 ms audio frame before the gate
+    // or mask can retain any of it, only on an explicit unmute.
+    if (options?.processorOptions?.unmuting) this.#discardFrames = Math.ceil(sampleRate / 50)
     this.#meter = options?.processorOptions?.meter === true
     if (settings && Number.isFinite(settings.semitones) && Number.isFinite(settings.formantRatio)) {
       this.#settings = clampVoiceSettings(settings)
     }
     this.port.onmessage = (event: MessageEvent<WorkletMessage>) => {
       const message = event.data
+      if (message.type === 'mute') this.#muted = true
       if (message.type === 'stop') this.#alive = false
       if (message.type === 'noise-gate' && (message.threshold === null || isNoiseGateThreshold(message.threshold))) {
         this.#gate.setThreshold(message.threshold)
@@ -97,6 +105,11 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
       this.port.postMessage({ type: 'rendered', frames: this.#frames, skips: this.#skips.count, skippedMs: Math.round(this.#skips.silentMs) })
     }
     const frameCount = output[0]?.length ?? 0
+    if (this.#discardFrames > 0) {
+      if (first) this.#discardFrames -= first.length
+      for (const target of output) target.fill(0)
+      return this.#alive
+    }
     const gated = this.#gate.enabled
     if (gated || this.#meter) {
       let peak = 0
@@ -116,6 +129,12 @@ class VoiceMaskProcessor extends AudioWorkletProcessor {
           this.#peak = 0
         }
       }
+    }
+    // A muted processor can still meter locally. Only a new processor,
+    // with an empty mask and input queue, may publish again.
+    if (this.#muted) {
+      for (const target of output) target.fill(0)
+      return this.#alive
     }
     for (let channel = 0; channel < output.length; channel += 1) {
       const source = input?.[channel] ?? input?.[0]

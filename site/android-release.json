@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.251",
-  "versionCode": 274,
+  "versionName": "0.6.257",
+  "versionCode": 280,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 85881687,
-  "apkSha256": "5f32ba180b55c967bbdf235733a0fe25ab325c5fa271079f41ae6c5b60a063e0",
+  "apkBytes": 85992279,
+  "apkSha256": "0c4d9e24aad3a0083a841f92b7ba2618ee1d9777388050fd3921cf092e255494",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,9 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.251-production.apk",
+  "downloadFilename": "kithmoot-0.6.257-production.apk",
   "releaseNotes": [
-    "When a call reconnects, KithMoot silences the old audio before playing the replacement at your chosen volume.",
-    "Choose a high contrast theme or colour vision palette in Settings → Display. A speaking icon and longer names help you follow calls."
-  ]
+    "KithMoot checks for updates when it opens, when you come back to it and about every 30 minutes.",
+    "On Wi-Fi it downloads quietly once allowed to install apps, then installs when you are idle after \"Updating in 10 s\" with Cancel.",
+    "Copies from Zapstore still update through Zapstore. Turn off Update automatically in Settings to choose when to update."
+  ],
+  "applyWhenIdle": true,
+  "published": "2026-12-19T01:06:40Z"
 }

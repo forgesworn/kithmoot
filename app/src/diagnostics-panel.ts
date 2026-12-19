@@ -78,7 +78,13 @@ export function installDiagnosticsPanel(hooks: DiagnosticsPanelHooks, doc: Docum
   const place = () => {
     if (!opener) return
     if (window.matchMedia(SHEET).matches) { panel.style.inset = ''; panel.style.left = ''; panel.style.top = ''; return }
-    placeMenu(panel, opener.getBoundingClientRect(), 'end')
+    const anchor = opener.getBoundingClientRect()
+    placeMenu(panel, anchor, 'end')
+    // The rail can sit halfway down a short window. Keep its toggle clear.
+    if (opener.id === 'railDiagnostics' && anchor.right + panel.offsetWidth + 16 <= innerWidth) {
+      panel.style.left = `${anchor.right + 8}px`
+      panel.style.top = `${Math.max(8, Math.min(anchor.top, innerHeight - panel.offsetHeight - 8))}px`
+    }
   }
 
   panel.addEventListener('toggle', event => {
@@ -131,7 +137,11 @@ export function installDiagnosticsPanel(hooks: DiagnosticsPanelHooks, doc: Docum
 
   return {
     attach(button, buttonScope) {
-      button.addEventListener('click', () => {
+      // Tell native light dismissal that this button belongs to the
+      // popover. Otherwise pointer-up closes it and click opens it again.
+      button.setAttribute('popovertarget', panel.id)
+      button.addEventListener('click', event => {
+        event.preventDefault() // Our handler also selects the scope and places the panel.
         if (panel.matches(':popover-open') && opener === button) { panel.hidePopover(); return }
         open(button, typeof buttonScope === 'function' ? buttonScope() : buttonScope)
       })

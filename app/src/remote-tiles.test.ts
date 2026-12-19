@@ -553,6 +553,38 @@ describe('first-frame playback clock', () => {
     expect(pictureAdvanced(10, 10, true, 100, 0)).toBe(false)
   })
 
+  it('recovers a stuck picture even when its playback clock keeps ticking', () => {
+    let state: PictureState = { stalled: 0, played: true, onScreen: true }
+    const actions = []
+    for (let at = 0; at <= FROZEN_REBIND_MS + 3000; at += 1000) {
+      const moving = pictureAdvanced(at / 1000, at / 1000 + 1, true, 100, 100, true, 'camera')
+      const result = judgePicture(state, { moving, arriving: true, advertised: true, visible: true, at })
+      if (result.action !== 'none') actions.push([at, result.action])
+      state = result.state
+    }
+    expect(actions).toEqual([[FROZEN_REBIND_MS, 'rebind']])
+  })
+
+  it('keeps a screen share on its original sink while a still slide holds a frame', () => {
+    expect(pictureAdvanced(10, 11, true, 100, 100, true, 'screen')).toBe(true)
+    expect(pictureAdvanced(10, 11, true, 100, 100, false, 'screen')).toBe(false)
+    expect(pictureAdvanced(10, 10, true, 100, 101, false, 'screen')).toBe(true)
+  })
+
+  it('falls back to the clock until presentation counters work or after a reset', () => {
+    expect(pictureAdvanced(1, 2, true, 0, 0, true, 'camera')).toBe(true)
+    expect(pictureAdvanced(1, 2, true, 100, 0, true, 'camera')).toBe(true)
+    expect(pictureAdvanced(1, 2, true, 100, undefined, true, 'camera')).toBe(true)
+  })
+
+  it('starts a fresh recovery window after returning to a visible call', () => {
+    const state = { stalled: 3, played: true, onScreen: true, frozenSince: 1 }
+    const look = { moving: false, arriving: true, visible: false, at: FROZEN_REBIND_MS }
+    const hidden = judgePicture(state, look)
+    expect(hidden.state.frozenSince).toBeUndefined()
+    expect(judgePicture(hidden.state, { ...look, visible: true, at: 2 * FROZEN_REBIND_MS }).action).toBe('none')
+  })
+
   it('can rely on new frames when a withdrawn stream keeps advancing its clock', () => {
     expect(pictureAdvanced(10, 11, true, 100, 100, false)).toBe(false)
     expect(pictureAdvanced(10, 11, true, 0, 0, false)).toBe(false)

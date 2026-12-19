@@ -1,3 +1,4 @@
+import { schnorr } from '@noble/curves/secp256k1.js'
 import { afterEach, expect, it } from 'vitest'
 import { createHash, randomBytes } from 'node:crypto'
 import { mkdtempSync, rmSync } from 'node:fs'
@@ -37,6 +38,22 @@ it('binds pairing and owner requests to the exact body, URL, method and a durabl
   const info = await (await fetch(base + '/node/v1/info')).json()
   expect(info).toMatchObject({ turnPorts: { udpTcp: 34790, tls: 53499 }, calls: 'relay-only', files: 'off' })
   expect(info).not.toHaveProperty('secondBellWatch')
+  const move = (value: unknown) => fetch(base + '/node/v1/move-proof', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(value),
+  })
+  const nonce = randomBytes(32).toString('hex')
+  const answer = await (await move({ nonce })).json() as { v: number; sig: string }
+  expect(answer).toEqual({ v: 1, sig: expect.stringMatching(/^[0-9a-f]{128}$/) })
+  const verifies = (origin: string, challenge: string) => schnorr.verify(Buffer.from(answer.sig, 'hex'),
+    createHash('sha256').update(JSON.stringify(['kithmoot-node-move-v1', origin, challenge])).digest(), Buffer.from(serviceKey, 'hex'))
+  expect(verifies('https://node.example', nonce)).toBe(true)
+  expect(verifies('https://other.example', nonce)).toBe(false)
+  expect(verifies('https://node.example', '00'.repeat(32))).toBe(false)
+  expect((await move({ nonce: 'x' })).status).toBe(400)
+  expect((await move({ nonce, origin: 'https://other.example' })).status).toBe(400)
+  expect((await move({ nonce: 'a'.repeat(129) })).status).toBe(413)
+  expect((await post('/node/v1/move-proof', JSON.stringify({ nonce }), 'unexpected')).status).toBe(400)
+  expect((await fetch(base + '/node/v1/move-proof')).status).toBe(404)
   const pair = preparePairing(supervisor), body = JSON.stringify({ code: pair.code }), auth = proof('/node/v1/claim', body)
   expect((await post('/node/v1/claim', body, auth, 'https://evil.example')).status).toBe(403)
   expect((await post('/node/v1/claim', body.replace(pair.code, 'A'.repeat(43)), auth)).status).toBe(401)

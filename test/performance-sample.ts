@@ -8,6 +8,9 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
     const streams: Record<string, unknown>[] = []
     const paths: Record<string, unknown>[] = []
     const audioSources = new Map<string, { energy: number | null; duration: number | null }>()
+    // Which outbound stream each sending track feeds, so a sender can be
+    // matched to its counters without exporting the track's id.
+    const outboundByTrack = new Map<string, string>()
     let error: string | null = null
     try {
       const report = await pc.getStats()
@@ -28,6 +31,12 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
           }
           const codec = byId.get(row.codecId)
           if (codec?.mimeType) stream.codec = codec.mimeType
+          if (includeDiagnosticDetails && row.type === 'outbound-rtp') {
+            // A paused encoding reports `active: false` and its counters stop.
+            if (typeof row.active === 'boolean') stream.active = row.active
+            const source = byId.get(row.mediaSourceId)
+            if (typeof source?.trackIdentifier === 'string') outboundByTrack.set(source.trackIdentifier, stream.series as string)
+          }
           if (row.type === 'outbound-rtp' && row.kind === 'video') {
             const source = byId.get(row.mediaSourceId)
             stream.videoSource = source?.type === 'media-source' ? {
@@ -59,11 +68,18 @@ export async function performanceSample(includeDiagnosticDetails: boolean) {
       receiving: pc.getTransceivers().map(({ mid, currentDirection, receiver: { track } }) => ({
         mid, direction: currentDirection, kind: track.kind, state: track.readyState, muted: track.muted,
       })),
-      audioSenders: pc.getTransceivers().flatMap(({ mid, currentDirection, sender: { track } }) =>
-        track?.kind === 'audio' ? [{
-          mid, direction: currentDirection, state: track.readyState, enabled: track.enabled, muted: track.muted,
+      // `wanted` is the direction this side asked for, `direction` the one
+      // negotiated; `encodings` and `outbound` say whether the sender is
+      // switched on and which stream's counters belong to it.
+      audioSenders: pc.getTransceivers().flatMap(({ mid, direction, currentDirection, sender }) => {
+        const track = sender.track
+        return track?.kind === 'audio' ? [{
+          mid, direction: currentDirection, wanted: direction, state: track.readyState, enabled: track.enabled, muted: track.muted,
           source: audioSources.get(track.id) ?? null,
-        }] : []),
+          outbound: outboundByTrack.get(track.id) ?? null,
+          encodings: (sender.getParameters().encodings ?? []).map(({ active, maxBitrate }) => ({ active, maxBitrate: maxBitrate ?? null })),
+        }] : []
+      }),
     } : undefined
     return { connection, state: pc.connectionState, streams, paths, error, diagnostic }
   }))

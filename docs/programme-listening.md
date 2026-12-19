@@ -1428,6 +1428,501 @@ include both trials. Private results are under `km-soak-20261215`.
 This exercise used simulated approvals on two Macs. Independent hosts,
 real phones, speech and two full runs with 2,000 players remain open.
 
+## Keeping a viewer close to live
+
+Short live segments start 2.5 seconds behind the live edge. Once the
+player selects complete segments, hls.js 1.7.4 no longer adjusts
+playback speed. A viewer can keep playing smoothly while falling
+several seconds behind the speaker.
+
+The private player now averages drift over a second of playback.
+When the average exceeds 350 ms with at least 1.2 seconds buffered,
+it plays at 1.02×. It restores normal speed within 150 ms of the
+target on average or when the buffer runs low. This correction never
+seeks. A pause, rewind or manual speed change suspends it. **Back to
+live** allows it to resume if the viewer uses normal playback speed. Whole-segment streams, longer segments and native HLS keep their
+previous behaviour.
+
+### Single viewer
+
+The [live-feed check](../experiments/meeting-audience/README.md#check-audio-only-playback)
+started one Chromium player on the M4 one second further behind than
+usual. It used FFmpeg 8.0.1 with x264, one-second keyframes, 16
+generated tones and Sapflow 8546dd3 in low-latency mode. The delay
+below is relative to the player's target, measured over the last five
+seconds of each 75-second run. It excludes capture and delivery time.
+
+| Correction | Initial delay | Final median delay | Rate limit | Result |
+| --- | ---: | ---: | ---: | --- |
+| Original | 1,216 ms | 1,231 ms | 1× | Late |
+| Sustained | 1,015 ms | 541 ms | 1.02× | Late |
+| Averaged | 1,020 ms | 159 ms | 1.02× | Pass |
+| Averaged | 1,015 ms | 134 ms | 1.02× | Pass |
+| Averaged | 1,018 ms | 151 ms | 1.02× | Pass |
+
+All five kept playing without seeks or waits. In the three averaged
+runs, all 34,464 individual tone checks passed. Each gained over
+900 ms of media time relative to elapsed time. Before this comparison,
+a 0.03 gain placed the weakest tone below the detector threshold even
+before encoding. We regenerated the input at the stage's 0.1 gain for
+both players and kept the −48 dB threshold. Hardware sound was off.
+The readings cannot establish speech quality or lip sync.
+
+### Full stage under load
+
+Six 20-minute cold starts used the same generated stage, 50 viewers
+and both protected shares each minute as the hour above. The first
+revision adjusted speed on a single observation. The next required
+sustained drift but stopped on one reading. Each late change missed
+five seconds at p95.
+The CPU columns give median idle percentages across the whole host.
+
+| Player | M4 / M1 viewers | M4 idle | M1 idle | Late changes / 40 | Incomplete windows | Stage gaps over 150 ms |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 40 / 10 | 40.73 | 0.85 | 32 | 87 | 0 |
+| Immediate | 40 / 10 | 38.95 | 24.61 | 38 | 99 | 0 |
+| Original | 46 / 4 | 17.87 | 30.17 | 23 | 74 | 0 |
+| Immediate | 46 / 4 | 13.16 | 31.30 | 26 | 142 | 0 |
+| Sustained | 40 / 10 | 16.66 | 3.94 | 38 | 188 | 1,031 |
+| Sustained | 46 / 4 | 8.83 | 21.52 | 28 | 136 | 145 |
+
+**All six failed.** Other workloads changed during the runs. At least
+one host in every trial had less than 25% median CPU idle. Failures
+included exhausted buffers, missing tones and stage audio gaps. In
+the last trial just three of 46 M4 players registered accelerated
+playback. A speed adjustment requires buffered media. It cannot
+recover absent audio or frames. We have no evidence of a group
+improvement under load. Isolate the stage from the audience machines
+and measure delivery headroom before repeating the hour.
+
+The averaged revision then attempted the 46 / 4 split twice.
+Both trials ended early when a player failed to confirm a screen
+within 30 seconds. The M4 had 2.48% and 2.04% median CPU idle.
+The group remains unqualified with this revision.
+
+In separate ten-player checks starting before publication, both
+Chromium profiles passed both delivery modes on the M4. The M1 also
+had startup failures. With the original player all ten requests for
+the first playlist exhausted their 404 retries. In a diagnostic run
+with extra retries, the playlist arrived about 26 seconds after the
+publisher started, beyond the test timeout. The retry policy and test
+timeout remain unchanged. Investigate cold publication separately.
+
+[Aggregate results and source hashes](evidence/programme-drift-20261215.json)
+include the early failure and the individual playback checks.
+Private measurements are under `km-drift-20261215`.
+
+## Joining before publication
+
+On 15 December 2026 we held publication for 16 seconds after a narrow
+viewer displayed the waiting message. With the previous proxy, each
+of ten players received seven missing playlist responses and gave up.
+This happened in both the low-latency and whole-segment trials.
+
+The proxy now shares another short wait when players retry a missing
+master playlist. The wait ends on success, withdrawal or the last
+viewer leaving. Each later request group gets up to four seconds.
+The original browser retry count, playback timeout and checks remain
+in place. Audio and video start independently.
+
+We ran one synthetic capture on the M1 with FFmpeg 8.0.1, VideoToolbox
+and Sapflow. Ten Chromium contexts ran together on the M4 with hardware
+sound disabled. We allowed 40 starts per second. Each passing run also
+checked advancing pictures, alternating stereo tones, chat, pause,
+return to live and rejoining. Both capture profiles ran with no extra
+delay. The delayed two-second tests used the default Chromium profile
+for parts and the MP4 profile for whole segments. Both profiles ran
+with delayed publication and one-second keyframes.
+
+| Delivery | Keyframe interval | Extra delay | Last player after publication request |
+| --- | ---: | ---: | ---: |
+| Low-latency parts | 2 s | 0 s | 4.23 and 4.67 s |
+| Whole segments | 2 s | 0 s | 6.57 and 7.20 s |
+| Low-latency parts | 2 s | 16 s | 4.33 and 4.38 s |
+| Whole segments | 2 s | 16 s | 7.10 and 9.40 s |
+| Low-latency parts | 1 s | 0 s | 3.38 and 3.97 s |
+| Low-latency parts | 1 s | 16 s | 3.49 and 3.98 s |
+
+The clock starts when the runner asks the producer to start. It
+excludes time spent waiting before publication. The full stage test
+starts at Watch and checks every gallery marker. Even this narrower
+measurement exceeded three seconds. Keep two-second keyframes as
+the default pending further timing and picture quality measurements.
+This test isolates late publication. It leaves the original overloaded
+single-machine failure and full-stage capacity open.
+
+[Run data and source hashes](evidence/programme-startup-20261215.json)
+include the original failures and the wait before publication.
+Private logs are under `km-startup-20261215`.
+
+## Locating a shared audio interruption
+
+On 15 December 2026 we put the 16 stage pages, two protected shares,
+operator, producer and viewers on the same M4 Max. This removes the
+M1 and its tunnel from the test. The shared machine ran other workloads.
+Each viewer used a separate full Chromium context at nice 19. The stage
+kept its four-camera pages, with all 15 remote cameras at the producer.
+We kept one-second keyframes, VideoToolbox, low-latency Sapflow, cold
+simultaneous Watch clicks and a limit of 50 starts per second. All media
+was generated, broadcast approvals were simulated and speakers were off.
+
+### Checking the measurements
+
+The [stage report](../experiments/meeting-audience/README.md#count-simultaneous-decoders-on-separate-machines)
+now records which audio paths resumed after a gap longer than 150 ms.
+It keeps the longest interval between camera callbacks in each stage
+page for that sample and the one before it. A separate operator reading
+counts datagrams dropped in the interval containing its worst timer slip.
+
+For a control, a temporary test driver held stage page 6's main thread
+for 450 ms seven seconds after everyone verified the gallery. That
+page had a 496 ms camera interval in the preceding sample. All 32
+affected paths involved page 6. Its microphone was interrupted at
+15 listeners and its own 17 incoming feeds were interrupted. The
+operator dropped no datagrams. The run correctly failed. The driver
+used for the other trials contains no injected delay.
+
+### Five minutes on one machine
+
+Each five-minute run checked both presentations every minute. Gallery
+and slowest screen timings are p95 milliseconds. Missing tones count
+individual microphone checks. One pause can affect many stage paths.
+
+| Run | Viewers | Median CPU idle | Gallery | Screen | Missing tones | Gaps over 150 ms | Failed windows |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| Original | 50 | 17.45% | 2,988 | 3,531 | 35 | 0 | 3 / 291 |
+| With path measurements | 50 | 12.92% | 3,008 | 10,642 | 64,616 | 1,450 | 15 / 290 |
+| One response listener | 50 | 5.17% | 3,101 | 11,777 | 299,188 | 0 | 76 / 289 |
+| One response listener | 10 | 38.90% | 2,120 | 2,495 | 0 | 0 | 0 / 299 |
+
+**All three 50-viewer trials failed.** In the second trial, the
+first severe interval included all 270 audio paths. Across the seven
+affected intervals and their preceding samples, no observed camera
+interval exceeded 126 ms. The operator timer slipped 1,631 ms. It
+dropped 426 datagrams in that snapshot interval and 180 in the next.
+These observations locate a shared interruption. They cannot establish
+why the operator was delayed.
+
+The last two trials collected the fragment for the withdrawal check
+from the paused viewer alone. Every viewer still had to play and
+then clear media. In the third trial all 50 viewers stalled despite
+zero severe stage gaps. Background load varied. The runs cannot
+establish a performance benefit from reducing response listeners.
+Ten viewers passed with 480,992 tone checks and no missing tones.
+
+### An hour with ten viewers
+
+**The hour failed.** The ten players shared 3,600.333 seconds of
+observation. The initial gallery took 2,104 ms at p95. The first
+incomplete check came about 467 seconds in. Overall, 202 of 3,573
+shared checks failed and 87 of 120 screen changes missed five seconds
+at p95. The slowest change took 15,263 ms at p95. The stage reported
+24,583 resumed gaps over 150 ms across 97 intervals. These are counts
+across audio paths. The first affected interval included all 270 paths.
+The first twelve examples showed no camera interval longer than 62 ms
+in the affected or preceding samples.
+
+Median host idle CPU over the trial was 34.95%. It fell below 25% in
+387 of 1,109 readings. All eleven readings between 610 and 647 seconds
+from the start of host sampling had between 0.24% and 1.90% idle CPU.
+The first severe stage interruption was around 612 seconds on the
+stage clock. The host sampler started during setup.
+
+| Worst operator timer slip in a snapshot | Snapshots | Severe stage windows | Gaps over 150 ms | Median time inside synchronous sends |
+| --- | ---: | ---: | ---: | ---: |
+| Over 150 ms | 57 | 94 | 24,140 | 70.85% |
+| Up to 150 ms | 664 | 3 | 443 | 23.26% |
+
+We matched the end offset of each stage window to the operator interval
+covering the same offset since its measurement start. The clocks start
+on opposite sides of an IPC exchange and each worklet reports a gap on
+resumption. This is an approximate comparison. Send time includes any
+time the process was descheduled. The operator's longest timer slip was
+1,596 ms, yet its snapshot interval recorded no drops. A low drop count
+alone cannot verify timely delivery. Isolate forwarding from competing
+work and measure how much time each native send takes under load before
+repeating the hour. Keep both the stage and independent player checks.
+
+[Measurements, failures and build hashes](evidence/programme-stage-pauses-20261215.json)
+include the earlier trials with the operator interval calculated from
+their saved snapshots. The hour used the final report directly.
+Private logs are under `km-sampling-20261215`.
+
+## Recovering the live target after buffering
+
+In the hour above, all ten players stopped catching up after about
+eleven seconds of accelerated playback each. In the final minute they
+still trailed elapsed time by 3.28 to 4.10 seconds. The final switch to the first
+share took 6.51 seconds at p95. The hour did not record the decoder's
+target or the reason for each seek, so it cannot identify the cause of
+each late change.
+
+### Holding back media requests
+
+In a [single-player Chromium test](../experiments/meeting-audience/README.md#check-audio-only-playback)
+we let a live feed play, then held its MP4 requests until 1.3 seconds
+after the player began waiting. Playlists kept arriving. The decoder
+reported a buffer stall and hls.js 1.7.4 increased the target delay from
+2.5 seconds to 3.5 seconds. The player stopped catching up near this
+later target.
+
+For short live segments the player now keeps the 2.5-second target.
+It still needs 1.2 seconds of buffered media before speeding up. If
+hls.js moves the playhead to recover from a stall or a hole in the
+buffer, the matching seek can resume catch-up. A viewer's pause, seek
+or speed choice still takes precedence. The browser test exercises
+both repair events with a simulated clock. The live test below
+exercises a real stall with no seek.
+
+The final column measures the median extra delay relative to the
+original target over the last five seconds of 75 seconds of recovery.
+These times exclude capture and encoding.
+
+| M4 trial | Target after stall | Initial extra delay | Final extra delay |
+| --- | ---: | ---: | ---: |
+| Before | 3.5 s | 1,399 ms | 1,197 ms |
+| Fixed target | 2.5 s | 956 ms | 225 ms |
+| Fixed target and seek handling | 2.5 s | 955 ms | 229 ms |
+
+All three recovered without another wait, seek or missing tone.
+The last trial made 716 checks of all 16 tones at up to 1.02×.
+The generated programme used x264 in stock Homebrew FFmpeg 8.0.1,
+one-second keyframes and low-latency Sapflow 8546dd3. The fixed
+player also recovered from starting a second late without a stall,
+finishing 276 ms behind target. These checks do not measure the
+quality of real speech.
+
+### Separating the forwarder
+
+Before changing the player, we ran two one-minute trials with the
+same synthetic stage as the hour. Ten Chromium players, the 16 stage
+pages, two protected shares, VideoToolbox encoder and Sapflow ran on
+the M4. Only the first trial moved the native forwarder to the M1.
+A disposable controller used a private tunnel for signalling and
+direct ICE for media. No phone or speaker was used.
+
+| Forwarder | M1 median idle | M4 median idle | Worst timer slip | Stage gaps over 150 ms | Missing tones | Slowest screen change at p95 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| M1 | 12.46% | 58.79% | 99 ms | 0 | 71 | 2,401 ms |
+| M4 | — | 55.71% | 14 ms | 0 | 0 | 2,463 ms |
+
+Only the M4 run passed. Neither forwarder reported drops. The M1
+trial had 218 audio gaps over 20 ms across the stage and four
+incomplete viewer checks. The M1 reached zero idle CPU. Moving the
+forwarder changed both the network and available CPU. This pair
+cannot isolate their effects.
+
+### Fifty viewers with the revised player
+
+**The five-minute run failed.** All 50 players on the M4 waited once.
+Median waiting time was 1,929 ms and ten of 291 shared checks failed.
+The gallery opened in 3,377 ms at p95. The stage recorded 505 resumed
+audio gaps over 150 ms across two sampling windows. The longest
+forwarder timer slip was 927 ms. Idle CPU fell below 25% in 92 of
+96 readings.
+
+Every player accelerated at some point. All ten screen changes met
+the five-second target at p95, with the slowest taking 4,963 ms. The
+last incomplete check was at 32.38 seconds. Recovery cannot replace
+the 22,514 missed tones out of 2,407,280 checks. These trials ran under
+different loads and do not establish a capacity improvement.
+
+### A longer outage
+
+**The following hour failed.** The M4 ran ten players with the
+fixed stall target and buffer repair handling at 781cbb8e. All ten
+waited at about 18 minutes 30 seconds. None ever accelerated. After
+3,600.395 seconds of common playback, elapsed time exceeded media
+progress by 4.88 to 5.02 seconds per player. The run missed 77,886
+of 5,760,640 tones. Of 3,576 shared checks, 138 failed. Of 120 screen
+changes, 82 exceeded five seconds at p95. The stage also recorded
+17,806 gaps over 150 ms across audio paths. Median CPU idle was
+43.36%, with 237 of 1,123 readings below 25%.
+
+We reproduced the loss of catch-up with a single Chromium player by
+holding media requests until 8.7 seconds after playback began waiting.
+In this run, the live target stayed at 2.5 seconds. When the playlist
+reached 24 seconds and the playhead was still at 16.003 seconds,
+hls.js sought to 21.5 seconds to stay inside its seven-second live
+window. The player interpreted the decoder's seek as a viewer action.
+It stayed at normal speed for 25 seconds after playback resumed,
+ending 3.41 seconds behind target. The hour recorded no seek reasons,
+so this reproduction cannot attribute every late change to that cause.
+
+The player now checks for the decoder's synchronous move to the live
+target during a playlist update. It only exempts the matching seek.
+A scrub to the same target on a later turn still disables catch-up.
+With the same request hold, hls.js moved from 17.003 to 22.5 seconds.
+The player resumed 3.44 seconds behind target and accelerated to
+1.02×. After 235 seconds of recovery, the last five seconds had a
+median extra delay of 193 ms. All 2,287 samples contained all 16
+tones, without another wait or seek. This does not recover speech
+already skipped by the decoder. Repeat the hour with this change and
+measure the stage and audience separately.
+
+[Measurements and build identities](evidence/programme-live-recovery-20261215.json)
+cover the two placements, live recovery and the full-stage trials.
+Private results are under `km-isolation-20261215`.
+
+## Moving native sends off the operator thread
+
+**Keep the current transport.** A separate send thread reduced delays in
+two short trials. In the hour attempt, the stage lost audio and a screen
+change timed out after about 11 minutes. The test ran on a shared Mac, so
+it cannot tell us how either transport would perform with dedicated CPU.
+
+On 16 December 2026 we ran 16 generated publishers and two protected
+shares on one M4 Max. Each listener subscribed to four cameras and the
+producer received the full gallery. A separate Chromium instance ran
+the audience at reduced scheduling priority. We used low-latency HLS,
+one-second keyframes and stock FFmpeg 8.0.1 with VideoToolbox. There
+were no physical phones or public viewers.
+
+The pinned build passed three minutes with 50 players, including
+1,448,752 tone checks without a miss. For the comparison we added timing
+to the native binding and ran the same experimental build four times
+in the order below. Direct sends ran on the operator thread. Queued
+sends copied the sealed packets to one worker in arrival order, with
+at most 512 outstanding sends and at most 64 sends or 64 KiB per peer.
+The worker checked the remaining deadline before sending. Audio kept
+its four-millisecond batching and 80 ms deadline. Video kept 200 ms.
+
+| Three minutes, 50 players | Median CPU idle | Worst timer delay | Incoming callbacks delayed over 20 ms | Missing tones | Slowest screen change at p95 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct A | 32.84% | 87.88 ms | 394 | 167 | 3.203 s |
+| Queued A | 29.76% | 10.87 ms | 0 | 0 | 3.207 s |
+| Queued B | 31.94% | 14.52 ms | 0 | 0 | 3.313 s |
+| Direct B | 33.11% | 36.24 ms | 130 | 0 | 3.204 s |
+
+All four runs had zero stage audio gaps over 150 ms. No native sends
+were refused, expired or failed during the measured intervals. Nine
+remained in flight at the end of queued A. All queues drained on exit,
+with some closed channels and send errors outside the measured intervals.
+The worker used about 35 seconds of CPU inside sends per trial, against
+32 to 33 seconds for direct sends. Packet counts varied.
+
+### Where the hour failed
+
+With 50 players and the worker, the last sample at 587.483 seconds
+showed zero refusals, expiries or incoming callback delays over 150 ms.
+The first severe audio window began at 588.757 seconds. The last 14
+host readings spanned 50 seconds, all below 1% idle. The operator
+timer slipped by up to 1.119 seconds and 25,990 incoming callbacks
+waited over 150 ms before reaching JavaScript. Moving sends to another
+thread still leaves incoming packets dependent on that event loop.
+
+In 640.965 seconds of stage measurement, 47 windows contained 6,287
+audio gaps over 150 ms across 270 paths. All 105 visible video paths
+froze at least once. A timeout waiting for the first screen (index 0)
+ended the test. Audience totals are partial.
+
+The worker refused 56,600 submissions. It began with nine outstanding
+and accepted 2,770,409 more. Of those, 13,574 expired in the queue and
+2,756,844 returned from the send call, including 166 after deadline.
+None remained outstanding. A successful return does not prove playback.
+
+### Four deliberate operator pauses
+
+We blocked the operator for 300 ms every 14 seconds, four times in
+each one-minute trial with ten players. Each pair of changes ran
+between controls on the same build. Host load varied between trials.
+The first change counted time waiting to enter JavaScript against
+each packet's deadline. The second kept the original deadlines,
+reserved 96 global slots and eight slots and 8 KiB per peer for audio,
+and served up to four audio packets before a waiting video packet.
+
+| Trial in run order | Missing tones | Stage gaps over 150 ms | Frozen video paths | Refused audio sends |
+| --- | ---: | ---: | ---: | ---: |
+| Deadline control A | 1,731 | 1,200 | 42 | Unmeasured |
+| Earlier expiry A | 4,411 | 2,322 | 105 | Unmeasured |
+| Earlier expiry B | 5,294 | 3,149 | 105 | Unmeasured |
+| Deadline control B | 1,700 | 1,204 | 28 | Unmeasured |
+| Priority control A | 1,356 | 1,080 | 12 | 605 |
+| Audio priority A | 2,152 | 1,572 | 79 | 532 |
+| Audio priority B | 1,600 | 1,155 | 35 | 372 |
+| Priority control B | 1,396 | 1,092 | 20 | 546 |
+
+Earlier expiry more than doubled missed tones in both trials. Audio
+priority reduced audio refusals, yet both trials still missed more
+tones and froze more video paths than either control. Even the two
+controls differed in median CPU idle (64% and 25%). Neither change
+earned a rollout. Repeat the pinned hour with the viewers on a separate
+host and record CPU headroom on both machines before increasing load.
+
+[Aggregate measurements and build identities](evidence/programme-native-drain-20261216.json)
+separate native admissions from outcomes. `late` counts queued sends
+that expired before the send call. `completedLate` is a subset of
+`sent`. Two operator calls in earlier expiry A were outside the native
+counters. Every native snapshot reconciled, including outstanding
+work. Private reports and experimental patches are under
+`km-drain-20261216`.
+
+## Tracking a drop across two Macs
+
+We repeated the trial with the pinned transport on 16 December 2026.
+The M4 Max ran the generated 16-person stage, the forwarder, producer
+and Sapflow origin. Listeners received four cameras each. The producer
+received all 15 remote cameras. Both protected shares stayed on the
+stage. We used one-second keyframes and low-latency HLS with the
+stock FFmpeg 8.0.1 VideoToolbox encoder. Each player had a separate
+Chromium context, a media decoder and an audio analyser. The M1 used
+private loopback tunnels. Both Macs had other work running.
+
+A timeout during a screen change used to discard the earlier audience
+observations. The runner now keeps the number of advancing viewers
+and the longest run of passing checks per browser and overall. A
+failed interval resets the affected clocks. The same stage, playback,
+withdrawal and timing checks still decide the result.
+
+With all ten players on the M1, all 85 checks passed across 89.067
+seconds of common observations. The audience missed none of 144,384
+microphone checks. The stage had no audio gap over 150 ms or frozen
+video path. Median CPU idle was 34.17% on the M4 and 9.48% on the M1.
+
+The first 50-player run placed 40 viewers on the M4 and kept ten
+on the M1. All 50 started. Both browsers recorded a drop in the
+first interval, ending at 1.103 seconds. The longest run of checks
+with all 50 advancing was 29.738 seconds. The M4 had 1.14% median
+idle CPU. The M1 had 37.10%. The stage recorded 18,409 audio gaps
+over 150 ms across 270 paths. A screen change timed out. We retained
+81 checks, of which 53 failed. These are partial results.
+
+The repeat completed the three-minute sample but failed 87 of 165
+checks. The first failed interval ended at 24.342 seconds for the M4
+viewers and 31.129 seconds for the M1 viewers. The M1 viewers reported
+zero waits, yet missed 69,412 microphone checks between them. Checking
+player buffering alone would have missed that loss. The M4 had only
+4.21% median idle CPU, against 53.78% on the M1.
+
+Moving 15 viewers to the M1 reversed the order. With 25 viewers on
+each Mac, the M1 first dropped at 1.576 seconds and the M4 at 6.743
+seconds. The longest passing span was 39.665 seconds. One collection
+took 2.045 seconds. We cannot infer continuous playback between checks.
+
+| Viewers on M4 / M1 | Median idle CPU on M4 / M1 | Gallery p95 | Slowest change p95 | Stage gaps over 150 ms | Result |
+| --- | --- | ---: | ---: | ---: | --- |
+| 0 / 10 | 34.17% / 9.48% | 2.702 s | 3.334 s | 0 | Pass |
+| 40 / 10 | 1.14% / 37.10% | Incomplete | Timeout | 18,409 | Fail |
+| 40 / 10 repeat | 4.21% / 53.78% | 2.641 s | 20.197 s | 35,031 | Fail |
+| 25 / 25 | 8.74% / 0.84% | 4.435 s | 6.625 s | 1,660 | Fail |
+
+For the last two trials we sampled the rehearsal process trees and
+other work separately. On the M4 the median CPU estimates for other
+work were 5.92 and 6.19 cores respectively. These are smoothed process
+estimates, so they do not sum to the separate system idle readings.
+We cannot isolate the effect of changing the viewer split.
+
+Across the two completed 50-player samples, the largest increase in
+any seat's mean transport payload rate from the ten-player baseline
+was 1.53%. This excludes transport overhead and the separate programme
+output. The samples differed in duration and both failed playback.
+Repeat with dedicated viewer hosts and measure network egress and
+operator CPU headroom before increasing the audience.
+
+[Aggregate results and build identities](evidence/programme-cohorts-20261216.json)
+use browser order, with the M4 viewer group first when present. The
+private reports are under `km-scale-20261216`.
+
 ## Listening without downloading video
 
 On 15 December 2026 we published one generated 440 Hz AAC track both
@@ -1455,12 +1950,983 @@ The rehearsal does not measure switching delay, prove matching consent
 or establish phone playback, bandwidth savings over a full event or
 audience capacity.
 
+## Choosing a smaller picture
+
+On 16 December 2026 we sent one generated test pattern at 30 fps and a
+440 Hz tone through stock FFmpeg 8.0.1, srt-live-transmit 1.5.7 and
+Sapflow 8546dd3 on an M4 Max. Two headless Chromium contexts watched
+simultaneously, with speaker output disabled. The viewer at 320 CSS
+pixels selected **Save data** before joining. The other viewer chose
+**Full detail**. We encoded 360p at 500 kbit/s and 720p at 2,500 kbit/s
+with the same 128 kbit/s AAC track.
+
+| Sapflow mode | 360p MP4 bytes | 720p MP4 bytes | Reduction |
+| --- | ---: | ---: | ---: |
+| Low latency | 1,064,872 | 4,308,943 | 75.3% |
+| Whole segments | 981,676 | 3,978,412 | 75.3% |
+
+The sample began after both players decoded the requested picture
+size and detected the tone. We summed the declared lengths of successful
+MP4 responses over 12 seconds, including any prefetch in the window.
+This excludes startup, playlists and network overhead. Both playback
+clocks advanced over ten seconds, with over 240 frames presented and
+the tone still detected at the end. The smaller player never requested
+the full feed until the viewer explicitly switched.
+
+The viewer switched to full detail and back, kept the selected volume,
+listened without video and returned to the smaller picture. Switching
+while paused required a fresh press of Watch. Withdrawal emptied both
+players and all three playlists returned 410. In a separate failed-start
+test Chromium and WebKit kept the lower-data selection and made no
+full-video request.
+
+[Run the comparison](../experiments/meeting-audience/README.md#check-audio-only-playback)
+with disposable media. This checks manual selection between separately
+published feeds. It does not establish sustained savings, automatic
+adaptation, slide readability, device power use or conference capacity.
+
+## Two pictures from a single stage
+
+On 16 December 2026 we sent one authorised mix to KithMoot's programme
+receiver over loopback. It used one FFmpeg 8.0.1 process and two local
+RTMPS connections to publish full and smaller pictures on Sapflow
+8546dd3. The audience chose its quality before joining. Only the
+receiver needed a second output. Each stage participant still uploaded
+one copy of each source.
+
+Two software encoding trials with x264 covered WebM and fragmented
+MP4 input. In each, five viewers selected Save data and five kept
+Full detail. All ten decoded the expected dimensions and changing
+pictures and stereo tones. Each requested only its chosen rendition.
+Both trials passed pause, return to live, stop and rejoin checks.
+
+For the stage trials the M4 Max ran 16 generated participants, four
+camera subscriptions per listener, all 15 remote cameras at the producer,
+two protected shares, the forwarder, VideoToolbox encoding and the
+origin. We used the [stage setup](../experiments/meeting-audience/README.md#rehearse-the-full-video-path)
+with low-latency HLS, one-second keyframes, simultaneous Watch clicks
+with no warm-up and up to 50 starts per second. A separate full Chromium
+browser ran at nice 19 on the M4 with one context per viewer and sound
+output disabled. The first trial instead put all viewers on the M1
+over private loopback tunnels.
+
+The mixed groups used five viewers at each resolution. The 360p trials
+also published 720p. The full-only trial used the default single output.
+Every gallery check required all 16 camera markers and microphone tones.
+Each switch required the selected screen's sound, colour and mask.
+The 90-second trials included two switches and each three-minute trial
+included six. Timing columns give the gallery p95 and slowest per-switch
+p95 in milliseconds. Frame loss is the p95 of per-player drop percentages.
+
+| Viewers | Gallery | Switch | Frame loss | Missed tones / checks | Result |
+| --- | ---: | ---: | ---: | ---: | --- |
+| 10 mixed on M1, first build | 2,336 | 2,818 | 1.63% | 449 / 144,480 | Fail |
+| 10 mixed on M4, first build | 2,105 | 2,470 | 0.04% | 0 / 144,080 | Pass |
+| 50 at 360p, first build | 2,827 | 3,248 | 5.03% | 0 / 1,442,864 | Pass |
+| 50 at 720p | 2,837 | 3,483 | 5.00% | 0 / 1,451,712 | Pass |
+| 10 mixed on M4 | 2,090 | 2,464 | 0.04% | 0 / 144,032 | Pass |
+| 50 at 360p | 2,920 | 3,413 | 4.54% | 773 / 1,449,712 | Fail |
+
+The first build preceded a fix for the second receiver hanging up during
+startup. None of these trials injected a disconnect. Separate tests
+checked that losing the second connection released the first and that
+signed withdrawal stopped both. In the final mixed trial the receiver
+observed withdrawal after 5 ms and every player cleared within 16 ms.
+Both playlists and a previously fetched fragment of each size returned
+HTTP 410 with empty bodies.
+
+The M1 reported 5.8% median idle CPU and 17 buffering events. On the
+M4 the three short 50-viewer runs had 24.70%, 24.19% and 24.20% median
+idle CPU respectively. All reported zero player waits and no stage
+audio gap over 150 ms. Yet in the final short run all 50 viewers missed
+tones in each of the first two common intervals. The remaining 178.944
+seconds passed. Count the whole attempt as a failure. The smaller feed
+can save viewer bandwidth. These trials show no clear improvement in
+decoder capacity.
+
+### Attempting an hour with 50 Save data viewers
+
+The stage and 50 players shared the M4. We requested an hour and two
+switches per minute. **The run failed.** The first common interval
+already missed audio or picture. Of 961 intervals over 989.340 seconds,
+39 failed. The longest uninterrupted interval with all 50 advancing
+was 525.258 seconds. The sixteenth minute ended with 32 completed
+switches. Seven missed the five-second p95 budget, starting with
+switch 19. Switch 33 timed out after 30 seconds.
+
+The partial report includes 222 waits and 246,008 missed microphone
+checks. The stage reported 2,324 audio gaps over 150 ms and 15 frozen
+video paths. In the last eight host samples idle CPU fell to 0.1% or
+lower. That coincides with the timeout but cannot explain the earlier
+misses on its own. The host also ran other work.
+
+Keep the two output sizes optional. Separate the operator, the stage and
+the players on dedicated hosts with spare CPU before repeating the hour.
+Check microphone continuity from the first gallery onwards and measure
+screen delay throughout. A short pass cannot establish a room capacity.
+
+The [aggregate results](evidence/programme-dual-video-20261216.json)
+include the build identities, viewer placement and continuity for all
+seven trials. The private reports are under `km-dual-20261216`.
+
+## Following each microphone through the producer
+
+We wanted to know whether a player lost the whole programme or just the
+voices that had crossed the forwarder. The 16 generated microphones each
+use a different tone. Microphone 1 enters the mix locally. The producer
+receives the other 15 microphones and two protected screen audio feeds
+through the forwarder. The screen feeds have their own counters and do
+not count towards the 16 microphone checks.
+
+The same M4 Max ran the stage, producer, both video outputs, Sapflow and
+all Chromium players. Each player chose Save data (360p) and checked the
+tones every 100 ms from its first verified gallery. We used one-second
+keyframes and low-latency HLS. For the M1 rows a temporary controller
+connected the forwarder across the private LAN. Only signalling went
+through the tunnel. All five runs used matching operator and programme
+builds. The order below is the test order.
+
+| Forwarder | Players | Target | Local misses | Remote misses | Player waits | Late drops at producer | Stage gaps over 150 ms | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| M1 | 10 | 90 s | 0 | 10,466 | 0 | 5,469 | 656 | Fail |
+| M4 | 10 | 90 s | 0 | 0 | 0 | 0 | 0 | Pass |
+| M1 | 10 | 90 s | 0 | 9,309 | 0 | 4,690 | 491 | Fail |
+| M4 | 50 | 180 s | 0 | 2,952 | 0 | 215 | 412 | Fail |
+| M1 | 50 | 180 s | 0 | 108,789 | 0 | 10,020 | 4,003 | Fail |
+
+In both ten-player M1 runs, **every viewer missed all 15 remote voices
+at some point**. All kept hearing the local tone. Across the remote
+microphones the producer reported 6.94–7.16 seconds of cumulative gaps
+per input in the first run and 6.12–6.28 in the repeat. That figure
+comes from the 48 kHz output counters. It does not imply one continuous
+interruption. The all-M4 control had zero missing tones and zero stage
+gaps over 20 ms.
+
+The M1 still forwarded at least 20 Mbps averaged over each roughly
+five-second interval in those two runs. These averages can hide a short
+pause or a burst. Changing the host also changed the network path.
+The producer counts cover the whole stage measurement, including setup
+and cleanup. The viewer checks cover playback. A late packet and a missed
+tone cannot be matched one to one.
+
+Both 50-player runs lost remote sound. The first failed interval came
+about one second into the all-M4 run and 38 seconds into the split run.
+All six screen changes in each run met the five-second p95 target.
+The M4 had less than 25% idle CPU in 54 of 58 samples when it ran
+everything. Moving the forwarder to the M1 freed some CPU on the M4
+but increased missed tone checks from 2,952 to 108,789.
+
+Keep the existing audio limits. Before another hour, repeat the
+ten-player pair on a wired path. Measure arrival gaps, late drops
+before and after decoding, and output recovery on the same time axis.
+This should distinguish a sustained delivery stall from a decoder
+that keeps rejecting frames after delivery recovers. Give the players
+their own host before increasing the audience.
+
+[Aggregate results and build identities](evidence/programme-producer-audio-20261216.json)
+include the counts by microphone. The private reports are under
+`km-timing-20261216`. All sound and pictures were generated. No phones
+or public rooms took part.
+
+## Recovering after a growing audio delay
+
+We found two ways for speech to disappear. In the first, the decoder
+kept refusing new audio after the delivery rate had recovered. In the
+second, the producer received no packets for over a second and then
+received a burst of old audio. Only the first case changed here.
+
+### Controlled route change
+
+Chromium 151 encoded a generated 500 Hz tone into 301 Opus packets of
+20 ms each. Two decoders received the same packets at the same time.
+The first ten arrived at playback speed. Packet 11 arrived at 480 ms,
+then the next 25 arrived every 40 ms. From 1,480 ms onwards delivery
+kept pace with playback. The resulting extra delay stayed at 780 ms.
+We counted decoded PCM blocks containing a sample above 0.02 in absolute
+value. This measures decoder output before the speakers.
+
+| Decoder | Non-silent blocks | Late drops | First output after slowdown |
+| --- | ---: | ---: | --- |
+| Original, both runs | 10 | 291 | None before the test ended at 6.88 s |
+| Revised, first run | 225 | 76 | 2,502 ms |
+| Revised, repeat | 225 | 76 | 2,501 ms |
+
+The revised receiver starts a new observation window if the previous
+second fell too far behind. It still requires sustained arrivals at
+roughly playback speed before adopting a new delay. The separate
+650 ms burst test released 32 packets, rejected 23 late packets and
+recovered. The six-packet burst test also passed.
+
+### Delivery stalls on the LAN
+
+Before the change we recorded timing only for generated packets at
+the producer. Ten Chromium players chose Save data. The M4 ran the
+16-person stage, two protected shares, publisher, Sapflow and players.
+The M1 ran the forwarder. During a three-minute run, all 2,992 late
+drops across the 17 remote inputs occurred before decoder submission.
+The worst input went 1,580 ms between arrivals. Replaying its 9,280
+arrival times and sender timestamps through both versions gave the
+same decisions on every packet. No microphone recordings were kept.
+
+With the normal build and the revised timing code, ten players passed
+all 144,000 tone checks over a 90-second trial on the M4. Moving the
+forwarder to the M1 still failed 324 of 144,000 checks. No player
+reported a buffering wait. The producer reported ten late drops and
+294 playout queue refusals. The tests changed both host and network
+path. They cannot establish whether the split improved. Before adding
+more players, compare the forwarder's send timing and the producer's
+arrival bursts over a wired path. Private test reports and the controlled
+comparison are under `km-recovery-20261216`.
+
+## Publishing directly to Sapflow
+
+The [generated stage can now publish over WHIP](../experiments/meeting-audience/README.md#publish-directly-from-chromium-to-sapflow).
+Chromium sends H.264 and Opus from the composed picture and authorised
+audio mix. Sapflow receives WebRTC and packages low-latency HLS. This
+bypasses MediaRecorder, the KithMoot RTMPS receiver and the external
+FFmpeg executable. The browser still encodes the media. We verified
+the outgoing codecs but did not measure hardware encoder use.
+
+We kept this on loopback. All 16 speakers, two masked screen shares,
+the forwarder, Sapflow and ten Chromium viewers shared one M4 Max.
+Ordinary stage listeners received four remote cameras. The producer
+received 15. Mixed trials had five viewers at 720p and five at 360p.
+Full trials had ten at 720p. The controller requested one-second
+keyframes. For the direct runs a stand-in first on PATH would record
+and fail any FFmpeg invocation. It recorded none. The control used
+Homebrew FFmpeg 8.0.1 with VideoToolbox and the same Sapflow origin.
+
+### Starting the stream and joining it
+
+The gallery target is three seconds from the viewer's click at p95.
+The last column measures from the producer command until every gallery
+was verified, including any deliberate wait before viewers joined.
+
+| Ingest and viewers | Wait before joining | Sample | Gallery p95 | Missed microphone checks | Result | Producer to all galleries |
+| --- | ---: | ---: | ---: | ---: | --- | ---: |
+| RTMPS mixed | 0 | 50 s | 2,095 ms | 0 | Pass | 2,445 ms |
+| WHIP mixed | 0 | 50 s | 3,114 ms | 80 | Fail | 3,359 ms |
+| WHIP mixed | 5 s | 90 s | 413 ms | 0 | Pass | 5,635 ms |
+| WHIP full | 5 s | 90 s | 420 ms | 0 | Pass | 5,618 ms |
+| WHIP mixed | 5 s | 180 s | 416 ms | 0 | Pass | 5,697 ms |
+
+A separate trace showed Sapflow waiting about 2.5 seconds for sender
+reports to align audio and video. Short WHIP segments can also stretch
+while waiting for the next keyframe. At the existing 2.5-second playback
+target, the two 90-second trials lost 48 and 600 tone checks. We changed
+the short-segment WHIP target to 3.25 seconds. Both repeats then passed.
+The screen change cost rose from about 3.1 to 3.8 seconds. Resource
+contention varied between runs. The RTMPS target stays at 2.5 seconds.
+
+All ten players advanced together for 180.965 seconds in the longer
+trial. All 289,680 tone checks passed. Six protected screen switches
+took 3,620–3,671 ms at p95. Sapflow acknowledged both session removals.
+Every player cleared within 37 ms and the meeting refused the old
+playlists and fragments. These checks do not establish public access
+control or permanent deletion of previously downloaded media.
+
+The first direct implementation missed the cold-start budget.
+The [nine comparison runs](evidence/programme-direct-sapflow-20261216.json)
+include the earlier playback target. Private reports are under
+`km-sapstage-20261216`. These were generated sources on one machine,
+with no phones or public broadcast.
+
+### Cold starts with the direct publisher
+
+We traced a fresh start with no deliberate wait. Sapflow aligned audio
+and video from sender reports and made the streams available about
+2.5 seconds after publication. In one 720p player the first frame
+arrived 2,473 ms after the click. The analyser still saw silence at
+2,988 ms. The player verified all voices and cameras at 3,105 ms.
+
+We gave Chromium a local H.264 starting bitrate hint equal to each
+rendition's existing ceiling. With that change alone, Sapflow received
+30 full-size video frames in the first second, up from eight in the
+previous trace. Gallery p95 fell from 3,112 to 2,621 ms. Both streams
+still used sender reports. The faster start left a playback problem.
+A keyframe came about 967 ms after the previous one, too early to
+close a one-second segment. All ten players ran out of buffered media
+and one missed 16 microphone checks.
+
+The player now keeps fetching HLS parts for short live WHIP segments.
+This costs more requests but lets the audience hear the next audio
+while the segment is still open. The startup reserve, live target,
+measurement clocks and acceptance thresholds are unchanged. RTMPS
+continues to use complete segments for this case.
+
+We first used parts for everyone watching short segments. Both mixed
+cold starts passed. On the full-resolution run, all ten players lost
+tones together. The stage recorded 606 microphone gaps over 20 ms
+including gaps at the producer. On a warm join, one player ran out
+of media and stopped showing new frames for 3.66 seconds. The final
+policy keeps parts only for viewers whose initial live target precedes
+the first playable short segment. Viewers who can start with the full
+reserve use complete segments as before.
+
+The same M4 Max ran the generated stage and ten Chromium players.
+We requested one-second keyframes. Mixed runs split the players evenly
+between 360p and 720p. Full runs used 720p throughout. The warm joins
+waited five seconds. The table includes that wait in producer time.
+The FFmpeg stand-in recorded no invocations.
+
+| Viewers using parts | Join | Sample | Gallery p95 | Producer to all galleries | Missed checks | Result |
+| --- | --- | ---: | ---: | ---: | ---: | --- |
+| All | Cold mixed | 180 s | 2,688 ms | 2,866 ms | 0 | Pass |
+| All | Cold full | 90 s | 2,791 ms | 3,014 ms | 193 | Fail |
+| All | Warm mixed | 90 s | 448 ms | 5,625 ms | 576 | Fail |
+| All | Cold mixed | 90 s | 2,686 ms | 2,884 ms | 0 | Pass |
+| Cold only | Cold mixed | 180 s | 2,626 ms | 2,854 ms | 0 | Pass |
+| Cold only | Cold full | 90 s | 2,615 ms | 2,837 ms | 0 | Pass |
+| Cold only | Warm mixed | 90 s | 413 ms | 5,654 ms | 0 | Pass |
+
+The last three runs passed all 577,504 microphone checks with no waits
+or stalls. All ten players advanced together. Screen switch p95 ranged
+from 2,691 to 3,642 ms. Each withdrawal cleared every player within
+32 ms and removed all WHIP sessions. The change for late joiners cannot
+explain the difference between the two full-resolution cold runs.
+Neither the earlier stage gaps nor playback over a network are resolved
+by this test.
+
+The [seven runs](evidence/programme-whip-start-20261216.json) include
+the player and producer hashes. Private reports are under
+`km-cold-20261216`. Keep the direct publisher on loopback. Test
+independent hosts, longer sessions and the extra part requests before
+considering a change to the default.
+
+### Direct Sapflow on two Macs
+
+The M4 Max ran the generated 16-person stage, two protected shares,
+Chromium publisher, Sapflow origin and a group of full Chromium
+players. A second group ran on the M1, with the meeting and browser
+connections forwarded privately over SSH. The publisher and WHIP
+listener stayed on the M4's loopback interface. A failing FFmpeg
+stand-in was first on the rehearsal path. We requested one-second
+keyframes and admitted up to 50 starts per second.
+
+#### Playlist traffic
+
+Ten players on the M4 used about 13.36 MB of playlist bodies during
+the uncompressed comparison. On a separate run gzip reduced 13.51 MB
+of playlist bodies to 2.47 MB. That saved 81.74% of playlist bytes
+and 23.26% of all programme body bytes in that run. It still took
+3,285 playlist requests and 3,370 part requests. Shared reads reduced
+those to 701 playlist attempts including retries and 697 part reads
+at Sapflow. These are response body counts before withdrawal. They
+exclude connection and header costs.
+
+Both comparisons passed. An earlier uncompressed attempt missed
+5,268 microphone checks. The stage recorded 2,168 microphone gaps over
+150 ms. We cannot attribute audio results to compression. Load on both
+hosts varied during the trials.
+
+#### Concurrent browser playback
+
+Each player checked the gallery, all microphone tones and both
+protected screen changes. The time column uses the last common
+observation after all players saw the gallery. A failed check interrupts
+the continuous playback clock. Gallery time starts with Watch. The
+producer column includes any wait before clicking and the time to
+verify the gallery on the last player.
+
+| Players M4 + M1 | Save data | Wait | Observed | Gallery p95 | Producer to all | Worst switch p95 | Missed checks | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| 8 + 2 | 5 | 0 | 64.657 s | 2,957 ms | 3,530 ms | 3,195 ms | 0 | Pass |
+| 16 + 2 | 8 | 0 | 89.246 s | 2,957 ms | 3,886 ms | 3,359 ms | 0 | Pass |
+| 24 + 2 | 12 | 0 | 180.877 s | 2,943 ms | 3,462 ms | 3,639 ms | 0 | Pass |
+| 48 + 2 | 24 | 0 | 180.799 s | 3,385 ms | 3,956 ms | 3,659 ms | 13,416 | Fail |
+| 42 + 8 | 24 | 5 s | 180.580 s | 2,137 ms | 8,207 ms | 4,269 ms | 3,578 | Fail |
+| 42 + 8, 200 ms apart | 24 | 5 s | 180.300 s | 423 ms | 17,328 ms | 4,442 ms | 37 | Fail |
+| 40 + 10, 300 ms apart | 40 | 5 s | 180.912 s | 509 ms | 22,856 ms | 4,272 ms | 31 | Fail |
+| 40 + 10, 300 ms apart, revised start | 40 | 5 s | 180.567 s | 839 ms | 28,264 ms | 6,811 ms | 1,758 | Fail |
+| 42 + 8, 250 ms apart, revised start | 50 | 5 s | 180.379 s | 338 ms | 19,148 ms | 5,315 ms | 0 | Fail |
+| 40 + 10, 300 ms apart, revised start | 40 | 5 s | 181.009 s | 438 ms | 22,273 ms | 4,297 ms | 0 | Pass |
+| 40 + 10, 300 ms apart, ten-minute repeat | 40 | 5 s | 600.855 s | 425 ms | 22,057 ms | 4,213 ms | 88,720 | Fail |
+
+The 26 players advanced together through all 754,832 microphone checks
+and six screen switches. The stage recorded 148 microphone gaps over
+20 ms and none over 150 ms. Passing the sampled audience checks still
+leaves room to improve stage audio.
+
+At 50 cold starts, 14 of the full-resolution viewers on the M4 ran
+out of buffered media. At most 36.184 seconds passed without an
+audience drop. The route refused no requests. On the established
+stream we also moved six players to the M1. One player waited. The
+two failed windows were both in the first four seconds of the common
+sample. Every viewer lost tones. The producer's own microphone missed
+one check and the stage recorded 382 microphone gaps over 150 ms.
+The next 177.387 seconds of uninterrupted playback cannot cancel
+those losses.
+
+Spacing the clicks by 200 ms on that same split reduced the misses
+to 37. Of those, 34 were recorded before the last player joined.
+The common interval then dropped to 48 advancing players in its first
+window. This is why we check both the early listeners and the entire
+group. The reported spacing is the pause between click commands, so
+the elapsed join time also includes browser control overhead.
+
+With 40 Save data viewers, one full-resolution listener on the M1
+ran out of buffered media 1.459 seconds into playback, during joins.
+All 31 misses were on that player. The previous run had a similar
+interruption at 1.428 seconds. A live edge can include nearly two
+seconds of parts that a player loading whole segments cannot read.
+For an established WHIP stream we tried starting with two seconds of
+complete media where available, still targeting 3.25 seconds behind
+live. The first repeat had no early misses. Later, all ten M1 viewers
+waited and one controller sample took 4.771 seconds. The stage had no
+microphone gaps over 20 ms.
+
+With every viewer at 360p, the 50 browsers advanced together and missed
+none of 1,501,216 microphone checks. The last two screen changes still
+took 5,215 and 5,315 ms at p95. All eight M1 players fell behind
+despite trying to catch up at 1.02×. That leaves a failed run even
+though the audio checks passed.
+
+We repeated the revised 40 + 10 setup with the M1 browser at normal
+scheduling priority. The first two revised runs used a niceness of
+four on that host. On the repeat, the 40 M4 viewers used 360p and
+all ten M1 viewers used 720p. No player stalled or missed any of the
+1,520,064 microphone checks. All six screen switches passed. The stage
+reported no microphone gaps over 20 ms. Sapflow acknowledged both WHIP
+deletions and all players cleared within 173 ms. Scheduling and other
+work on each host varied, so these comparisons cannot isolate the effect
+of the revised start.
+
+The first attempt at ten minutes stopped when a real-time peer
+closed during setup. There was no audience measurement for this run.
+
+On the repeat, all 20 screen changes passed. No player reported waiting
+or stalling. The first 377.840 seconds passed without an audience drop.
+At 378.885 seconds every player failed the same interval. We counted
+20 affected intervals and 88,720 missed tones in 4,877,920 checks.
+The producer's local microphone accounted for 43 misses. Each remote
+microphone accounted for 5,711 to 5,997.
+
+The first severe stage gaps came 405.705–406.272 seconds into the stage
+clock. Subtracting the 30.729 seconds before the audience was ready
+places them about three seconds before the first audience drop. All 17
+remote inputs at the producer had a gap over 150 ms in that window.
+The stage recorded 3,028 such microphone gaps across all participants
+over the run. Other work on the M4 was heavier around the losses. That
+coincidence cannot identify the cause. Isolate the stage from viewer
+load and trace remote audio arrival, decoding and playout together
+before trying an hour.
+
+#### Checking downloads alongside playback
+
+We found that the original reader test stopped sampling as soon as
+the HTTP waves and screen switches finished. It recorded a requested
+65 s but its last observation was at 6.040 s. Even without HTTP readers,
+short runs could stop between samples. The first three rows above used
+that earlier timer and report the observed intervals. We now enforce
+the requested duration on every timed run and complete the final
+sample. The fixed download workload still ends after its last segment.
+
+On the repeat, ten M4 players advanced together for 65.336 s and
+passed all 104,480 microphone checks. Another 1,990 HTTP readers
+verified the named segment in each decoded playlist, the initialisation
+object and seven media segments. Those 29,850 checks took 5.697 s.
+The slowest wave's p95 was 501 ms. No request hit the concurrency
+limits. Only the ten browsers rendered the programme.
+
+The [run summaries](evidence/programme-whip-traffic-20261216.json)
+include failed trials and the original short sample. Raw reports
+are private under `km-origin-20261216`. These were generated sources
+on shared Macs, without a public endpoint or phones.
+
+## Speech delivery at the producer
+
+The 50-player failure can start before the programme is encoded. In a
+ten-minute direct Sapflow run the first severe producer gap fell between
+130.755 and 131.582 seconds of stage measurement. All 17 audio inputs
+had a long interval between browser receipt callbacks (277–343 ms).
+Decoder output also paused (287–353 ms). The forwarder's timer ran
+350 ms late at 131.209 seconds. These intervals overlap. They do not
+identify which process or thread lost CPU first.
+
+We checked the diagnosis on a temporary diagnostic build. Blocking
+the forwarder's event loop once for 187 or 250 ms, 20 seconds into
+stage measurement, produced delays of 260 and 308 ms. All ten viewers
+missed sound in each trial. The undisturbed 35-second control passed.
+The forced pause is absent from the operator and the checked-in tests.
+
+### Cost of a longer batch
+
+We replayed 400 encrypted 20 ms packets per microphone through the
+forwarder with a simulated clock. Each of the other 15 participants
+received every packet exactly once, with the original bytes and
+earliest deadline. For evenly spaced arrivals, allowing 8 ms instead of
+4 ms reduced channel sends from 25,600 to 14,640. For simultaneous
+arrivals both needed 12,800 sends. The 95th percentile wait rose from
+4 to 8 ms in both cases. At eight and fifteen publishers the two
+settings gave identical results.
+
+On the shared M4 Max, four 90-second trials in order (4, 8, 8, 4 ms)
+averaged 4,273 versus 3,651 sends per second including video. Both
+8 ms runs avoided severe stage gaps. All four failed the viewer
+listening test. The longer runs below also failed. Changing the viewer
+browser's scheduling class to utility protected the stage but left
+3,207 viewer stalls in 91 seconds. We kept 4 ms for the next comparison.
+
+| Viewers | Batch | Observed | Median host idle | Worst timer delay | Stage gaps over 150 ms | Missing tone checks | Result |
+|---:|---:|---:|---:|---:|---:|---:|---|
+| 50 | 4 ms | 600.961 s | 5.68% | 5,657 ms | 37,406 | 629,273 / 4,872,096 | Fail |
+| 50 | 8 ms | 600.181 s | 2.82% | 5,782 ms | 22,812 | 736,640 / 4,869,632 | Fail |
+| 10 | 4 ms | 60.238 s | 47.70% | 8 ms | 0 | 0 / 98,544 | Pass |
+| 50 | 8 ms | 120.390 s | 6.58% | 393 ms | 409 | 6,374 / 1,030,352 | Fail |
+| 25 | 8 ms | 90.086 s | 20.60% | 29 ms | 0 | 0 / 375,600 | Pass |
+
+The last three trials used the final configurable operator and a
+separate player browser launched with `nice -n 12`. Earlier builds
+tested the original operator and a version that selected 8 ms
+automatically at 16 publishers. The hosts were shared and CPU load
+varied. The shorter passes do not establish sustained capacity.
+Use separate machines with spare CPU for the next 50-player repeat.
+
+### Repeating the listening check
+
+Start with the [direct WHIP rehearsal](../experiments/meeting-audience/README.md)
+and the [stage timing guide](realtime-call-adapter.md#finding-pauses-in-generated-stage-audio).
+Use 16 generated participants and two protected shares. Set
+`REALTIME_VIDEO_OUTPUT=frames`, `KITHMOOT_AUDIENCE_PLAYERS=50`,
+`KITHMOOT_AUDIENCE_SAVE_DATA=40`, `KITHMOOT_AUDIENCE_JOIN_BATCH=1`,
+`KITHMOOT_AUDIENCE_JOIN_INTERVAL_MS=300`,
+`KITHMOOT_AUDIENCE_WARMUP_MS=5000` and
+`KITHMOOT_AUDIENCE_SAMPLE_SECONDS=600`. Repeat with
+`REALTIME_STAGE_AUDIO_BATCH_MS=4` and `8`. A tone check is one
+microphone at one player's sampling tick. Inspect missed tones even
+when video advances and stall counters are zero.
+
+[Aggregate results and build hashes](evidence/programme-stage-arrivals-20261216.json)
+include the failed trials. The three interval values are the minimum,
+median and maximum across the producer's inputs. Raw reports are private
+under `km-stage-audio-20261216`. The failing FFmpeg stand-in was never
+called. This tests local Chromium WHIP ingest into Sapflow. The external
+RTMPS publisher still uses FFmpeg.
+
+## Holding a little more speech for late joiners
+
+One ten-minute run with 50 independent players on two Macs passed.
+The repeat failed. The difference matters because a player can run out
+of media while the stage is healthy, or faithfully play a gap that was
+already in the mix. A larger playback reserve can help only the first
+case.
+
+We used [direct Chromium WHIP to Sapflow](../experiments/meeting-audience/README.md#publish-directly-from-chromium-to-sapflow)
+with the same 16 generated participants, two protected shares, 4 ms
+forwarder window and one-second keyframe requests. The first 40 players
+chose Save data on the M4 Max. The ten Full detail players used the
+same Mac or the M1 over private SSH tunnels. We waited five seconds
+before the first join and spaced clicks by 300 ms. No FFmpeg process
+was requested. The fail-on-use stand-in stayed untouched.
+
+### Playback timing
+
+At the original 3.25-second target, seven Save data viewers missed
+tones near media time 32 seconds. The buffer ended at the point they
+were trying to play. No producer playout gap over 20 ms was recorded
+during the run. In another trial we gave those viewers 350 ms more
+reserve. All ten Full detail players, still using the earlier target,
+had two waits each. Either stream can run short of complete segments.
+
+The player now uses 3.6 seconds for either short WHIP feed when it has
+that much media at startup. Cold starts retain the existing behaviour.
+This trades up to 350 ms of target latency for more time to fetch a
+complete segment. Keep checking every screen change against five seconds.
+
+In the table, each target pair gives Save data then Full detail in
+seconds. The optional cap affects only Save data. Waits count player
+waiting events. The last timing column gives the worst individual
+screen change at p95.
+
+| Macs | Targets | Cap | Observed | Waits | Missed tones / checks | Worst switch | Result |
+|---:|---|---|---:|---:|---:|---:|---|
+| 2 | 3.25 / 3.25 | 15 fps | 100.456 s | 19 | 94 / 879,952 | 3,996 ms | Fail |
+| 2 | 3.25 / 3.25 | Off | 100.239 s | 0 | 659 / 874,384 | 4,104 ms | Fail |
+| 2 | 3.6 / 3.25 | 15 fps | 181.344 s | 0 | 1,931 / 1,540,752 | 4,429 ms | Fail |
+| 2 | 3.6 / 3.25 | Off | 181.365 s | 0 | 0 / 1,519,808 | 4,457 ms | Pass |
+| 1 | 3.6 / 3.25 | 15 fps | 600.878 s | 20 | 245 / 4,871,264 | 4,211 ms | Fail |
+| 1 | 3.6 / 3.6 | 15 fps | 600.346 s | 0 | 521 / 4,866,976 | 4,156 ms | Fail |
+| 2 | 3.6 / 3.6 | 15 fps | 600.828 s | 0 | 0 / 4,882,208 | 4,302 ms | Pass |
+| 2 | 3.6 / 3.6 | 15 fps | 600.014 s | 3 | 553 / 4,878,832 | 5,108 ms | Fail |
+| 1 | 3.6 / 3.6 | Off | 600.650 s | 0 | 8,724 / 4,870,480 | 4,287 ms | Fail |
+
+### Motion and host load
+
+The test cameras encode at 12 fps, but the compositor captures up to
+30 fps. With the optional 15 fps cap, the passing ten-minute run
+presented a median 15 fps at 360p and 27.81 fps at 720p. In the two
+short pairs the M4 GPU processes used less CPU with the cap, while
+queued bytes per second barely changed. These measurements cannot
+establish battery life, motion quality or savings on other devices.
+Keep the full frame rate by default.
+
+### When every player hears the same gap
+
+In the first single-Mac run at 3.6 seconds on both feeds, no player
+buffered. All 50 still missed tones at 543.138 seconds. The producer's
+browser went about 191 ms between receipt callbacks on its first input
+while the operator's timer was 188 ms late.
+
+On two Macs the next run passed all 4,882,208 microphone checks,
+all 20 screen changes and withdrawal of both streams. It had no stage
+playout gaps above 20 ms. The M4's lowest sampled idle CPU was 30.42%.
+On the repeat it reached zero. Even before publishing began, the
+forwarder's longest timer tick took 2,188 ms. It attempted 6,485 sends
+taking 1,969 ms of elapsed time. Its thread used 298 ms of CPU during
+the tick. The two measurements overlap and cannot distinguish scheduling
+from blocking inside the transport. Further delays occurred during joins
+and playback. Two screen changes also exceeded five seconds at p95.
+
+[Aggregate reports and hashes](evidence/programme-viewer-reserve-20261216.json)
+include the failed trials. The final builds record
+[CPU time for the worst tick](realtime-call-adapter.md#finding-pauses-in-generated-stage-audio).
+Private reports are under `km-viewer-power-20261216`. Repeat with
+dedicated capacity for forwarding and a separate load test for competing
+work. The results do not establish a sustained room size.
+
+## Sapflow with the embedded fmp4-kit writer
+
+The generated stage now defaults to [direct browser publishing](../experiments/meeting-audience/README.md#publish-directly-from-chromium-to-sapflow).
+Chromium sends H.264 and Opus to a loopback WHIP listener. Sapflow
+[f76e970](https://github.com/forgesworn/sapflow/commit/f76e970e5f3c81bc9187a9858094ecafb834d50d)
+uses [fmp4-kit c49a8ed](https://github.com/forgesworn/fmp4-kit/commit/c49a8edb57e71c4b51c01cda921adfba00fb9ac3)
+to write fragmented MP4 for HLS. The browser still does the encoding.
+Both the previous origin and this one report version 0.2.0-rc.1. The
+[rehearsal report](evidence/programme-sapflow-fmp4-kit-20261217.json)
+records the binary hash separately from the Sapflow realtime WASM pin.
+A deliberately incorrect hash stopped startup. The FFmpeg stand-in on
+PATH recorded no calls.
+
+On one M4 Max we generated 16 participants and two protected shares.
+Ten viewers joined simultaneously from cold. With all ten at 720p,
+gallery time was 2,706 ms at p95. With five at 360p and five at 720p
+using the reusable sender, it was 2,722 ms. In each one-minute trial
+the players passed 96,480 microphone checks, switched to both screens
+and reported no stalls. Sapflow confirmed removal of every session.
+These runs exercise the integrated writer. They cannot isolate its
+performance from the encoder, forwarding or host load.
+
+At 50 viewers we allowed five seconds of warmup and spaced joins
+300 ms apart. With 40 at 360p and ten at 720p, the full frame rate
+trial timed out waiting for the gallery. All 40 players with meter
+readings had missed microphone tones. Ten had no readings. The
+forwarder's worst tick took 2,017 ms including 1,709 ms in 8,087
+send calls. Median CPU idle time was 2.79%.
+
+With the optional 15 fps limit on the 360p stream, all 50 players
+completed ten minutes with no stalls. Both streams were withdrawn.
+The audio check still **failed** with 627 misses in 4,868,160 checks.
+The producer saw 98 input gaps over 150 ms. Investigate forwarding
+under load before repeating on independent hosts. Keep full frame
+rate as the default. Private reports are under `km-due-batches-20261216`.
+
+## Adaptive audio batching
+
+At 16 publishing peers the operator normally gives microphone packets
+4 ms to share a channel send. If two audio flushes each occupy at least
+2.5 ms and finish within 20 ms of each other, new windows use 8 ms for
+one second. A further qualifying pair renews that second. The operator
+uses elapsed time because waiting inside a transport call can hold up
+speech even when the thread uses little CPU. Smaller stages stay at
+4 ms. [Fixed settings](realtime-call-adapter.md#finding-pauses-in-generated-stage-audio)
+remain available.
+
+### Replaying a busy stage
+
+The [regression test](../src/realtime/forwarder-load.test.ts) models four
+seconds of staggered speech, camera and presentation traffic. With a
+simulated service cost of 0.22 ms per send, the worst delay before
+processing an arrival fell from 160.35 to 9.36 ms. Both builds forwarded
+all 59,040 subscribed datagrams. Sends fell from 18,863 to 14,567. At
+0.15 ms per send, both builds had the same result. At 0.30 ms the
+adaptive forwarder still fell more than 400 ms behind. A larger batch
+cannot make an overloaded operator reliable.
+
+### Testing slower sends with 50 players
+
+We ran Chromium on one M4 Max with 16 generated presenters, two
+protected shares, 40 Save data viewers and ten full-resolution viewers.
+We used [direct WHIP to Sapflow](#sapflow-with-the-embedded-fmp4-kit-writer)
+with no frame rate cap, a five-second warmup and joins 300 ms apart.
+A disposable diagnostic build made synchronous sends take at least
+0.18 ms including the underlying call. It applied this floor from 40 to
+44 and 65 to 69 seconds into stage measurement. This delay is absent
+from the repository code.
+
+| Forwarder | CPU idle median | Worst timer delay | Stage gaps over 150 ms | Missed tone checks | Result |
+|---|---:|---:|---:|---:|---|
+| Previous 4 ms | 25.50% | 383 ms | 1,677 | 19,131 / 546,496 | Fail |
+| Previous 4 ms repeat | 27.52% | 465 ms | 2,469 | 22,021 / 548,048 | Fail |
+| Fixed 8 ms | 28.52% | 50 ms | 0 | 0 / 548,208 | Pass |
+| Adaptive | 33.18% | 45 ms | 0 | 0 / 545,616 | Pass |
+| Adaptive repeat | 25.45% | 70 ms | 0 | 0 / 550,192 | Pass |
+
+The adaptive trials used the longer window for 49% and 64% of batches.
+Neither needed the additional wait on every batch. We also tried
+including a newly arrived microphone packet in an already due batch.
+That version missed 88 and then 23,112 tone checks under pressure at
+4 ms. We discarded it. The [aggregate report](evidence/programme-adaptive-audio-20261217.json)
+includes the unsuccessful trials, build identities and simulated costs.
+
+### Ten minutes without an artificial delay
+
+| Forwarder | Sends/s | 8 ms windows | Worst timer delay | Missed tone checks | Result |
+|---|---:|---:|---:|---:|---|
+| Previous 4 ms | 4,177 | 0% | 42 ms | 0 / 4,866,960 | Pass |
+| Previous 4 ms repeat | 4,047 | 0% | 48 ms | 0 / 4,866,896 | Pass |
+| Adaptive | 3,757 | 67% | 35 ms | 0 / 4,866,416 | Pass |
+| Adaptive repeat | 3,779 | 66% | 39 ms | 0 / 4,865,088 | Pass |
+
+All four trials passed 20 screen changes, withdrawal of both feeds and
+the listening checks. No player stalled. The adaptive runs averaged
+about 8% fewer accepted channel sends per second at similar datagram
+rates. Host load varied and the adaptive runs had more spare CPU.
+The longer window adds up to 4 ms of intentional waiting and can put
+more voices in a lost packet. No speaker or network impairment trial
+has established the audible effect.
+
+Private results are under `km-stage-forward-20261217`. These runs cover
+one host with generated media. Repeat with separate load hosts and real
+network conditions before increasing the audience size.
+
+## Slower audience connections across two Macs
+
+The [direct Sapflow test](#sapflow-with-the-embedded-fmp4-kit-writer)
+now has a [repeatable connection limit](../experiments/meeting-audience/README.md).
+We ran the 16-person stage on an M4 Max with both protected shares.
+Fifty Chromium players used Save data on that Mac. Ten more on an M1
+used Full detail or Save data over a private tunnel. We left both renditions at full frame rate. Joins began five seconds after
+publication and were spaced 300 ms apart. Each player was checked
+from its first verified gallery, including while others joined.
+
+We kept the origin at Sapflow f76e970 and checked its executable digest.
+The FFmpeg stand-in was never called. We also regenerated the embedded
+writer in a scratch copy of [Sapflow a323152](https://github.com/forgesworn/sapflow/commit/a323152)
+from [fmp4-kit v0.1.0](https://github.com/forgesworn/fmp4-kit/tree/c49a8edb57e71c4b51c01cda921adfba00fb9ac3).
+The generated directory matched the checked-in copy byte for byte.
+This comparison checks source integration. It gives no measurement
+of the newer RTMP optimisations.
+
+The control kept the normal connection. The limited profile set
+80 ms latency and 2 Mbit/s per viewer for playlists and media.
+With the original player, median download time for Save data went
+from 6 ms to 209 ms. Full detail went from 38 ms to 353 ms. These are
+medians of player medians over the first 128 completed parts or segments
+at most. Chromium can timestamp the first byte before applying the delay,
+so we measured through completion and tested a known 100 kB response.
+
+The ten Full detail players on the limited link accounted for 189 of
+226 missed microphone checks. Their video alone can reach 3 Mbit/s.
+Some players ran out of media in their first second. Moving to the next
+whole segment reduced the reserve before a late keyframe. Using small
+parts throughout the stream caused 76 stalls. We discarded both changes.
+
+The final player only adjusts warm Save data joins on whole segments.
+If the next playable segment starts within 200 ms and leaves at least
+two seconds of complete media, playback begins there. Otherwise the
+player moves back within its opening segment to keep up to 650 ms of
+speech. This affects where a new viewer begins. It never jumps over
+speech during ongoing playback. Full detail keeps its original start.
+
+The table gives the requested common sample duration and the worst
+individual screen change at p95. The 500 ms and 650 ms trials kept
+that much audio where possible. “Save data only” restricted the 650 ms
+change to the smaller stream. “Bounded join” adds the 200 ms rule. A wait can be
+shorter than the one-second stall check. A missing tone during the
+join period still fails the run.
+
+| Player | Link | 360p / 720p | Seconds | Waits | Missed tones / checks | Gallery p95 | Worst switch | Result |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: | --- |
+| Original | Control | 50 / 10 | 90 | 0 | 0 / 966,464 | 322 ms | 4,133 ms | Pass |
+| Original | Limited | 50 / 10 | 90 | 15 | 226 / 986,576 | 2,224 ms | 5,904 ms | Fail |
+| Next segment | Limited | 50 / 10 | 100 | 22 | 1,166 / 1,068,512 | 1,421 ms | 5,242 ms | Fail |
+| Parts | Limited | 50 / 10 | 60 | 81 | 23,743 / 686,368 | 1,231 ms | 5,639 ms | Fail |
+| Original | Limited | 60 / 0 | 125 | 3 | 12 / 1,300,720 | 1,130 ms | 4,569 ms | Fail |
+| 500 ms | Limited | 60 / 0 | 125 | 1 | 16 / 1,302,656 | 1,131 ms | 4,774 ms | Fail |
+| 650 ms | Limited | 60 / 0 | 125 | 0 | 0 / 1,306,848 | 922 ms | 4,781 ms | Pass |
+| 650 ms | Limited | 50 / 10 | 90 | 14 | 896 / 976,848 | 2,217 ms | 6,536 ms | Fail |
+| 650 ms | Control | 50 / 10 | 90 | 0 | 0 / 958,736 | 328 ms | 4,276 ms | Pass |
+| Save data only | Limited | 60 / 0 | 600 | 2 | 0 / 5,857,152 | 1,079 ms | 5,036 ms | Fail |
+| Save data only | Limited | 60 / 0 | 600 | 2 | 0 / 5,867,424 | 1,031 ms | 4,667 ms | Pass |
+| Save data only | Control | 50 / 10 | 90 | 0 | 0 / 965,920 | 321 ms | 4,204 ms | Pass |
+| Save data only | Limited | 50 / 10 | 90 | 10 | 12,754 / 974,704 | 2,382 ms | 6,135 ms | Fail |
+| Bounded join | Limited | 60 / 0 | 600 | 3 | 111,416 / 5,881,744 | 3,121 ms | 6,018 ms | Fail |
+| Bounded join | Limited | 60 / 0 | 600 | 0 | 0 / 5,867,904 | 1,123 ms | 4,576 ms | Pass |
+| Bounded join | Limited | 50 / 10 | 90 | 5 | 494 / 966,080 | 2,216 ms | 6,015 ms | Fail |
+| Bounded join | Control | 50 / 10 | 90 | 0 | 0 / 959,312 | 321 ms | 4,220 ms | Pass |
+| Bounded join | Limited | 60 / 0 | 600 | 0 | 0 / 5,863,088 | 916 ms | 4,583 ms | Pass |
+
+In the first ten-minute Save data trial, all 60 players passed every
+tone check. The first change missed the five-second target by 36 ms.
+The bounded join trials include a failure with 2,142 ms of forwarder
+timer delay and 233 producer input gaps longer than 150 ms. In one
+sample no player met the combined picture and sound check. The player
+change cannot repair gaps already present at the producer.
+
+Two of the three ten-minute trials with the final Save data player
+passed. All 60 players advanced with no waits, stalls or missing tones
+in 11,730,992 checks across those two runs. The slowest of their 40
+screen changes took 4,583 ms at p95.
+
+The final mixed control passed. Under the limit all 494 misses came
+from the ten Full detail players, including 349 while others were still
+joining. The 50 Save data players had none. Investigate a lower bitrate
+for Full detail or a choice to switch down before playback starts.
+Keep the current quality choice explicit. Repeat with the producer,
+forwarder and audience on independent machines before increasing load.
+
+[Aggregate evidence and source hashes](evidence/programme-audience-link-20261217.json)
+include discarded trials. The private reports are in
+`km-audience-link-20261217`. These are generated sources, two Macs
+and an emulated download limit. They do not establish performance on
+mobile networks, real call quality or public room capacity.
+
+## Full detail on a constrained connection
+
+On 17 December 2026 we tested the generated stage with 16 participants,
+two protected shares and a direct H.264 and Opus feed to Sapflow over
+WHIP. Sapflow's HLS writer includes fmp4-kit at `c49a8ed`. A failing
+FFmpeg stand-in on the programme host recorded no calls. The external
+RTMPS publisher still needs FFmpeg.
+
+### Does the picture keep fine lines?
+
+The stage was encoding the shares at the same 320 by 180 resolution as
+the cameras. A 720p programme enlarged those pixels. We sent a 1280 by
+720 source with alternating two-row white and black bands, reversing
+their order on the second share. Ten Full detail viewers on the control
+connection measured the difference in the green channel after the stage
+and programme encodes. With the same 3 Mbit/s programme ceiling we saw
+15 to 16 levels at 180p stage resolution, 164 to 165 at 360p and 225 to
+228 at 720p.
+
+The generated audience stage now sends 720p shares at up to 1.6 Mbit/s
+and 12 fps, keeping the original camera and audio budgets. Each Full
+detail WHIP viewer must see at least 128 levels of separation on each
+cut. The stage checks the decoded size of all 30 remote shares. The
+mask and sound checks still apply. This pattern measures detail on a
+specific chart. It cannot tell us whether real text is comfortable to read.
+
+### Keeping audio through the first segment
+
+With one-second requests a slightly early keyframe could leave a viewer
+waiting for the next one. At 1 Mbit/s on the limited connection the
+original Sapflow run missed 112 tone checks, all during joins.
+[The Sapflow change](https://github.com/forgesworn/sapflow/pull/155)
+allows a 900 ms minimum on new WHIP video with one-second requests.
+Other request intervals keep the old minimum.
+
+We tested an optional 1 Mbit/s 720p video ceiling and gave players a
+longer opening tail when the next segment was too far away. Both audio
+senders kept their settings. The normal 720p ceiling is still 3 Mbit/s.
+The limit was 2 Mbit/s with 80 ms latency for each viewer's programme
+requests. The stage and origin shared the M4 Max with the first cohort.
+Ten players ran on the M1. After five seconds of warm-up one player
+joined every 300 ms. The switch column shows the worst p95 across
+individual cuts, in milliseconds.
+
+| Link | Video Mbit/s | 360p / 720p | Seconds | Waits | Missed tones / checks | Gallery p95 ms | Switch ms | Result |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: | ---: | --- |
+| Control | 3 | 50 / 10 | 90 | 0 | 0 / 968,592 | 315 | 4103 | Pass |
+| Limited | 3 | 50 / 10 | 90 | 7 | 320 / 976,720 | 1420 | 5432 | Fail |
+| Limited | 1 | 50 / 10 | 125 | 0 | 0 / 1,305,040 | 1116 | 4721 | Pass |
+| Limited | 1 | 50 / 10 | 600 | 0 | 0 / 5,868,160 | 1123 | 4610 | Pass |
+| Limited | 1 | 50 / 10 | 600 | 0 | 0 / 5,862,976 | 1118 | 4626 | Pass |
+| Limited | 1 | 0 / 50 | 125 | 0 | 13 / 1,069,712 | 1117 | 4758 | Fail |
+| Limited | 1 | 0 / 50 | 125 | 0 | 0 / 1,074,992 | 1116 | 4859 | Pass |
+| Limited | 1 | 0 / 50 | 125 | 0 | 0 / 1,069,264 | 1116 | 4861 | Pass |
+
+Over both ten-minute runs all 60 players advanced with no stalls, waits
+or missing tones in 11,731,136 checks. Each of the 40 screen changes
+kept the 720p bands at 219 levels or more. With the original ceiling
+all 320 misses came from Full detail players, including 304 during joins.
+
+With all 50 viewers at 720p, the first trial missed 13 checks on two
+microphones across seven players on both Macs. No player reported a
+wait or stall. Both repeats passed. Trace these microphones before and
+after the programme mix on a separate producer host before attributing
+the misses to the connection. Keep the existing audio threshold.
+
+[Aggregate results and hashes](evidence/programme-full-detail-20261217.json)
+include the failed trials. Private reports are in
+`km-full-link-20261217`. The limited connection is emulated. These tests
+do not establish real speech quality, mobile performance or the capacity
+of a public room.
+
+## Publishing RTMPS with Sapflow
+
+On 17 December 2026 the [Sapflow receiver option](call-studio.md#publish-with-sapflow)
+sent a generated Chromium programme over verified TLS to a local Sapflow
+origin. WebCodecs encoded H.264 and AAC. The operator ran the Sapflow
+RTMP client built for Node from the same revision as the origin.
+A failing FFmpeg stand-in on the M4 recorded no invocations during these
+audience and moderated meeting runs.
+
+We checked ten real playback pages on one Mac at a time. Five chose
+Save data and five Full detail in the mixed runs. All chose Full detail
+in the other runs. The check took fifteen samples a second apart and
+required every player to advance by more than 350 ms at every sample.
+With two-second keyframes the first mixed M1 run fell to 277 ms. Both
+initial M4 runs passed. In a repeat, all ten 720p players advanced by
+only 262 to 268 ms in their slowest interval.
+
+We changed the browser keyframe interval for Sapflow tickets to one
+second. Four comparison trials and four subsequent M4 trials passed.
+In those last four the last viewer started within 2,474 ms of publication. Each
+player displayed at least 377 frames and registered both audio markers
+at least 15 times per channel. The separate moderated meeting switched
+the protected picture over one publication. Withdrawal stopped the
+receiver in 49 ms and cleared all ten viewers within 62 ms. After
+switching to browser-compatible byte arrays, the repeated meeting took
+91 ms and 107 ms respectively.
+
+[Run measurements](evidence/programme-sapflow-rtmps-20261217.json)
+include failed samples. The private logs are in `km-sapflow-rtmps-20261217`.
+An independent local FFmpeg **receiver** also decoded picture and stereo
+audio. Two early attempts disconnected during startup. After allowing
+that decoder to probe both tracks for longer, four runs passed with the
+original interval and three with the final interval. The exact cause of
+those disconnects remains unconfirmed.
+
+These are short loopback checks. Verify provider compatibility, actual
+codec support, sustained sync, host load and real network conditions
+before using this path for an event. They provide no public capacity
+estimate.
+
+## Listen only from the same authorised mix
+
+On 17 December 2026 the [Sapflow receiver](call-studio.md#offer-listen-only-alongside-video)
+published 720p, 360p and a separate AAC stream from one moderated
+KithMoot programme. The receiver copied the encoded AAC bytes and
+timestamps to all three RTMPS connections. No FFmpeg process ran.
+The origin used Sapflow `bcc1085c`. All participants and Chromium players
+ran on the same M4 with generated sources and silent output.
+
+| Final rehearsal | 720p | 360p | Audio only | Receiver stopped | All players cleared |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Low-latency HLS | 5 | 5 | 1 | 49 ms | 72 ms |
+| Whole segments | 5 | 5 | 1 | 58 ms | 73 ms |
+| Low-latency HLS control | 10 | 0 | 0 | 67 ms | 80 ms |
+
+The audio listener requested no video. It heard both presenter tones
+and the selected screen's tone before and after a screen switch.
+One video player and the listener paused with buffered media. The
+selected presenter then withdrew permission. Times start with the
+withdrawal action. Each observed fragment and its media playlist
+returned HTTP 410 without a body. The chat remained available.
+
+These short runs used the rehearsal's local withdrawal signal. They
+establish neither a public provider's removal time nor a capacity limit.
+See the [reproduction steps](../experiments/meeting-audience/README.md#rehearse-a-moderated-screen-switch-and-withdrawal).
+Private logs are in `km-sapflow-audio-20261217`.
+
 ## Before opening a real watch link
 
 Keep this prototype on loopback with disposable media. The operator
-selects a video event and optionally a separate audio event. Anyone
-with access to the local page can play the selected feeds.
-Room eligibility, caption consent, multiple video qualities, automatic
+selects a full video event and optionally a smaller video event and
+an audio event. Anyone with access to the local page can play the
+selected feeds.
+Room eligibility, caption consent, automatic quality selection, automatic
 audio fallback, caching, withdrawal on unreliable networks, actual audience devices
 and a production distribution path remain open. Repeat the full stage with
 2,000 advancing players across independent hosts for two hour-long runs

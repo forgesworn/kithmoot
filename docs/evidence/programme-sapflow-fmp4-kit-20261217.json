@@ -1,0 +1,336 @@
+{
+  "base": "c02c566e3bf3b57cb41c10d296e45395ec442100",
+  "origin": {
+    "sapflow": "f76e970e5f3c81bc9187a9858094ecafb834d50d",
+    "embeddedFmp4Kit": "c49a8edb57e71c4b51c01cda921adfba00fb9ac3",
+    "releaseBinarySha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a"
+  },
+  "realtime": {
+    "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+    "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+  },
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "stage": "M4 Max. Generated 16-person stage, two protected shares, four remote cameras per ordinary listener, all cameras at producer. H.264 and Opus to Sapflow over loopback WHIP. One-second keyframe requests, LL-HLS. No HTTP-only readers.",
+  "checks": "FFmpeg stand-in first on PATH recorded no calls. A deliberately incorrect expected Sapflow digest stopped startup. kitExplicit used the parent KithMoot sender and explicit WHIP. kitColdLocal used the same sender with new defaults. kitColdMixed and subsequent runs used the library sender with default ingest.",
+  "joins": "Cold runs started all ten players together. Other trials used a five-second warmup then one viewer every 300 ms, Save data first. Fifty-player trials requested ten minutes on the same machine as the stage, with audience Chromium at nice 5.",
+  "units": "Times in milliseconds. FPS min, median, max. dropped is percentage of all video frames dropped. kbps based on queued HLS body bytes over player wall time. medianIdle is CPU idle percent. severe counts stage playout gaps over 150 ms. screen -1 is gallery. Failure snapshots may cover different playback intervals per viewer. peakTick.sendMs overlaps threadMs.",
+  "runs": {
+    "kitExplicit": {
+      "profile": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 8,
+        "hlsMode": "low-latency"
+      },
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "programmeSha256": "32d2294d7496ba47892eba0978ab8d4dc810348d6b757a9a944041724ebbeb75",
+        "audioOperatorSha256": "0af50422639ebd18df0faa059774f7560afb312ebca90140a818f22fcd205ae7"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 60222,
+      "players": 10,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "failedPlayersFirst": 0,
+      "misses": 0,
+      "checks": 98496,
+      "switchWorstP95Ms": 4031,
+      "producerSevere": 0,
+      "peakTimerMs": 11.72,
+      "severe": 0,
+      "medianIdle": 60.89,
+      "batch": 4,
+      "cap": null,
+      "cohorts": [
+        10
+      ],
+      "galleryP95Ms": 218,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 8,
+        "fps": [
+          27.97,
+          27.98,
+          27.98
+        ],
+        "dropped": 0.0,
+        "tonesMissed": 0,
+        "queuedBytes": 18929667,
+        "kbps": 305.7
+      },
+      "full": {
+        "players": 2,
+        "fps": [
+          27.96,
+          27.97,
+          27.98
+        ],
+        "dropped": 0.0,
+        "tonesMissed": 0,
+        "queuedBytes": 9691912,
+        "kbps": 642.3
+      },
+      "switches": 2,
+      "waits": 0,
+      "peakTick": {
+        "wallMs": 21.72,
+        "calls": 56,
+        "sendMs": 14.61,
+        "threadMs": 4.5
+      }
+    },
+    "kitColdLocal": {
+      "profile": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 0,
+        "hlsMode": "low-latency"
+      },
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "32d2294d7496ba47892eba0978ab8d4dc810348d6b757a9a944041724ebbeb75",
+        "audioOperatorSha256": "0af50422639ebd18df0faa059774f7560afb312ebca90140a818f22fcd205ae7"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 60302,
+      "players": 10,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "failedPlayersFirst": 0,
+      "misses": 0,
+      "checks": 96480,
+      "switchWorstP95Ms": 2840,
+      "producerSevere": 0,
+      "peakTimerMs": 25.56,
+      "severe": 0,
+      "medianIdle": 49.91,
+      "batch": 4,
+      "cap": null,
+      "cohorts": [
+        10
+      ],
+      "galleryP95Ms": 2706,
+      "withdrawn": 1,
+      "refused": 0,
+      "full": {
+        "players": 10,
+        "fps": [
+          28.01,
+          28.02,
+          28.02
+        ],
+        "dropped": 0.0,
+        "tonesMissed": 0,
+        "queuedBytes": 45615450,
+        "kbps": 605.0
+      },
+      "switches": 2,
+      "waits": 0,
+      "peakTick": {
+        "wallMs": 35.56,
+        "calls": 146,
+        "sendMs": 19.91,
+        "threadMs": 8.54
+      }
+    },
+    "kitColdMixed": {
+      "profile": {
+        "warmupMs": 0,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 5,
+        "hlsMode": "low-latency"
+      },
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "0af50422639ebd18df0faa059774f7560afb312ebca90140a818f22fcd205ae7"
+      },
+      "passed": true,
+      "failure": null,
+      "durationPlayedMs": 60310,
+      "players": 10,
+      "stalls": 0,
+      "firstFailedMs": null,
+      "failedPlayersFirst": 0,
+      "misses": 0,
+      "checks": 96480,
+      "switchWorstP95Ms": 2827,
+      "producerSevere": 0,
+      "peakTimerMs": 8.03,
+      "severe": 0,
+      "medianIdle": 44.84,
+      "batch": 4,
+      "cap": null,
+      "cohorts": [
+        10
+      ],
+      "galleryP95Ms": 2722,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 5,
+        "fps": [
+          27.78,
+          27.8,
+          27.8
+        ],
+        "dropped": 0.024,
+        "tonesMissed": 0,
+        "queuedBytes": 11331160,
+        "kbps": 300.5
+      },
+      "full": {
+        "players": 5,
+        "fps": [
+          27.96,
+          27.97,
+          27.98
+        ],
+        "dropped": 0.0,
+        "tonesMissed": 0,
+        "queuedBytes": 22893450,
+        "kbps": 607.2
+      },
+      "switches": 2,
+      "waits": 0,
+      "peakTick": {
+        "wallMs": 18.03,
+        "calls": 107,
+        "sendMs": 13.03,
+        "threadMs": 4.28
+      }
+    },
+    "kitFifty": {
+      "profile": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 40,
+        "hlsMode": "low-latency"
+      },
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "0af50422639ebd18df0faa059774f7560afb312ebca90140a818f22fcd205ae7"
+      },
+      "passed": false,
+      "metersWithReadings": 40,
+      "failure": "page.waitForFunction: Timeout 30000ms exceeded.",
+      "screen": -1,
+      "players": 50,
+      "playersWithMissingTones": 40,
+      "waits": 0,
+      "stalls": 0,
+      "snapshotMissingTones": 164446,
+      "sentPerSecond": 4310.96,
+      "datagramsPerSecond": 14750.5,
+      "dropsPerSecond": 0.94,
+      "synchronousMsPerSecond": 689.46,
+      "peakTimerMs": 2007.04,
+      "medianIdle": 2.79,
+      "operatorCpuMsPerSecond": 656.34,
+      "severe": 12594,
+      "peakTick": {
+        "wallMs": 2017.04,
+        "calls": 8087,
+        "sendMs": 1709.35,
+        "threadMs": 659.71
+      }
+    },
+    "kitFiftyLow": {
+      "profile": {
+        "warmupMs": 5000,
+        "keyframeSeconds": 1,
+        "ingest": "whip",
+        "videoEncoder": "browser-h264",
+        "saveData": 40,
+        "saveDataFps": 15,
+        "hlsMode": "low-latency"
+      },
+      "sha256": {
+        "fixtureSha256": "1cf9deac0589c7f1405988d2c62d0318ae200c14a8af02bdb6c87951c898390d",
+        "operatorSha256": "e9b99918f113e1a7de62b2a4a239628a8b745ecad3f724d9c5625fa0fde31511",
+        "sapflowOriginSha256": "98eb0c96ff7f1190dc57f90287bb54610cca340e15d866a8701c9ba44ac2d69a",
+        "programmeSha256": "81dfc67ec731c0a7b07dbe42bc796bd616c2d5f9c92baa198ae14fb31a312520",
+        "audioOperatorSha256": "0af50422639ebd18df0faa059774f7560afb312ebca90140a818f22fcd205ae7"
+      },
+      "passed": false,
+      "failure": "A concurrent audience sample lost picture or sound",
+      "durationPlayedMs": 600352,
+      "players": 50,
+      "stalls": 0,
+      "firstFailedMs": 2109,
+      "failedPlayersFirst": 36,
+      "misses": 627,
+      "checks": 4868160,
+      "switchWorstP95Ms": 4453,
+      "producerSevere": 98,
+      "peakTimerMs": 1777.69,
+      "severe": 1548,
+      "medianIdle": 29.38,
+      "batch": 4,
+      "cap": 15,
+      "cohorts": [
+        50
+      ],
+      "galleryP95Ms": 318,
+      "withdrawn": 2,
+      "refused": 0,
+      "low": {
+        "players": 40,
+        "fps": [
+          14.2,
+          14.96,
+          15.0
+        ],
+        "dropped": 0.945,
+        "tonesMissed": 495,
+        "queuedBytes": 796344657,
+        "kbps": 261.0
+      },
+      "full": {
+        "players": 10,
+        "fps": [
+          27.79,
+          27.79,
+          27.79
+        ],
+        "dropped": 0.001,
+        "tonesMissed": 132,
+        "queuedBytes": 407422850,
+        "kbps": 541.3
+      },
+      "switches": 20,
+      "waits": 0,
+      "peakTick": {
+        "wallMs": 1787.69,
+        "calls": 8677,
+        "sendMs": 1583.09,
+        "threadMs": 465.72
+      }
+    }
+  }
+}

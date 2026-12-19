@@ -37,7 +37,7 @@ async function join(agent) {
   const { waitMs } = JSON.parse(body)
   assert(Number.isInteger(waitMs) && waitMs >= 0 && waitMs <= 1250)
   if (waitMs) await delay(waitMs)
-  const result = await read(origin + '/programme/index.m3u8', agent)
+  const result = await read(origin + '/programme/index.m3u8', agent, { gzip: true })
   assert(result.body.startsWith('#EXTM3U') && result.body.split('\n').includes('stream.m3u8'))
 }
 
@@ -48,7 +48,7 @@ process.on('message', async ({ joining, file, reference, segment }) => {
       await join(agent)
       return performance.now() - start
     }
-    const value = await read(origin + '/programme/' + file, agent, !!reference)
+    const value = await read(origin + '/programme/' + file, agent, reference ? { digest: true } : { gzip: true })
     if (reference) assert.deepEqual(value, reference)
     else assert(value.body.startsWith('#EXTM3U') && value.body.split('\n').includes(segment))
     return performance.now() - start

@@ -302,6 +302,29 @@ describe('RoomWatch', () => {
     quiet.close()
   })
 
+  it('hands each control message over once, as a keeper asks its admins, and nothing in a quiet room', async () => {
+    const { roomId, roomKey } = deriveRoom(new Uint8Array(32).fill(16))
+    const relay = new SimRelay({ replay: true })
+    const keeper = await member(roomId, 'Keeper')
+    const ask = (id: string, sentAt: number) => encodeChatEvent(
+      { id, participant: keeper.participant, device: getPublicKey(keeper.deviceSk), credential: keeper.credential, sentAt,
+        text: encodeControl({ op: 'approval-request', id: `knock-${id}`, text: 'Rowan wants to join', options: ['let in', 'not now'], expiresAt: NOW + 60, knock: { name: 'Rowan', verified: false } }) },
+      { roomId, roomKey, deviceSk: keeper.deviceSk, channel: CONTROL_CHANNEL },
+    )
+    await new SimTransport(relay).publish(ask('a', NOW - 5))
+    const heard: string[] = [], hush: string[] = []
+    const watch = new RoomWatch({ transport: new SimTransport(relay), roomId, roomKey, now: () => NOW, onControl: (m) => heard.push(m.text) })
+    const quiet = new RoomWatch({ transport: new SimTransport(relay), roomId, roomKey, quiet: true, now: () => NOW, onControl: (m) => hush.push(m.text) })
+    // One already there as the watch opens, then one live.
+    expect(heard).toHaveLength(1)
+    await new SimTransport(relay).publish(ask('b', NOW - 1))
+    await vi.waitFor(() => expect(heard).toHaveLength(2))
+    expect(heard.map((text) => (JSON.parse(text) as { id: string }).id)).toEqual(['knock-a', 'knock-b'])
+    expect(hush).toEqual([])
+    watch.close()
+    quiet.close()
+  })
+
   describe('following rekeys', () => {
     const secret = new Uint8Array(32).fill(31)
     const { roomId, roomKey } = deriveRoom(secret)

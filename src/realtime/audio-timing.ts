@@ -27,7 +27,14 @@ export class RealtimeAudioTiming {
     // A real delay step can persist on a new route. Require sustained
     // arrivals and sender time advancing at playback pace before rebasing.
     const elapsed = now - late.firstArrival
-    if (elapsed < REBASE_AFTER_MS || timestamp - late.firstTimestamp < elapsed - MAX_LATE_AUDIO_MS) return false
+    if (elapsed < REBASE_AFTER_MS) return false
+    if (timestamp - late.firstTimestamp < elapsed - MAX_LATE_AUDIO_MS) {
+      // Delay is still growing. Keep rejecting stale audio, but measure
+      // the next second from here. A stream that settles at normal pace
+      // cannot make up a permanent deficit from the start of the stall.
+      this.#lateRun = { firstArrival: now, firstTimestamp: timestamp, lowestOffset: offset }
+      return false
+    }
     this.#offset = late.lowestOffset
     this.#lateRun = undefined
     return !this.isLate(timestampUs, now)

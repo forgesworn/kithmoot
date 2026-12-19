@@ -1,6 +1,7 @@
-import { test, expect, chromium, type BrowserContext, type Page } from '@playwright/test'
+import { test, expect, chromium, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
 import { generateSecretKey, getPublicKey, finalizeEvent, type EventTemplate } from 'nostr-tools/pure'
-import { newDeviceContext, openCallSettings, closeSettings, openNewRoomForm, turnOnMedia, SYNTHETIC_MIC } from './browser.js'
+import { newDeviceContext, openCallSettings, closeSettings, openNewRoomForm, openCall, turnOnMedia, SYNTHETIC_MIC } from './browser.js'
+import { checkPictures } from './node-picture-progress.js'
 import { signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
 import { writeFileSync } from 'node:fs'
@@ -107,8 +108,19 @@ async function sample(): Promise<DeviceSample> {
 
 test('seven node devices sustain every directed call pair through renewal, toggles and reconnect', async ({ baseURL }, info) => {
   test.skip(process.env.E2E_NODE_ENDURANCE !== 'local-only', 'explicit disposable local node qualification')
+  await runCall(baseURL!, info, false)
+})
+
+test('each camera and share keeps moving through node renewal with a receive-only companion', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_NODE_PICTURES !== 'local-only', 'explicit disposable local picture qualification')
+  await runCall(baseURL!, info, true)
+})
+
+async function runCall(baseURL: string, info: TestInfo, picturesOnly: boolean) {
+  const deviceCount = picturesOnly ? 3 : 7
   expect(process.env.E2E_NODE_SPRY_BINARY).toBeTruthy(); expect(process.env.E2E_NODE_SHELTER_BINARY).toBeTruthy()
-  test.setTimeout((duration + 600) * 1000)
+  const seconds = picturesOnly ? Math.max(310, duration) : duration
+  test.setTimeout((seconds + 600) * 1000)
   const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, {
     turnPorts: { udpTcp: 34790, tls: 53499 }, relayPortCount: 512, aggregateBytesPerSecond: 2000000,
   })
@@ -121,7 +133,7 @@ test('seven node devices sustain every directed call pair through renewal, toggl
   const contexts: BrowserContext[] = [], pages: Page[] = [], errors: string[] = []
   const checkpoints: unknown[] = [{ allocationPorts: 512, perCredentialAllocations: 64, tcpConnections: 512, aggregateBytesPerSecond: 2000000 }]
   const ownerKey = generateSecretKey()
-  const credentials = Array.from({ length: 7 }, () => 0)
+  const credentials = Array.from({ length: deviceCount }, () => 0)
   try {
     function watch(page: Page, index: number) {
       page.on('pageerror', error => {
@@ -138,21 +150,28 @@ test('seven node devices sustain every directed call pair through renewal, toggl
       await context.addInitScript(() => {
         const state = window as unknown as { __iceErrors: Array<{ code: number; url: string; text: string }> }; state.__iceErrors = []
         const Base = window.RTCPeerConnection
+        // Resolve only the synthetic ICE hostnames for this local run, after
+        // the app has validated the original signed node/credential URLs.
+        // Username, password, ports, protocols and relay policy are retained.
+        // A renewed login installed on a live connection needs the same mapping.
+        const resolve = (url: string) => url.replace(/^(stun:|turn:|turns:)(?:turn\.)?node\.example(?=:)/,
+          (_match, scheme: string) => `${scheme}127.0.0.1`)
+        const local = (configuration?: RTCConfiguration) => configuration && { ...configuration, iceServers: configuration.iceServers?.map(server => ({ ...server,
+          urls: typeof server.urls === 'string' ? resolve(server.urls) : server.urls.map(resolve),
+        })) }
         window.RTCPeerConnection = class extends Base {
           constructor(configuration?: RTCConfiguration) {
-            // Resolve only the synthetic ICE hostnames for this local run, after
-            // the app has validated the original signed node/credential URLs.
-            // Username, password, ports, protocols and relay policy are retained.
-            const resolve = (url: string) => url.replace(/^(stun:|turn:|turns:)(?:turn\.)?node\.example(?=:)/,
-              (_match, scheme: string) => `${scheme}127.0.0.1`)
-            super(configuration && { ...configuration, iceServers: configuration.iceServers?.map(server => ({ ...server,
-              urls: typeof server.urls === 'string' ? resolve(server.urls) : server.urls.map(resolve),
-            })) })
+            super(local(configuration))
             this.addEventListener('icecandidateerror', event => state.__iceErrors.push({ code: event.errorCode, url: event.url, text: event.errorText.slice(0, 200) }))
           }
+          override setConfiguration(configuration?: RTCConfiguration) { return super.setConfiguration(local(configuration)) }
         }
       })
       await context.grantPermissions(['camera', 'microphone', 'local-network-access'], { origin: new URL(baseURL!).origin })
+      // This run measures transport continuity on one host carrying seven
+      // browsers. Speech priority's deliberate camera pauses under that load
+      // are measured by the performance baseline, not here.
+      if (!picturesOnly) await context.addInitScript(() => { try { localStorage.setItem('kithmoot.call.speechPriority', 'off') } catch { /* not an app origin yet */ } })
       if (index < 2) {
         await context.exposeFunction('endurancePublicKey', () => getPublicKey(ownerKey))
         await context.exposeFunction('enduranceSign', (value: EventTemplate) => finalizeEvent(value, ownerKey))
@@ -189,8 +208,9 @@ test('seven node devices sustain every directed call pair through renewal, toggl
       }, { node: fixture.websocket, accountRelay: accountRelay.href })
       await context.route('https://node.example/**', async route => {
         const path = new URL(route.request().url()).pathname
-        if (path === '/v1/credentials') credentials[index]!++
-        await route.fulfill({ response: await route.fetch({ url: (path === '/v1/credentials' ? fixture.calls : fixture.desk) + path }) })
+        const response = await route.fetch({ url: (path === '/v1/credentials' ? fixture.calls : fixture.desk) + path })
+        if (path === '/v1/credentials' && (!picturesOnly || response.ok())) credentials[index]!++
+        await route.fulfill({ response })
       })
       const page = await context.newPage()
       watch(page, index)
@@ -203,13 +223,13 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     await keeper.locator('#nodePairingInput').fill(fixture.pairing()); await keeper.locator('#nodePair').click()
     await keeper.locator('#actionConfirm').click(); await expect(keeper.locator('#nodeHost')).toHaveText('node.example')
     await closeSettings(keeper); await openNewRoomForm(keeper)
-    await keeper.locator('#roomName').fill('Disposable seven-device endurance')
+    await keeper.locator('#roomName').fill(picturesOnly ? 'Disposable picture continuity' : 'Disposable seven-device endurance')
     if (await keeper.locator('#newRoomYourName').isVisible()) await keeper.locator('#newRoomYourName').fill('Creator')
     await expect(keeper.locator('#roomOnNode')).toBeChecked(); await keeper.locator('#create').click()
     await expect(keeper.locator('#chatInput')).toBeVisible()
     const link = keeper.url()
     console.log('Node endurance: creator room open')
-    for (let index = 1; index < 7; index++) {
+    for (let index = 1; index < deviceCount; index++) {
       let page = await device(index)
       if (index === 1) {
         await signInAccount(page, baseURL!)
@@ -234,19 +254,28 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     await turnOnMedia(keeper)
     for (const page of pages.slice(1)) {
       await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call')
-      await turnOnMedia(page)
+      if (picturesOnly && page === pages[1]) await openCall(page)
+      else await turnOnMedia(page)
     }
     console.log('Node endurance: all devices joined the call')
     // Two microphones belonging to one person must not feed back. The creator
     // explicitly takes its microphone and listening roles, together, through
     // the usual control.
     if (await keeper.locator('#claimMic').isVisible()) await keeper.locator('#claimMic').click()
-    if (await keeper.locator('#toggleMic').getAttribute('data-on') !== 'true') await keeper.locator('#toggleMic').click()
+    // Taking the role can turn the microphone on a moment later; a second
+    // click in that moment would turn it off again.
+    const micOn = await keeper.locator('#toggleMic[data-on="true"]').waitFor({ timeout: 3000 }).then(() => true, () => false)
+    if (!micOn) await keeper.locator('#toggleMic').click()
     await expect(keeper.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
     // Capture may remain primed on the second device. Its role indicator,
     // rather than another mic click (which takes the role back), proves mute.
     await expect(pages[1]!.locator('#claimMic')).toBeVisible()
 
+    if (picturesOnly) {
+      await checkPictures(pages, credentials, seconds, checkpoints)
+      expect(errors).toEqual([])
+      return
+    }
     let monitor = 0
     const snapshot = () => Promise.all(pages.map(page => page.evaluate(sample)))
     async function matrix(label: string) {
@@ -270,7 +299,11 @@ test('seven node devices sustain every directed call pair through renewal, toggl
         for (let receiver = 0; receiver < 7; receiver++) {
           expect(after[receiver]!.publicRoomWrites, `${label}: device ${receiver} sent ordinary room events outside its node`).toBe(0)
           for (const row of after[receiver]!.connections) {
-            expect(row.policy).toBe('relay'); expect(row.localType).toBe('relay'); expect(row.remoteType).toBe('relay')
+            // After an in-place ICE restart the far end's checks can reach the
+            // new allocation before its answer, so the far end's relay address
+            // is learnt as peer-reflexive. Every device asserts its own local
+            // candidate is a relay, which is what keeps both ends relayed.
+            expect(row.policy).toBe('relay'); expect(row.localType).toBe('relay'); expect(['relay', 'prflx']).toContain(row.remoteType)
           }
           for (let sender = 0; sender < 7; sender++) {
             if (receiver === sender) continue
@@ -322,9 +355,79 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     await contexts[6]!.setOffline(true); await keeper.waitForTimeout(3000); await contexts[6]!.setOffline(false)
     await expect.poll(() => credentials[6]!, { timeout: 30000 }).toBeGreaterThan(beforeReconnect)
     await matrix('network-restored')
+    // From here on, scheduled login renewals are the only expected change.
+    // Each must keep its native connections: no new RTCPeerConnection, no
+    // fallback, and every connection counted as rotated in place.
+    const rotation = () => Promise.all(pages.map(page => page.evaluate(() => {
+      const state = window as unknown as { __pcs: RTCPeerConnection[]; __kithmootNodeRotation?: () => { kept: number; fellBack: number; outcomes?: Record<string, number> } | undefined }
+      const counts = state.__kithmootNodeRotation?.()
+      if (!counts) throw Error('This build does not report node call rotation')
+      return { ...counts, created: state.__pcs.length }
+    })))
+    const allocations = async () => { const value = (await fixture.relayMetrics())?.allocations; return typeof value === 'number' ? value : undefined }
+    const settled = await rotation(), settledCredentials = [...credentials], baseline = await allocations()
+    let peakAllocations = baseline
     while (Date.now() - started < duration * 1000) {
       await keeper.waitForTimeout(Math.min(30_000, duration * 1000 - (Date.now() - started)))
       await matrix('sustained')
+      checkpoints.push({ rotationSample: await rotation() })
+      const now = await allocations()
+      if (now !== undefined && (peakAllocations === undefined || now > peakAllocations)) peakAllocations = now
+    }
+    type Sample = Awaited<ReturnType<typeof rotation>>[number]
+    const accounting = (end: Sample, index: number) => {
+      const before = settled[index]!
+      const keys = new Set([...Object.keys(end.outcomes ?? {}), ...Object.keys(before.outcomes ?? {})])
+      const count = (key: string) => (end.outcomes?.[key] ?? 0) - (before.outcomes?.[key] ?? 0)
+      const skipped = [...keys].filter(key => !key.startsWith('fallback:') && !['started', 'unscheduled', 'reauthorising', 'epoch'].includes(key))
+        .reduce((sum, key) => sum + count(key), 0)
+      const rechecks = [...keys].filter(key => key.startsWith('fallback:recheck:')).reduce((sum, key) => sum + count(key), 0)
+      return { deviceKept: end.kept - before.kept, deviceFellBack: end.fellBack - before.fellBack, started: count('started'), skipped, rechecks, keys }
+    }
+    // A renewal that has minted its login but not yet handled its connections
+    // would read short: give it a moment before the last sample.
+    const unsettled = (sample: Sample[]) => sample.some((end, index) => {
+      const { started, skipped } = accounting(end, index)
+      return started + skipped < (credentials[index]! - settledCredentials[index]!) * 6
+    })
+    let final = await rotation()
+    for (const settleBy = Date.now() + 30_000; unsettled(final) && Date.now() < settleBy;) {
+      await keeper.waitForTimeout(1_000); final = await rotation()
+    }
+    const finalAllocations = await allocations()
+    checkpoints.push({ rotation: { settled, final, settledCredentials, credentials: [...credentials], baseline, peakAllocations, finalAllocations, relay: await fixture.relayMetrics() } })
+    // Accounting. Each connection at each scheduled renewal is kept in place,
+    // skipped (rebuilt at once, as before) or kept and then replaced when its
+    // move could not be proven. Chromium does not move every
+    // connection: in this fixture about one in five restarts leaves the new
+    // generation's pair unchecked by both ends, and that connection falls
+    // back to the replacement every renewal used to make. A replacement opens
+    // one new connection at each end, so every new connection must be
+    // explained by one; the floor below only catches a regression to none.
+    let kept = 0, fellBack = 0, replaced = 0, created = 0
+    for (const [index, end] of final.entries()) {
+      const renewals = credentials[index]! - settledCredentials[index]!
+      const { deviceKept, deviceFellBack, started, skipped, rechecks, keys } = accounting(end, index)
+      const unexpected = [...keys].filter(key => key.startsWith('fallback:') && !/^fallback:(proof|recheck):/.test(key)
+        && (end.outcomes?.[key] ?? 0) > (settled[index]!.outcomes?.[key] ?? 0))
+      expect(unexpected, `device ${index}: a kept connection fell back for a reason other than a missing proof`).toEqual([])
+      // Every connection at every renewal either starts a rotation or is
+      // replaced at once. A replacement in progress can briefly add a second
+      // connection to one device, so this is a floor, not an equality. A
+      // started rotation ends kept, fallen back, or taken over by the far
+      // end's own replacement of the pair.
+      expect(started + skipped, `device ${index}: every connection is handled at each of ${renewals} renewals`).toBeGreaterThanOrEqual(renewals * 6)
+      expect(deviceKept + deviceFellBack, `device ${index}: no more outcomes than rotations started`).toBeLessThanOrEqual(started + rechecks)
+      if (duration >= 900) expect(renewals, `device ${index}: the run must cover at least three renewals after settling`).toBeGreaterThanOrEqual(3)
+      kept += deviceKept; fellBack += deviceFellBack; replaced += deviceFellBack + skipped
+      created += end.created - settled[index]!.created
+    }
+    expect(created, `${created} new connections against ${replaced} replacements`).toBeLessThanOrEqual(2 * replaced)
+    expect(kept, `scheduled renewals kept in place: ${kept} of ${kept + fellBack}`).toBeGreaterThanOrEqual(fellBack)
+    // A retained connection must release its previous allocation: allow two
+    // devices part-way through a rotation, never an accumulation.
+    if (baseline !== undefined && finalAllocations !== undefined) {
+      await expect.poll(allocations, { message: 'Previous-login allocations must be released', timeout: 60_000 }).toBeLessThanOrEqual(baseline + 12)
     }
     expect(await fixture.relayMetrics(), 'Group renewal must not exhaust allocation, per-credential or relay-port capacity').toMatchObject({
       metrics: { allocationQuotaRefusals: 0, userQuotaRefusals: 0, relayBindFailures: 0 },
@@ -339,13 +442,16 @@ test('seven node devices sustain every directed call pair through renewal, toggl
     for (const page of pages) await page.getByRole('button', { name: 'Leave call', exact: true }).click()
     checkpoints.push({ finished: true, durationSeconds: (Date.now() - started) / 1000, credentials })
   } finally {
-    checkpoints.push({ screens: await Promise.all(pages.map(page => page.locator('body').innerText({ timeout: 5000 }).catch(() => 'unavailable'))) })
-    checkpoints.push({ finalRelay: await fixture.relayMetrics().catch(() => null) })
-    checkpoints.push({ finalSamples: await Promise.all(pages.map(page => page.evaluate(sample).catch(() => null))) })
-    const evidence = info.outputPath('node-endurance.json')
-    writeFileSync(evidence, JSON.stringify({ checkpoints, errors }, null, 2))
-    await info.attach('node-endurance.json', { path: evidence, contentType: 'application/json' })
-    await Promise.allSettled(contexts.map(context => context.close()))
-    try { await browser.close() } finally { await fixture.close(); ownerKey.fill(0) }
+    try {
+      if (!picturesOnly) checkpoints.push({ screens: await Promise.all(pages.map(page => page.locator('body').innerText({ timeout: 5000 }).catch(() => 'unavailable'))) })
+      checkpoints.push({ finalRelay: await fixture.relayMetrics().catch(() => null) })
+      if (!picturesOnly) checkpoints.push({ finalSamples: await Promise.all(pages.map(page => page.evaluate(sample).catch(() => null))) })
+      const evidence = info.outputPath('node-endurance.json')
+      writeFileSync(evidence, JSON.stringify({ checkpoints, errors }, null, 2))
+      await info.attach('node-endurance.json', { path: evidence, contentType: 'application/json' })
+    } finally {
+      await Promise.allSettled(contexts.map(context => context.close()))
+      try { await browser.close() } finally { await fixture.close(); ownerKey.fill(0) }
+    }
   }
-})
+}
