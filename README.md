@@ -148,6 +148,12 @@ of the invitation's threat model.
 
 ## Encryption and local storage
 
+In the web app, **Settings → Calls → Require Fleetwing for calls** adds
+experimental per-frame encryption and signatures. It starts off. Match
+the setting on each device and reopen the room after changing it.
+See [Fleetwing calls](docs/fleetwing-calls.md) for compatibility, wire
+format and how to switch back.
+
 Ordinary rooms encrypt chat with keys derived from a shared room epoch.
 Fresh credential seal keys can heal a copied device key after renewal,
 expiry of the copied credential and rekeying, provided the participant signer

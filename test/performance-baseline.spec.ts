@@ -36,6 +36,7 @@ const requestedSeedMessages = Number(process.env.PERF_SEED_MESSAGES ?? 0)
 const presentationPauseMs = Number(process.env.PERF_PRESENTATION_PAUSE_MS ?? 0)
 const presentationCodec = process.env.PERF_PRESENTATION_CODEC?.toLowerCase() || undefined
 const traceInvitations = process.env.PERF_TRACE_INVITATIONS === '1'
+const fleetwing = process.env.PERF_FLEETWING === '1'
 const listening = process.env.PERF_LISTENING === '1'
 // Call-load diagnostics. All of these need the device to run in its own browser
 // process, which is launched for it below. Device numbers are 1-based.
@@ -579,6 +580,7 @@ for (const workload of workloads) {
         // A gate run blocks service workers so every request the app makes passes the refusal below.
         const context = await newDeviceContext(browsers[processIndex]!, baseURL!, { ignoreHTTPSErrors: true, ...(gate ? { serviceWorkers: 'block' as const } : {}) })
         contexts.push(context)
+        if (fleetwing) await context.addInitScript(() => localStorage.setItem('kithmoot.call.fleetwing.v1', 'on'))
         if (listening) await context.clearPermissions()
         if (fixtureOnly) await context.routeWebSocket(url => !fixtureRelays.has(url.href), socket => {
           if (gate && !LOOPBACK_HOSTS.includes(new URL(socket.url()).hostname)) result.offLoopback!.sockets++
@@ -675,6 +677,9 @@ for (const workload of workloads) {
           result.mediaFailure = await mediaFailureSnapshot(pages.slice(0, joinedDevices))
           throw error
         })
+        if (fleetwing && remoteSpeakers > 0) {
+          await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+        }
         if (!isSpeaker(index)) {
           expect(await page.evaluate(() => ((window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? [])
             .some(pc => pc.getSenders().some(sender => sender.track)))).toBe(false)
@@ -1063,7 +1068,7 @@ for (const workload of workloads) {
         const file = path.join(directory, 'baseline.json')
         const invitationReads = traceInvitations ? targets.filter(target => target.presentation === 'primary')
           .map(({ device, monitor }) => ({ device: device + 1, reads: monitor.invitationReads })) : undefined
-        await writeFile(file, JSON.stringify({ ...result, invitationReads, endedAt: new Date().toISOString(),
+        await writeFile(file, JSON.stringify({ ...result, fleetwing, invitationReads, endedAt: new Date().toISOString(),
           measurementElapsedMs: measurementStarted === undefined ? null : (measurementEnded ?? Date.now()) - measurementStarted,
           loadAverageAtEnd: os.loadavg(),
         }, null, 2) + '\n', { mode: 0o600 })

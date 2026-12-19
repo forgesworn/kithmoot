@@ -12,6 +12,10 @@ it is one. It is for anyone who wants a Slack-and-Jitsi-grade workspace
 without a server that can be shut down, subpoenaed or read. Live at
 [kithmoot.app](https://kithmoot.app/) (app at `kithmoot.forgesworn.dev/j/`).
 
+## Call protection
+
+- [Fleetwing calls](https://github.com/forgesworn/kithmoot/blob/main/docs/fleetwing-calls.md) documents optional signed SFrame media in KithMoot web calls, device compatibility, the signalling profile, tests and rollback. It is off by default and leaves chat and relay configuration unchanged.
+
 ## ForgeSworn ecosystem
 
 - [ForgeSworn library guide](https://forgesworn.dev/llms.txt): Find related libraries, tools and integration guides by task and runtime.

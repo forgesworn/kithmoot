@@ -33,6 +33,7 @@ import { STATS_CHANNEL, STATS_CHANNEL_SECONDS } from './stats-sharing.js'
 import { evaluateAccess, evaluateAgentAccess } from './access.js'
 import { inspectAgentOwnershipSignature, normaliseAgentOwnership, verifyAgentOwnership } from './ownership.js'
 import { Mesh } from './mesh.js'
+import { pairBinding, type FleetwingFactory } from './fleetwing.js'
 import type { PeerFactory } from './peer.js'
 import type { RoleResolver } from './peer-slots.js'
 import type { ForwardingState, MeshDiagnostic, RemoteAnnotation, RemoteRelayTest, RemoteTrack, RouteView } from './mesh.js'
@@ -132,6 +133,8 @@ export interface ParticipantView {
   recordingProfiles?: Record<string, 2 | 3 | 4>
   /** Join tokens for the current page sessions of devices on this call. */
   callJoins?: Record<string, string>
+  /** Current devices requiring Fleetwing for this call. */
+  fleetwingDevices?: string[]
   callAway?: boolean
   declinedCalls?: string[]
   tracks: Array<TrackAdvert & { device: string }>
@@ -279,6 +282,8 @@ export interface RoomSessionBaseOptions {
    * day is one reload away from today's behaviour. See `MeshOptions.callProfile`.
    */
   callProfile?: 1 | 2
+  /** Require signed frames on every media path for this room session. */
+  fleetwing?: FleetwingFactory
   /** Defer creating idle profile-1 connections. See `MeshOptions.deferIdleLegacyPeers`. */
   deferIdleLegacyPeers?: boolean
   recordingProfile?: 2 | 3 | 4
@@ -1566,7 +1571,15 @@ export class RoomSession {
         // Profile 2 is off unless the embedding turns it on, and a pair only
         // speaks it when the far end's roster entry says so too. See
         // `RoomSessionBaseOptions.callProfile`.
-        callProfile: this.#opts.callProfile,
+        callProfile: this.#opts.fleetwing ? 2 : this.#opts.callProfile,
+        fleetwing: this.#opts.fleetwing && ((device, view) => {
+          const call = this.call
+          const own = this.callJoin, other = view.callJoins?.[device]
+          if (!call || !own || !other || view.call?.id !== call.id || !view.fleetwingDevices?.includes(device)) return
+          const epoch = this.epoch
+          const binding = pairBinding(call.id, epoch, this.device, own, device, other)
+          return { binding, create: stop => this.#opts.fleetwing!({ binding, epoch, local: this.device, remote: device, stop }) }
+        }),
         deferIdleLegacyPeers: this.#opts.deferIdleLegacyPeers,
         trackRole: this.#opts.trackRole,
         factory: this.#opts.factory,
@@ -3245,7 +3258,8 @@ export class RoomSession {
       updatedAt: now,
       ...(this.#name !== undefined ? { name: this.#name, nameAt: this.#nameAt } : {}),
       ...(ownProfile ? { profile: ownProfile, profileAt: this.#profileAt } : {}),
-      ...(this.#opts.callProfile === 2 ? { callProfile: 2 as const } : {}),
+      ...(this.#opts.callProfile === 2 || this.#opts.fleetwing ? { callProfile: 2 as const } : {}),
+      ...(this.#opts.fleetwing && self.call && !left ? { fleetwing: 1 as const } : {}),
       // Announced in every room, used there or not, so that an admitted
       // device without one reliably means an older client: the seal rule
       // in app/src/spry-room.ts depends on it.
@@ -3515,7 +3529,7 @@ export class RoomSession {
       else if (this.#callMayBeRinging(next.id)) bells.push(['answer', next])
     }
     // Local call membership takes effect before a slow relay echoes it.
-    if (this.#opts.node) this.#notify()
+    if (this.#opts.node || this.#opts.fleetwing) this.#notify()
     try {
       await this.#publishEntry(true)
     } catch (error) {
@@ -4410,6 +4424,7 @@ export class RoomSession {
             view.call.devices.includes(device) && endpoint.callJoin) {
           view.callJoins ??= {}
           view.callJoins[device] = endpoint.callJoin
+          if (endpoint.fleetwing === 1) (view.fleetwingDevices ??= []).push(device)
         }
       }
     }

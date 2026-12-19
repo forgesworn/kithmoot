@@ -278,7 +278,7 @@ html[data-call-bar] #callSurfaceHeader:not([hidden]) {
 
 /* The lines above the row, top to bottom. Each is the whole width and
    wraps as text does: never an ellipsis, never past the edge. */
-html[data-call-bar] #deviceControls > :is(.callNetworkNotice, #mediaBlockedNote, #mediaRecoveryNote, #screenAudioNote, #redactionNote, #voiceFailureNotice, #companionNote, #recordingAuthorityHint) {
+html[data-call-bar] #deviceControls > :is(#fleetwingCall, .callNetworkNotice, #mediaBlockedNote, #mediaRecoveryNote, #screenAudioNote, #redactionNote, #voiceFailureNotice, #companionNote, #recordingAuthorityHint) {
   order: -5;
   flex: 1 0 100%;
   margin: 0;
@@ -622,7 +622,7 @@ html[data-call-bar] #deviceControls .agentsHearChip .i { width: 1rem; height: 1r
   html[data-call-bar] #deviceControls .callBarButton > svg { width: 18px; height: 18px; }
   html[data-call-bar] #deviceControls > .callBarStatus,
   html[data-call-bar] #deviceControls > #speakingLine { display: none; }
-  html[data-call-bar] #deviceControls > :is(.callNetworkNotice, #mediaBlockedNote, #mediaRecoveryNote, #screenAudioNote, #redactionNote, #voiceFailureNotice, #companionNote, #recordingAuthorityHint, .otherDevice):not([hidden]) {
+  html[data-call-bar] #deviceControls > :is(#fleetwingCall, .callNetworkNotice, #mediaBlockedNote, #mediaRecoveryNote, #screenAudioNote, #redactionNote, #voiceFailureNotice, #companionNote, #recordingAuthorityHint, .otherDevice):not([hidden]) {
     position: fixed;
     right: 4.75rem;
     bottom: .5rem;

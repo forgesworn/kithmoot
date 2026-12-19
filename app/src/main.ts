@@ -536,6 +536,7 @@ import { npubEncode, decode as nip19Decode } from 'nostr-tools/nip19'
 import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils'
 import { base64urlnopad } from '@scure/base'
 import { CallWakeLock } from './wake-lock.js'
+import { FleetwingCalls, loadFleetwing, saveFleetwing, fleetwingNotice, REOPEN as FLEETWING_REOPEN, UNAVAILABLE as FLEETWING_UNAVAILABLE } from './fleetwing-calls.js'
 import { BrowserForwarderMediaPipeline } from './forwarder-media.js'
 import { relayOnlyIceConfiguration, relayOnlyAvailable, RELAY_ONLY_NO_RELAY } from './relay-only.js'
 import { SIGNER_SILENT, SIGNER_WAITING, isSignerTimeout } from './signer-timeout.js'
@@ -7486,6 +7487,21 @@ const callAudioHealth = new CallAudioHealth()
 const standbyMicrophone = new StandbyMicrophone()
 const standbyRoute = new StandbyRoute()
 
+const fleetwingSessions = new WeakMap<RoomSession, FleetwingCalls>()
+const fleetwingSetting = $('fleetwing') as HTMLInputElement
+function renderFleetwingSetting(failed = false): void {
+  fleetwingSetting.checked = loadFleetwing(deviceStore)
+  const changed = session && fleetwingSessions.has(session) !== fleetwingSetting.checked
+  const text = failed ? 'Could not save the choice on this device. Check browser storage and try again.'
+    : changed ? FLEETWING_REOPEN : fleetwingSetting.checked ? 'Required when you open a room. To switch back, untick this and reopen the room.' : ''
+  setIfChanged($('fleetwingStatus'), text)
+  $('fleetwingStatus').hidden = !text
+}
+fleetwingSetting.addEventListener('change', () => {
+  renderFleetwingSetting(!saveFleetwing(deviceStore, fleetwingSetting.checked))
+})
+window.addEventListener('storage', () => renderFleetwingSetting())
+
 const speechSetting = $('speechPriority') as HTMLInputElement
 const SPEECH_PAUSE_TEXT = {
   connection: 'Your connection is struggling: your camera is paused for some people so you can be heard.',
@@ -8451,10 +8467,17 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   }
   const generation = callGeneration
   const revision = micRevision
+  const fleetwing = fleetwingSessions.get(s)
+  if (!!fleetwing !== loadFleetwing(deviceStore)) throw new PersonError(FLEETWING_REOPEN)
   // Open audio while this call still has the tap's browser activation.
   // Relay preparation and presence can take seconds; Safari may refuse a
   // context first resumed after those awaits.
   resumeBlockedAudio()
+  if (fleetwing) {
+    try { await fleetwing.prepare() }
+    catch { throw new PersonError(FLEETWING_UNAVAILABLE) }
+    if (s !== session || generation !== callGeneration || s.closed || s.call) return
+  }
   // A node room's call relay can be out of ports. Ask the node again only
   // when it last said full, so an ordinary join waits for nothing.
   const nodeRuntime = nodeRuntimes.get(s)
@@ -8503,6 +8526,7 @@ async function joinCall({ screenShare }: { screenShare?: MediaStreamTrack } = {}
   remoteVolume.resume()
   if (!await consentToRecordedCall() || session !== s || s.call || s.closed || generation !== callGeneration) return
   if (screenShare && (screenShare.readyState !== 'live' || switchingRoom || meetingRefuses())) return
+  if (!!fleetwing !== loadFleetwing(deviceStore)) throw new PersonError(FLEETWING_REOPEN)
   const existing = s.calls()[0]
   const wasLeftCall = leftCall
   leftCall = false
@@ -10933,9 +10957,15 @@ function toggleCompanionMode(): void {
  *  Both, every time: the peers carry the media, and the roster is what
  *  everybody else's tile reads to say "camera" or "connecting". */
 function publishActiveTracks(): void {
+  const s = mediaSession()
+  // A capture request can finish after the device choice changed. Do not
+  // start a different mode behind the join button, even via standby audio.
+  if (s && !s.call && activeTracks().length && fleetwingSessions.has(s) !== loadFleetwing(deviceStore)) {
+    setIfChanged($('status'), FLEETWING_REOPEN)
+    return
+  }
   for (const pc of openConnections.values()) standbyMicrophone.resume(pc, micTrack)
   if (!micTrack) micClaimedAt = undefined
-  const s = mediaSession()
   s?.publishTracks(activeTracks(), { audience })
   s?.advertise(currentAdverts(), currentClaims()).catch(() => {})
   if (s && !s.call && activeTracks().length > 0) {
@@ -11233,6 +11263,9 @@ const convergingCalls = new WeakSet<RoomSession>()
 function renderCallMedia(views: ParticipantView[], me: string): void {
   const owner = mediaSession()
   const ownCall = owner?.call
+  const notice = owner && ownCall ? fleetwingNotice(fleetwingSessions.get(owner), views, ownCall.id, owner.device) : ''
+  setIfChanged($('fleetwingCall'), notice)
+  $('fleetwingCall').hidden = !notice
   let declineNotice = ''
   if (owner && ownCall) {
     let shown = shownDeclines.get(owner)
@@ -20729,8 +20762,11 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // to the session when this browser has a live encoded-frame worker; the
     // mesh then refuses promotion until that worker has received the epoch
     // key and can attach a transform to every forwarded endpoint.
-    const forwarderMedia = new BrowserForwarderMediaPipeline()
-    const forwarderMediaOptions = !roomNode && forwarderMedia.available
+    const fleetwing = loadFleetwing(deviceStore) ? new FleetwingCalls(() => {
+      if (created && created === mediaSession()) repaint()
+    }) : undefined
+    const forwarderMedia = !roomNode && !fleetwing ? new BrowserForwarderMediaPipeline() : undefined
+    const forwarderMediaOptions = forwarderMedia?.available
       ? { forwarderMedia: () => forwarderMedia.ready, forwarderMediaPipeline: forwarderMedia }
       : {}
     sessionAuthority = roomAuthority()
@@ -20757,6 +20793,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // volunteer would accept pairs and carry nothing (see PEER_ASSIST_PAUSED).
           ...(roomNode || chatOnly || PEER_ASSIST_PAUSED ? { peerAssist: false } : { assist: peerAssist.offer, relay: peerAssist.relay }),
           ...forwarderMediaOptions,
+          fleetwing: fleetwing?.create,
           ...(roomArchive ? { archive: roomArchive } : {}),
           ...deliveryReceiptHooks(sessionRoomId, credential.pubkey, isQuietPolicy(roomPolicy)),
           // Epochs: follow a rekey signed by the room's authority, and ask it
@@ -20827,6 +20864,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // volunteer would accept pairs and carry nothing (see PEER_ASSIST_PAUSED).
           ...(roomNode || chatOnly || PEER_ASSIST_PAUSED ? { peerAssist: false } : { assist: peerAssist.offer, relay: peerAssist.relay }),
           ...forwarderMediaOptions,
+          fleetwing: fleetwing?.create,
           ...(roomArchive ? { archive: roomArchive } : {}),
           ...deliveryReceiptHooks(sessionRoomId, currentIdentity().pubkey, isQuietPolicy(roomPolicy)),
           // Epochs: follow a rekey signed by the room's authority, and ask it
@@ -20886,6 +20924,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     diagnosticIceServers.set(s, () => nodeRuntime ? nodeRuntime.currentIceServers() : liveIceServers(resolvedIceServers))
     recordingDeviceKeys.set(s, deviceSk)
     sessionConnections.set(s, ownConnections)
+    if (fleetwing) fleetwingSessions.set(s, fleetwing)
     // Said in the call's More menu, so the person can see what they chose at
     // the door. It cannot change on a call.
     sessionRelayOnly.set(s, relayOnly)
@@ -26811,6 +26850,7 @@ function callPathInput(): CallPathInput {
 
 /** The Calls page and the lines that depend on it: the Settings list, Privacy's row. */
 function renderCalls(): void {
+  renderFleetwingSetting()
   setIfChanged($('callsSubNode'), nodeSettings?.summary() ?? 'Host rooms and calls on your node')
   const input = callPathInput()
   const view = callPathView(input)
