@@ -452,10 +452,10 @@ October 2026: "ship it"). The privacy notice names those versions.
 | Members republish a host's offer only as a marked copy (`relayed: true`) | Released | `app/src/spry-room.ts:57`, `:62` (`spryOfferHost`); `src/spry.ts` |
 | Client accepts a foreign standard `spry:` offer | Released | `app/src/spry-room.ts:141` (`isSpryStandardOffer`) |
 | Outside reachability check, run only when the host asks | Released | `app/src/relay-outside-test.ts`; Android `media/RelayOutsideTests.kt` |
-| `spry-node` bundled in every desktop package, hash-checked | Released in the packages; nothing starts it without the gate | `desktop/spry-bundle.mjs`, `desktop/scripts/spry-release.json` (0.4.1) |
+| `spry-node` bundled in every desktop package, hash-checked | Released in the packages; nothing starts it without the gate | `desktop/spry-bundle.mjs`, `desktop/scripts/spry-release.json` (0.4.1 to desktop 0.1.282; 0.5.3 from 0.1.283) |
 | Desktop supervisor, relay page, Turn on dialog, **Relay on** rail item, Stop | Built, behind the desktop gate | `desktop/relay-host.mjs`, `desktop/relay-supervisor.mjs`, `app/src/relay-words.ts`, `app/src/relay-settings-page.ts`; commits `61f059e4`, `7951bce5`, `217daeaf` |
 | Android built-in relay: foreground service, phone conditions, page, notice | Built, debug builds only | android `callrelay/*`, `ui/settings/CallRelayWords.kt` |
-| Supervised standard mode in spry-turn: no HTTP listener, no public mode, no anonymous credentials, no advert, every grant sealed, port opening, aggregate cap | In spry-turn's documentation at 0.4.1; the Rust code was not read | spry-turn `docs/supervised-mode.md` at `v0.4.1` |
+| Supervised standard mode in spry-turn: no HTTP listener, no public mode, no anonymous credentials, no advert, every grant sealed, port opening, aggregate cap | In spry-turn's documentation at 0.4.1 and 0.5.3; of the Rust, only the `spry:` control paths and the grant constants were read (19 December 2026) | spry-turn `docs/supervised-mode.md` at `v0.4.1` and `v0.5.3` |
 | Calls settings page with one order of preference (own relay server, then the person's Spry, then the room's relay, then public, then direct) | Being reorganised; not checked as shipped | Not read for this update |
 
 ### Inventory question 7
@@ -574,8 +574,8 @@ Releasing the relay to everyone does not widen who can use any one person's
 relay; it widens how many people may run one.
 
 Other devices on the host's own home network cannot reach the relay through
-the router, because spry-turn 0.4.1 does not loop traffic back inside the
-network; the host's own device can (owner's brief, 31 October; spry-turn
+the router, because spry-turn, from 0.4.1 to 0.5.3 by its documentation,
+does not loop traffic back inside the network; the host's own device can (owner's brief, 31 October; spry-turn
 `docs/supervised-mode.md`, "The status line", on local addresses). The node
 never records a local client's address.
 
@@ -834,8 +834,10 @@ Draft, 15 December 2026. Not legal advice; not reviewed by a lawyer.
 Prepared against kithmoot `5a7705d4` (main) and draft pull request
 forgesworn/kithmoot#1326 at `69fec170`, draft forgesworn/kithmoot-android#602
 at `3af6cb5a`, spry-turn `v0.4.1` (`8db0f6e`) and draft
-forgesworn/spry-turn#93 at `88be488a`. None of the three pull requests is
-merged or released; the code was read, not built or run. The law is
+forgesworn/spry-turn#93 at `88be488a`; the code was read, not built or run.
+*Updated 19 December 2026:* the three pull requests are merged (kithmoot
+`⟦KM1326⟧`, kithmoot-android `⟦KA602⟧`, spry-turn `⟦SPRY053⟧`, released as
+spry-turn 0.5.3), and the file references below are to those commits. The law is
 jurisdiction-kit's GB online-services note: verified 28 September 2026,
 partial updates 23 and 25 October 2026, review by 28 March 2027; its status
 was checked on 15 December 2026 (in date), and no watch item was rechecked.
@@ -921,13 +923,13 @@ share choice is per device.
 
 **The spry-turn change (#93) and its release dependency (fact).** #93 makes
 `/v1/grants/remove` a control path over `spry:` and in supervised mode, and
-adds refusal codes. It is a draft, with no release. The apps pin spry-turn
-`v0.4.1` for their built-in relays (`desktop/scripts/spry-release.json`;
-android `scripts/fetch-spry-relay.sh`, `scripts/prepare-spry-relay.py`), so
-taking it in needs a spry-turn release and a pin bump, which also takes in
-0.4.x to 0.5.1 and needs its own review. Until then **every built-in relay**
-is an old node for this purpose, as is any node paired by hand over
-`spry:` that its operator has not updated. Nodes run by other people update
+adds refusal codes. spry-turn 0.5.3 released it on 19 December 2026
+(`⟦SPRY053⟧`); desktop 0.1.283 and Android 0.6.258 pin it for their built-in
+relays (`desktop/scripts/spry-release.json`; android
+`scripts/fetch-spry-relay.sh`, `scripts/prepare-spry-relay.py`). Built-in
+relays in earlier versions, one still running from such a version, and any
+`spry:` node its operator has not updated remain old nodes for this
+purpose. Nodes run by other people update
 when their operators choose.
 
 **The old-node seal-out (fact).** Over `spry:`, if the node does not answer
@@ -961,9 +963,10 @@ household processing is the test in note 3.9: the principle is `[P]`, its
 application to a given person `[U]`, and rooms used for a project's work
 are not "purely" personal `[U]`. The change shortens what is kept: keys go after the seal-out and
 live records end at 30 days. Expired records and unreadable entries have no
-end date beyond the conditions above. `[DECISION: whether expired records
-and unreadable entries need an end date, given that dropping an expired
-record lets the old grant be renewed.]`
+end date beyond the conditions above. *Owner decision, 15 December 2026:*
+expired and damaged records stay, as gates, until the person unpairs,
+chooses Forget or the pairing changes, because dropping an expired record
+would let the old grant be renewed.
 
 **The trigger at "What would change this reading" (reading, `[U]`).** The
 list there includes "relaying for rooms the person neither made nor chose".
@@ -981,32 +984,64 @@ does not widen it, but it continues after the choice ends, which bears on
 the residual went untold, or the seal-out and the node change were dropped,
 this reading would need fresh review.
 
-`[DECISION: spry: residual. The built code follows the option of shipping
-with disclosure. The alternatives were to hold the client release until
-spry-turn#93 is released and the pins bumped, or to add an "end all access"
-lever that rotates the pairing key, which also cuts rooms the person made.
-No owner decision on it is recorded in the 15 December legal check or the
-design's amendments.]`
+*Owner decision, 15 December 2026, on the `spry:` residual:* "crack on":
+ship the apps with the old-node notice, then release spry-turn#93 and move
+the apps' pins off `v0.4.1`. The alternatives were to hold the client
+release until the pins moved, or to add an "end all access" lever that
+rotates the pairing key, which also cuts rooms the person made. In the
+event the fix and the pin bump ship together, in desktop 0.1.283 and
+Android 0.6.258 (section "19 December 2026", below).
 
 **Public pages.** `site/privacy/index.html` is updated in source on 15
 December 2026: the sharing paragraph (access continues until the relay
 confirms, and the `spry:` residual), a paragraph on the Spry pairing and
 its encrypted account sync (a gap before this change), the records and
-markers in section 4.6, and the date. It names no app versions; `[INPUT:
-the web, desktop and Android versions that ship kithmoot#1326 and
-kithmoot-android#602, before the page is published.]` `site/report/index.html`
-says a member "can stop it, or stop sharing it in a room. Only they can";
-stopping sharing does not end access already given, and is not changed
-here. `[DECISION: whether the report page should say that access may
-continue after sharing stops, and that unpairing or removing the relay ends
-it.]`
+markers in section 4.6, and the date. It names the versions that keep a
+request: desktop 0.1.283, Android 0.6.258 and the web app from its
+⟦WEBDATE⟧ update (the web app runs no relay). `site/report/index.html` is
+updated in source (owner, 15 December 2026): stopping sharing ends access
+already given only once the relay confirms it, and stopping the relay ends
+all use at once.
 
 **Not checked.** The builds and tests of all three pull requests; any
 released app's exact behaviour on a `spry:` removal timeout beyond
 spry-turn#93's description; how often the seal-out reaches every device in
-practice; whether spry-turn releases after `v0.4.1` changed grant lifetime
-or vouching; and `docs/spry-account-pairing.md`, outside `docs/legal`,
-which still says turning sharing off ends access within five minutes.
+practice; and `docs/spry-account-pairing.md`, outside `docs/legal`,
+which still says turning sharing off ends access within five minutes. Grant
+lifetime and vouching are unchanged to 0.5.3 (`crates/spry-access/src/lib.rs`
+`GRANT_TTL`, `MAX_VOUCHED`, `VOUCH_TTL`; supervised mode leaves vouching on).
+
+### 19 December 2026: the apps move to spry-turn 0.5.3
+
+Draft, 19 December 2026. Not legal advice; not reviewed by a lawyer.
+Prepared against kithmoot `⟦KM1326⟧`, kithmoot-android `⟦KA602⟧` and
+spry-turn `v0.5.3` (`⟦SPRY053⟧`). The law note's status is as in the 15
+December section; no watch item was rechecked.
+
+Desktop 0.1.283 and Android 0.6.258 bundle spry-turn 0.5.3. Its built-in
+relay confirms the removal of a grant over `spry:`, so the old-node
+seal-out above applies to it only until it restarts on the new version. It
+also brings the relay changes of 0.4.2 to 0.5.2 (spry-turn `CHANGELOG.md`,
+not re-read in code): IPv6 peers limited to global unicast addresses,
+request budgets, half the TCP slots for any one unauthenticated source, and
+at most 20 unauthenticated challenges a second, burst 100, to any one
+address. Until this release those bounds applied to node relays only.
+
+Nothing here changes who can use the relay, what it sees or keeps, or any
+position (by spry-turn's documentation; 0.4.3 added control-relay
+connection logs, not checked for supervised mode). The desktop package
+ships Spry's `LICENSE`, `NOTICE` and `THIRD_PARTY_LICENSES.txt` beside the
+helper, and the Android app ships them as assets under `spry/`; earlier
+versions shipped none. Whether they are sufficient is licence compliance,
+which the note does not cover (section 13).
+
+A relay that was running when the release arrived keeps the old helper
+until it restarts on the new version, and a running relay blocks the
+update's install when idle (`desktop/auto-apply.mjs`; android
+`update/UpdateIdle.kt`), as the download page and the Android update
+screen say. The update channel changed the relay's behaviour without an
+act by the person running it, which is the control recorded above
+(s 146(10), `[U]`). No update turns the relay on.
 
 ## Documentation and publication
 

@@ -39,10 +39,11 @@ authenticated private call relay is recorded below.
   2026 section, at the end of that part, corrects "Nobody else" can use the
   relay: devices that had access keep it after sharing is turned off until
   the node confirms, and on an old `spry:` node longer. It records the
-  records and retries in draft kithmoot#1326 and kithmoot-android#602, the
-  spry-turn#93 node change and its release dependency, the old-node
-  seal-out, and a reading of the "rooms the person neither made nor chose"
-  trigger, with the owner decisions left open.
+  records and retries in kithmoot#1326 and kithmoot-android#602, the
+  spry-turn#93 node change, the old-node seal-out, a reading of the "rooms
+  the person neither made nor chose" trigger and the owner's decisions. Its
+  19 December 2026 section records the move of desktop 0.1.283 and Android
+  0.6.258 to spry-turn 0.5.3.
 
 - [`closure-record.md`](closure-record.md) is the current record: what
   ForgeSworn ran for KithMoot users from 24 August 2026, what closed on 21
