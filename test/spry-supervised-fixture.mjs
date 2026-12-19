@@ -139,7 +139,9 @@ async function socksProxy() {
 async function startNode(ca, socks) {
   if (!nodePorts) {
     const ports = []
-    while (ports.length < 5) { const port = await freePort(); if (!ports.includes(port)) ports.push(port) }
+    // The listener and eight allocation ports: the desktop helper asks the
+    // router for as many as its allocation cap, eight (RELAY_CAPS).
+    while (ports.length < 9) { const port = await freePort(); if (!ports.includes(port)) ports.push(port) }
     nodePorts = ports
   }
   const [listen, ...allocations] = nodePorts
