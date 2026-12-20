@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.261",
-  "versionCode": 284,
+  "versionName": "0.6.262",
+  "versionCode": 285,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 88020405,
-  "apkSha256": "e3a3c1ea0cdc65c8bbe7f603eee10fb45d7652bb4008a7dea8ca5375f45523e8",
+  "apkBytes": 88061365,
+  "apkSha256": "25cd6b907878e1c4bdf4281f369c76c4380e0fd66a835664073459f1770190e4",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.261-production.apk",
+  "downloadFilename": "kithmoot-0.6.262-production.apk",
   "releaseNotes": [
-    "Edit or cooperatively retract your own published messages directly from chat, matching web and desktop wording.",
-    "Explicit mentions now survive saving and restarting the app, and signed-in read positions sync through your existing signer.",
-    "Per-relay catch-up states keep saved messages usable and let you retry unfinished relays without disturbing working ones."
+    "Repairing a silent audio or video track no longer blocks answers from other devices. Repeated repairs have a limit.",
+    "In Diagnostics, choose the call problem to preview and copy detailed call information.",
+    "Choose Report a problem to review a shorter report and send it to support in an encrypted Nostr message."
   ],
   "applyWhenIdle": false,
-  "published": "2026-12-20T18:10:17Z"
+  "published": "2026-12-20T20:21:14Z"
 }
