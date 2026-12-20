@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.284",
+  "currentRelease": "0.1.285",
   "releases": [
     {
-      "version": "0.1.284",
+      "version": "0.1.285",
       "updateTo": {
-        "version": "0.1.284",
-        "name": "0.1.284",
-        "pub_date": "2026-12-20T00:39:24Z",
-        "notes": "Switching Account network to Private invitations now closes shared public room sockets immediately alongside account connections. Ordinary rooms, saved history and existing preferences stay as they are.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.284/KithMoot-0.1.284-mac-arm64.zip",
-        "sha256": "af2bd65665949ae4209d19be6afcd3f2e607732cf52b3f0215c10ab7cd3021ee",
-        "size": 211529478
+        "version": "0.1.285",
+        "name": "0.1.285",
+        "pub_date": "2026-12-20T18:10:17Z",
+        "notes": "Read positions synced from another device now keep exact same-second message identity, so unread counts, desktop badges and the Mentions filter stay in step. Saved messages and working relays stay usable straight away when another relay is silent, slow or refuses, with Offline, Catching up, Partially synchronised and Up to date states and a targeted Retry for unfinished relays only. Drafts and newer local preferences, mutes and blocks stay intact when delayed relays catch up, and changing account, route or epoch cancels older retries.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.285/KithMoot-0.1.285-mac-arm64.zip",
+        "sha256": "41931e8d38fb3be2186d88986f2c7ee97efe69bb6c0741cb03f158940f770d9c",
+        "size": 213767696
       }
     }
   ]
