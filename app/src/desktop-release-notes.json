@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.286",
+    "date": "20 December 2026",
+    "title": "Call recovery and clearer diagnostics",
+    "changes": [
+      "If a room node sends an invalid access response, calls pause until access is verified again and a fresh relay login is available.",
+      "Call diagnostics keep every live connection in view, even when one device keeps retrying. They flag unanswered offers and stopped relay logins.",
+      "In Diagnostics, choose Report a problem to preview a short report from this device and send it to support in an encrypted Nostr message."
+    ]
+  },
+  {
     "desktopVersion": "0.1.285",
     "date": "20 December 2026",
     "title": "Cross-device read sync and per-relay catch-up",
