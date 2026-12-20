@@ -131,46 +131,55 @@ TLS 443 front, and the complete SDK admission/chat/close journey.
 
 ## Update, recovery and removal
 
-Run `sudo ./kithmoot-node update` from a separately verified new bundle.
-Updates interrupt calls, retain ownership and durable access and close
-operations, and keep the previous release for rollback. A journal is committed
-before services stop. A failed update restores the old release and requires
-its doctor to pass before reporting recovery; the next two paragraphs give the
-one case where the old release cannot run again. Modified service units are
-preserved and require operator review. No automatic update ping is sent.
+### Before updating to rc.7
 
-A node installed while the room relay was `bothyd` updates in the same way.
-Its stored configuration keeps the old path, and the new release runs the
-`wok-roomd` beside it. The update itself has unit tests only: it has not been
-run on an installed host.
+[KithMoot Node 0.1.0-rc.7](https://github.com/forgesworn/kithmoot/releases/tag/node-v0.1.0-rc.7)
+bundles Shelter (`wok-roomd`) from [Wok 0.10.0](https://github.com/forgesworn/wok/releases/tag/v0.10.0).
+Opening an existing room database migrates it to **schema 6**. The relay in
+rc.6 and earlier releases cannot reopen it. This also applies to installations
+that used `bothyd`. The node ledger has its own version. As in rc.5, the first
+applied hosting message advances that ledger to schema 4.
 
-Such a node may not be able to go back. `wok-roomd` 0.7.0 keeps room stores
-at schema 5 and, at its first start, moves every store in the directory to
-it. A `bothyd` built before the Bothy node took Wok 0.6, on 15 November 2026,
-reads up to schema 4: it refuses a schema 5 store, leaves it unchanged and
-does not start. On a node with such a relay, a rollback after the new release
-has started once still finds the old executable, and the old relay then stops
-at the first store. That holds for a rollback an operator asks for and for
-the one a failed update makes. A room store reports its schema as SQLite's
-`user_version`; 4 means the node is one of these. Take a cold copy of the data
-directory before updating it, and treat the update as one way.
+1. Verify the new bundle and retain the previous verified release. Plan for a
+   call interruption. Stop both services before copying any state.
+   ```sh
+   sudo systemctl stop kithmoot-node-front.service kithmoot-node.service
+   ```
+2. Take a protected, encrypted copy of `/var/lib/kithmoot-node` and
+   `/etc/kithmoot-node` together. Include SQLite sidecars, the installation
+   journal and all identity material. Preserve ownership and permissions.
+   Keep the matching release, active link and service units for recovery.
+3. Restore the copy to an isolated location. Compare the files, owners and
+   modes and check SQLite integrity there before continuing. Keep the copy
+   offline. It contains secrets and may retain data later deleted from the
+   node. Never bring two copies of the same identity online.
+4. From the verified new bundle, run `sudo ./kithmoot-node update`. The
+   installer records the update before switching releases. It checks local
+   readiness and runs doctor. Confirm the service identity and check room
+   access and outside reachability before resuming use.
 
-Checked on one machine, with made-up rooms: stores written by a `bothyd` of
-8 November 2026, one room purged, were opened by `wok-roomd` 0.7.0. All of
-them were at schema 5 once it had started, their events read back the same and
-the purged room stayed closed. The old build then refused the directory as
-above. Schema 5 is schema 4 with one more index, `events_kind`. Dropping that
-index and setting `user_version` back to 4 by hand, with the relay stopped,
-let the old build read the stores again, events written in between included.
-That is not a route Wok supports: its own way back is an export with the newer
-build and an import with the older one.
+### Interrupted installation or update
 
-Run `sudo ./kithmoot-node resume` from a verified bundle after an interrupted
-install or update. Initial setup fills only missing secret files and preserves
-existing valid identity material; changed configuration, unsafe files or
-invalid partial writes fail closed. Recovery never erases existing node data.
-A killed update rolls back to the recorded prior release before further
-updates. Operator mutations hold an OS lock released on process exit.
+Run `sudo ./kithmoot-node resume` from a verified bundle. Initial setup fills
+only missing secret files and preserves existing valid identity material.
+The installer refuses changed configuration, unsafe files and invalid partial
+writes. Modified service units require operator review. Operator mutations
+hold an OS lock released on process exit. No automatic update ping is sent.
+
+If an update fails, the installer attempts to reactivate the previous release.
+Resuming an interrupted update also attempts this rollback. **Switching the
+executable back does not restore the databases.** Recovery remains pending if
+the previous release cannot start or pass doctor against the current state.
+
+If a room store has migrated, stop both services and preserve the new state
+separately. Restore the verified pre-upgrade state and configuration together
+with their original release, active link and units. Reload systemd, start both
+services and run doctor again. Reconcile subsequent writes, revocations and
+room closures before allowing clients back in. Never lower SQLite's
+`user_version` or remove indexes to force an older build to open a store.
+Dispose of temporary copies securely once the recovery window closes.
+
+### Removal
 
 Close each hosted room from its keeper's app and wait for signed completion.
 Then run:
