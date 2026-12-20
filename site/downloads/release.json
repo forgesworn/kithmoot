@@ -40,5 +40,5 @@
       "version": "0.1.284"
     }
   ],
-  "applyWhenIdle": false
+  "applyWhenIdle": true
 }
