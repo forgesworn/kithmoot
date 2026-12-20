@@ -27,6 +27,15 @@ async function protect({ options, readable, writable }: Transformer): Promise<vo
   const state = await ready
   const cipher = slotCipher(role, sending ? state.local : await incoming, sending ? state.seeds[role] : undefined)
   let first = true
+  let accepted = 0, rejected = 0, nextReport = 0
+  function countIncoming(ok: boolean) {
+    if (ok) accepted++
+    else rejected++
+    const now = performance.now()
+    if (now < nextReport && (ok || rejected !== 1)) return
+    nextReport = now + 2000
+    self.postMessage({ role, accepted, rejected })
+  }
   try {
     await readable.pipeThrough(new TransformStream<RTCEncodedAudioFrame | RTCEncodedVideoFrame, RTCEncodedAudioFrame | RTCEncodedVideoFrame>({
       transform(frame, controller) {
@@ -34,9 +43,11 @@ async function protect({ options, readable, writable }: Transformer): Promise<vo
         try { frame.data = cipher.transform(frame.data) }
         catch (error) {
           if (sending) throw error
+          countIncoming(false)
           // A corrupt or duplicate frame never reaches playout.
           return
         }
+        if (!sending) countIncoming(true)
         controller.enqueue(frame)
         if (first) {
           first = false

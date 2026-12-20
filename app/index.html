@@ -3042,9 +3042,21 @@
       <p id="diagnosticsPanelSharing" class="note"></p>
       <label id="diagnosticsPanelSwitchRow" class="checkboxRow" hidden><input id="diagnosticsPanelSwitch" type="checkbox" role="switch" aria-describedby="diagnosticsPanelSharing" /> <span>Detailed statistics in this room</span></label>
       <button id="diagnosticsPanelCopy" type="button" class="primary">Copy diagnostics</button>
+      <button id="diagnosticsPanelReport" type="button" class="quiet" aria-haspopup="dialog">Report a problem</button>
       <p id="diagnosticsPanelStatus" class="note" role="status" aria-atomic="true"></p>
       <button id="diagnosticsPanelChecks" type="button" class="quiet" aria-haspopup="dialog">Run checks</button>
     </div>
+
+    <dialog id="supportReportDialog" class="profileSettings" aria-labelledby="supportReportTitle">
+      <div class="profileSettingsHeader">
+        <h2 id="supportReportTitle">Report a problem</h2>
+        <button id="supportReportClose" type="button">Close</button>
+      </div>
+      <p class="note">Only the text below goes to KithMoot support (npub1mgvl…u0e7q2) in an encrypted Nostr DM from a one-use key. Relays can see your IP address, the recipient and timing.</p>
+      <textarea id="supportReportText" readonly rows="10" aria-label="Report preview"></textarea>
+      <p id="supportReportStatus" class="note" role="status" aria-atomic="true"></p>
+      <button id="supportReportSend" type="button" class="primary" disabled>Send encrypted report</button>
+    </dialog>
 
     <dialog id="agentDiagnosticsDialog" class="profileSettings" aria-labelledby="agentDiagnosticsTitle">
       <div class="profileSettingsHeader">

@@ -26,6 +26,48 @@ async function copied(page: Page): Promise<string> {
   return page.evaluate(() => (window as unknown as { copied: string }).copied)
 }
 
+test('support report previews locally and sends a sealed DM only on request', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    const offered: string[] = []
+    // Intercept every non-fixture socket before loading the app. Never
+    // contact a real inbox in this test.
+    await context.routeWebSocket(url => !['localhost', '127.0.0.1', '[::1]'].includes(url.hostname), socket => {
+      socket.onMessage(raw => {
+        const [verb, event] = JSON.parse(String(raw))
+        if (verb !== 'EVENT') return
+        offered.push(String(raw))
+        socket.send(JSON.stringify(['OK', event.id, true, '']))
+      })
+    })
+    const page = await context.newPage()
+    const url = await createRoom(page, baseURL!, undefined, 'Confidential reporter')
+    await open(page, url, 'Confidential reporter')
+    await join(page)
+    await page.locator('#roomDiagnostics').click()
+    await page.locator('#diagnosticsPanelReport').click()
+    const preview = page.locator('#supportReportText')
+    await expect(preview).toHaveValue(/^KithMoot report [0-9a-f]{12}/)
+    expect(await preview.inputValue()).not.toMatch(/Confidential|localhost|wss:|https:|127\.0\.0\.1/)
+    expect(offered).toEqual([])
+    await page.locator('#supportReportClose').click()
+    await expect(preview).toHaveValue('')
+    await page.locator('#roomDiagnostics').click()
+    await page.locator('#diagnosticsPanelReport').click()
+    await expect(page.locator('#supportReportSend')).toBeEnabled()
+    const reference = (await preview.inputValue()).split('\n')[0]!.split(' ').at(-1)!
+    await page.locator('#supportReportSend').click()
+    await expect(page.locator('#supportReportStatus')).toContainText(`A relay accepted report ${reference}`)
+    await expect(page.locator('#supportReportSend')).toBeDisabled()
+    expect(offered.length).toBeGreaterThan(0)
+    for (const wire of offered) {
+      expect(JSON.parse(wire)[1].kind).toBe(1059)
+      expect(wire).not.toContain(reference)
+      expect(wire).not.toContain('Confidential reporter')
+    }
+  } finally { await context.close() }
+})
+
 test('call copies follow camera frames from encoding to the receiving tile', async ({ browser, baseURL }) => {
   const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
   try {

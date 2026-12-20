@@ -6,6 +6,7 @@ import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.
 import { ChatCatchUpController, type ConversationCatchUpView } from './chat-catch-up.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
 import { publishToInboxRelays } from './nostr-message-publish.js'
+import { prepareSupportReport, SUPPORT_RELAYS } from './support-report.js'
 import { directChatName } from './direct-chat-name.js'
 import { mlsOptedIn, mlsPreferenceKey, saveMlsOptIn } from './mls-device-preference.js'
 import { mountPrivateGroups, type PrivateGroupsHost } from './private-groups/index.js'
@@ -429,7 +430,7 @@ import {
   STATS_ANSWER_SPACING_MS, STATS_ANSWERS_PER_MINUTE, STATS_ASK_WAIT_MS, STATS_CHANNEL, STATS_RENEW_SECONDS, decodeStatsMessage, encodeStatsAsk, encodeStatsReport,
   newAskId, newerStatsNotice, nextStatsNotice, signStatsNotice, statsSharingOn, verifyStatsNotice, type SharedFacts, type StatsNotice, type StatsScope,
 } from '../../src/stats-sharing.js'
-import { recentConnections, recordConnection } from './connection-recorder.js'
+import { diagnosticConnections, recordConnection } from './connection-recorder.js'
 import { installDiagnosticsPanel, type DiagnosticsPanel, type DiagnosticsScope } from './diagnostics-panel.js'
 import { CALL_RELAY_KEY, CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
 import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts } from './public-call-relays.js'
@@ -548,6 +549,7 @@ import { npubEncode, decode as nip19Decode } from 'nostr-tools/nip19'
 import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils'
 import { base64urlnopad } from '@scure/base'
 import { CallWakeLock } from './wake-lock.js'
+import { fleetwingProgress } from './fleetwing-progress.js'
 import { FleetwingCalls, loadFleetwing, saveFleetwing, fleetwingNotice, REOPEN as FLEETWING_REOPEN, UNAVAILABLE as FLEETWING_UNAVAILABLE } from './fleetwing-calls.js'
 import { BrowserForwarderMediaPipeline } from './forwarder-media.js'
 import { relayOnlyIceConfiguration, relayOnlyAvailable, RELAY_ONLY_NO_RELAY } from './relay-only.js'
@@ -20801,7 +20803,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // registry. Pinned node factories must register their peers here too.
     const registerConnection = (pc: RTCPeerConnection, context?: PeerContext) => {
       const key = peerAssist.connectionKey(context?.tier ?? 'direct', context?.remoteDevice ?? 'unknown')
-      recordConnection(pc, { tier: context?.tier, remote: context?.remoteDevice })
+      recordConnection(pc, { tier: context?.tier, remote: context?.remoteDevice, session: ownConnections })
       if (context?.remoteDevice) connectionDevices.set(pc, context.remoteDevice)
       latestConnections.set(key, pc)
       if (!roomNode || openConnections.get(key)?.connectionState !== 'connected') openConnections.set(key, pc)
@@ -32951,11 +32953,13 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
     unavailable,
   }
   try {
+    const own = live && sessionConnections.get(live)
     const open = new Set(openConnections.values())
+    const records = scope === 'call' && own ? diagnosticConnections(open, own) : []
     const localRoles = new Map<string, 'camera' | 'screen'>()
     if (cameraTrack) localRoles.set(cameraTrack.id, 'camera')
     if (screenTrack) localRoles.set(screenTrack.id, 'screen')
-    input.connections = await Promise.all(recentConnections().slice(-12).map(async (record): Promise<ConnectionFacts> => {
+    input.connections = await Promise.all(records.map(async (record): Promise<ConnectionFacts> => {
       const pc = record.pc.deref()
       const rows = pc && pc.connectionState !== 'closed' ? await connectionStats(pc) : undefined
       return {
@@ -32963,6 +32967,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
         connection: pc?.connectionState ?? 'gone', ice: pc?.iceConnectionState ?? 'gone', gathering: pc?.iceGatheringState ?? 'gone',
         signalling: pc?.signalingState ?? 'gone', policy: record.policy, servers: record.servers, timeline: record.timeline,
         gathered: record.gathered, errors: record.errors, sampledAt: rows ? Date.now() : undefined,
+        fleetwing: pc && open.has(pc) ? fleetwingProgress(pc) : undefined,
         stats: rows && pc ? summariseStats(rows, pc, diagnosticPictures(pc), localRoles) : undefined,
       }
     }))
@@ -33018,7 +33023,53 @@ async function copyAgentDiagnostics(button: HTMLButtonElement, status: HTMLEleme
 
 // The diagnostics buttons: the rail's for this device, the room bar's for
 // the room (or its call), More's in a call. One panel serves them all.
+async function previewSupportReport(scope: DiagnosticsScope) {
+  const dialog = $('supportReportDialog') as HTMLDialogElement
+  if (dialog.open) return
+  const send = $('supportReportSend') as HTMLButtonElement
+  const preview = $('supportReportText') as HTMLTextAreaElement
+  const status = $('supportReportStatus')
+  const network = accountNetwork.current()
+  const generation = identityGeneration
+  const current = () => dialog.open && generation === identityGeneration && accountNetwork.nostr &&
+    network() && SUPPORT_RELAYS.every(publicPeopleRelay) && dialog.onclose === clear
+  function clear() {
+    preview.value = ''
+    send.onclick = null
+    dialog.onclose = null
+  }
+  $('supportReportClose').onclick = () => dialog.close()
+  dialog.onclose = clear
+  send.disabled = true
+  status.textContent = 'Preparing a report from this device…'
+  dialog.showModal()
+  try {
+    // Do not solicit other members' reports or read the detailed export.
+    const report = prepareSupportReport(await gatherDiagnosticsInput(scope, diagnosticsRoom(scope)))
+    if (!dialog.open || dialog.onclose !== clear) return
+    preview.value = report.text
+    status.textContent = current() ? 'Check the preview before sending.' : 'Sending requires Nostr access. Your network settings have not changed.'
+    send.disabled = !current()
+    send.onclick = async () => {
+      if (send.disabled) return
+      send.disabled = true
+      status.textContent = 'Sending…'
+      try {
+        await report.send(current, url => relayConnections.pool('nostr-message', [{ url, read: false, write: true }]))
+        if (dialog.onclose === clear) status.textContent = `A relay accepted report ${report.reference}. Keep this reference for support.`
+      } catch {
+        if (dialog.onclose !== clear) return
+        status.textContent = 'Delivery unconfirmed. You can retry with the same reference.'
+        send.disabled = !current()
+      }
+    }
+  } catch {
+    if (dialog.onclose === clear) status.textContent = 'Could not prepare a report. Nothing was sent.'
+  }
+}
+
 const diagnosticsPanel = installDiagnosticsPanel({
+  report: scope => { void previewSupportReport(scope) },
   copy: (scope, button, status) => copyAgentDiagnostics(button, status, scope),
   // The room the reach speaks for, which in a docked call is not the one on
   // screen: only that one's authority can be signed for here.

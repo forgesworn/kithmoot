@@ -13,6 +13,8 @@ export type ConnectionTier = 'direct' | 'turn' | 'assist' | 'forwarder' | string
 export interface ConnectionRecord {
   /** Monotonic, so two records sort by when they were made. */
   serial: number
+  /** Opaque local room-session identity. Never exported. */
+  session?: object
   tier: ConnectionTier
   /** The remote device's key, in full: shortened when written out. */
   remote?: string
@@ -65,11 +67,11 @@ function serversOf(pc: RTCPeerConnection): Pick<ConnectionRecord, 'policy' | 'se
 }
 
 /** Starts recording `pc` once; later calls return the same record. */
-export function recordConnection(pc: RTCPeerConnection, context: { tier?: ConnectionTier; remote?: string } = {}): ConnectionRecord {
+export function recordConnection(pc: RTCPeerConnection, context: { tier?: ConnectionTier; remote?: string; session?: object } = {}): ConnectionRecord {
   const existing = records.get(pc)
   if (existing) return existing
   const record: ConnectionRecord = {
-    serial: ++serial, tier: context.tier ?? 'direct', remote: context.remote, madeAt: Date.now(),
+    serial: ++serial, session: context.session, tier: context.tier ?? 'direct', remote: context.remote, madeAt: Date.now(),
     ...serversOf(pc), timeline: [], gathered: {}, errors: [], pc: new WeakRef(pc),
   }
   records.set(pc, record)
@@ -115,4 +117,25 @@ export function connectionRecord(pc: RTCPeerConnection): ConnectionRecord | unde
 /** The most recent records, newest last, including closed connections. */
 export function recentConnections(): readonly ConnectionRecord[] {
   return recent
+}
+
+/** A long-running peer can have fallen out of the recent ring altogether.
+ * Keep all live peers, then fill the remaining places with recent attempts
+ * from this session. A flapping device can take at most three history rows. */
+export function diagnosticConnections(open: ReadonlySet<RTCPeerConnection>, session: object): ConnectionRecord[] {
+  const selected = new Set<ConnectionRecord>()
+  for (const pc of open) {
+    const record = records.get(pc)
+    if (record?.session === session) selected.add(record)
+  }
+  const counts = new Map<string | undefined, number>()
+  for (let i = recent.length - 1; i >= 0 && selected.size < 12; i--) {
+    const record = recent[i]!
+    if (record.session !== session || selected.has(record)) continue
+    const count = counts.get(record.remote) ?? 0
+    if (count >= 3) continue
+    counts.set(record.remote, count + 1)
+    selected.add(record)
+  }
+  return [...selected].sort((a, b) => a.serial - b.serial)
 }

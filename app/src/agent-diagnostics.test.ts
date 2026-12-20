@@ -431,3 +431,29 @@ describe('diagnostics helpers', () => {
     })
   })
 })
+
+it('spots a stopped login with a connected room and no live peers', () => {
+  const base = input()
+  base.node!.login!.stopped = true
+  base.call!.relayReady = false
+  expect(diagnosticHints({ ...base, connections: [] }).join(' ')).toContain('login has stopped')
+})
+
+it('recognises repeated unanswered offers even when the current one is new', () => {
+  const base = input()
+  const now = base.app.now
+  base.call!.joinedAt = now / 1000 - 60
+  const current = { ...base.connections[0]!, madeAt: now - 1000, signalling: 'have-local-offer' }
+  const prior = { ...current, madeAt: now - 10_000, current: false, connection: 'closed', timeline: ['10:59:50 signalling have-local-offer'] }
+  base.connections = [current, prior, { ...prior, madeAt: now - 30_000, timeline: [...prior.timeline] }]
+  expect(diagnosticHints(base).join(' ')).toContain('Repeated offers')
+  prior.timeline.push('10:59:51 signalling stable')
+  expect(diagnosticHints(base).join(' ')).not.toContain('Repeated offers')
+})
+
+it('reports only the local Fleetwing counters for the track', () => {
+  const base = input()
+  base.connections[0]!.fleetwing = [{ role: 'camera', accepted: 30, rejected: 2, sampledAt: base.app.now }]
+  expect(buildAgentDiagnostics(base)).toContain('"rejected": 2')
+  expect(JSON.stringify(sharedFactsFrom(base, 'call'))).not.toContain('rejected')
+})

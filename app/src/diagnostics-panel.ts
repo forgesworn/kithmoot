@@ -31,6 +31,7 @@ export interface DiagnosticsSharing {
 }
 
 export interface DiagnosticsPanelHooks {
+  report?(scope: DiagnosticsScope): void
   copy(scope: DiagnosticsScope, button: HTMLButtonElement, status: HTMLElement): Promise<void>
   runChecks(scope: DiagnosticsScope, opener: HTMLElement): void
   /** For the room the reach speaks for; undefined outside a room. */
@@ -129,6 +130,14 @@ export function installDiagnosticsPanel(hooks: DiagnosticsPanelHooks, doc: Docum
   })
 
   copy.addEventListener('click', () => { void hooks.copy(scope, copy, status) })
+  const report = doc.getElementById('diagnosticsPanelReport')
+  if (report) {
+    report.hidden = !hooks.report
+    report.addEventListener('click', () => {
+      panel.hidePopover()
+      hooks.report?.(scope)
+    })
+  }
   checks.addEventListener('click', () => {
     const from = opener
     panel.hidePopover()

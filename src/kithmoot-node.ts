@@ -74,11 +74,23 @@ function pinned(node: NodeRoomRecord, now: number): NodeRoomRecord {
   const value = readNodeRoom(node.event, Math.min(now, node.endsAt === undefined ? now : node.endsAt - 1), node.authority)
   return value ?? invalid()
 }
-async function body(response: Response, limit = 65536, anyType = false): Promise<Record<string, unknown>> {
+async function body(response: Response, { limit = 65536, anyType = false, accessPoll = false } = {}): Promise<Record<string, unknown>> {
   if (!anyType && !/^application\/json(?:;|$)/i.test(response.headers.get('content-type') ?? '') || !response.body) return invalid()
   const reader = response.body.getReader(), chunks: Uint8Array[] = []; let length = 0
   try {
-    for (;;) { const { done, value } = await reader.read(); if (done) break; length += value.length; if (length > limit) return invalid(); chunks.push(value) }
+    for (;;) {
+      // A timeout can land after the HTTP 200 headers. A failed stream
+      // read has supplied no access decision. The existing permission
+      // and login still expire on their original deadlines.
+      const { done, value } = await reader.read().catch(error => {
+        if (accessPoll) throw new KithmootNodeError(response.status, 'unavailable')
+        throw error
+      })
+      if (done) break
+      length += value.length
+      if (length > limit) return invalid()
+      chunks.push(value)
+    }
   } finally { await reader.cancel().catch(() => {}) }
   const bytes = new Uint8Array(length); let offset = 0
   for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.length }
@@ -90,7 +102,7 @@ async function body(response: Response, limit = 65536, anyType = false): Promise
  * `device-already-granted`. Best effort: anything else reads as none. */
 async function refusalCode(response: Response): Promise<string | undefined> {
   try {
-    const code = (await body(response, 4096, true)).error
+    const code = (await body(response, { limit: 4096, anyType: true })).error
     return typeof code === 'string' && /^[a-z0-9-]{1,64}$/.test(code) ? code : undefined
   } catch { return undefined }
 }
@@ -123,7 +135,7 @@ async function postNodeJson(url: string, content: string, options: NodeClientOpt
       credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000) })
     status = response.status
     if (!response.ok) throw new KithmootNodeError(status, status === 408 || status === 425 || status === 429 || status >= 500 ? 'unavailable' : 'refused', await refusalCode(response))
-    return await body(response)
+    return await body(response, { accessPoll: url.endsWith('/node/v1/access') })
   } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(status, status ? 'invalid' : 'unavailable') }
 }
 
@@ -538,7 +550,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
    *  allocation limit (server-wide or this login's share), 508 with no port
    *  free. Never for an authentication refusal. */
   onCallRefused?: (code: 486 | 508) => void
-} = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; recoverAfterAccess(): Promise<void>; currentIceServers(): RTCIceServer[]; diagnostics(): NodeCallDiagnostics; close(): void }> {
+} = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; suspendForAccess(): void; recoverAfterAccess(): Promise<void>; currentIceServers(): RTCIceServer[]; diagnostics(): NodeCallDiagnostics; close(): void }> {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, now())
   const Base = options.PeerConnection ?? globalThis.RTCPeerConnection
   if (!Base) throw new KithmootNodeError(0, 'unavailable')
@@ -576,7 +588,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   let deadline = Infinity, credentialDeadline = Infinity, rotationAt = Infinity
   let latestFullExpiry = 0
   let credential: SpryCredential
-  let expired = false
+  let expired = false, awaitingAccess = false
   // In memory only, for diagnostics: when the login last renewed, when it
   // expired without renewing, and the last coded renewal failure.
   let lastRenewedAt: number | undefined, expiredAt: number | undefined
@@ -585,7 +597,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   let signalling: 'probe' | 'reconnect' | undefined
   let rotateAll = false
   const pendingPeers = new Map<RTCPeerConnection, { context?: PeerContext; transportLossOnly: boolean }>()
-  const allowed = () => !stopped && !options.signal?.aborted && (options.allowed?.() ?? true)
+  const allowed = () => !stopped && !awaitingAccess && !options.signal?.aborted && (options.allowed?.() ?? true)
   const requestOptions = { ...options, allowed, signal: options.signal ? AbortSignal.any([options.signal, controller.signal]) : controller.signal }
   // BUNDLE shares media, but each TURN URL can still create allocations.
   // Prefer UDP, then TLS 443, then the remaining pinned routes. Remember the
@@ -607,6 +619,18 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     options.signal?.removeEventListener('abort', close)
     releaseTransports()
   }
+  // A malformed access response invalidates the current permission. Drop
+  // every transport immediately, but let a later verified access poll start
+  // a new login. An explicit close, abort or refusal is still permanent.
+  const suspendForAccess = () => {
+    if (stopped || awaitingAccess) return
+    awaitingAccess = true
+    expired = true
+    expiredAt = now()
+    rotationEpoch++
+    releaseTransports()
+  }
+  const accessLost = () => { if (!awaitingAccess) close() }
   const obtain = async (onActiveAccess?: () => void): Promise<SpryCredential> => {
     if (!allowed()) throw new KithmootNodeError(403, 'refused')
     const value = await access()
@@ -617,7 +641,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   const notify = (error: KithmootNodeError) => { try { options.onUnavailable?.(error) } catch {} }
   const remaining = () => Math.min(credential.expiresAt - now(), (credentialDeadline - monotonic()) / 1000, (deadline - monotonic()) / 1000)
   const expire = (): void => {
-    if (!allowed()) { close(); return }
+    if (!allowed()) { accessLost(); return }
     if (expired) return
     if (remaining() <= 0) {
       expired = true
@@ -656,7 +680,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     } catch { peer.close(); peers.delete(peer) }
   }
   const runRenewal = async (): Promise<void> => {
-    if (!allowed()) { close(); return }
+    if (!allowed()) { accessLost(); return }
     if (remaining() <= 0) expire()
     const reauthorising = expired
     // Only the rotation timer's own renewal may rotate in place, and only if
@@ -666,7 +690,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     let checkedAccess = false
     try {
       const next = await obtain(() => { checkedAccess = true })
-      if (!allowed()) { close(); return }
+      if (!allowed()) { accessLost(); return }
       // An answer to a request begun before expiry cannot reopen the call.
       // Ask for current admission again once the room can reach its node.
       if (!reauthorising && (expired || remaining() <= 0)) { expire(); return }
@@ -689,7 +713,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
         const kept = scheduledRun && !reauthorising && epoch === rotationEpoch && options.rebuildPeers
           ? keepForRotation() : new Map<RTCPeerConnection, number>()
         const keep = new Set([...kept.keys()].map(peer => contexts.get(peer)!.remoteDevice!))
-        const recovery = extendsFullLogin ? { rearmExhausted: true as const } : undefined
+        const recovery = reauthorising || extendsFullLogin ? { rearmExhausted: true as const } : undefined
         const rebuilt = keep.size ? options.rebuildPeers?.(undefined, recovery, keep)
           : recovery ? options.rebuildPeers?.(undefined, recovery) : options.rebuildPeers?.()
         // Without a protocol owner every peer takes the native restart, as before.
@@ -714,7 +738,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       const delay = left <= 60 ? left : left - 60
       if (all || monotonic() + delay * 1000 < rotationAt) schedule(delay)
     } catch (error) {
-      if (!allowed()) { close(); return }
+      if (!allowed()) { accessLost(); return }
       const failure = error instanceof KithmootNodeError ? error : new KithmootNodeError(0, 'unavailable')
       lastFailure = { reason: failure.reason, status: failure.status, at: now() }
       if (failure.reason === 'unavailable') { retryCurrentRoute = true; pendingRoutes.clear() }
@@ -792,7 +816,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     const confirm = async (onProof: () => void): Promise<void> => {
       poll = undefined
       // A rebuild would meet the factory's permission check; so does this.
-      if (!allowed()) { close(); return }
+      if (!allowed()) { accessLost(); return }
       if (!owned()) { stop(); return }
       if (paused()) { poll = setTimeout(() => { void confirm(onProof) }, ROTATION_POLL_MS); return }
       const selected = await selectedLocal(peer).catch(() => undefined)
@@ -867,11 +891,11 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   }
   install(await obtain(), true)
   lastRenewedAt = now()
-  if (!allowed()) { close(); throw new KithmootNodeError(403, 'refused') }
+  if (!allowed()) { accessLost(); throw new KithmootNodeError(403, 'refused') }
   schedule(remaining() <= 60 ? remaining() : remaining() - 60)
   options.signal?.addEventListener('abort', close, { once: true })
   const factory: PeerFactory = context => {
-      if (!allowed()) { close(); throw new KithmootNodeError(0, 'expired') }
+      if (!allowed()) { accessLost(); throw new KithmootNodeError(0, 'expired') }
       if (expired || remaining() <= 0) { expire(); throw new KithmootNodeError(0, 'expired') }
       const peer = callRelayPeerConnection(configuration(), config => new Base(config)), end = peer.close.bind(peer)
       peerDeadlines.set(peer, credentialDeadline)
@@ -976,13 +1000,19 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   return {
     factory,
     reconnect: () => { preferredRoute = undefined; pendingRoutes.clear(); return renew(true) },
-    recoverExpired,
+    recoverExpired, suspendForAccess,
     currentIceServers: () => allowed() && !expired && monotonic() < credentialDeadline
       ? [{ urls: routes(), username: credential.username, credential: credential.credential }] : [],
     // A successful signed poll proves the access endpoint is reachable.
     // Resume the existing repair in its original scope. Credential-endpoint
     // failures and rate limits keep their scheduled backoff.
-    recoverAfterAccess: () => retry?.accessUnavailable ? startRenewal() : recoverExpired(),
+    recoverAfterAccess: () => {
+      if (awaitingAccess) {
+        if (stopped || renewing || options.signal?.aborted || options.allowed?.() === false) return Promise.resolve()
+        awaitingAccess = false
+      }
+      return retry?.accessUnavailable ? startRenewal() : recoverExpired()
+    },
     diagnostics: (): NodeCallDiagnostics => ({
       stopped, expired, expiredAt,
       secondsLeft: Number.isFinite(remaining()) ? Math.floor(remaining()) : undefined,
