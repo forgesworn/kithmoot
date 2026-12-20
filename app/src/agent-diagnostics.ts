@@ -72,6 +72,7 @@ export interface ConnectionFacts {
   gathered: Record<string, number>
   errors: Array<{ at: string; code: number; server?: string }>
   sampledAt?: number
+  fleetwing?: import('./fleetwing-progress.js').FrameProgress[]
   stats?: StatsSummary
 }
 
@@ -323,7 +324,9 @@ export function diagnosticHints(input: AgentDiagnosticsInput, idleSource?: strin
   const hints: string[] = []
   if (input.media?.cameraPause) hints.push('This device has paused camera video on some or all connections to keep speech clear.')
   const login = input.node?.login
-  if (login?.expired) {
+  if (login?.stopped && input.call?.onCall) {
+    hints.push("This device's call relay login has stopped. It cannot make or answer connections even if the room is online. Reopen the room to request a new login.")
+  } else if (login?.expired) {
     const since = login.expiredAt ? ` at ${utc(login.expiredAt)} (${ago(input.app.now / 1000 - login.expiredAt)})` : ''
     hints.push(`This device's call relay login from the room node expired${since} and has not renewed. This room's calls go only through that relay, so this device cannot make or answer any call connection, though chat still works. Quitting KithMoot fully and opening it again gets a fresh login. It should renew by itself, so report this with the paste.`)
   }
@@ -345,6 +348,14 @@ export function diagnosticHints(input: AgentDiagnosticsInput, idleSource?: strin
   if (capacity.length) hints.push('The call relay turned a connection away for capacity (486 or 508).')
   for (const c of input.connections) {
     if (!c.current || c.connection === 'connected' || c.closedAt) continue
+    if (c.remote && c.signalling === 'have-local-offer' && input.call?.onCall && input.call.joinedAt) {
+      const since = Math.max(input.app.now - 15 * 60_000, input.call.joinedAt * 1000)
+      const previous = input.connections.filter(p => !p.current && p.remote === c.remote &&
+        p.madeAt >= since && p.madeAt <= c.madeAt && (p.connection === 'closed' || p.closedAt !== undefined) &&
+        p.timeline.some(line => line.endsWith(' signalling have-local-offer')) &&
+        !p.timeline.some(line => line.endsWith(' signalling stable')))
+      if (previous.length >= 2) hints.push(`Repeated offers to device ${shortId(c.remote)} closed without an answer. The latest offer is still waiting.`)
+    }
     const relays = (c.gathered.relay ?? 0) + (c.stats?.localCandidates.relay ?? 0)
     if (c.policy === 'relay' && relays === 0 && c.gathering === 'complete') {
       hints.push(`The relay-only connection to device ${shortId(c.remote) ?? '?'} gathered no relay candidate, so it cannot connect. Check that this network reaches ${c.servers.flatMap(s => s.urls)[0] ?? 'the call relay'} and that the login is accepted.`)
@@ -435,6 +446,7 @@ const GUIDE = [
   '- room.route says where messages and call signals travel: "node" (one KithMoot node), "relays" (Nostr relays) or "bothy" (text only).',
   '- A connection with policy "relay" must go through a call relay (TURN); direct paths are never tried.',
   '- node.login is this device\'s call relay login from the room node: when it last renewed, when it runs out, and the last failure. A failure reason of "unavailable" means the node did not answer or was busy (no reply, 408, 425, 429 or 5xx), "refused" that it said no, "invalid" that its answer failed this device\'s checks.',
+  '- fleetwing counts incoming frames accepted and rejected for each track on this connection. Compare two reports. Duplicates can also be rejected. A missing count is unknown.',
   '- connections[].timeline is this device\'s view of one connection, oldest first, in UTC. errors[] are ICE error codes from the relay: 401/403 refused login, 486/508 full, 701 could not reach the server on one interface.',
   '- Inbound and outbound recent counts cover the interval in ms ending near sampledAt on this device. Compare framesEncoded and framesSent at the sender with framesReceived and framesDecoded at the receiver.',
   '- tileFrames counts video element frames minus drops when the same tile was visible at both samples. Missing values are unknown. A still screen may send few frames. freezes and frozenMs are browser totals for that stream.',
@@ -676,6 +688,7 @@ export function buildAgentDiagnostics(input: AgentDiagnosticsInput, others?: rea
       gathered: c.gathered, errors: c.errors.map(e => ({ ...e, server: e.server ? iceServerAddress(e.server) : undefined })),
       timeline: c.timeline.filter(line => /^\d\d:\d\d:\d\d [a-z0-9 (),-]+$/i.test(line)),
       sampledAt: c.sampledAt === undefined ? undefined : new Date(c.sampledAt).toISOString(),
+      fleetwing: c.fleetwing?.map(({ role, accepted, rejected, sampledAt }) => ({ role, accepted, rejected, sampledAt: utcMs(sampledAt) })),
       stats: c.stats,
     })),
     callRelay: {

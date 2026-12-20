@@ -667,3 +667,27 @@ retained separately. The passing run used synthetic capture and an isolated
 Android emulator. It does not establish physical roaming, an actual public-IP
 change or perceived quality. See the [dated qualification evidence](evidence/kithmoot-node-call-qualification-20261106.json)
 for exact artifacts, public readbacks and limits.
+
+## Rechecking call recovery after an access interruption
+
+Use an isolated node with two speaking devices and a third listener. Record
+the call ID, device prefixes, app builds and UTC time at each step.
+
+1. Interrupt the response stream of a periodic access read after HTTP 200.
+   Existing valid admission and TURN deadlines must remain unchanged. Check
+   that a working connection survives the next successful poll. Repeat with
+   the node unavailable past expiry and check that media stops on time.
+2. Return malformed data on a completed access read. All affected transports
+   must close immediately. Restore valid access and check that a new login
+   rebuilds media without restarting the app. Repeat with a refusal or a
+   closed room and verify that no subsequent poll reopens the call.
+3. Hold one peer at an unanswered offer through more than 24 attempts. Keep
+   the other speaking and moving in view. Copy call diagnostics twice. Both
+   current peers must be present and retry history must stay bounded.
+4. Compare microphone and camera counts separately across the two reports.
+   Check Fleetwing acceptance and rejection, received packets, decoded frames
+   and visible tile frames. Missing counts are unknown. Check speech in both
+   directions and confirm moving pictures on the intended devices.
+
+Use the existing multi-renewal soak and interruption checks as well. A
+successful relay allocation or a single accepted frame cannot prove playback.

@@ -190,6 +190,10 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
   const refresh = async () => {
     let next: NodeDeviceAccess
     try { next = notify(await access!.refresh()) } catch (error) {
+      // The access controller has discarded its permission. Stop using the
+      // old login now, even if no peer happens to request a repair this tick.
+      if (error instanceof KithmootNodeError && error.reason === 'invalid') calls?.suspendForAccess()
+      if (error instanceof KithmootNodeError && error.reason === 'refused') calls?.close()
       lastAccessFailure = error instanceof KithmootNodeError ? { reason: error.reason, status: error.status, at: Math.floor(Date.now() / 1000) }
         : { reason: 'error', status: 0, at: Math.floor(Date.now() / 1000) }
       throw error

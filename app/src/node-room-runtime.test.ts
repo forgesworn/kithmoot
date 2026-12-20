@@ -212,6 +212,68 @@ class CallConnection extends EventTarget {
   close() { this.signalingState = 'closed' }
 }
 
+it('distinguishes a dropped access stream after HTTP 200 from complete malformed JSON', async () => {
+  const f = admitted()
+  vi.stubGlobal('RTCPeerConnection', CallConnection)
+  const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
+  try {
+    const old = runtime.factory() as unknown as CallConnection
+    const headers = { 'content-type': 'application/json' }
+    f.fetcher.mockResolvedValueOnce(new Response(new ReadableStream({
+      start(controller) { controller.error(new TypeError('network interrupted')) },
+    }), { headers }))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(f.options.unavailable).toHaveBeenCalled()
+    // A new offer arriving between polls must not permanently close the
+    // call factory while the last verified permission is still current.
+    expect(runtime.factory()).toBeDefined()
+    expect(old.signalingState).not.toBe('closed')
+    expect(runtime.currentIceServers()).toHaveLength(1)
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(f.options.available).toHaveBeenCalled()
+    expect(runtime.diagnostics().calls?.stopped).toBe(false)
+    expect(old.signalingState).not.toBe('closed')
+    f.fetcher.mockResolvedValueOnce(new Response('{', { headers }))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(old.signalingState).toBe('closed')
+    expect(runtime.currentIceServers()).toEqual([])
+  } finally { runtime.close() }
+})
+
+it.each(['active', 'refused', 'closed'] as const)('suspends on an invalid access poll and checks fresh permission before recovery (%s)', async next => {
+  const f = admitted(), normal = f.fetcher.getMockImplementation()!
+  vi.stubGlobal('RTCPeerConnection', CallConnection)
+  const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
+  try {
+    const old = runtime.factory() as unknown as CallConnection
+    const rebuild = vi.fn(() => true)
+    runtime.attach({ refreshNodeCallConnections: rebuild } as unknown as Parameters<typeof runtime.attach>[0])
+    f.fetcher.mockResolvedValueOnce(Response.json({ state: 'active' }))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(old.signalingState).toBe('closed')
+    expect(runtime.currentIceServers()).toEqual([])
+    expect(() => runtime.factory()).toThrow('expired')
+    expect(rebuild).not.toHaveBeenCalled()
+    if (next === 'closed') runtime.close()
+    if (next === 'refused') f.fetcher.mockResolvedValueOnce(new Response(null, { status: 403 }))
+    f.fetcher.mockImplementation(async (...args) => {
+      if (!String(args[0]).endsWith('/credentials')) return normal(...args)
+      const expiresAt = f.options.now() + 300
+      return Response.json({ urls: f.state.node.turnUrls, username: `${expiresAt}:${'02'.repeat(12)}`,
+        credential: 'A'.repeat(27) + '=', expiresAt, accessExpiresAt: f.options.now() + 7200 })
+    })
+    await vi.advanceTimersByTimeAsync(10_000)
+    if (next === 'active') {
+      expect(rebuild).toHaveBeenCalledExactlyOnceWith(undefined, { rearmExhausted: true })
+      expect(runtime.currentIceServers()[0]?.username).toContain('02'.repeat(12))
+      expect(runtime.factory()).toBeDefined()
+    } else {
+      expect(rebuild).not.toHaveBeenCalled()
+      expect(runtime.currentIceServers()).toEqual([])
+    }
+  } finally { runtime.close() }
+})
+
 it.each(['access', 'credentials'] as const)('honours the right retry when %s failed before the access poll', async endpoint => {
   const f = admitted(), normal = f.fetcher.getMockImplementation()!
   const start = f.options.now()

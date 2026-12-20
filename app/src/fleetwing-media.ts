@@ -3,6 +3,7 @@ import { bytesToHex } from '@noble/hashes/utils'
 import { SLOT_KINDS, SLOT_ORDER } from '../../src/peer-slots.js'
 import type { FleetwingFactory } from '../../src/fleetwing.js'
 import type { TrackRole } from '../../src/types.js'
+import { recordFrameProgress } from './fleetwing-progress.js'
 import hashes from './vendor/fleetwing/sha256.json'
 import wasmUrl from './vendor/fleetwing/forgesworn_sframe_bg.wasm?url'
 
@@ -71,7 +72,10 @@ export function fleetwingFactory(module: WebAssembly.Module, report: (result: 'f
     thread.onerror = fail
     thread.onmessageerror = fail
     thread.onmessage = ({ data }) => {
-      if (data === 'failed') fail()
+      if (!closed && data && typeof data === 'object') {
+        const slot = installed.get(data.role)
+        if (slot) recordFrameProgress(slot.receiver, data.role, data.accepted, data.rejected)
+      } else if (data === 'failed') fail()
       else if (!closed && (data === 'received' || data === 'sent')) report(data)
     }
     try { thread.postMessage({ module, seeds, local: { binding, epoch, grant, from: local, to: remote } }) }

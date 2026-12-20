@@ -1,12 +1,13 @@
 import { test, expect, chromium, _electron as electron } from '@playwright/test'
 import { spawn, execFileSync } from 'node:child_process'
-import { mkdtempSync, writeFileSync, rmSync } from 'node:fs'
+import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { tmpdir, networkInterfaces } from 'node:os'
 import { join, isAbsolute } from 'node:path'
 import { finalizeEvent, generateSecretKey, getPublicKey, type EventTemplate } from 'nostr-tools/pure'
 import { newDeviceContext, openCallSettings, closeSettings, openRoomInfoPage, inbound, INSTRUMENT, SYNTHETIC_MIC } from './browser.js'
 import { signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
+import { guestProgress, type GuestCounters } from './cross-client-progress.js'
 // @ts-expect-error - desktop runtime fixtures are plain ESM without declarations.
 import { stopIsolatedApp } from '../desktop/test/isolated-app.mjs'
 // @ts-expect-error - the desktop main-process policy is plain ESM.
@@ -195,18 +196,32 @@ test('browser keeper and native guest sustain local relay video both ways and re
       const peers = (window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []
       return peers.filter(peer => peer.connectionState === 'connected').map(peer => peer.getTransceivers().length)
     }), { timeout: 15_000 }).toEqual([4])
-    const videoCounters = () => page.evaluate(async () => {
-      const values: Record<string, number> = {}
+    const mediaCounters = () => page.evaluate(async () => {
+      const values: GuestCounters = { audio: {}, video: {}, tile: {} }
       const peers = (window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []
       for (const [index, peer] of peers.entries()) {
+        if (peer.connectionState === 'closed') continue
         const stats = await peer.getStats().catch(() => null)
-        stats?.forEach(row => { if (row.type === 'inbound-rtp' && row.kind === 'video')
-          values[`${index}:${row.id}:${row.ssrc}`] = row.framesDecoded ?? 0 })
+        stats?.forEach(row => {
+          if (row.type !== 'inbound-rtp') return
+          const key = `${index}:${row.id}:${row.ssrc}`
+          if (row.kind === 'video') values.video[key] = row.framesDecoded ?? 0
+          if (row.kind === 'audio') values.audio[key] = row.packetsReceived ?? 0
+        })
+        const tracks = new Set(peer.getReceivers().map(receiver => receiver.track))
+        for (const video of Array.from(document.querySelectorAll('video'))) {
+          if (!(video.srcObject instanceof MediaStream) || video.paused || !video.checkVisibility({ checkVisibilityCSS: true })) continue
+          const track = video.srcObject.getVideoTracks().find(track => tracks.has(track))
+          if (!track) continue
+          const quality = video.getVideoPlaybackQuality()
+          values.tile[`${index}:${track.id}`] = quality.totalVideoFrames - quality.droppedVideoFrames
+        }
       }
       return values
     })
     const pcsAtStart = await page.evaluate(() => ((window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []).length)
-    let previous = await videoCounters(), totalFrames = 0, best = 0
+    const progress = guestProgress(await mediaCounters())
+    let totalFrames = 0, best = 0
     const started = performance.now()
     const intervals = sustain / 30
     for (let i = 0; i < intervals; i++) {
@@ -214,23 +229,22 @@ test('browser keeper and native guest sustain local relay video both ways and re
       // changes, which every ICE restart does. Sum short deltas so two resets
       // inside one interval (one per side's renewal) cannot hide the frames
       // decoded between them; a reset loses at most one tick.
-      let newFrames = 0, resets = 0
+      let newFrames = 0, resets = 0, audioPackets = 0, tileFrames = 0
       for (let tick = 0; tick < 15; tick++) {
         await page.waitForTimeout(2_000)
-        const counters = await videoCounters()
-        for (const [key, frames] of Object.entries(counters)) {
-          const before = previous[key] ?? 0
-          if (frames < before) resets++
-          newFrames += frames < before ? frames : frames - before
-        }
-        previous = counters
+        const tickProgress = progress(await mediaCounters())
+        expect(tickProgress.stalled, 'No progress from the native guest for three successive two-second samples').toEqual([])
+        resets += tickProgress.resets
+        newFrames += tickProgress.video
+        audioPackets += tickProgress.audio
+        tileFrames += tickProgress.tile
       }
       const received = await page.evaluate(inbound)
       expect(newFrames, 'video must arrive in every 30 second interval, including after ICE renewal').toBeGreaterThan(0)
       // A renewal may cost a tick, never most of an interval.
       if (i > 0) expect(newFrames, `interval ${i + 1} frames against the best interval`).toBeGreaterThanOrEqual(Math.floor(best / 2))
       best = Math.max(best, newFrames); totalFrames += newFrames
-      samples.push({ seconds: Math.floor((performance.now() - started) / 1000), ...received, newFrames, counterResets: resets, cumulativeNewFrames: totalFrames })
+      samples.push({ seconds: Math.floor((performance.now() - started) / 1000), ...received, newFrames, audioPackets, tileFrames, counterResets: resets, cumulativeNewFrames: totalFrames })
       console.log(`Browser/native media sample ${i + 1}/${intervals} at ${new Date().toISOString()}: ${newFrames} new browser frames, ${resets} counter resets`)
     }
     await expect(page.locator('#chatLog')).toContainText(`Native guest completed ${sustain} seconds of browser video`, { timeout: 45_000 })
@@ -279,12 +293,13 @@ test('browser keeper and native guest sustain local relay video both ways and re
     }) : undefined
     if (desktopRuntime) {
       requested.push(...desktopRuntime.requests); proxyFailures.push(...desktopRuntime.failures)
-      expect(desktopRuntime.version).toBe('0.1.126'); expect(desktopRuntime.webSecurity).toBe(true)
+      const expected = JSON.parse(readFileSync(new URL('../desktop/package.json', import.meta.url), 'utf8'))
+      expect(desktopRuntime.version).toBe(expected.version); expect(desktopRuntime.webSecurity).toBe(true)
     }
     expect(requested).not.toContain('/turn')
     expect(fallbackRequests).toEqual([])
     expect(proxyFailures).toEqual([])
-    const proof = { schema: 'kithmoot-node-cross-client/1', result: 'passed', videoSeconds: 300,
+    const proof = { schema: 'kithmoot-node-cross-client/1', result: 'passed', videoSeconds: sustain,
       actualBrowserUi: true, actualDesktopRenderer: !!desktopApp, actualNativeEngine: true, callProfile: 2, temporaryNativeIssuerFailureRecovered: true,
       customPorts: { udpTcp: 34790, tls: 53499 }, selected, samples, fallbackRequests, desktopRuntime,
       syntheticMedia: true, fixtureNetworkRouting: true, actualMacCaptureConsent: false,
