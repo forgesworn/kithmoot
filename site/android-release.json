@@ -30,6 +30,6 @@
     "Share private invitations by QR or text and confirm three spoken safety words before joining. Ordinary rooms keep their format.",
     "Each private group keeps up to 512 recent messages or 1 MiB of encrypted history locally. Group calls in private groups follow later."
   ],
-  "applyWhenIdle": false,
+  "applyWhenIdle": true,
   "published": "2026-12-20T00:39:24Z"
 }
