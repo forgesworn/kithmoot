@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.285",
+  "currentRelease": "0.1.286",
   "releases": [
     {
-      "version": "0.1.285",
+      "version": "0.1.286",
       "updateTo": {
-        "version": "0.1.285",
-        "name": "0.1.285",
-        "pub_date": "2026-12-20T18:10:17Z",
-        "notes": "Read positions synced from another device now keep exact same-second message identity, so unread counts, desktop badges and the Mentions filter stay in step. Saved messages and working relays stay usable straight away when another relay is silent, slow or refuses, with Offline, Catching up, Partially synchronised and Up to date states and a targeted Retry for unfinished relays only. Drafts and newer local preferences, mutes and blocks stay intact when delayed relays catch up, and changing account, route or epoch cancels older retries.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.285/KithMoot-0.1.285-mac-arm64.zip",
-        "sha256": "41931e8d38fb3be2186d88986f2c7ee97efe69bb6c0741cb03f158940f770d9c",
-        "size": 213767696
+        "version": "0.1.286",
+        "name": "0.1.286",
+        "pub_date": "2026-12-20T20:21:14Z",
+        "notes": "If a room node sends an invalid access response, calls pause until access is verified again and a fresh relay login is available. Call diagnostics keep every live connection in view, even when one device keeps retrying. They flag unanswered offers and stopped relay logins. In Diagnostics, choose Report a problem to preview a short report from this device and send it to support in an encrypted Nostr message.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.286/KithMoot-0.1.286-mac-arm64.zip",
+        "sha256": "22220458cfe48e3bc71c355a45e5a85688538fd3f7baac33ab8cf6ec9a884021",
+        "size": 212385351
       }
     }
   ]
