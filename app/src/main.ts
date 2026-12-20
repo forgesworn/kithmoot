@@ -6,6 +6,7 @@ import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.
 import { ChatCatchUpController, type ConversationCatchUpView } from './chat-catch-up.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
 import { publishToInboxRelays } from './nostr-message-publish.js'
+import { prepareSupportReport, SUPPORT_RELAYS } from './support-report.js'
 import { directChatName } from './direct-chat-name.js'
 import { mlsOptedIn, mlsPreferenceKey, saveMlsOptIn } from './mls-device-preference.js'
 import { mountPrivateGroups, type PrivateGroupsHost } from './private-groups/index.js'
@@ -33022,7 +33023,53 @@ async function copyAgentDiagnostics(button: HTMLButtonElement, status: HTMLEleme
 
 // The diagnostics buttons: the rail's for this device, the room bar's for
 // the room (or its call), More's in a call. One panel serves them all.
+async function previewSupportReport(scope: DiagnosticsScope) {
+  const dialog = $('supportReportDialog') as HTMLDialogElement
+  if (dialog.open) return
+  const send = $('supportReportSend') as HTMLButtonElement
+  const preview = $('supportReportText') as HTMLTextAreaElement
+  const status = $('supportReportStatus')
+  const network = accountNetwork.current()
+  const generation = identityGeneration
+  const current = () => dialog.open && generation === identityGeneration && accountNetwork.nostr &&
+    network() && SUPPORT_RELAYS.every(publicPeopleRelay) && dialog.onclose === clear
+  function clear() {
+    preview.value = ''
+    send.onclick = null
+    dialog.onclose = null
+  }
+  $('supportReportClose').onclick = () => dialog.close()
+  dialog.onclose = clear
+  send.disabled = true
+  status.textContent = 'Preparing a report from this device…'
+  dialog.showModal()
+  try {
+    // Do not solicit other members' reports or read the detailed export.
+    const report = prepareSupportReport(await gatherDiagnosticsInput(scope, diagnosticsRoom(scope)))
+    if (!dialog.open || dialog.onclose !== clear) return
+    preview.value = report.text
+    status.textContent = current() ? 'Check the preview before sending.' : 'Sending requires Nostr access. Your network settings have not changed.'
+    send.disabled = !current()
+    send.onclick = async () => {
+      if (send.disabled) return
+      send.disabled = true
+      status.textContent = 'Sending…'
+      try {
+        await report.send(current, url => relayConnections.pool('nostr-message', [{ url, read: false, write: true }]))
+        if (dialog.onclose === clear) status.textContent = `A relay accepted report ${report.reference}. Keep this reference for support.`
+      } catch {
+        if (dialog.onclose !== clear) return
+        status.textContent = 'Delivery unconfirmed. You can retry with the same reference.'
+        send.disabled = !current()
+      }
+    }
+  } catch {
+    if (dialog.onclose === clear) status.textContent = 'Could not prepare a report. Nothing was sent.'
+  }
+}
+
 const diagnosticsPanel = installDiagnosticsPanel({
+  report: scope => { void previewSupportReport(scope) },
   copy: (scope, button, status) => copyAgentDiagnostics(button, status, scope),
   // The room the reach speaks for, which in a docked call is not the one on
   // screen: only that one's authority can be signed for here.

@@ -21,8 +21,8 @@
 .diagnosticsResults [aria-current="step"] { font-weight: bold; }
 /* "Copy detailed diagnostics": below every step, set apart from its choices. */
 .diagnosticsDetailed { border-top: 1px solid var(--border); margin-top: 1rem; padding-top: .75rem; }
-#agentDiagnosticsDialog { width: min(40rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); overflow: auto; }
-#agentDiagnosticsText { box-sizing: border-box; width: 100%; font: var(--fs-1, .85rem)/1.4 ui-monospace, monospace; resize: vertical; }
+#agentDiagnosticsDialog, #supportReportDialog { width: min(40rem, calc(100% - 1.5rem)); max-height: calc(100dvh - 1.5rem); overflow: auto; }
+#agentDiagnosticsText, #supportReportText { box-sizing: border-box; width: 100%; font: var(--fs-1, .85rem)/1.4 ui-monospace, monospace; resize: vertical; }
 
 /* The panel behind the three Diagnostics buttons (app/src/diagnostics-panel.ts). */
 #diagnosticsPanel {
