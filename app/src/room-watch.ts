@@ -35,7 +35,8 @@
  * no relay.
  */
 import type { Event } from 'nostr-tools/pure'
-import { classifyMessage, resolveConversation, type UnreadSplit } from '../../src/messages.js'
+import { classifyMessage, mentionedBy, resolveConversation, type UnreadSplit } from '../../src/messages.js'
+import { isMessageRead } from './rooms-store.js'
 import { dmPeer } from '../../src/dm.js'
 import { KINDS } from '../../src/kinds.js'
 import { decodeRosterEvent } from '../../src/roster.js'
@@ -403,19 +404,34 @@ export class RoomWatch {
    *  otherwise go unrecognised - named `selfName` when this device knows
    *  one. A DM read off the link's own policy counts every agent message
    *  from the other side too: there is no room to address instead. */
-  unread(readAt: number, self: string, selfName?: string, readIds?: readonly string[]): UnreadSplit {
+  unread(readAt: number, self: string, selfName?: string, readIds?: readonly string[], readUpToId?: string): UnreadSplit {
     const roster = [...this.present(), { participant: self, name: selfName }]
     const direct = dmPeer(this.#opts.policy, self) !== undefined
-    const seen = readIds === undefined ? undefined : new Set(readIds)
+    const boundary = { readAt, readIds, readUpToId }
     let people = 0
     let agents = 0
     for (const message of resolveConversation(this.messages()).byKey.values()) {
-      if (message.retracted || (message.original.sentAt < readAt || (message.original.sentAt === readAt && (seen === undefined || seen.has(message.original.id))))) continue
-      const cls = classifyMessage(message.original, self, roster, { direct })
+      if (message.retracted || isMessageRead(message.original.sentAt, message.original.id, boundary)) continue
+      const cls = classifyMessage(message.shown, self, roster, { direct })
       if (cls === 'person') people++
       else if (cls === 'agent') agents++
     }
     return { people, agents }
+  }
+
+  /** Whether any unread human message mentions `self` or replies to them.
+   *  Shares the exact read-boundary rule as `unread()`, so a same-second
+   *  message can never disagree between unread counts and the Mentions filter. */
+  hasUnreadMention(readAt: number, self: string, selfName?: string, readIds?: readonly string[], readUpToId?: string): boolean {
+    if (!this.readsChat || !self) return false
+    const roster = [...this.present(), { participant: self, name: selfName }]
+    const boundary = { readAt, readIds, readUpToId }
+    return [...resolveConversation(this.messages()).byKey.values()].some(message => {
+      const shown = message.shown, original = message.original
+      if (message.retracted || classifyMessage(shown, self, roster) !== 'person') return false
+      if (isMessageRead(original.sentAt, original.id, boundary)) return false
+      return shown.reply?.participant === self || mentionedBy(shown, self, roster)
+    })
   }
 
   /** Who is here now, as far as this watch has heard. */

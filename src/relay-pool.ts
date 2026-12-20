@@ -3,7 +3,7 @@ import { AbstractSimplePool, SimplePool } from 'nostr-tools/pool'
 import { boundedEventVerifier } from './verify.js'
 import { normalizeURL } from 'nostr-tools/utils'
 import type { Event } from 'nostr-tools/pure'
-import type { Filter } from 'nostr-tools/filter'
+import { matchFilters, type Filter } from 'nostr-tools/filter'
 import { bytesToHex, randomBytes } from '@noble/hashes/utils'
 import { isSafeRelayUrl, MAX_RELAY_HINTS } from './network-hints.js'
 import { AUTH_TIMEOUT_MS, authenticatedWebSocket, type AuthenticationGrant, type RelayAuthentication, type RelayPoolOptions } from './relay-auth.js'
@@ -53,6 +53,26 @@ export interface GuardedPublishOptions {
   authenticationTimeoutMs?: number
 }
 
+export type SubscriptionRelayPhase = 'checking' | 'complete' | 'capped' | 'timeout' | 'refused' | 'disconnected'
+
+export interface SubscriptionRelayUpdate {
+  url: string
+  phase: SubscriptionRelayPhase
+  eventsSeen: number
+  reason?: string
+  permanent?: boolean
+}
+
+export interface SubscriptionMonitor {
+  onRelay?(update: SubscriptionRelayUpdate): void
+}
+
+export interface MonitoredSubscription {
+  unsubscribe(): void
+  /** Retry only the named unfinished read relays without disturbing healthy relays. */
+  retry(urls: readonly string[], options?: { force?: boolean }): void
+}
+
 /** The transport seam shared by real relays and the in-process simulator. */
 export interface RelayTransport {
   publish(event: Event, options?: { allRelays?: boolean }): Promise<void>
@@ -62,6 +82,13 @@ export interface RelayTransport {
    *  knows it. A consumer works out a message's lane from it and from
    *  nothing on the wire; see `lane.ts`. */
   subscribe(filters: Filter[], onEvent: (event: Event, via?: string) => void, onEose?: () => void): () => void
+  /** Optional per-relay monitored subscription for honest catch-up status and targeted retries. */
+  subscribeMonitored?(
+    filters: Filter[],
+    onEvent: (event: Event, via?: string) => void,
+    monitor: SubscriptionMonitor,
+    onEose?: () => void,
+  ): MonitoredSubscription
   close(): void
   /** The relays this transport reads from and writes to, when it has any.
    *  Absent on transports that are not relays at all. */
@@ -204,18 +231,29 @@ export function normaliseRelayConfig(entries: readonly (string | RelayConfig)[],
   })
 }
 
-type Binding = { stop: () => void; closed: boolean; readEvidence?: ReadEvidence }
+type Binding = {
+  stop: () => void
+  closed: boolean
+  readEvidence?: ReadEvidence
+  eventsSeen: number
+  settledPhase?: Exclude<SubscriptionRelayPhase, 'checking'>
+}
 
 type Subscription = {
   filters: Filter[]
   onEvent: (event: Event, via?: string) => void
   onEose?: () => void
+  monitor?: SubscriptionMonitor
   seen: Set<string>
+  /** Events already seen by id, so duplicate replays on a second relay still count toward per-filter caps. */
+  seenEvents: Map<string, Event>
   bindings: Map<string, Binding>
   eosed: Set<string>
+  genuineEosed: Set<string>
   eoseSent: boolean
   deadline?: ReturnType<typeof setTimeout>
   deadlineAt?: number
+  retryDeadlines: Map<string, ReturnType<typeof setTimeout>>
   /** Relays that refused this subscription for good (`blocked:`,
    *  `restricted:`, `pow:`, or `auth-required:` with no grant). It is not
    *  sent to them again until the relays or grants change or the person
@@ -1225,18 +1263,83 @@ export class NostrRelayPool implements RelayTransport {
   }
 
   subscribe(filters: Filter[], onEvent: (event: Event, via?: string) => void, onEose?: () => void, history?: RelaySubscriptionHistory): () => void {
+    return this.#subscribeInternal(filters, onEvent, undefined, onEose, history).unsubscribe
+  }
+
+  subscribeMonitored(
+    filters: Filter[],
+    onEvent: (event: Event, via?: string) => void,
+    monitor: SubscriptionMonitor,
+    onEose?: () => void,
+    history?: RelaySubscriptionHistory,
+  ): MonitoredSubscription {
+    return this.#subscribeInternal(filters, onEvent, monitor, onEose, history)
+  }
+
+  #subscribeInternal(
+    filters: Filter[],
+    onEvent: (event: Event, via?: string) => void,
+    monitor: SubscriptionMonitor | undefined,
+    onEose?: () => void,
+    history?: RelaySubscriptionHistory,
+  ): MonitoredSubscription {
     if (this.#closed) throw new Error('pool is closed')
     if (this.#paused) throw new Error('pool is suspended')
     if (history && (!Number.isSafeInteger(history.deadlineAt) || history.deadlineAt < 0 || typeof history.loaded !== 'boolean')) throw new Error('invalid subscription history deadline')
-    const sub: Subscription = { filters, onEvent, onEose, seen: new Set(), bindings: new Map(), eosed: new Set(),
-      stuck: new Set(), closes: new Map(), resendAt: new Map(), caughtUp: new Map(), wideAt: new Map(), eoseSent: history?.loaded ?? false, ...(history ? { deadlineAt: Math.min(history.deadlineAt, Date.now() + SUBSCRIBE_EOSE_DEADLINE_MS) } : {}) }
+    const sub: Subscription = {
+      filters, onEvent, onEose, monitor, seen: new Set(), seenEvents: new Map(), bindings: new Map(), eosed: new Set(), genuineEosed: new Set(),
+      retryDeadlines: new Map(), stuck: new Set(), closes: new Map(), resendAt: new Map(), caughtUp: new Map(), wideAt: new Map(),
+      eoseSent: history?.loaded ?? false,
+      ...(history ? { deadlineAt: Math.min(history.deadlineAt, Date.now() + SUBSCRIBE_EOSE_DEADLINE_MS) } : {}),
+    }
     this.#subscriptions.add(sub)
     this.#start(sub, history !== undefined)
-    return () => { this.#subscriptions.delete(sub); this.#stop(sub) }
+    return {
+      unsubscribe: () => { this.#subscriptions.delete(sub); this.#stop(sub) },
+      retry: (urls, options) => this.#retrySubscriptionRelays(sub, urls, options),
+    }
+  }
+
+  #emitRelay(sub: Subscription, update: SubscriptionRelayUpdate): void {
+    try { sub.monitor?.onRelay?.(update) } catch { /* An observer cannot break relay delivery. */ }
+  }
+
+  #retrySubscriptionRelays(sub: Subscription, urls: readonly string[], options?: { force?: boolean }): void {
+    if (this.#closed || this.#paused || !this.#subscriptions.has(sub)) return
+    const wanted = new Set<string>()
+    for (const raw of urls) {
+      try { wanted.add(normalizeURL(raw)) } catch { /* ignore invalid URL */ }
+    }
+    for (const relay of this.#relays) {
+      if (!relay.read || !wanted.has(relay.url)) continue
+      if (options?.force) {
+        sub.stuck.delete(relay.url)
+        sub.closes.delete(relay.url)
+        sub.resendAt.delete(relay.url)
+      }
+      sub.eosed.delete(relay.url)
+      sub.genuineEosed.delete(relay.url)
+      const prevTimer = sub.retryDeadlines.get(relay.url)
+      if (prevTimer) clearTimeout(prevTimer)
+      const timer = setTimeout(() => {
+        sub.retryDeadlines.delete(relay.url)
+        if (this.#closed || this.#paused || !this.#subscriptions.has(sub)) return
+        const binding = sub.bindings.get(relay.url)
+        if (!sub.genuineEosed.has(relay.url) && binding && binding.settledPhase === undefined) {
+          binding.settledPhase = 'timeout'
+          this.#emitRelay(sub, { url: relay.url, phase: 'timeout', eventsSeen: binding.eventsSeen, reason: 'timed out' })
+        }
+      }, SUBSCRIBE_EOSE_DEADLINE_MS)
+      ;(timer as unknown as { unref?: () => void }).unref?.()
+      sub.retryDeadlines.set(relay.url, timer)
+      this.#startRelay(sub, relay.url)
+    }
   }
 
   #stop(sub: Subscription): void {
     clearTimeout(sub.deadline)
+    for (const timer of sub.retryDeadlines.values()) clearTimeout(timer)
+    sub.retryDeadlines.clear()
     for (const binding of sub.bindings.values()) binding.stop()
     sub.bindings.clear()
   }
@@ -1244,13 +1347,25 @@ export class NostrRelayPool implements RelayTransport {
   #start(sub: Subscription, preserveDeadline = false): void {
     if (this.#paused || this.#closed) return
     sub.eosed.clear()
+    sub.genuineEosed.clear()
+    for (const timer of sub.retryDeadlines.values()) clearTimeout(timer)
+    sub.retryDeadlines.clear()
     if (!preserveDeadline) { sub.eoseSent = false; sub.deadlineAt = Date.now() + SUBSCRIBE_EOSE_DEADLINE_MS }
     // History is as loaded as it is going to get once nostr-tools' own wait
     // has passed: a relay that accepted the socket and never answers is still
     // resent to below, but a reader is not kept waiting on it.
     clearTimeout(sub.deadline)
     if (!sub.eoseSent) sub.deadline = setTimeout(() => {
-      if (!this.#closed && !this.#paused && this.#subscriptions.has(sub) && !sub.eoseSent) { sub.eoseSent = true; sub.onEose?.() }
+      if (this.#closed || this.#paused || !this.#subscriptions.has(sub)) return
+      for (const relay of this.#relays) {
+        if (!relay.read) continue
+        const binding = sub.bindings.get(relay.url)
+        if (!sub.genuineEosed.has(relay.url) && (!binding || binding.settledPhase === undefined)) {
+          if (binding) binding.settledPhase = 'timeout'
+          this.#emitRelay(sub, { url: relay.url, phase: 'timeout', eventsSeen: binding?.eventsSeen ?? 0, reason: 'timed out' })
+        }
+      }
+      if (!sub.eoseSent) { sub.eoseSent = true; sub.onEose?.() }
     }, Math.max(0, (sub.deadlineAt ?? Date.now()) - Date.now()))
     ;(sub.deadline as unknown as { unref?: () => void } | undefined)?.unref?.()
     // A fresh start (new relays, new grants, a reconnect the person asked
@@ -1268,11 +1383,23 @@ export class NostrRelayPool implements RelayTransport {
     previous?.stop()
     const generation = this.#generation
     // What the relay last said stands until it answers this request.
-    const binding: Binding = { stop: () => {}, closed: false, readEvidence: previous?.readEvidence }
+    const binding: Binding = { stop: () => {}, closed: false, readEvidence: previous?.readEvidence, eventsSeen: 0 }
     sub.bindings.set(url, binding)
     // A relay that refused a read with `rate-limited:` is sent nothing until
     // its hold ends: the binding waits, closed, for `#recoverSubscriptions`.
-    if (this.#dials.readHeld(url) || Date.now() < (sub.resendAt.get(url) ?? 0)) { binding.closed = true; return }
+    if (this.#dials.readHeld(url) || Date.now() < (sub.resendAt.get(url) ?? 0)) {
+      binding.closed = true
+      binding.settledPhase = 'refused'
+      this.#emitRelay(sub, {
+        url,
+        phase: 'refused',
+        eventsSeen: 0,
+        reason: this.#dials.readHeld(url) ? 'rate limited' : 'waiting to retry',
+        permanent: false,
+      })
+      return
+    }
+    if (!sub.genuineEosed.has(url)) this.#emitRelay(sub, { url, phase: 'checking', eventsSeen: 0 })
     if (!this.#pool.listConnectionStatus().get(url)) {
       if (this.#dialable(url)) this.#mark(url, { state: 'connecting' })
       this.#attempted.set(url, Date.now())
@@ -1303,7 +1430,18 @@ export class NostrRelayPool implements RelayTransport {
       const caughtUp = sub.caughtUp.get(url), wideAt = sub.wideAt.get(url) ?? -Infinity
       const narrowed = caughtUp !== undefined && requestedAt - wideAt < WIDE_REFRESH_MS
       const filters = narrowed ? resumeFilters(sub.filters, caughtUp - RESUME_OVERLAP_SECONDS) : sub.filters.map(filter => ({ ...filter }))
+      const filterCaps = filters.map(filter => typeof filter.limit === 'number' && Number.isSafeInteger(filter.limit) && filter.limit > 0 ? filter.limit : undefined)
+      const filterCounts = filters.map(() => 0)
+      let beforeEose = true
       let closedBy: string | undefined
+      const countEventForCaps = (event: Event | undefined) => {
+        if (!beforeEose) return
+        binding.eventsSeen++
+        if (!event) return
+        for (let i = 0; i < filters.length; i++) {
+          if (filterCaps[i] !== undefined && matchFilters([filters[i]!], event)) filterCounts[i]!++
+        }
+      }
       // A `REQ` sent the instant a reopened socket connects can land in the
       // gap before a relay that was still recovering actually starts
       // answering again - the socket is open, but the relay drops the frame
@@ -1322,7 +1460,7 @@ export class NostrRelayPool implements RelayTransport {
       // resending - not listening - once `SUBSCRIBE_STALL_BUDGET_MS` passes,
       // rather than resending into the void forever.
       stall = setTimeout(() => {
-        if (!active() || this.#authError(url) || this.#dials.readHeld(url) || Date.now() - startedAt >= SUBSCRIBE_STALL_BUDGET_MS) return
+        if (!active() || binding.settledPhase !== undefined || this.#authError(url) || this.#dials.readHeld(url) || Date.now() - startedAt >= SUBSCRIBE_STALL_BUDGET_MS) return
         void this.#background(async () => this.#startRelay(sub, url, startedAt)).catch(() => {})
       }, SUBSCRIBE_STALL_MS)
       if (narrowed) {
@@ -1334,22 +1472,38 @@ export class NostrRelayPool implements RelayTransport {
       }
       const ended = () => {
         clearTimeout(stall)
+        const wasBeforeEose = beforeEose
+        beforeEose = false
         // History finishes on EOSE, the dependency's timeout, or a close.
         // Only an answer inside that wait, with no close heard after it, is
         // the relay's: the `REQ` went out after `requestedAt`.
         // The relay's own EOSE, however slowly it came: everything it held
         // when the request went out has been sent. True even if it closes the
         // request next. Only nostr-tools' own timeout arrives this late.
-        if (closedBy === undefined && active() && Date.now() - requestedAt < HISTORY_EOSE_WAIT_MS) {
+        const withinHistoryWait = Date.now() - requestedAt < HISTORY_EOSE_WAIT_MS
+        if (closedBy === undefined && active() && withinHistoryWait) {
           sub.caughtUp.set(url, Math.floor(requestedAt / 1000))
           if (!narrowed) sub.wideAt.set(url, requestedAt)
         }
-        if (Date.now() - requestedAt < SUBSCRIBE_EOSE_DEADLINE_MS) {
+        if (wasBeforeEose && withinHistoryWait) {
+          const capped = filterCaps.some((cap, i) => cap !== undefined && filterCounts[i]! >= cap)
           queueMicrotask(() => {
             if (closedBy !== undefined || !active() || this.#authError(url)) return
-            binding.readEvidence = 'confirmed'
-            this.#heard(url)
-            sub.closes.delete(url); sub.resendAt.delete(url)
+            if (Date.now() - requestedAt < SUBSCRIBE_EOSE_DEADLINE_MS) {
+              binding.readEvidence = 'confirmed'
+              this.#heard(url)
+              sub.closes.delete(url); sub.resendAt.delete(url)
+            }
+            const retryTimer = sub.retryDeadlines.get(url)
+            if (retryTimer) { clearTimeout(retryTimer); sub.retryDeadlines.delete(url) }
+            sub.genuineEosed.add(url)
+            binding.settledPhase = capped ? 'capped' : 'complete'
+            this.#emitRelay(sub, {
+              url,
+              phase: binding.settledPhase,
+              eventsSeen: binding.eventsSeen,
+              ...(capped ? { reason: 'reached page limit' } : {}),
+            })
           })
         }
         if (!active() || this.#authError(url)) return
@@ -1365,10 +1519,10 @@ export class NostrRelayPool implements RelayTransport {
         // prevents an old reader's EOSE identifier satisfying a new binding.
         id: bytesToHex(randomBytes(16)),
         abort: this.#abort.signal,
-        // Long enough to hear a relay's real EOSE after a slow replay; the
-        // reader is told history has loaded at `SUBSCRIBE_EOSE_DEADLINE_MS`
-        // regardless (`sub.deadline`), and silence is `stall`'s to catch.
-        eoseTimeout: HISTORY_EOSE_WAIT_MS,
+        // Long enough to hear a relay's real EOSE after a slow replay; set
+        // past `HISTORY_EOSE_WAIT_MS` so nostr-tools' own fallback timeout can
+        // never be mistaken for a relay's genuine EOSE.
+        eoseTimeout: HISTORY_EOSE_WAIT_MS + 5_000,
         oneose: ended,
         // An id this subscription already delivered, from this relay or
         // another, is dropped before nostr-tools parses and verifies it: a
@@ -1377,19 +1531,26 @@ export class NostrRelayPool implements RelayTransport {
         alreadyHaveEvent: id => {
           if (!sub.seen.has(id)) return false
           clearTimeout(stall)
+          countEventForCaps(sub.seenEvents.get(id))
           if (generation === this.#generation) this.#heard(url)
           if (generation === this.#generation && this.#dials.failing(url)) this.#answered(url)
           return true
         },
         onevent: event => {
           clearTimeout(stall)
+          countEventForCaps(event)
           if (generation === this.#generation) this.#heard(url)
           if (generation === this.#generation && this.#dials.failing(url)) this.#answered(url)
           if (!active() || sub.seen.has(event.id)) return
           sub.seen.add(event.id)
+          sub.seenEvents.set(event.id, event)
           // Every presence heartbeat is a new id, so a long-lived room would
           // otherwise grow this for as long as it stays open.
-          if (sub.seen.size > MAX_SEEN_PER_SUBSCRIPTION) sub.seen.delete(sub.seen.values().next().value!)
+          if (sub.seen.size > MAX_SEEN_PER_SUBSCRIPTION) {
+            const oldest = sub.seen.values().next().value!
+            sub.seen.delete(oldest)
+            sub.seenEvents.delete(oldest)
+          }
           sub.onEvent(event, url)
         },
         onclose: reason => {
@@ -1401,16 +1562,54 @@ export class NostrRelayPool implements RelayTransport {
           if (!active()) return
           const evidence = closedReadEvidence(closedBy)
           if (evidence) binding.readEvidence = evidence
+          const retryTimer = sub.retryDeadlines.get(url)
+          if (retryTimer) { clearTimeout(retryTimer); sub.retryDeadlines.delete(url) }
           // The socket still up means the relay sent `CLOSED` itself; a dropped
           // socket is marked disconnected before its subscriptions close.
           // A deliberate local close fires before that flag changes.
-          if (closedBy !== 'relay connection closed by us' && this.#pool.listConnectionStatus().get(url) === true) this.#relayClosed(sub, url, closedBy)
+          if (closedBy !== 'relay connection closed by us' && this.#pool.listConnectionStatus().get(url) === true) {
+            this.#relayClosed(sub, url, closedBy)
+            if (binding.settledPhase === undefined) {
+              const prefix = relayReason(closedBy)
+              const safeReason = prefix === 'auth-required' ? 'authentication required'
+                : prefix === 'rate-limited' ? 'rate limited'
+                : prefix && ['blocked', 'banned', 'restricted', 'pow'].includes(prefix) ? 'refused'
+                : 'closed by relay'
+              binding.settledPhase = 'refused'
+              this.#emitRelay(sub, {
+                url,
+                phase: 'refused',
+                eventsSeen: binding.eventsSeen,
+                reason: safeReason,
+                permanent: refusalStops(closedBy, !!this.#authentication.get(url)),
+              })
+            }
+          } else if (closedBy !== 'relay connection closed by us' && binding.settledPhase === undefined) {
+            binding.settledPhase = 'disconnected'
+            this.#emitRelay(sub, {
+              url,
+              phase: 'disconnected',
+              eventsSeen: binding.eventsSeen,
+              reason: 'disconnected',
+            })
+          }
         },
       })
       if (!active()) handle.close()
     }).catch(() => {
       if (!active()) return
       binding.closed = true
+      const retryTimer = sub.retryDeadlines.get(url)
+      if (retryTimer) { clearTimeout(retryTimer); sub.retryDeadlines.delete(url) }
+      if (binding.settledPhase === undefined) {
+        binding.settledPhase = 'disconnected'
+        this.#emitRelay(sub, {
+          url,
+          phase: 'disconnected',
+          eventsSeen: 0,
+          reason: this.#authError(url) ? 'authentication failed' : 'connection failed',
+        })
+      }
       this.#pool.onRelayConnectionFailure?.(url)
     })
   }

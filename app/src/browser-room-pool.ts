@@ -1,13 +1,20 @@
 import type { Event } from 'nostr-tools/pure'
 import type { Filter } from 'nostr-tools/filter'
-import type { NostrRelayPool, PublishEvidence, RelayConfig, RelayHealth, RelayTransport, RelayPoolClient } from '../../src/relay-pool.js'
+import type { MonitoredSubscription, NostrRelayPool, PublishEvidence, RelayConfig, RelayHealth, RelayTransport, RelayPoolClient, SubscriptionMonitor } from '../../src/relay-pool.js'
 import type { BrowserRoomBarrier } from './browser-room-barrier.js'
 import type { BrowserRoomConsents, RoomConsent } from './browser-room-consent.js'
 
 /** App route controls. Native ownership suspension belongs to the private
  * session factory; this route adapter supplies no equivalent authority. */
 export type ManagedRelayPool = RelayPoolClient
-type Read = { filters: Filter[]; receive: (e: Event, via?: string) => void; eose?: () => void; stop?: () => void }
+type Read = {
+  filters: Filter[]
+  receive: (e: Event, via?: string) => void
+  eose?: () => void
+  monitor?: SubscriptionMonitor
+  stop?: () => void
+  retry?: (urls: readonly string[], options?: { force?: boolean }) => void
+}
 type Options = {
   room: string
   account: () => string | undefined
@@ -59,7 +66,7 @@ export class BrowserRoomPool implements ManagedRelayPool {
     for (const cancel of [...this.#queries]) cancel()
     clearTimeout(this.#expiry)
     for (const r of this.#reads) {
-      const stop = r.stop; r.stop = undefined
+      const stop = r.stop; r.stop = undefined; r.retry = undefined
       // A lost Link route can reject CLOSE. It must not prevent the other
       // subscriptions from stopping or the delegate itself from closing.
       try { stop?.() } catch { /* Delegate closure below still owns teardown. */ }
@@ -117,6 +124,32 @@ export class BrowserRoomPool implements ManagedRelayPool {
   }
   #bind(read: Read, generation: number): void {
     const current = () => !this.#closed && generation === this.#generation && this.#reads.has(read)
+    if (read.monitor && this.#delegate!.subscribeMonitored) {
+      const sub = this.#delegate!.subscribeMonitored(
+        read.filters,
+        (e, via) => { if (current()) read.receive(e, via) },
+        { onRelay: update => { if (current()) read.monitor!.onRelay?.(update) } },
+        () => { if (current()) read.eose?.() },
+      )
+      read.stop = sub.unsubscribe
+      read.retry = (urls, options) => { if (current()) sub.retry(urls, options) }
+      return
+    }
+    if (read.monitor) {
+      const urls = (this.#delegate!.describe?.() ?? []).filter(r => r.read).map(r => r.url)
+      for (const url of urls) read.monitor.onRelay?.({ url, phase: 'checking', eventsSeen: 0 })
+      read.stop = this.#delegate!.subscribe(
+        read.filters,
+        (e, via) => { if (current()) read.receive(e, via) },
+        () => {
+          if (!current()) return
+          for (const url of urls) read.monitor!.onRelay?.({ url, phase: 'complete', eventsSeen: 0 })
+          read.eose?.()
+        },
+      )
+      read.retry = () => { if (current()) void this.#refresh() }
+      return
+    }
     read.stop = this.#delegate!.subscribe(read.filters, (e, via) => { if (current()) read.receive(e, via) }, () => { if (current()) read.eose?.() })
   }
   subscribe(filters: Filter[], receive: Read['receive'], eose?: () => void): () => void {
@@ -126,6 +159,26 @@ export class BrowserRoomPool implements ManagedRelayPool {
     if (this.#delegate) this.#bind(read, this.#generation)
     else void this.#open().catch(() => {})
     return () => { this.#reads.delete(read); read.stop?.() }
+  }
+  subscribeMonitored(
+    filters: Filter[],
+    receive: Read['receive'],
+    monitor: SubscriptionMonitor,
+    eose?: () => void,
+  ): MonitoredSubscription {
+    if (this.#closed || this.#reads.size >= 128) throw new Error('Room subscription unavailable.')
+    const read: Read = { filters: structuredClone(filters), receive, eose, monitor }
+    this.#reads.add(read)
+    if (this.#delegate) this.#bind(read, this.#generation)
+    else void this.#open().catch(() => {})
+    return {
+      unsubscribe: () => { this.#reads.delete(read); read.retry = undefined; read.stop?.() },
+      retry: (urls, options) => {
+        if (this.#closed || !this.#reads.has(read)) return
+        if (read.retry) read.retry(urls, options)
+        else void this.#open().catch(() => {})
+      },
+    }
   }
   async publish(event: Event, options?: { allRelays?: boolean }): Promise<void> {
     const generation = this.#generation

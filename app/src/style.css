@@ -576,6 +576,27 @@ section {
   font-variant-numeric: tabular-nums;
   animation: fusePulse 2s ease-in-out infinite;
 }
+.chatCatchUp {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .6rem;
+  margin: .25rem .6rem;
+  padding: .35rem .7rem;
+  border-radius: var(--r-m);
+  border: 1px solid var(--border);
+  background: var(--surface-2, var(--surface));
+  color: var(--ink);
+  font-size: var(--fs-1);
+}
+.chatCatchUp[hidden] { display: none; }
+.chatCatchUpLabel { font-weight: 600; }
+.chatCatchUpDetail { color: var(--muted); flex: 1 1 12rem; }
+.chatCatchUp button { margin: 0; padding: .2rem .55rem; min-height: 2rem; font-size: var(--fs-1); }
+.chatCatchUp[data-catch-up-state="offline"],
+.chatCatchUp[data-catch-up-state="partially-synchronised"] {
+  border-color: var(--warn, var(--border));
+}
 @keyframes fusePulse { 50% { opacity: .82; } }
 @media (prefers-reduced-motion: reduce) {
   .fuseBanner { animation: none; }
@@ -4834,7 +4855,7 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   main:has(#roomArea:not([hidden])) { min-height: 0; overflow: hidden; }
   main:has(#roomArea:not([hidden])) > #workspaceContent > #roomArea { padding: 0; margin: 0; min-height: 0; overflow: hidden; }
   .roomBar { flex-shrink: 0; margin: 0; padding: 0 0 .3rem; }
-  #roomArea[data-mobile-view="call"] > :is(#conversationNav,.conversationTools,#approvals,#chatViewport,#outbox,#readOnlyNote,#chatForm,#fileTray,#attachStaged,#attachPanel,#workAttention,#presenceNotice,#sharerMarksNotice,#callBanner) { display: none !important; }
+  #roomArea[data-mobile-view="call"] > :is(#conversationNav,.conversationTools,#approvals,#chatCatchUp,#chatViewport,#outbox,#readOnlyNote,#chatForm,#fileTray,#attachStaged,#attachPanel,#workAttention,#presenceNotice,#sharerMarksNotice,#callBanner) { display: none !important; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage { display: flex; position: static; inset: auto; width: auto; padding: 0; margin: 0; border: 0; flex: 1 1 0; min-height: 0; overflow: hidden; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > #whoIsHere:not([hidden]) { order: 0; display: block; flex: 1 1 0; min-height: 0; overflow-y: auto; overflow-x: hidden; padding: 0; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage > #whoIsHere:has(> #room[data-compact-stage]) {

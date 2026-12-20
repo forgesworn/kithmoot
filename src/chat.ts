@@ -38,7 +38,7 @@ import { hexEquals, normaliseHex } from './hex.js'
 import { sanitiseDisplayName } from './display-name.js'
 import { evaluateAccess } from './access.js'
 import { inspectAgentOwnershipSignature, normaliseAgentOwnership, verifyAgentOwnership } from './ownership.js'
-import type { RelayTransport } from './relay-pool.js'
+import type { MonitoredSubscription, RelayTransport, SubscriptionRelayUpdate } from './relay-pool.js'
 import { compareArchived, olderThan, type ArchiveCursor, type ArchiveMeta, type EventArchive } from './archive.js'
 import { isQuietPolicy } from './quiet.js'
 import { laneOfRelayUrl, laneOfRelays, type Lane } from './lane.js'
@@ -1065,6 +1065,10 @@ export class ChatLog {
    *  every reconnect, and each costs a decryption and three signatures. */
   readonly #receiptsSeen = new Set<string>()
   readonly #listeners = new Set<(messages: ChatMessage[]) => void>()
+  readonly #relayStatus = new Map<string, SubscriptionRelayUpdate>()
+  readonly #relayStatusListeners = new Set<(update: SubscriptionRelayUpdate) => void>()
+  readonly #streamResetListeners = new Set<() => void>()
+  #monitored?: MonitoredSubscription
   #closed = false
   #unsub: () => void
   /** The epoch this log reads and writes. Undefined is epoch 0. */
@@ -1187,15 +1191,73 @@ export class ChatLog {
     const past = [...this.#past].sort((a, b) => b[1].leftAt - a[1].leftAt).map(([d]) => d)
     const older = past.slice(SEPARATE_PAST_FILTERS)
     const receipts = this.#opts.receipts ? [{ kinds: [KINDS.DELIVERY_RECEIPT], '#d': [this.#stream, ...past], since: this.#receiptsSince(), limit: MAX_DELIVERY_RECEIPTS_FETCHED }] : []
-    return this.#opts.transport.subscribe(
-      [filter([this.#stream]), ...past.slice(0, SEPARATE_PAST_FILTERS).map((d) => filter([d])), ...(older.length ? [filter(older)] : []), ...receipts],
-      (event, via) => {
-        // Receipts are not chat: none of chat's retention, rate or archive
-        // rules apply to them, so they never reach `#ingest`.
-        if (event.kind === KINDS.DELIVERY_RECEIPT) this.#ingestReceipt(event)
-        else this.#ingest(event, via)
-      },
-    )
+    const filters = [filter([this.#stream]), ...past.slice(0, SEPARATE_PAST_FILTERS).map((d) => filter([d])), ...(older.length ? [filter(older)] : []), ...receipts]
+    const onEvent = (event: Event, via?: string) => {
+      // Receipts are not chat: none of chat's retention, rate or archive
+      // rules apply to them, so they never reach `#ingest`.
+      if (event.kind === KINDS.DELIVERY_RECEIPT) this.#ingestReceipt(event)
+      else this.#ingest(event, via)
+    }
+    this.#relayStatus.clear()
+    if (this.#opts.transport.subscribeMonitored) {
+      const sub = this.#opts.transport.subscribeMonitored(filters, onEvent, {
+        onRelay: update => {
+          if (this.#closed) return
+          this.#recordRelayStatus(update)
+        },
+      })
+      this.#monitored = sub
+      return () => {
+        if (this.#monitored === sub) this.#monitored = undefined
+        sub.unsubscribe()
+      }
+    }
+    this.#monitored = undefined
+    const urls = this.readRelays()
+    for (const url of urls) this.#recordRelayStatus({ url, phase: 'checking', eventsSeen: 0 })
+    return this.#opts.transport.subscribe(filters, onEvent, () => {
+      if (this.#closed) return
+      for (const url of urls) this.#recordRelayStatus({ url, phase: 'complete', eventsSeen: 0 })
+    })
+  }
+
+  #recordRelayStatus(update: SubscriptionRelayUpdate): void {
+    const copy = { ...update }
+    this.#relayStatus.set(copy.url, copy)
+    for (const listener of this.#relayStatusListeners) {
+      try { listener(copy) } catch { /* A status observer cannot break chat delivery. */ }
+    }
+  }
+
+  /** Whether this log reads from relays (as opposed to an in-memory or nearby transport). */
+  relayBacked(): boolean {
+    return this.#opts.transport.describe !== undefined
+  }
+
+  /** Configured read relay URLs for this log's transport, if relay-backed. */
+  readRelays(): string[] {
+    return (this.#opts.transport.describe?.() ?? []).filter(r => r.read).map(r => r.url)
+  }
+
+  /** Subscribe to per-relay catch-up status updates; replays known statuses immediately. */
+  onRelayStatus(cb: (update: SubscriptionRelayUpdate) => void): () => void {
+    this.#relayStatusListeners.add(cb)
+    for (const update of this.#relayStatus.values()) {
+      try { cb({ ...update }) } catch { /* A status observer cannot break chat delivery. */ }
+    }
+    return () => this.#relayStatusListeners.delete(cb)
+  }
+
+  /** Called when the log rekeys onto a new epoch stream and restarts its subscription. */
+  onStreamReset(cb: () => void): () => void {
+    this.#streamResetListeners.add(cb)
+    return () => this.#streamResetListeners.delete(cb)
+  }
+
+  /** Retry only the named unfinished read relays without disturbing healthy relays. */
+  retryUnfinishedRelays(urls: readonly string[], options?: { force?: boolean }): void {
+    if (this.#closed || urls.length === 0) return
+    this.#monitored?.retry(urls, options)
   }
 
   #receiptsSince(): number {
@@ -1322,6 +1384,9 @@ export class ChatLog {
       this.#opts.archive?.release?.({ kind: KINDS.CHAT, d: leftStream })
     }
     for (const crossed of opts.crossed ?? []) this.#keepPast({ root: crossed.root, leftAt: crossed.leftAt ?? leftAt })
+    for (const listener of this.#streamResetListeners) {
+      try { listener() } catch { /* A status observer cannot break rekeying. */ }
+    }
     this.#unsub = this.#listen()
   }
 
@@ -1862,6 +1927,10 @@ export class ChatLog {
     this.#release()
     for (const d of [...this.#past.keys()]) this.#dropPast(d)
     this.#listeners.clear()
+    this.#relayStatus.clear()
+    this.#relayStatusListeners.clear()
+    this.#streamResetListeners.clear()
+    this.#monitored = undefined
   }
 
   /** Returns whether the log changed. `fromArchive` events are neither kept

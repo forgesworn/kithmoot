@@ -321,7 +321,7 @@ function roomCandidate(raw: string): boolean {
   } finally { bytes?.fill(0) }
 }
 function roomMetadata(value: unknown, allocated: RoomLink[]): RoomLink {
-  object(value, ['link', 'openedAt'], ['readAt', 'readIds', 'name', 'keep', 'endedAt', 'endsAt', 'destruct', 'startsAt'])
+  object(value, ['link', 'openedAt'], ['readAt', 'readIds', 'readUpToId', 'name', 'keep', 'endedAt', 'endsAt', 'destruct', 'startsAt'])
   for (const time of ['openedAt', 'readAt', 'endedAt', 'startsAt']) if (Object.hasOwn(value, time) && !integer(value[time])) hold()
   if (Object.hasOwn(value, 'endsAt') && (!integer(value.endsAt) || value.endsAt === 0)) hold()
   if (Object.hasOwn(value, 'name')) name(value.name)
@@ -330,6 +330,10 @@ function roomMetadata(value: unknown, allocated: RoomLink[]): RoomLink {
     const ids = value.readIds
     if (!Array.isArray(ids) || ids.length > 2048 || new Set(ids).size !== ids.length ||
         ids.some(id => typeof id !== 'string' || id.length === 0 || id.length > 128)) hold()
+  }
+  if (Object.hasOwn(value, 'readUpToId')) {
+    const id = value.readUpToId
+    if (typeof id !== 'string' || id.length === 0 || id.length > 128) hold()
   }
   return link(value.link, allocated)
 }

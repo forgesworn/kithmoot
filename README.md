@@ -378,8 +378,9 @@ the [workspace delivery](docs/workspace-delivery.md).
   original traffic key and shared history. Link replacement stops admission
   in cooperative clients; it cannot erase copied keys or remove a member.
   Relays still need to retain and serve the encrypted invitation and chat.
-  V3 needs an updated client; the separate Android app has not been updated
-  by this change. See `docs/persistent-groups.md` for the protocol and limits.
+  V3 needs an updated client; both the web/desktop client and the native
+  Android app default to v3 persistent groups. See `docs/persistent-groups.md`
+  for the protocol and limits.
 - **Long calls and managed rooms.** A primary device re-mints its credential halfway
   through its twelve-hour life and restates itself, so a room left open for
   days does not lose every member at the twelve-hour mark. A joined page
@@ -565,12 +566,25 @@ the [workspace delivery](docs/workspace-delivery.md).
   on a metered connection, and capped so volunteering cannot ruin the
   volunteer's own call. A fixed relay has fixed capacity; a room whose members
   carry it gets more capable as more people arrive.
+- **Independent per-relay catch-up recovery.** Saved messages and responsive
+  relays stay usable immediately when another relay is silent, slow or
+  refuses. Conversations show **Offline**, **Catching up**, **Partially
+  synchronised** (with a targeted **Retry** for unfinished relays only,
+  leaving working relays undisturbed) and **Up to date** (only after genuine
+  EOSE for an uncapped, loss-free window on every required read relay).
+  Drafts and newer local preferences, mutes and blocks stay intact when
+  delayed responses arrive, and account, route or epoch changes cancel
+  pending retries.
 - **A native Android app** (`forgesworn/kithmoot-android`), a second
   independent implementation, written against the published vectors without
-  reading this codebase. It reads the agent flag, honours the "agents can
-  hear me" switch and carries display names. It cannot yet follow a room
-  epoch, and says so rather than going quiet: see its own README for what
-  it does and does not implement.
+  reading this codebase. It supports v3 persistent groups, follows signed
+  successor epochs for authority-pinned rooms, sends replies, edits and
+  cooperative retractions, preserves explicit mentions across restarts, syncs
+  read positions through `ParticipantSigner`, shows the same four per-relay
+  catch-up states, reads the agent flag, honours the "agents can hear me"
+  switch and carries display names. See its own README for what it does and
+  does not implement, and for the boundary between automated checks and
+  physical-device acceptance.
 - **214 published interop vectors** (`vectors/`), which both implementations
   are checked against.
 
@@ -755,9 +769,10 @@ because a team is what this is now judged against:
   threads, edits, retractions, mentions, direct messages and read positions
   are fields of the chat payload, vectored and read by both clients; see
   `docs/messages.md`. The kind numbers are frozen by the M2 draft but not
-  yet registered, the legacy name-match for a message with no `mentions`
-  field is still applied, and
-  Android reads every shape but writes only the ones it always did. Threads
+  yet registered, and the legacy name-match for a message with no `mentions`
+  field is still applied. Both web/desktop and native Android write and
+  resolve replies, edits, cooperative retractions, explicit mentions and
+  signer-backed read positions. Threads
   are one level deep on screen: a reply to a reply sits in the same thread
   and says which message it answers.
 - **Older history depends on retained copies.** Web and desktop open the
@@ -772,8 +787,8 @@ because a team is what this is now judged against:
   two days of history, and the rooms list does not read a quiet room's
   chat. A dropped file has no bare kind-1063 announcement there; its
   details ride inside chat only. Two devices per person can post; a third
-  reads. Android reads and writes plain rooms only: a quiet room opened
-  there shows nothing until the derivation lands in the native client.
+  reads. Android can join quiet rooms and follow their signed successor
+  epochs, though creating a new quiet room remains a web-client action.
 - **A contact card is trusted on first use, and the box is not refreshed
   yet.** The badge says "card", not "verified". Fetching a fresh address
   card from a box waits on the box saying what shape it publishes in; the
