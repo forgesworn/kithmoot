@@ -59,11 +59,14 @@ async function device(browser: Browser, baseURL: string, user: Uint8Array, bunke
   const authEvent = finalizeEvent({ kind: 21236, created_at: Math.floor(Date.now() / 1000), tags: [], content: '' }, user)
   await context.addInitScript(({ relay, pubkey, bunker, client, authEvent, inbox }) => {
     const NativeWebSocket = window.WebSocket
+    const opened = (window as unknown as { __testSocketUrls?: string[] }).__testSocketUrls ??= []
     window.WebSocket = class extends NativeWebSocket {
       constructor(url: string | URL, protocols?: string | string[]) {
+        const raw = String(url).replace(/\/$/, '')
+        opened.push(raw)
         const defaults = ['wss://nostr.mom', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://purplepag.es', 'wss://relay.damus.io', 'wss://nostr.oxtr.dev', 'wss://relay.ditto.pub', 'wss://offchain.pub']
-        if (!defaults.includes(String(url).replace(/\/$/, '')) && String(url) !== relay && String(url) !== inbox) throw new Error('External relay blocked by acceptance test')
-        super(defaults.includes(String(url).replace(/\/$/, '')) ? relay : url, protocols)
+        if (!defaults.includes(raw) && String(url) !== relay && String(url) !== inbox) throw new Error('External relay blocked by acceptance test')
+        super(defaults.includes(raw) ? relay : url, protocols)
       }
     }
     // signet-login's stored session (its STORAGE_KEYS), as a bunker sign-in
@@ -93,9 +96,10 @@ test('Reconnect asks the stored bunker again rather than pairing a new signer', 
     // The restore on load times out against a sleeping bunker.
     await expect(page.locator('#accountReconnect')).toBeVisible({ timeout: 45_000 })
     expect(bunker.state.requests).toBeGreaterThan(0)
-    // Signet serves on its own relay after pairing, so a stored link is
-    // also asked there (app/src/signet-relays.ts).
-    expect(new URL(await page.evaluate(() => localStorage.getItem('signet:login.bunkerUri') ?? '')).searchParams.getAll('relay')).toContain('wss://relay.primal.net')
+    // Signet serves on its own relay after pairing, so public Nostr restore
+    // asks there too without mutating the person's saved link (app/src/signet-relays.ts).
+    expect(await page.evaluate(() => (window as unknown as { __testSocketUrls?: string[] }).__testSocketUrls ?? [])).toContain('wss://relay.primal.net')
+    expect(new URL(await page.evaluate(() => localStorage.getItem('signet:login.bunkerUri') ?? '')).searchParams.getAll('relay')).not.toContain('wss://relay.primal.net')
 
     await page.locator('#signerDiagnostics').click()
     const diagnostic = page.locator('#diagnostics')
