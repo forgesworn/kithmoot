@@ -33,4 +33,13 @@ describe('workspace human attention', () => {
     const unseen = message('unseen', 'New reply', { reply: { participant: ada, messageId: root.id } })
     expect(workspaceMentions([root, seen, unseen], ada, { ...room, readAt: 100, readIds: ['seen'] }, people).map(item => item.ref.messageId)).toEqual(['unseen'])
   })
+  it('agrees with unread counts on legacy timestamp-only reads and remote same-second watermarks', () => {
+    const earlier = message('aaa', 'Earlier mention', { mentions: [ada] })
+    const atBoundary = message('mmm', 'Boundary mention', { mentions: [ada] })
+    const delayed = message('zzz', 'Delayed mention', { mentions: [ada] })
+    // Legacy timestamp-only read (no readIds or readUpToId) covers the whole second.
+    expect(workspaceMentions([earlier, atBoundary, delayed], ada, { ...room, readAt: 100 }, people)).toEqual([])
+    // Remote synced read position { at: 100, id: 'mmm' } covers ids <= 'mmm' and keeps 'zzz' unread.
+    expect(workspaceMentions([earlier, atBoundary, delayed], ada, { ...room, readAt: 100, readIds: ['mmm'], readUpToId: 'mmm' }, people).map(item => item.ref.messageId)).toEqual(['zzz'])
+  })
 })

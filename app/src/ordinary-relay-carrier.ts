@@ -1,6 +1,6 @@
 import type { Event as NostrEvent } from 'nostr-tools/pure'
 import type { Filter } from 'nostr-tools/filter'
-import { NostrRelayPool, normaliseRelayConfig, SUBSCRIBE_EOSE_DEADLINE_MS, type RelayConfig, type RelayTransport } from '../../src/relay-pool.js'
+import { NostrRelayPool, normaliseRelayConfig, SUBSCRIBE_EOSE_DEADLINE_MS, type MonitoredSubscription, type RelayConfig, type RelayTransport, type SubscriptionMonitor } from '../../src/relay-pool.js'
 import type { RelayAuthentication } from '../../src/relay-auth.js'
 import type { NetworkProfile } from '../../src/anonymous.js'
 import type { DeviceStore } from './device-store.js'
@@ -70,9 +70,11 @@ interface SubscriptionReceipt {
   readonly filters: Filter[]
   readonly onEvent: (event: NostrEvent, via?: string) => void
   readonly onEose?: () => void
+  readonly monitor?: SubscriptionMonitor
   readonly seen: Set<string>
   readonly bindings: Map<string, { socket: object; id: string; eosed: boolean }>
   stop?: () => void
+  retry?: (urls: readonly string[], options?: { force?: boolean }) => void
   eoseSent: boolean
   deadlineAt?: number
   active: boolean
@@ -462,20 +464,42 @@ export class OrdinaryRelayCarrier implements RelayTransport {
     return this.#track(pending.catch(error => { if (this.#closed) hold(); throw error }))
   }
   subscribe(filters: Filter[], onEvent: (event: NostrEvent, via?: string) => void, onEose?: () => void): () => void {
-    if (!this.#relays.some(relay => relay.read)) { this.close(); return () => {} }
+    return this.#subscribeReceipt(filters, onEvent, undefined, onEose).unsubscribe
+  }
+  subscribeMonitored(
+    filters: Filter[],
+    onEvent: (event: NostrEvent, via?: string) => void,
+    monitor: SubscriptionMonitor,
+    onEose?: () => void,
+  ): MonitoredSubscription {
+    return this.#subscribeReceipt(filters, onEvent, monitor, onEose)
+  }
+  #subscribeReceipt(
+    filters: Filter[],
+    onEvent: (event: NostrEvent, via?: string) => void,
+    monitor: SubscriptionMonitor | undefined,
+    onEose?: () => void,
+  ): MonitoredSubscription {
+    if (!this.#relays.some(relay => relay.read)) { this.close(); return { unsubscribe: () => {}, retry: () => {} } }
     let captured: Filter[]
     try { captured = captureFilters(filters) }
-    catch { this.close(); return () => {} }
-    const subscription: SubscriptionReceipt = { plan: filterPlan(captured), filters: captured, onEvent, onEose,
+    catch { this.close(); return { unsubscribe: () => {}, retry: () => {} } }
+    const subscription: SubscriptionReceipt = { plan: filterPlan(captured), filters: captured, onEvent, onEose, monitor,
       seen: new Set(), bindings: new Map(), active: true, eoseSent: false }
     if (this.#subscriptions.size >= 128 || [...this.#subscriptions].some(value => value.plan === subscription.plan)) {
-      this.close(); return () => {}
+      this.close(); return { unsubscribe: () => {}, retry: () => {} }
     }
     this.#subscriptions.add(subscription)
     void this.#read(() => {
       if (subscription.active && !this.#paused && !subscription.stop) this.#bindSubscription(subscription)
     }).catch(() => {})
-    return () => { subscription.active = false; this.#subscriptions.delete(subscription); subscription.stop?.(); subscription.stop = undefined }
+    return {
+      unsubscribe: () => { subscription.active = false; this.#subscriptions.delete(subscription); subscription.stop?.(); subscription.stop = undefined; subscription.retry = undefined },
+      retry: (urls, options) => {
+        if (!subscription.active || this.#closed) return
+        void this.#read(() => { if (subscription.active && !this.#paused) subscription.retry?.(urls, options) }).catch(() => {})
+      },
+    }
   }
   #bindSubscription(subscription: SubscriptionReceipt): void {
     const generation = this.#generation
@@ -489,7 +513,7 @@ export class OrdinaryRelayCarrier implements RelayTransport {
       tail = this.#enqueue(bytes, () => { if (current()) effect() }, tail)
     }
     subscription.deadlineAt ??= Date.now() + SUBSCRIBE_EOSE_DEADLINE_MS
-    subscription.stop = this.#pool!.subscribe(subscription.filters, (event, via) => {
+    const handle = this.#pool!.subscribeMonitored(subscription.filters, (event, via) => {
         try { const data = JSON.stringify(event); deliver(ordinaryUtf8Length(data, ORDINARY_RELAY_FRAME_BYTES), () => {
           if (subscription.seen.has(event.id)) return
           subscription.seen.add(event.id)
@@ -497,6 +521,11 @@ export class OrdinaryRelayCarrier implements RelayTransport {
           subscription.onEvent(JSON.parse(data), via)
         }) }
         catch { this.close() }
+      }, {
+        onRelay: update => deliver(0, () => {
+          if ((update.phase === 'complete' || update.phase === 'capped') && subscription.bindings.get(update.url)?.eosed !== true) return
+          subscription.monitor?.onRelay?.(update)
+        }),
       }, subscription.onEose ? () => deliver(0, () => {
         // Both the pool and nostr-tools can report timeout/closed readers as
         // EOSE. Only actual guarded EOSE frames for this exact current REQ
@@ -504,6 +533,8 @@ export class OrdinaryRelayCarrier implements RelayTransport {
         if (!this.#relays.filter(relay => relay.read).every(relay => subscription.bindings.get(relay.url)?.eosed === true)) hold()
         if (!subscription.eoseSent) { subscription.eoseSent = true; subscription.onEose!() }
       }) : undefined, { deadlineAt: subscription.deadlineAt, loaded: subscription.eoseSent })
+    subscription.stop = handle.unsubscribe
+    subscription.retry = handle.retry
   }
   #releasePublication(receipt: PublicationReceipt): void {
     if (this.#publications.get(receipt.id) !== receipt) return

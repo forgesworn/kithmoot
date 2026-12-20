@@ -3,7 +3,7 @@ import { assignmentHumanAction, type Assignment } from '../../src/assignments.js
 import type { ChatMessage } from '../../src/chat.js'
 import { classifyMessage, mentionedBy, resolveConversation, type Named, type MessageRef } from '../../src/messages.js'
 import { plainMessageText } from './message-tables.js'
-import type { KnownRoom } from './rooms-store.js'
+import { isMessageRead, type KnownRoom } from './rooms-store.js'
 import './workspace-work.css'
 
 export function workspaceDecision(s: Assignment, participant: string): string | undefined {
@@ -20,7 +20,7 @@ export function workspaceMentions(messages: readonly ChatMessage[], participant:
   return [...resolveConversation(messages).byKey.values()].flatMap(message => {
     const shown = message.shown, original = message.original
     if (message.retracted || classifyMessage(shown, participant, people) !== 'person') return []
-    if (original.sentAt < room.readAt || (original.sentAt === room.readAt && room.readIds?.includes(original.id))) return []
+    if (isMessageRead(original.sentAt, original.id, room)) return []
     const reply = shown.reply?.participant === participant
     if (!reply && !mentionedBy(shown, participant, people)) return []
     return [{ ref: { messageId: original.id, participant: original.participant }, text: shown.text,
@@ -185,7 +185,7 @@ export class WorkspaceWorkPanel {
     const rooms = this.options.rooms().filter(r => !this.#forgotten.has(r.roomId) && r.endedAt === undefined && r.endsAt === undefined && !r.destruct && this.options.inProject(r, select.value))
     const sources = rooms.map(room => ({ room, snapshot: this.#observations.get(room.roomId)?.snapshot() }))
     const key = JSON.stringify([this.#account, this.#mode, select.value, this.#opening, this.#error, sources.map(({ room, snapshot }) => [room.roomId,
-      this.options.label(room), this.options.projectLabel(room), room.readAt, room.readIds, this.#unavailable.get(room.roomId), snapshot?.error,
+      this.options.label(room), this.options.projectLabel(room), room.readAt, room.readIds, room.readUpToId, this.#unavailable.get(room.roomId), snapshot?.error,
       snapshot?.work.ready, snapshot?.work.error, snapshot?.work.pendingSends, snapshot?.work.assignments.map(s => [s.id, s.head, this.options.person(s.owner), this.options.agent(room, s.owner)]),
       snapshot?.messages.map(m => [m.id, m.text, m.mentions, m.reply, m.retracts, m.replaces, this.options.person(m.participant)]), snapshot?.people])])
     if (key === this.#renderKey) return

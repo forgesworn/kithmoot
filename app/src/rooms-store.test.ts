@@ -4,9 +4,11 @@ import { signNodeRoom, encodeNodeRoomLink } from '@forgesworn/fold-kit/node-room
 import { loadKeptAdmission, memoryDeviceStore, storeKeptAdmission } from './device-store.js'
 import {
   ROOM_PREFIX,
+  applyRemoteRead,
   autoJoinable,
   clearRoomJoined,
   forgetRoom,
+  isMessageRead,
   knownRoom,
   knownRooms,
   markEnded,
@@ -15,6 +17,7 @@ import {
   rememberRoom,
   roomLabel,
   setKeepRoom,
+  storedReadPosition,
   unreadCount,
 } from './rooms-store.js'
 import { createRoomInvitation, deriveInvitationId } from '../../src/invitation.js'
@@ -283,5 +286,41 @@ describe('having joined a room, kept on this device only', () => {
     store.set(ROOM_PREFIX + ROOM_A, JSON.stringify({ link: invitationLink(), openedAt: NOW, readAt: 0, joinedAt: NOW }))
     expect(knownRoom(store, ROOM_A)?.joinedAt).toBe(NOW)
     expect(autoJoinable(knownRoom(store, ROOM_A), SELF)).toBe(false)
+  })
+})
+
+describe('same-second read positions and remote sync', () => {
+  it('preserves remote tie-breaker ids without letting timestamp-only reads erase same-second ids', () => {
+    const store = memoryDeviceStore()
+    rememberRoom(store, { roomId: ROOM_A, link: invitationLink(), openedAt: NOW })
+    expect(applyRemoteRead(store, ROOM_A, { at: NOW + 10, id: 'mmm' })).toBe(true)
+    const afterRemote = knownRoom(store, ROOM_A)!
+    expect(afterRemote.readAt).toBe(NOW + 10)
+    expect(afterRemote.readIds).toEqual(['mmm'])
+    expect(afterRemote.readUpToId).toBe('mmm')
+    expect(storedReadPosition(afterRemote)).toEqual({ at: NOW + 10, id: 'mmm' })
+    expect(isMessageRead(NOW + 10, 'aaa', afterRemote)).toBe(true)
+    expect(isMessageRead(NOW + 10, 'mmm', afterRemote)).toBe(true)
+    expect(isMessageRead(NOW + 10, 'zzz', afterRemote)).toBe(false)
+
+    // A timestamp-only remote read at the same second does not wipe exact same-second tracking.
+    expect(applyRemoteRead(store, ROOM_A, { at: NOW + 10 })).toBe(true)
+    expect(knownRoom(store, ROOM_A)?.readUpToId).toBe('mmm')
+
+    // Advancing the remote id in the same second moves the upper bound forward, never backward.
+    expect(applyRemoteRead(store, ROOM_A, { at: NOW + 10, id: 'bbb' })).toBe(true)
+    expect(knownRoom(store, ROOM_A)?.readUpToId).toBe('mmm')
+    expect(applyRemoteRead(store, ROOM_A, { at: NOW + 10, id: 'zzz' })).toBe(true)
+    expect(knownRoom(store, ROOM_A)?.readUpToId).toBe('zzz')
+    expect(storedReadPosition(knownRoom(store, ROOM_A))).toEqual({ at: NOW + 10, id: 'zzz' })
+
+    // A later second clears stale same-second state.
+    expect(markRead(store, ROOM_A, NOW + 11, ['first'])).toBe(true)
+    const nextSecond = knownRoom(store, ROOM_A)!
+    expect(nextSecond.readAt).toBe(NOW + 11)
+    expect(nextSecond.readIds).toEqual(['first'])
+    expect(nextSecond.readUpToId).toBeUndefined()
+    expect(isMessageRead(NOW + 11, '000', nextSecond)).toBe(false)
+    expect(isMessageRead(NOW + 11, 'first', nextSecond)).toBe(true)
   })
 })

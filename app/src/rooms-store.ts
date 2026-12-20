@@ -46,6 +46,8 @@ export interface KnownRoom {
   readAt: number
   /** Messages actually seen at readAt; absent on older devices. */
   readIds?: string[]
+  /** Synced upper-bound message id at readAt from another device's wire read position. */
+  readUpToId?: string
   /** The person chose to keep this room's admission on this device, so the
    *  list and notifications can read it with no tab open on it. Off unless
    *  they did. */
@@ -120,6 +122,7 @@ function readRoom(store: DeviceStore, roomId: string): KnownRoom | undefined {
       readAt: typeof parsed.readAt === 'number' && Number.isFinite(parsed.readAt) ? parsed.readAt : 0,
     }
     if (Array.isArray(parsed.readIds) && parsed.readIds.length <= 2048 && parsed.readIds.every(id => typeof id === 'string' && id.length > 0 && id.length <= 128)) room.readIds = [...new Set(parsed.readIds)]
+    if (typeof parsed.readUpToId === 'string' && parsed.readUpToId.length > 0 && parsed.readUpToId.length <= 128) room.readUpToId = parsed.readUpToId
     if (typeof parsed.keep === 'boolean') room.keep = parsed.keep
     if (typeof parsed.endedAt === 'number' && Number.isFinite(parsed.endedAt)) room.endedAt = parsed.endedAt
     if (isRoomEnds(parsed.endsAt)) room.endsAt = parsed.endsAt
@@ -189,6 +192,7 @@ export function rememberRoom(store: DeviceStore, visit: RoomVisit): KnownRoom {
     readAt: existing?.readAt ?? 0,
   }
   if (existing?.readIds !== undefined) room.readIds = existing.readIds
+  if (existing?.readUpToId !== undefined) room.readUpToId = existing.readUpToId
   const name = sanitiseDisplayName(visit.name) ?? link.name ?? existing?.name
   if (name !== undefined) room.name = name
   const chatLabel = visit.chatLabel === undefined ? existing?.chatLabel : sanitiseDisplayName(visit.chatLabel)
@@ -313,24 +317,81 @@ export function setKeepRoom(store: DeviceStore, roomId: string, keep: boolean): 
   return true
 }
 
+export interface ReadBoundary {
+  readAt: number
+  readIds?: readonly string[]
+  readUpToId?: string
+}
+
+/** Whether a message at `(sentAt, id)` is already covered by `boundary`.
+ *  Shared across unread counts, room mention checks and workspace mentions
+ *  so every surface agrees on same-second messages. */
+export function isMessageRead(sentAt: number, id: string, boundary: ReadBoundary): boolean {
+  if (sentAt < boundary.readAt) return true
+  if (sentAt > boundary.readAt) return false
+  if (boundary.readIds === undefined && boundary.readUpToId === undefined) return true
+  if (boundary.readIds?.includes(id)) return true
+  if (boundary.readUpToId !== undefined && id <= boundary.readUpToId) return true
+  return false
+}
+
+/** Canonical wire ReadPosition corresponding to a stored room's read state. */
+export function storedReadPosition(room: Pick<KnownRoom, 'readAt' | 'readIds' | 'readUpToId'> | undefined): { at: number; id?: string } {
+  if (!room || !Number.isFinite(room.readAt) || room.readAt <= 0) return { at: 0 }
+  let best = room.readUpToId
+  for (const id of room.readIds ?? []) {
+    if (best === undefined || id > best) best = id
+  }
+  return best !== undefined ? { at: room.readAt, id: best } : { at: room.readAt }
+}
+
 /**
  * Note how far this device has read a room's chat: the `sentAt` of the
  * newest message it was shown. Only ever moves forward, so a log rendered
  * out of order cannot mark the room less read than it is. False when the
  * room is not one this device has written down.
  */
-export function markRead(store: DeviceStore, roomId: string, readAt: number, readIds?: readonly string[]): boolean {
+export function markRead(
+  store: DeviceStore,
+  roomId: string,
+  readAt: number,
+  readIds?: readonly string[],
+  options?: { upToId?: string },
+): boolean {
   if (!Number.isFinite(readAt)) return false
   const room = knownRoom(store, roomId)
   if (!room) return false
   if (readAt < room.readAt) return true
   if (readIds !== undefined && (readIds.length > 2048 || readIds.some(id => !id || id.length > 128))) return false
-  if (readAt === room.readAt && readIds === undefined) return true
-  const { readIds: previousIds, ...rest } = room
-  const ids = readIds === undefined ? undefined : [...new Set([...(readAt === room.readAt ? previousIds ?? [] : []), ...readIds])]
+  const upToId = options?.upToId
+  if (upToId !== undefined && (!upToId || upToId.length > 128)) return false
+  if (readAt === room.readAt && readIds === undefined && upToId === undefined) return true
+  const { readIds: previousIds, readUpToId: previousUpToId, ...rest } = room
+  const sameSecond = readAt === room.readAt
+  const baseIds = sameSecond ? previousIds : undefined
+  const ids = readIds === undefined
+    ? baseIds
+    : [...new Set([...(baseIds ?? []), ...readIds])]
+  const mergedUpToId = sameSecond
+    ? (previousUpToId !== undefined && upToId !== undefined
+      ? (upToId > previousUpToId ? upToId : previousUpToId)
+      : (upToId ?? previousUpToId))
+    : upToId
   // If the bound is exceeded, retain the legacy timestamp semantics.
-  writeRoom(store, { ...rest, readAt, ...(ids && ids.length <= 2048 ? { readIds: ids } : {}) })
+  writeRoom(store, {
+    ...rest,
+    readAt,
+    ...(ids && ids.length <= 2048 ? { readIds: ids } : {}),
+    ...(mergedUpToId !== undefined ? { readUpToId: mergedUpToId } : {}),
+  })
   return true
+}
+
+/** Apply a remote synced ReadPosition without discarding same-second identity. */
+export function applyRemoteRead(store: DeviceStore, roomId: string, position: { at: number; id?: string }): boolean {
+  return position.id !== undefined
+    ? markRead(store, roomId, position.at, [position.id], { upToId: position.id })
+    : markRead(store, roomId, position.at)
 }
 
 /** Forget a room on this device. The link goes with it, and so does any

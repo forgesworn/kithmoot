@@ -464,6 +464,19 @@ export function nodeRoomTransport(record: NodeRoomRecord, identity: ParticipantI
       if (!allowed()) throw new KithmootNodeError(403, 'refused')
       return pool.subscribe(filters, (event, via) => { if (allowed()) onEvent(event, via) }, () => { if (allowed()) onEose?.() })
     },
+    subscribeMonitored(filters, onEvent, monitor, onEose) {
+      if (!allowed()) throw new KithmootNodeError(403, 'refused')
+      const sub = pool.subscribeMonitored(
+        filters,
+        (event, via) => { if (allowed()) onEvent(event, via) },
+        { onRelay: update => { if (allowed()) monitor.onRelay?.(update) } },
+        () => { if (allowed()) onEose?.() },
+      )
+      return {
+        unsubscribe: () => sub.unsubscribe(),
+        retry: (urls, retryOpts) => { if (allowed()) sub.retry(urls, retryOpts) },
+      }
+    },
     close() { closed = true; pool.close() },
     describe: () => [{ url: node.relay, read: true, write: true }],
     configuration: () => [{ url: node.relay, read: true, write: true }],

@@ -948,6 +948,87 @@ describe('NostrRelayPool', () => {
     await published
     expect(seen).toEqual([stillHeard.id])
   })
+
+  it('reports per-relay EOSE, refusal and timeout independently and retries only unfinished relays', async () => {
+    vi.useFakeTimers()
+    const URL_C = 'wss://relay-c.test'
+    const c = fakeRelay(URL_C)
+    pool.close()
+    pool = new NostrRelayPool([URL_A, URL_B, URL_C], undefined, { reconnectJitterMs: 0 })
+
+    const now = Math.floor(Date.now() / 1000)
+    const heldA = finalizeEvent({ kind: 1460, created_at: now, tags: [['d', 'room']], content: 'from-a' }, generateSecretKey())
+    const heldB = finalizeEvent({ kind: 1460, created_at: now, tags: [['d', 'room']], content: 'from-b' }, generateSecretKey())
+    a.seed(heldA)
+    b.seed(heldB)
+    b.silent = true
+    c.refuseReads = 'restricted: members only'
+
+    const seen: string[] = []
+    const phases = new Map<string, string[]>()
+    const sub = pool.subscribeMonitored(
+      [{ kinds: [1460], '#d': ['room'], limit: 10 }],
+      event => seen.push(event.id),
+      {
+        onRelay: update => {
+          const list = phases.get(update.url) ?? []
+          list.push(update.phase)
+          phases.set(update.url, list)
+        },
+      },
+    )
+
+    await vi.advanceTimersByTimeAsync(20)
+    // Working relay A completes immediately and delivers its stored event; refusing relay C is marked refused.
+    expect(seen).toEqual([heldA.id])
+    expect(phases.get(`${URL_A}/`)?.at(-1)).toBe('complete')
+    expect(phases.get(`${URL_C}/`)?.at(-1)).toBe('refused')
+    // Silent relay B has not completed yet.
+    expect(phases.get(`${URL_B}/`)?.at(-1)).toBe('checking')
+
+    // After the subscription deadline, silent relay B reports timeout (never complete).
+    await vi.advanceTimersByTimeAsync(8_500)
+    expect(phases.get(`${URL_B}/`)?.at(-1)).toBe('timeout')
+
+    // Live delivery on working relay A keeps working without interruption.
+    const live = finalizeEvent({ kind: 1460, created_at: now, tags: [['d', 'room']], content: 'live-a' }, generateSecretKey())
+    const livePub = pool.publish(live)
+    await vi.advanceTimersByTimeAsync(50)
+    await livePub.catch(() => {})
+    expect(seen).toContain(live.id)
+
+    // Targeted retry touches only relay B, leaving relay A's live binding intact.
+    const aReqsBefore = a.requestedFilters().length
+    b.silent = false
+    sub.retry([`${URL_B}/`], { force: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(a.requestedFilters().length).toBe(aReqsBefore)
+    expect(phases.get(`${URL_B}/`)?.at(-1)).toBe('complete')
+    expect(seen).toContain(heldB.id)
+    // Tied timestamps across relays produce no duplicates.
+    expect(new Set(seen).size).toBe(seen.length)
+    sub.unsubscribe()
+  })
+
+  it('marks a relay capped rather than complete when stored events hit the filter limit, including duplicate replays', async () => {
+    vi.useFakeTimers()
+    const now = Math.floor(Date.now() / 1000)
+    const e1 = finalizeEvent({ kind: 1460, created_at: now, tags: [['d', 'room']], content: '1' }, generateSecretKey())
+    const e2 = finalizeEvent({ kind: 1460, created_at: now, tags: [['d', 'room']], content: '2' }, generateSecretKey())
+    a.seed(e1); a.seed(e2)
+    b.seed(e1); b.seed(e2)
+
+    const latest = new Map<string, string>()
+    const sub = pool.subscribeMonitored(
+      [{ kinds: [1460], '#d': ['room'], limit: 2 }],
+      () => {},
+      { onRelay: update => latest.set(update.url, update.phase) },
+    )
+    await vi.advanceTimersByTimeAsync(50)
+    expect(latest.get(`${URL_A}/`)).toBe('capped')
+    expect(latest.get(`${URL_B}/`)).toBe('capped')
+    sub.unsubscribe()
+  })
 })
 
 describe('boundedEventVerifier', () => {

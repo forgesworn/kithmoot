@@ -166,6 +166,35 @@ describe('RoomWatch', () => {
     watch.close()
   })
 
+  it('preserves remote same-second tie-breaker ids and agrees between unread counts and mentions', async () => {
+    const { roomId, roomKey } = deriveRoom(new Uint8Array(32).fill(15))
+    const relay = new SimRelay()
+    const transport = new SimTransport(relay)
+    const watch = new RoomWatch({ transport, roomId, roomKey, now: () => NOW })
+    const ada = await member(roomId, 'Ada')
+    const observer = 'f'.repeat(64)
+    const send = (id: string, mentions?: string[]) => transport.publish(encodeChatEvent({
+      id, participant: ada.participant, device: getPublicKey(ada.deviceSk), credential: ada.credential, text: id, sentAt: NOW,
+      ...(mentions ? { mentions } : {}),
+    }, { roomId, roomKey, deviceSk: ada.deviceSk }))
+    await send('aaa', [observer])
+    await send('mmm', [observer])
+    await send('zzz', [observer])
+
+    // Remote read position { at: NOW, id: 'mmm' } marks <= 'mmm' read and keeps 'zzz' unread and mentioned.
+    expect(watch.unread(NOW, observer, undefined, ['mmm'], 'mmm')).toEqual({ people: 1, agents: 0 })
+    expect(watch.hasUnreadMention(NOW, observer, undefined, ['mmm'], 'mmm')).toBe(true)
+
+    // Advancing remote read position to 'zzz' clears both unread count and mention together.
+    expect(watch.unread(NOW, observer, undefined, ['mmm', 'zzz'], 'zzz')).toEqual({ people: 0, agents: 0 })
+    expect(watch.hasUnreadMention(NOW, observer, undefined, ['mmm', 'zzz'], 'zzz')).toBe(false)
+
+    // Legacy timestamp-only read (no readIds or readUpToId) clears both unread count and mention together.
+    expect(watch.unread(NOW, observer)).toEqual({ people: 0, agents: 0 })
+    expect(watch.hasUnreadMention(NOW, observer)).toBe(false)
+    watch.close()
+  })
+
   it('splits people from agents, and knows the viewer by name even though a watch never joins the roster', async () => {
     const { roomId, roomKey } = deriveRoom(new Uint8Array(32).fill(12))
     const relay = new SimRelay()

@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.285",
+    "date": "20 December 2026",
+    "title": "Cross-device read sync and per-relay catch-up",
+    "changes": [
+      "Read positions synced from another device now keep exact same-second message identity, so unread counts, desktop badges and the Mentions filter stay in step.",
+      "Saved messages and working relays stay usable straight away when another relay is silent, slow or refuses, with Offline, Catching up, Partially synchronised and Up to date states and a targeted Retry for unfinished relays only.",
+      "Drafts and newer local preferences, mutes and blocks stay intact when delayed relays catch up, and changing account, route or epoch cancels older retries."
+    ]
+  },
+  {
     "desktopVersion": "0.1.284",
     "date": "19 December 2026",
     "title": "Private groups with MLS and network isolation",

@@ -3,6 +3,7 @@ import { WindowShares } from './window-shares.js'
 import { WindowSharePanel } from './window-share-panel.js'
 import { selectWaylandWindow } from './wayland-window-capture.js'
 import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.js'
+import { ChatCatchUpController, type ConversationCatchUpView } from './chat-catch-up.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
 import { publishToInboxRelays } from './nostr-message-publish.js'
 import { directChatName } from './direct-chat-name.js'
@@ -224,7 +225,7 @@ import { stepSwitchView, type StepSwitch } from './privacy-switch.js'
 import { CallRecorder, recordingFileName, recordingMimeType } from './call-recorder.js'
 import { INVITATION_OWNER_PREFIX, forgetRoomAccess, loadInvitationOwner as readInvitationOwner, storeInvitationOwner as writeInvitationOwner } from './invitation-store.js'
 import { storeTabAdmission } from './admission-store.js'
-import { autoJoinable, clearRoomJoined, destructDue, endLapsedConferences, forgetRoom, knownRoom, knownRooms, markDestruct, markEnded, markRead, markRoomJoined, saveReadingPlace, rememberRoom, roomLabel, setKeepRoom, type KnownRoom } from './rooms-store.js'
+import { applyRemoteRead, autoJoinable, clearRoomJoined, destructDue, endLapsedConferences, forgetRoom, knownRoom, knownRooms, markDestruct, markEnded, markRead, markRoomJoined, saveReadingPlace, rememberRoom, roomLabel, setKeepRoom, storedReadPosition, type KnownRoom } from './rooms-store.js'
 import { showDestructEffect } from './destruct-effect.js'
 import { DESTRUCT_PROMISE, FINAL_SECONDS, WILL_NOT_BE_SENT, addTombstone, countdown, countdownClock, fuseRemaining, countdownStage, dismissTombstone, finalBannerText, headsUpText, stageAnnouncement, tombstoneText, tombstones, type CountdownStage } from './self-destruct.js'
 import { scrubStore } from './storage-scrub.js'
@@ -2800,6 +2801,7 @@ async function forgetThisBrowserContents(): Promise<void> {
     clearImportedHistorySearch()
     const s = session
     workspaceWork?.reset()
+    disposeChatCatchUp()
     session = undefined
     sessionTransport = undefined
     resetIncomingCall()
@@ -2881,7 +2883,7 @@ function roomStore() { return bookmarks?.rooms ?? deviceStore }
 let readSync: ReadPositionSync | undefined
 
 function followReadPositions(roomId: string, roomKey: Uint8Array, expiresAt?: number): void {
-  readSync?.follow(roomId, roomKey, { '': { at: knownRoom(roomStore(), roomId)?.readAt ?? 0 } }, expiresAt)
+  readSync?.follow(roomId, roomKey, { '': storedReadPosition(knownRoom(roomStore(), roomId)) }, expiresAt)
 }
 
 /**
@@ -3065,9 +3067,10 @@ function startRoomBookmarks(account: SignetSession): void {
       }
     },
     read: (roomId, positions) => {
-      const at = positions['']?.at
-      if (at === undefined) return
-      markRead(roomStore(), roomId, at)
+      const position = positions['']
+      if (!position) return
+      applyRemoteRead(roomStore(), roomId, position)
+      updateDesktopUnread()
       if (roomsListShown || window.kithmootDesktop) renderRooms()
     },
   })
@@ -11936,6 +11939,172 @@ function renderAgentsExplain(views: ParticipantView[]): void {
  * space. The chips are not gone: they are in the room's details, one tap
  * away behind this very line, which is what it is for.
  */
+const chatCatchUpConfirmedAt = new Map<string, number>()
+let chatCatchUp: ChatCatchUpController | undefined
+let chatCatchUpCleanup: (() => void) | undefined
+let chatCatchUpGeneration = 0
+let chatCatchUpDegraded = false
+let chatCatchUpDismissed = false
+let chatCatchUpAutoHide: ReturnType<typeof setTimeout> | undefined
+let chatCatchUpLastView: ConversationCatchUpView | undefined
+
+function clearChatCatchUpAutoHide(): void {
+  if (chatCatchUpAutoHide !== undefined) {
+    clearTimeout(chatCatchUpAutoHide)
+    chatCatchUpAutoHide = undefined
+  }
+}
+
+function chatCatchUpKey(roomId: string | undefined, channel: string | undefined): string {
+  return `${roomId ?? ''}:${channel ?? ''}`
+}
+
+function chatCatchUpAllowsEmpty(): boolean {
+  return !chatCatchUpLastView || chatCatchUpLastView.canShowEmptyChat
+}
+
+function renderChatCatchUp(view: ConversationCatchUpView | undefined): void {
+  chatCatchUpLastView = view
+  const bar = $('chatCatchUp')
+  const label = $('chatCatchUpLabel')
+  const detail = $('chatCatchUpDetail')
+  const retry = $('chatCatchUpRetry')
+  const dismiss = $('chatCatchUpDismiss')
+  if (!view || !session || savedReader) {
+    clearChatCatchUpAutoHide()
+    bar.hidden = true
+    delete bar.dataset.catchUpState
+    label.textContent = ''
+    detail.textContent = ''
+    retry.hidden = true
+    dismiss.hidden = true
+    renderEmptyRoom()
+    return
+  }
+  if (view.state === 'offline' || view.state === 'partially-synchronised') {
+    clearChatCatchUpAutoHide()
+    chatCatchUpDegraded = true
+    chatCatchUpDismissed = false
+  } else if (view.state !== 'up-to-date') {
+    clearChatCatchUpAutoHide()
+  }
+  bar.dataset.catchUpState = view.state
+  label.textContent = view.label
+  detail.textContent = view.detail
+  retry.hidden = !view.canRetry
+  const showRecovered = view.state === 'up-to-date' && chatCatchUpDegraded && !chatCatchUpDismissed
+  dismiss.hidden = !showRecovered
+  // Stay compact and unobtrusive in healthy rooms once initial catch-up finishes;
+  // show recovered "Up to date" confirmation briefly, then tuck away automatically.
+  bar.hidden = view.state === 'up-to-date' && !showRecovered
+  if (showRecovered && chatCatchUpAutoHide === undefined) {
+    const gen = chatCatchUpGeneration
+    chatCatchUpAutoHide = setTimeout(() => {
+      chatCatchUpAutoHide = undefined
+      if (gen !== chatCatchUpGeneration) return
+      chatCatchUpDismissed = true
+      if (chatCatchUpLastView?.state === 'up-to-date') renderChatCatchUp(chatCatchUpLastView)
+    }, 4_000)
+  } else if (!showRecovered) {
+    clearChatCatchUpAutoHide()
+  }
+  renderEmptyRoom()
+}
+
+function disposeChatCatchUp(): void {
+  chatCatchUpGeneration++
+  clearChatCatchUpAutoHide()
+  chatCatchUpCleanup?.()
+  chatCatchUpCleanup = undefined
+  chatCatchUp?.dispose()
+  chatCatchUp = undefined
+  chatCatchUpDegraded = false
+  chatCatchUpDismissed = false
+  chatCatchUpLastView = undefined
+  const bar = $('chatCatchUp')
+  bar.hidden = true
+  delete bar.dataset.catchUpState
+  $('chatCatchUpLabel').textContent = ''
+  $('chatCatchUpDetail').textContent = ''
+  $('chatCatchUpRetry').hidden = true
+  $('chatCatchUpDismiss').hidden = true
+}
+
+function bindChatCatchUp(log: ReturnType<RoomSession['channel']> | RoomSession['chat'] | undefined): void {
+  disposeChatCatchUp()
+  if (!log || !session || savedReader) {
+    renderEmptyRoom()
+    return
+  }
+  const generation = ++chatCatchUpGeneration
+  const key = chatCatchUpKey(currentRoomId() ?? session.roomId, currentChannel)
+  const configuredRelays = () => {
+    const direct = log.readRelays()
+    if (direct.length > 0) return direct
+    if (roomUsesBothy || nodeRoom) return []
+    return roomRelayConfig.filter(relay => relay.read).map(relay => relay.url)
+  }
+  const initialRelays = configuredRelays()
+  const relayBacked = log.relayBacked() || initialRelays.length > 0
+  const controller = new ChatCatchUpController({
+    relays: initialRelays,
+    relayBacked,
+    online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
+    archiveReady: false,
+    lastConfirmedAt: chatCatchUpConfirmedAt.get(key),
+    now: nowSeconds,
+    onRetry: (urls, options) => {
+      if (generation !== chatCatchUpGeneration || log.closed) return
+      log.retryUnfinishedRelays(urls, options)
+    },
+    onChange: view => {
+      if (generation !== chatCatchUpGeneration) return
+      renderChatCatchUp(view)
+    },
+    onConfirmed: confirmedAt => {
+      if (generation !== chatCatchUpGeneration) return
+      chatCatchUpConfirmedAt.set(key, confirmedAt)
+    },
+  })
+  chatCatchUp = controller
+  renderChatCatchUp(controller.view())
+  let archiveSettled = false
+  void log.initialArchiveRead.then(() => {
+    archiveSettled = true
+    if (generation !== chatCatchUpGeneration) return
+    controller.setArchiveReady(true)
+  })
+  const stopRelay = log.onRelayStatus(update => {
+    if (generation !== chatCatchUpGeneration) return
+    controller.onRelayUpdate(update)
+  })
+  const stopReset = log.onStreamReset(() => {
+    if (generation !== chatCatchUpGeneration) return
+    chatCatchUpDegraded = false
+    chatCatchUpDismissed = false
+    controller.reset(configuredRelays(), { relayBacked: log.relayBacked(), lastConfirmedAt: chatCatchUpConfirmedAt.get(key) })
+    if (archiveSettled) controller.setArchiveReady(true)
+  })
+  const onOnline = () => { if (generation === chatCatchUpGeneration) controller.setOnline(true) }
+  const onOffline = () => { if (generation === chatCatchUpGeneration) controller.setOnline(false) }
+  window.addEventListener('online', onOnline)
+  window.addEventListener('offline', onOffline)
+  chatCatchUpCleanup = () => {
+    stopRelay()
+    stopReset()
+    window.removeEventListener('online', onOnline)
+    window.removeEventListener('offline', onOffline)
+  }
+}
+
+$('chatCatchUpRetry').addEventListener('click', () => {
+  chatCatchUp?.retryUnfinished()
+})
+$('chatCatchUpDismiss').addEventListener('click', () => {
+  chatCatchUpDismissed = true
+  if (chatCatchUpLastView?.state === 'up-to-date') renderChatCatchUp(chatCatchUpLastView)
+})
+
 /** The block in the middle of an empty room: shown while nobody else is here
  *  and nothing has been said, never in a private chat or a room with a member
  *  list (nobody is invited by link there), and gone the moment that changes. */
@@ -11943,6 +12112,7 @@ function renderEmptyRoom(): void {
   const me = meParticipant || currentParticipant()
   const alone = !(session?.participants() ?? []).some(view => view.participant !== me)
   const show = Boolean(session) && currentChannel === undefined && !roomPolicy?.members?.length && !roomUsesBothy && alone
+    && chatCatchUpAllowsEmpty()
     && conversationMessages(undefined).length === 0
   if ($('emptyRoom').hidden === show) $('emptyRoom').hidden = !show
   if (show) {
@@ -17065,6 +17235,7 @@ function selectChannel(name: string | undefined): void {
   renderChannels()
   const log = activeChat()
   renderChat(log ? log.messages() : [])
+  bindChatCatchUp(log)
   const input = $('chatInput')
   if (input instanceof HTMLTextAreaElement) {
     input.placeholder = name === undefined ? 'Say something' : `Say something in ${name}`
@@ -21339,6 +21510,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       notifyChat(messages)
     }))
     renderChat(s.chat.messages())
+    bindChatCatchUp(s.chat)
     noteChatRead(s.chat.messages())
     notifyChat(s.chat.messages())
     // The side conversations: what the agents say to each other, what a
@@ -22183,7 +22355,7 @@ function roomSelf(roomOrId: KnownRoom | string): string {
 function roomUnreadPeople(room: KnownRoom): number {
   const watched = roomWatches.get(room.roomId)
   if (!watched || !watched.watch.readsChat) return 0
-  return watched.watch.unread(room.readAt, roomSelf(room), joiningName(), room.readIds).people
+  return watched.watch.unread(room.readAt, roomSelf(room), joiningName(), room.readIds, room.readUpToId).people
 }
 
 /** Whether a message since this room was last read names the viewer or
@@ -22192,13 +22364,7 @@ function roomHasMention(room: KnownRoom): boolean {
   const watched = roomWatches.get(room.roomId)
   const self = roomSelf(room)
   if (!watched?.watch.readsChat || !self) return false
-  const roster = [...watched.watch.present(), { participant: self, name: joiningName() }]
-  return [...resolveConversation(watched.watch.messages()).byKey.values()].some(message => {
-    const shown = message.shown, original = message.original
-    if (message.retracted || classifyMessage(shown, self, roster) !== 'person') return false
-    if (original.sentAt < room.readAt || (original.sentAt === room.readAt && room.readIds?.includes(original.id))) return false
-    return shown.reply?.participant === self || mentionedBy(shown, self, roster)
-  })
+  return watched.watch.hasUnreadMention(room.readAt, self, joiningName(), room.readIds, room.readUpToId)
 }
 
 /** Private conversations somebody has asked this account for, shown above
@@ -22651,7 +22817,7 @@ function roomRowState(room: KnownRoom): RoomRowState {
   // The room on screen counts what is unread in every one of its
   // conversations, including a call's hidden chat; the rest count from
   // their watch against the saved read position.
-  const split = here ? currentRoomUnreadSplit() : watched!.watch.unread(room.readAt, self, joiningName(), room.readIds)
+  const split = here ? currentRoomUnreadSplit() : watched!.watch.unread(room.readAt, self, joiningName(), room.readIds, room.readUpToId)
   const mention = !here && roomHasMention(room)
   const unreadVisible = split.people > 0 ? (split.people > 99 ? '99+' : String(split.people)) : undefined
   const unreadSpoken = split.people > 0 ? `${split.people} unread` : undefined
@@ -23490,6 +23656,7 @@ function tearDownCallMedia(): void {
 /** Stop the room completely before any other room can own the controls. */
 async function closeRoomSession(options: { backgroundFarewell?: boolean; preservePrivate?: boolean; farewell?: (finished: Promise<void>) => void } = {}): Promise<void> {
   stopRecap?.()
+  disposeChatCatchUp()
   closeVoiceNote()
   closeSavedReader()
   closeRoomBoardView()
@@ -23584,6 +23751,7 @@ async function closeRoomSession(options: { backgroundFarewell?: boolean; preserv
 }
 
 function resetRoomState(): void {
+  disposeChatCatchUp()
   closeNearbyChat?.()
   ;($('joinWithoutAudio') as HTMLInputElement).checked = false
   nodeRoom = undefined
@@ -24165,6 +24333,7 @@ async function homeKeepingCall(): Promise<void> {
  *  link on it. A reload for the same reason `leaveRoom` reloads. */
 async function backToRooms(): Promise<void> {
   if (hasUnsentWork() && !await confirmDiscardAndLeave()) return
+  disposeChatCatchUp()
   const s = session
   session = undefined
   sessionTransport = undefined
@@ -24205,7 +24374,7 @@ function updateDesktopUnread(): void {
     if (roomIsMuted(room.roomId)) continue
     const watched = roomWatches.get(room.roomId)
     if (!watched) continue
-    const split = watched.watch.unread(room.readAt ?? 0, roomSelf(room), selfName, room.readIds)
+    const split = watched.watch.unread(room.readAt ?? 0, roomSelf(room), selfName, room.readIds, room.readUpToId)
     people += split.people
     agents += split.agents
   }
@@ -26391,7 +26560,7 @@ function roomRelaysApplied(entries: RelayConfig[]): void {
   roomRelayConfig = entries
   relays = entries.map(relay => relay.url)
   renderRoomPrivacyScore()
-  if (session) { render(session.participants(), meParticipant); repaintActiveChat() }
+  if (session) { render(session.participants(), meParticipant); repaintActiveChat(); bindChatCatchUp(activeChat()) }
   renderIdentity()
   if (currentRoomId()) {
     setShareLink()
@@ -32962,7 +33131,7 @@ function reconcileAccountNetwork(): void {
   browserRoomRoutes.changed()
   renderAccountNetwork()
   renderIdentity()
-  if (session) { render(session.participants(), meParticipant); repaintActiveChat() }
+  if (session) { render(session.participants(), meParticipant); repaintActiveChat(); bindChatCatchUp(activeChat()) }
 }
 accountNetwork.listen(reconcileAccountNetwork)
 window.addEventListener('storage', event => { if (event.key === ACCOUNT_NETWORK_KEY || event.key === null) accountNetwork.refresh() })

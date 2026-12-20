@@ -1130,6 +1130,12 @@
         <div id="fuseBanner" class="fuseBanner" aria-hidden="true" hidden data-board-chat></div>
         <div id="boardChatDivider" role="separator" aria-label="Resize chat" aria-orientation="horizontal"
              aria-controls="chatViewport" tabindex="0" hidden data-board-chat></div>
+        <div id="chatCatchUp" class="chatCatchUp" role="status" aria-live="polite" hidden data-board-chat>
+          <span id="chatCatchUpLabel" class="chatCatchUpLabel"></span>
+          <span id="chatCatchUpDetail" class="chatCatchUpDetail"></span>
+          <button id="chatCatchUpRetry" type="button" class="quiet" hidden>Retry</button>
+          <button id="chatCatchUpDismiss" type="button" class="quiet" hidden aria-label="Dismiss sync status">Dismiss</button>
+        </div>
         <div id="chatViewport" data-board-chat>
           <div id="chatLog" role="region" aria-label="Conversation" aria-describedby="messageKeyboardHint" tabindex="0"></div>
           <button id="newMessages" type="button" hidden>Jump to latest ↓</button>

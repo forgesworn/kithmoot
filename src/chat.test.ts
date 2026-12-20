@@ -1427,3 +1427,81 @@ describe('ownEnvelope2Events: what this device wrote in envelope 2', () => {
     expect(ownEnvelope2Events([mineSide], chatStreamsOf([{ id: roomId, key: roomKey }], [undefined]), deviceSk)).toEqual([])
   })
 })
+
+describe('ChatLog monitored catch-up, tied timestamps and delayed-block filtering', () => {
+  it('relays per-relay updates, targets retries only to unfinished relays, resets on rekey, and suppresses delayed messages from newly blocked senders', async () => {
+    const { roomId, roomKey, deviceSk, credential } = await fixture()
+    const sender = await fixture()
+    let blocked = false
+    const retried: Array<{ urls: readonly string[]; force?: boolean }> = []
+    let emitRelay: ((update: import('./relay-pool.js').SubscriptionRelayUpdate) => void) | undefined
+    let deliverEvent: ((event: Event, via?: string) => void) | undefined
+    const transport: import('./relay-pool.js').RelayTransport = {
+      describe: () => [
+        { url: 'wss://working.example/', read: true, write: true },
+        { url: 'wss://held.example/', read: true, write: true },
+      ],
+      publish: async () => {},
+      subscribe: () => () => {},
+      subscribeMonitored: (_filters, onEvent, monitor) => {
+        deliverEvent = onEvent
+        emitRelay = monitor.onRelay
+        monitor.onRelay?.({ url: 'wss://working.example/', phase: 'complete', eventsSeen: 1 })
+        monitor.onRelay?.({ url: 'wss://held.example/', phase: 'timeout', eventsSeen: 0, reason: 'timed out' })
+        return {
+          unsubscribe: () => {},
+          retry: (urls, options) => { retried.push({ urls: [...urls], ...(options?.force !== undefined ? { force: options.force } : {}) }) },
+        }
+      },
+      close: () => {},
+    }
+
+    const log = new ChatLog({
+      transport,
+      roomId,
+      roomKey,
+      credential,
+      deviceSk,
+      now: () => NOW + 10,
+      isBlocked: p => blocked && p === sender.msg.participant,
+    })
+
+    const observed: import('./relay-pool.js').SubscriptionRelayUpdate[] = []
+    log.onRelayStatus(update => observed.push(update))
+    expect(log.relayBacked()).toBe(true)
+    expect(log.readRelays()).toEqual(['wss://working.example/', 'wss://held.example/'])
+    expect(observed.map(u => `${u.url}:${u.phase}`)).toEqual([
+      'wss://working.example/:complete',
+      'wss://held.example/:timeout',
+    ])
+
+    // Two tied-timestamp messages arrive out of order (and one duplicated across relays):
+    // both stay present, ordered deterministically by id with zero gaps or duplicates.
+    const tiedB = encodeChatEvent({ ...sender.msg, id: 'msg-b', text: 'second by id', sentAt: NOW }, { roomId, roomKey, deviceSk: sender.deviceSk })
+    const tiedA = encodeChatEvent({ ...sender.msg, id: 'msg-a', text: 'first by id', sentAt: NOW }, { roomId, roomKey, deviceSk: sender.deviceSk })
+    deliverEvent!(tiedB, 'wss://working.example/')
+    deliverEvent!(tiedA, 'wss://held.example/')
+    deliverEvent!(tiedB, 'wss://held.example/')
+    expect(log.messages().map(m => m.id)).toEqual(['msg-a', 'msg-b'])
+
+    // Targeted retry only asks for the unfinished relay.
+    log.retryUnfinishedRelays(['wss://held.example/'], { force: true })
+    expect(retried).toEqual([{ urls: ['wss://held.example/'], force: true }])
+
+    // Newer local block suppresses delayed catch-up messages from that sender.
+    blocked = true
+    const delayedFromBlocked = encodeChatEvent({ ...sender.msg, id: 'msg-c', text: 'arrived late', sentAt: NOW + 1 }, { roomId, roomKey, deviceSk: sender.deviceSk })
+    deliverEvent!(delayedFromBlocked, 'wss://held.example/')
+    expect(log.messages()).toEqual([])
+
+    // Rekey notifies stream-reset observers so catch-up controllers cancel stale retries.
+    let resets = 0
+    log.onStreamReset(() => { resets++ })
+    log.rekey({ id: '1'.repeat(64), key: new Uint8Array(32).fill(7) })
+    expect(resets).toBe(1)
+
+    emitRelay?.({ url: 'wss://held.example/', phase: 'complete', eventsSeen: 2 })
+    expect(observed.at(-1)).toMatchObject({ url: 'wss://held.example/', phase: 'complete', eventsSeen: 2 })
+    log.close()
+  })
+})
