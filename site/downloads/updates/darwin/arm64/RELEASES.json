@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.283",
+  "currentRelease": "0.1.284",
   "releases": [
     {
-      "version": "0.1.283",
+      "version": "0.1.284",
       "updateTo": {
-        "version": "0.1.283",
-        "name": "0.1.283",
-        "pub_date": "2026-12-19T12:41:41Z",
-        "notes": "Stop sharing your Spry call relay in a room, leave the room or forget it, and KithMoot now keeps asking Spry to end access until Spry confirms, for up to 30 days. Before, it asked once, and if Spry was offline, people in the room could keep using your relay. Until Spry confirms, the room says so and stops renewing access there. Your own calls still use the relay. If your Spry is too old to confirm, KithMoot removes every device it knows of from your relay and says that any other device may keep access until Spry is updated. The call relay on this computer can now confirm that sharing has ended, once it has restarted on this version. Unpair and Forget now say what Spry confirmed. If Spry had already removed this computer's pairing, unpairing finishes here.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.283/KithMoot-0.1.283-mac-arm64.zip",
-        "sha256": "aa42d13114ea0e315a26e2744dd22f2d2f2812e7339a368a6adb685bc663e3b4",
-        "size": 213687772
+        "version": "0.1.284",
+        "name": "0.1.284",
+        "pub_date": "2026-12-20T00:39:24Z",
+        "notes": "Switching Account network to Private invitations now closes shared public room sockets immediately alongside account connections. Ordinary rooms, saved history and existing preferences stay as they are.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.284/KithMoot-0.1.284-mac-arm64.zip",
+        "sha256": "af2bd65665949ae4209d19be6afcd3f2e607732cf52b3f0215c10ab7cd3021ee",
+        "size": 211529478
       }
     }
   ]

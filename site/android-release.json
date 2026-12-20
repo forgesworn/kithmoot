@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.259",
-  "versionCode": 282,
+  "versionName": "0.6.260",
+  "versionCode": 283,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 88110281,
-  "apkSha256": "28517da39aeeded28510931a2123e40abf7c2426eb9fefbafc5bdf2e97b2f9d6",
+  "apkBytes": 88004021,
+  "apkSha256": "5dfe659845fa4ad89c98fec313850a72c00411bdbd32ca8ea3e5660ee208e522",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.259-production.apk",
+  "downloadFilename": "kithmoot-0.6.260-production.apk",
   "releaseNotes": [
-    "Stopping sharing your Spry call relay now keeps asking Spry until it confirms that access has ended, for up to 30 days.",
-    "If your Spry is too old to confirm, KithMoot removes every device it knows of and says that others may keep access.",
-    "The call relay on this phone now runs Spry 0.5.3 and can confirm the end of sharing once it has restarted on this version."
+    "Turn on Private groups (MLS) in Settings → Relays to create and join private groups over your paired Bothy home. It starts off.",
+    "Share private invitations by QR or text and confirm three spoken safety words before joining. Ordinary rooms keep their format.",
+    "Each private group keeps up to 512 recent messages or 1 MiB of encrypted history locally. Group calls in private groups follow later."
   ],
-  "applyWhenIdle": true,
-  "published": "2026-12-19T12:41:42Z"
+  "applyWhenIdle": false,
+  "published": "2026-12-20T00:39:24Z"
 }
