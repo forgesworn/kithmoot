@@ -4,6 +4,8 @@ import { generateSecretKey } from 'nostr-tools/pure'
 import type { AgentDiagnosticsInput, ConnectionFacts } from './agent-diagnostics.js'
 import { publishToInboxRelays, type InboxCarrier } from './nostr-message-publish.js'
 
+declare const __DIAGNOSTICS_VERSION__: string
+
 // Pin the public support recipient and its kind-10050 inbox list. No
 // room, link, profile lookup or local setting can redirect these DMs.
 export const SUPPORT_RECIPIENT = 'da19f1cd34beca44be74da4b306d9d1dd86b6343cef94ce22c49c6f59816e5bd'
@@ -48,8 +50,12 @@ function peerLine(c: ConnectionFacts, i: number, now: number): string {
  * the detailed export, room responses, logs or free-form problem text. */
 export function prepareSupportReport(input: AgentDiagnosticsInput) {
   const reference = bytesToHex(randomBytes(6))
-  const version = /^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(input.app.version) ? input.app.version : '?'
   const platform = word(input.app.platform, ['Web', 'Web on Android', 'Desktop', 'Desktop on Windows', 'Desktop on macOS', 'Desktop on Linux'])
+  // The PWA uses its bundled release ID. Accept only that exact value
+  // so a version-shaped label cannot carry arbitrary text to support.
+  const web = platform === 'Web' || platform === 'Web on Android'
+  const version = web ? (input.app.version === __DIAGNOSTICS_VERSION__ ? __DIAGNOSTICS_VERSION__ : '?')
+    : /^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(input.app.version) ? input.app.version : '?'
   const scope = word(input.scope, ['device', 'room', 'call'])
   const lines = [`KithMoot report ${reference}`, `${platform} ${version} · ${scope}`, `Online=${flag(input.app.online)}`]
   if (scope === 'call' || scope === 'room') {

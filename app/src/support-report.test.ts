@@ -68,6 +68,21 @@ describe('support DM', () => {
     expect(prepareSupportReport(source).text).not.toMatch(/Alice|private|example|192\.0|Peer|stopped|relay=|12\/9/)
   })
 
+  it('includes only the installed PWA release ID on the web', () => {
+    const source = input()
+    const id = '2026-12-20-release'
+    vi.stubGlobal('__DIAGNOSTICS_VERSION__', id)
+    try {
+      for (const platform of ['Web', 'Web on Android']) {
+        source.app.platform = platform
+        source.app.version = id
+        expect(prepareSupportReport(source).text).toContain(`${platform} ${id} · call`)
+        source.app.version = '2026-12-20-secret-room'
+        expect(prepareSupportReport(source).text).not.toContain('secret-room')
+      }
+    } finally { vi.unstubAllGlobals() }
+  })
+
   it('retains call symptoms and active track counts without free-form codes or track labels', () => {
     const source = input()
     source.app.now = 141100
