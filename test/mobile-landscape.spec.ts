@@ -10,14 +10,18 @@ import { openCall, switchToRoom } from './browser.js'
 // to a screenshot, because a pixel width is the only honest way to check
 // "no more than a third" and "never overlap".
 
-async function setup(browser: Browser, base: string) {
+async function setup(browser: Browser, base: string, { holdRelay = false } = {}) {
   const context = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 844, height: 390 } })
   const relay = new URL('/__test-relay', base); relay.protocol = 'wss:'
-  await context.routeWebSocket(url => url.href !== relay.href, ws => ws.close())
+  const held = 'wss://held.example/'
+  const relays = holdRelay ? [relay.href, held] : [relay.href]
+  await context.routeWebSocket(url => !relays.includes(url.href), ws => ws.close())
+  // Keep one relay connected without ending its initial history query.
+  if (holdRelay) await context.routeWebSocket(held, ws => ws.onMessage(() => {}))
   await context.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
   const rooms = ['Book club', 'Design crit'].map(name => {
     const secret = generateRoomSecret()
-    return { roomId: deriveRoom(secret).roomId, name, link: encodeRoomLink(base, { secret, name, relays: [relay.href], iceUrls: [] }), openedAt: Math.floor(Date.now() / 1000), readAt: 0 }
+    return { roomId: deriveRoom(secret).roomId, name, link: encodeRoomLink(base, { secret, name, relays, iceUrls: [] }), openedAt: Math.floor(Date.now() / 1000), readAt: 0 }
   })
   await context.addInitScript(rooms => {
     for (const room of rooms) localStorage.setItem('kithmoot.room.' + room.roomId, JSON.stringify(room))
@@ -37,6 +41,16 @@ test('B3: a phone turned sideways keeps at least two thirds of the screen for th
     expect(room.height).toBeGreaterThanOrEqual(250)
     const chrome = 390 - room.height
     expect(chrome / 390).toBeLessThanOrEqual(1 / 3)
+  } finally { await context.close() }
+})
+
+test('B3: the conversation still has two thirds of the landscape screen whilst catching up', async ({ browser, baseURL }) => {
+  const { context, page } = await setup(browser, baseURL!, { holdRelay: true })
+  try {
+    await expect(page.locator('#chatCatchUpDetail')).toContainText('Checked 1 of 2 relays')
+    await expect(page.locator('#chatCatchUp')).toBeVisible()
+    const room = (await page.locator('#chatViewport').boundingBox())!
+    expect(room.height).toBeGreaterThanOrEqual(390 * 2 / 3)
   } finally { await context.close() }
 })
 
