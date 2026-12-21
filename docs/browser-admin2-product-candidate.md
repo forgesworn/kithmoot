@@ -1,16 +1,10 @@
 # Browser Admin2 product candidate
 
-A build can select this candidate explicitly. The default is off. It remains experimental and approved for qualification only.
-
-The Admin2 candidate uses a separate Linux AMD64 rebuild of Vennel
-`43428b52a79098873c81988d6af419aaca43c08d` in `app/admin2-qualification/`.
-Its JavaScript and declarations match the shared engine. Its WebAssembly
-differs. The ordinary engine stays in `app/public/vmls-wasm/`. The older
-development preview keeps its own engine in `app/admin2-native/`.
-
-The qualification build reports a member update when the signing key changes
-even if the binding expires at the same time. An Add that only replaces the
-creator’s encryption path does not report a member update.
+Web and desktop builds include Private groups. Each device starts with
+the feature off. The user turns it on in Settings → Relays. The product
+engine is pinned in `app/admin2-qualification/`. Its manifest records
+the source revision, Linux AMD64 builder and OpenMLS provider. Keep the
+older engines for legacy upgrade tests and development only.
 
 The pin in `app/src/mls-admin2-candidate-pin.json` covers the source manifest,
 declarations, JavaScript and WASM. The build also verifies a separate
@@ -19,23 +13,14 @@ and the designated device policy. The browser verifies the qualification
 manifest and executable hashes before import. The B4 lab checks the source
 manifest and the same executable files.
 
-To compare a fresh rebuild, use the Vennel checkout at
-`43428b52a79098873c81988d6af419aaca43c08d` with Docker and Node 24.
-Set `VENNEL` to that checkout and `REBUILD` to a new absolute directory.
-Run these commands from the KithMoot checkout.
-
-```sh
-npm --prefix "$VENNEL" run test:vmls-web-rebuild -- --linux \
-  43428b52a79098873c81988d6af419aaca43c08d \
-  40765f507ab112d3cfabec96550ffff36a899f9505694bad8977ba049405ae52 "$REBUILD"
-for file in vmls_wasm.js vmls_wasm.d.ts vmls_wasm_bg.wasm
-do
-  cmp "$REBUILD/$file" "app/admin2-qualification/$file" || exit 1
-done
-node scripts/prepare-admin2-product-candidate.mjs app/admin2-qualification
-```
-
-Selection requires `VITE_MLS_INVITATION_PROFILE=admin2`. It does not depend on `VITE_ACCOUNT_NETWORK_DEFAULT`: new accounts keep Nostr as the default account network, and Private groups run beside ordinary rooms in either network. The enum defaults to `disabled`; invalid values fail configuration. Product selection rejects MLS preview and mixed-lab flags. The existing normal production engine and DEV-only legacy/mixed hooks retain their separate paths.
+Run `node scripts/prepare-admin2-product-candidate.mjs app/admin2-qualification`
+to verify the tracked engine. The app build checks the emitted runtime
+against the pin and rejects stray copies or legacy engines. Selecting
+`VITE_MLS_INVITATION_PROFILE=disabled` fails a release build. Only the
+`mls-legacy-test` comparison build below accepts it. Private groups work
+alongside ordinary rooms with either account network. New installations
+default to Nostr. An explicit network default does not override a saved choice.
+Product builds reject development preview and mixed lab flags.
 
 A selected candidate exposes Private groups and Private invitations (named device admins), through the existing protected room owner. Every creation selects Admin2 centrally; caller or UI flags cannot select FullVmls1 or Invitation1. Restore holds both profiles before a native opener. Trusted local restart uses the existing witnessed continuity rules; detected state loss, import and clone still require fresh rejoin. Replacements do not inherit a device leaf's admin role.
 
@@ -45,8 +30,7 @@ Explicit device preparation, authenticated private invitation exchange, node kee
 
 A witnessed revocation list goes into the platform and invitation checks, including after trusted restart. A matching revocation stops invitation acceptance before signing. An unrelated credential does not block a valid invitation. Removing a current member still requires the separate group commit. The original development engine lacks this interface and refuses operations with any witnessed revocation.
 
-Only selected builds emit `vmls-wasm-admin2-candidate/`. The default build
-retains its original assets. The selected build omits the ordinary and
+Release builds emit `vmls-wasm-admin2-candidate/`. The build omits the ordinary and
 development MLS directories and keeps all MLS files out of the service
 worker precache. Development servers still use their own preview routes.
 
@@ -58,10 +42,11 @@ checkout with dependencies and Playwright Chromium installed.
 set -eu
 npm run build:lib
 previous=$(mktemp -d)
-npm run build
+node scripts/prepare-camera-vision.mjs
+VITE_MLS_INVITATION_PROFILE=disabled npx vite build --config app/vite.config.ts --mode mls-legacy-test
 node scripts/check-admin2-product-distribution.mjs default
 mv app/dist "$previous/default-dist"
-VITE_MLS_INVITATION_PROFILE=admin2 npm run build
+npm run build
 node scripts/check-admin2-product-distribution.mjs admin2
 node scripts/test-admin2-worker-update.mjs "$previous/default-dist" app/dist
 VMLS_ADMIN2_DISTRIBUTION=1 npx playwright test -c playwright.admin-invitation.config.ts

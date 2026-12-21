@@ -14,7 +14,7 @@ afterEach(() => {
   for (const root of scratch.splice(0)) rmSync(root, { recursive: true })
 })
 
-test.each(['disabled', 'admin2'])('Vite packages only the expected MLS engines for %s', async profile => {
+test.each([undefined, 'disabled', 'admin2'])('Vite packages only the expected MLS engines for %s', async profile => {
   const root = mkdtempSync(join(tmpdir(), 'kithmoot-profile-'))
   scratch.push(root)
   const publicDir = join(root, 'public')
@@ -26,11 +26,11 @@ test.each(['disabled', 'admin2'])('Vite packages only the expected MLS engines f
   writeFileSync(join(root, 'index.html'), '<title>Profile test</title>')
   writeFileSync(join(publicDir, 'notify-sw.js'), '/* keep */')
   vi.stubEnv('VITE_MLS_INVITATION_PROFILE', profile)
-  await build({ root, configFile: false, plugins: [admin2ProductCandidate()], logLevel: 'silent' })
+  await build({ root, mode: profile === 'disabled' ? 'mls-legacy-test' : 'production', configFile: false, plugins: [admin2ProductCandidate()], logLevel: 'silent' })
 
   const dist = join(root, 'dist')
   const engines = readdirSync(dist).filter(name => name.startsWith('vmls-wasm')).sort()
-  expect(engines).toEqual(profile === 'admin2' ? ['vmls-wasm-admin2-candidate'] : otherEngines.sort())
+  expect(engines).toEqual(profile !== 'disabled' ? ['vmls-wasm-admin2-candidate'] : otherEngines.sort())
   expect(readFileSync(join(dist, 'link-web/fixture.wasm'), 'utf8')).toBe('link-web')
   expect(readFileSync(join(dist, 'notify-sw.js'), 'utf8')).toBe('/* keep */')
   for (const dir of otherEngines) expect(readFileSync(join(publicDir, dir, 'fixture.wasm'), 'utf8')).toBe(dir)
@@ -63,4 +63,13 @@ test('distribution check refuses stale precache entries and renamed engine copie
   expect(check().status).toBe(1)
   rmSync(duplicate)
   expect(check().status).toBe(0)
+})
+
+test('a stale disabled override cannot produce an ordinary release', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'kithmoot-profile-'))
+  scratch.push(root)
+  writeFileSync(join(root, 'index.html'), '<title>Profile test</title>')
+  vi.stubEnv('VITE_MLS_INVITATION_PROFILE', 'disabled')
+  await expect(build({ root, configFile: false, plugins: [admin2ProductCandidate()], logLevel: 'silent' }))
+    .rejects.toThrow('Private groups are required')
 })

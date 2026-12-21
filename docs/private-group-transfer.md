@@ -7,11 +7,10 @@ off. Existing rooms and calls keep their current behaviour.
 
 ## Enabling the web and desktop screens
 
-The app needs an Admin2 distribution with the pinned engine. Select
-`VITE_MLS_INVITATION_PROFILE=admin2` when building. The account network
-default is a separate choice. In this build, go to Settings → Relays →
-Private groups (MLS). The switch starts off and remembers the choice on
-this device. A standard build omits the switch and the engine.
+Web and desktop releases include the pinned Admin2 engine. In Settings →
+Relays → Private groups (MLS), the switch starts off and remembers the
+choice on this device. The account network remains a separate choice.
+Turning the switch on leaves existing rooms and calls as they were.
 
 The switch opens the Private groups settings and the device and restore
 panel. Use a signed-in test account and enrol the device on the same home

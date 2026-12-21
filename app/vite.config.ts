@@ -21,12 +21,7 @@ const collectiveRequests = !desktop && process.env.VITE_COLLECTIVE_REQUESTS === 
 const recapPilot = collectiveRequests || !desktop && process.env.VITE_RECAP_PILOT === 'true'
 const standardNotes = webNotesFor(JSON.parse(readFileSync(join(here, 'src/release-notes.json'), 'utf8')))
 if (!standardNotes) throw new Error('Check the web summary in app/src/release-notes.json')
-// Keep the tester instructions out of ordinary app updates.
-const mlsTester = process.env.VITE_MLS_INVITATION_PROFILE === 'admin2'
-const releaseNotes = mlsTester
-  ? webNotesFor(JSON.parse(readFileSync(join(here, 'src/mls-release-notes.json'), 'utf8')))
-  : recapPilot ? pilotNotes(standardNotes) : standardNotes
-if (!releaseNotes) throw new Error('Check the MLS tester summary')
+const releaseNotes = recapPilot ? pilotNotes(standardNotes) : standardNotes
 function pilotNotes(standard: NonNullable<typeof standardNotes>) {
   const file = collectiveRequests ? 'src/collective-release-notes.json' : 'src/recap-release-notes.json'
   const pilot = webNotesFor(JSON.parse(readFileSync(join(here, file), 'utf8')))
@@ -44,9 +39,7 @@ const recapMarkup: Plugin = {
 }
 const desktopNotes = JSON.parse(readFileSync(join(here, 'src/desktop-release-notes.json'), 'utf8'))
 const desktopVersion = JSON.parse(readFileSync(join(here, '../desktop/package.json'), 'utf8')).version
-const bundledNotes = !desktop ? releaseNotes : mlsTester
-  ? { ...releaseNotes, desktopVersion, id: releaseNotes.id + '-desktop-' + desktopVersion }
-  : desktopNotesFor(desktopNotes, desktopVersion)
+const bundledNotes = desktop ? desktopNotesFor(desktopNotes, desktopVersion) : releaseNotes
 if (!bundledNotes) throw new Error(`Add one summary for Desktop ${desktopVersion} to app/src/desktop-release-notes.json`)
 // Older web clients read the top-level fields. Never label those as a desktop release.
 const notesSource = JSON.stringify(desktop ? bundledNotes : { ...releaseNotes, desktop: desktopNotes })
