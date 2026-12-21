@@ -47,6 +47,23 @@ async function askFirstState(): Promise<KeeperState> {
   return state
 }
 
+describe('keeper-mls', () => {
+  it('binds one room without replacing keeper state or accepting a second target', async () => {
+    const state = await askFirstState(), path = await stateFile(state)
+    const before = await readFile(path, 'utf8'), room = deriveRoom(state.secret).roomId
+    const move = (id: string, target: string) => run(['keeper-mls', '--state', path, '--room-id', id, '--mls-target', target])
+    const target = '13'.repeat(32)
+    expect((await move('22'.repeat(32), target)).out).toBe('')
+    expect(existsSync(path + '.mls-move')).toBe(false)
+    const signed = await move(room, target)
+    expect(signed.out).toMatch(/^KMM1:[a-f0-9]{64}:[a-f0-9]{128}\n$/)
+    expect((await move(room, target)).out).toBe(signed.out)
+    expect((await move(room, '17'.repeat(32))).out).toBe('')
+    expect(await readFile(path, 'utf8')).toBe(before)
+    expect(await readFile(path + '.mls-move', 'utf8')).toBe(signed.out.trim())
+  })
+})
+
 describe('keeper-info', () => {
   it('prints the authority key and the room id, and nothing else: no secret, no link, no log', async () => {
     const state = await askFirstState()

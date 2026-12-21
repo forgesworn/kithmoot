@@ -6,6 +6,7 @@ import { validateOrdinaryUiSnapshot } from './ordinary-ui-snapshot.js'
 
 const h = 'a'.repeat(64), j = 'b'.repeat(64), a = `kithmoot.account.${h}.`, uuid = '12345678-1234-4234-8234-123456789abc'
 const cases: [string, 'browser' | 'tab', string][] = [
+  [`kithmoot.mls-chat-move.v1.${h}`, 'browser', 'private'],
   ['kithmoot.participant', 'browser', 'identity'], [`kithmoot.device.${h}`, 'browser', 'identity'], [`${a}kithmoot.credential.${j}`, 'browser', 'identity'], [`${a}kithmoot.device-owner.${j}`, 'browser', 'identity'],
   [`kithmoot.own-credential.${h}`, 'browser', 'identity'], [`kithmoot.own-seal.${h}`, 'browser', 'identity'],
   ...['device','device-owner','own-credential','own-seal'].map(f => [`${a}kithmoot.${f}.${j}`, 'tab', 'identity'] as [string, 'tab', string]),

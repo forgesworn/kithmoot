@@ -1,3 +1,4 @@
+import { signMlsMove, verifyMlsMove } from '../room-mls-move.js'
 import { createHmac } from 'node:crypto'
 import { inspectNodeRoomLink } from '@forgesworn/fold-kit/node-room'
 import { parseArgs } from 'node:util'
@@ -83,6 +84,11 @@ const USAGE = `kithmoot-agent - be in a KithMoot room without a browser
       Print a keeper's two public values, and nothing else: its authority key
       (authority <hex>) and its room id (room <hex>), as a storage node's
       --group-keeper line wants them. Never the link, the state or a secret.
+
+  kithmoot-agent keeper-mls --state <file> --room-id <hex> --mls-target <commitment>
+      After checking the group and its devices, sign its destination once.
+      Keep <file>.mls-move with the keeper backup. Give the printed code to
+      members privately. This command never joins, publishes or sends chat.
 
   kithmoot-agent join <link> --name <name> [options]
       Join the room behind a link, as an ordinary member, and answer that link
@@ -314,6 +320,8 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     options: {
       base: { type: 'string' },
       state: { type: 'string' },
+      'room-id': { type: 'string' },
+      'mls-target': { type: 'string' },
       name: { type: 'string' },
       admin: { type: 'string', multiple: true },
       forwarder: { type: 'string', multiple: true },
@@ -363,13 +371,35 @@ export async function main(argv: string[] = process.argv.slice(2)): Promise<void
     },
   })
   const command = positionals[0]
-  if (values.help || !command || !['create', 'join', 'mcp', 'host', 'scribe', 'attest', 'keeper-info'].includes(command)) {
+  if (values.help || !command || !['create', 'join', 'mcp', 'host', 'scribe', 'attest', 'keeper-info', 'keeper-mls'].includes(command)) {
     process.stderr.write(USAGE)
     process.exitCode = command ? 2 : 0
     return
   }
   if (command === 'attest') {
     await attest({ agent: values.agent, nsec: values.nsec, identity: values.identity ?? env('IDENTITY'), label: values.label, expires: values.expires })
+    return
+  }
+  if (command === 'keeper-mls') {
+    const path = values.state, room = values['room-id'], target = values['mls-target']
+    if (!path || !room || !target || !/^[a-f0-9]{64}$/.test(target)) fail('Specify --state, --room-id and the verified --mls-target')
+    const state = await loadKeeperState(path)
+    if (!state) fail('No keeper state there')
+    const source = deriveRoom(state.secret)
+    try {
+      if (source.roomId !== room) fail('Room does not match this keeper')
+      // A different invocation may win the race. Only return a code after
+      // reading and verifying the exclusive file, including on retry.
+      const file = path + '.mls-move'
+      try {
+        await writeFile(file, signMlsMove(room, target, state.inviterSk), { flag: 'wx', mode: 0o600 })
+      } catch (err) {
+        if ((err as NodeJS.ErrnoException).code !== 'EEXIST') throw err
+      }
+      const code = await readFile(file, 'utf8')
+      if (verifyMlsMove(room, getPublicKey(state.inviterSk), code) !== target) fail('The saved move differs or is unreadable')
+      process.stdout.write(code + '\n')
+    } finally { state.inviterSk.fill(0); state.secret.fill(0); source.roomKey.fill(0) }
     return
   }
   if (command === 'keeper-info') {

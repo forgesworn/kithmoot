@@ -1154,6 +1154,7 @@
              into. A box on the Transcript tab invited somebody to type into
              a record of what was said aloud, which is not what that tab is.
              Filled in by `renderChannels` in app/src/main.ts. -->
+        <button id="openMovedChat" class="quiet" type="button" hidden data-board-chat>Open MLS chat</button>
         <p id="readOnlyNote" class="note" hidden data-board-chat></p>
         <p id="pasteSizeNote" class="note" role="status" hidden data-board-chat></p>
         <!-- Files picked and waiting to be sent: a chip each, the one-time
@@ -2743,6 +2744,10 @@
             </button>
             <button id="roomRelaySettings" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="relaySettings">
               <span class="infoRowText"><span class="infoRowTitle">Relays for this room</span></span>
+              <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
+            </button>
+            <button id="roomMlsMove" type="button" class="infoRow" aria-haspopup="dialog" hidden>
+              <span class="infoRowText"><span class="infoRowTitle">Move chat to MLS</span><span class="note">Keep earlier messages, files and calls in this room</span></span>
               <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
             </button>
             <button id="roomBothySettings" type="button" class="infoRow" aria-haspopup="dialog" aria-controls="bothyRoomSettings">

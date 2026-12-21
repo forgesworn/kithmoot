@@ -1,3 +1,4 @@
+import { mlsDestination } from '../../src/room-mls-move.js'
 import { withAdminStorageEvidenceGate } from './mls-admin-storage-evidence-gate.js'
 import { storageOutboxTransaction } from './mls-storage-inbox.js'
 import { adminStorageRequestTarget, isolateLegacyStorageRequests, retainAdminStorageRequest, withAdminStorageRequestGate, type AdminStorageRequestSelection } from './mls-admin-storage-request.js'
@@ -1280,10 +1281,22 @@ export class BrowserMlsRoomOperations {
   read(context: MlsRoomContext, id: string) {
     context = { ...context, sessionId: id }
     return this.#using(context, async scope => {
-      let room: MlsRoomRecord
-      return scope.host.step(scope.hostContext, id, s => ({ snapshot: null, value: { name: room.name, session: id, generation: String(s.generation()), phase: s.phase(), updateRequired: s.updateRequired(), members: memberStatuses(s), ...(room.profile === 'InvitationAdmins2' && s.phase().type === 'Active' ? { adminRoles: currentAdminRoles(s as unknown as AdminSession) } : {}), profile: room.profile ?? (room.invitation ? 'Invitation1' : 'FullVmls1'), join: room.join, sentRecords: room.sentRecords ?? {},
+      let room: MlsRoomRecord, destination: string | undefined
+      return scope.host.step(scope.hostContext, id, s => ({ snapshot: null, value: { name: room.name, session: id,
+        ...(destination ? { destination } : {}),
+        generation: String(s.generation()), phase: s.phase(), updateRequired: s.updateRequired(), members: memberStatuses(s), ...(room.profile === 'InvitationAdmins2' && s.phase().type === 'Active' ? { adminRoles: currentAdminRoles(s as unknown as AdminSession) } : {}), profile: room.profile ?? (room.invitation ? 'Invitation1' : 'FullVmls1'), join: room.join, sentRecords: room.sentRecords ?? {},
         ...(awaitingWelcome(room) && safetyWordsRequired(room) ? { joinWords: safetyWordsState(room, room.invitation?.context ?? '', derivedSafetyWords(context.vault.persona, id, room.invitation?.context ?? '')) } : {}), history: mlsHistory(room), outbox: s.outbox(), watch: s.watchList() } }),
-        this.#edits(scope.ctx, scope, id, r => { room = r }))
+        this.#edits(scope.ctx, scope, id, async (r, tx, session) => {
+          room = r
+          if (r.profile !== 'InvitationAdmins2' || !r.invitation || session.phase().type !== 'Active') return
+          const group = session.groupId()
+          if (!group || bytesToHex(group) !== r.invitation.groupId) return
+          // A held group is still readable, but cannot become a new destination.
+          try { await assertMembershipMutationAllowed(tx, scope.wasm, id, r, scope.ctx.persona, session) }
+          catch (error) { if (error instanceof MlsRoomRefused) return; throw error }
+          if (memberStatuses(session).some(m => m.pending || m.bindingExpiresAt <= this.now())) return
+          destination = mlsDestination(r.invitation.groupId, r.binding.homeBox)
+        }))
     })
   }
 

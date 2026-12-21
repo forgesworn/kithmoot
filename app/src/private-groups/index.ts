@@ -37,13 +37,14 @@ export interface PrivateGroupsHost {
   /** Text an ordinary room composer must not send, or undefined. */
   refusal(text: string): string | undefined
   /** The desktop menu's two File items. */
+  openMovedChat(session: string): boolean
   openNewGroup(): void
   openJoin(): void
 }
 
 const INERT: PrivateGroupsHost = {
   available: false, sync() {}, enabled: () => false, chips: () => [], filter: FILTER_KEY, hidesOrdinary: () => false,
-  paintList() {}, hasGroups: () => false, refusal: () => undefined, openNewGroup() {}, openJoin() {},
+  openMovedChat: () => false, paintList() {}, hasGroups: () => false, refusal: () => undefined, openNewGroup() {}, openJoin() {},
 }
 
 /**
@@ -229,6 +230,11 @@ export function mountPrivateGroups(deps: PrivateGroupsDeps): PrivateGroupsHost {
     paintList: (list, filter) => { if (state) state.list.paintList(list, filter) },
     hasGroups: () => !!state && state.ctx.store.snapshot.groups.length > 0,
     refusal: text => composerRefusal(text),
+    openMovedChat(session) {
+      if (!state?.driver.paired || state.ctx.store.group(session)?.phase !== 'active') return false
+      go.openGroup(session)
+      return true
+    },
     openNewGroup: () => go.openNewGroup(),
     openJoin: () => go.openJoin(),
   }

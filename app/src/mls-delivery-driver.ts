@@ -1,3 +1,4 @@
+import { moveTargets } from './room-mls-move.js'
 import type { DeviceState, Event, GroupSummary, HomeLink, InvitationState, MemberState, Message, MessageState, PrivateGroupsDriver, SendAnswer, WordsAnswer } from './mls-delivery-contract.js'
 import type { MlsRecordOutcome } from './mls-message-driver.js'
 import { forgetDerivedSafetyWords } from './mls-safety-words-gate.js'
@@ -10,7 +11,7 @@ import type { SafetyWordsTranscript } from './mls-safety-words.js'
 export type PortResult<T> = { state: 'done'; value: T } | { state: 'busy' } | { state: 'interrupted' }
 export type DeviceReading = { state: 'ready'; credentialExpiresAt: number } | Exclude<DeviceState, { state: 'ready' | 'renewal-due' | 'setting-up' }>
 export interface GroupReading {
-  session: string; name: string
+  session: string; name: string; destination?: string
   /** Engine phase type (`Active`, `PendingJoin`, `NeedsRecovery`, `Removed`, `Expired`) and recovery reason. */
   phase: string; phaseReason?: string
   isAdmin: boolean; isKeeperDevice: boolean
@@ -236,6 +237,19 @@ export class BrowserMlsDeliveryDriver implements PrivateGroupsDriver {
     this.#exchange?.close(); this.#exchange = undefined
     this.#words.clear()
     forgetDerivedSafetyWords()
+  }
+  /** Re-read device and membership through the witnessed owner, even if a
+   * stale group with the same label is still in the list. */
+  async chatMoveTargets(persona: string) {
+    const token = this.fences.token()
+    return this.interact(async () => {
+      const valid = () => token && this.fences.token() === token && this.#sameAccount() && !this.#pauseReason()
+      const device = await this.port.device()
+      if (!valid() || device.state !== 'done' || device.value.state !== 'ready' ||
+          device.value.credentialExpiresAt <= this.clock.now()) return []
+      const groups = await this.port.groups()
+      return valid() && groups.state === 'done' ? moveTargets(groups.value, persona, this.clock.now()) : []
+    })
   }
   currentGroups() { return this.#sameAccount() ? this.#summaries() : [] }
   currentMembers(session: string) {
