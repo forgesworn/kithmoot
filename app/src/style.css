@@ -5003,6 +5003,8 @@ textarea::placeholder { color: var(--muted); opacity: 1; }
   #roomArea[data-mobile-view="chat"] #chatForm { flex-shrink: 0; }
 }
 @media (orientation: landscape) and (max-height: 540px) and (max-width: 1024px) {
+  /* Keep the progress line compact. Warnings with buttons keep their spacing. */
+  .chatCatchUp[data-catch-up-state="catching-up"] { margin-block: 0; padding-block: 1px; }
   #workspaceContent:has(> #roomArea[data-mobile-view="call"]) #callStage #room:where(:not([data-layout]))[data-tiles]:has(video) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
 .longMessage .text { -webkit-user-select: text; user-select: text; -webkit-touch-callout: default; }
