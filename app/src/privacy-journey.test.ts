@@ -226,10 +226,12 @@ describe('every open room step offers a control this person can use, or says who
     }
   })
 
-  it('never offers a room storage button: it says who can choose shared storage', () => {
+  it('directs room owners to storage controls and gives members and keeper rooms separate guidance', () => {
     expect(files().action).toBeUndefined()
-    expect(files().step).toBe('Each person here chooses where their own files go, in Settings. Only a room with a keeper can share one place for everyone.')
-    expect(files({ keeper: true }).step).toContain('Only whoever runs this room’s keeper')
+    expect(files().step).toBe('Ask the room owner about shared storage. If everyone chooses their own server, choose yours in Settings.')
+    expect(files({ maker: true }).step).toBe('Open Files and voice notes to choose a server, who can use it and an upload limit per device. If you already set this up, use the same device.')
+    expect(files({ maker: true, node: true }).step).toBe(files({ maker: true }).step)
+    expect(files({ keeper: true, maker: true }).step).toContain('Only whoever runs this room’s keeper')
     const services = roomPrivacyJourney({ ...room, relays: own, calls: relayOnly })[7]!
     expect(services.requirements?.find(check => !check.ready)).toMatchObject({ label: 'Controlled room storage or uploads off' })
     expect(services.requirements?.every(check => check.label !== 'Controlled room storage or uploads off' || !check.action)).toBe(true)

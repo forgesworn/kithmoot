@@ -71,7 +71,7 @@ export interface RoomPowers {
   relays: boolean
   /** This device's call settings reach this room's calls (not a node's, not text-only). */
   calls: boolean
-  /** The room has a keeper, which alone can name shared storage. */
+  /** A keeper manages shared storage for this room. */
   keeper: boolean
   /** The room is hosted on a KithMoot node, whose host runs its routes. */
   node: boolean
@@ -221,11 +221,12 @@ function joinStep(admission: RoomJourney['admission'], powers: RoomPowers): Join
   }
 }
 
-/** Nobody in the room can name shared storage from here; say who can. */
+/** The storage controls are in the room sheet, outside the dial. */
 function roomFilesWho(powers: RoomPowers): string {
-  return powers.keeper
-    ? 'Only whoever runs this room’s keeper can choose shared storage for everyone. You choose where your own files go in Settings.'
-    : 'Each person here chooses where their own files go, in Settings. Only a room with a keeper can share one place for everyone.'
+  if (powers.keeper) return 'Only whoever runs this room’s keeper can choose shared storage for everyone. You choose where your own files go in Settings.'
+  return powers.maker
+    ? 'Open Files and voice notes to choose a server, who can use it and an upload limit per device. If you already set this up, use the same device.'
+    : 'Ask the room owner about shared storage. If everyone chooses their own server, choose yours in Settings.'
 }
 
 function routeWho(powers: RoomPowers, what: 'route' | 'call relay'): string {

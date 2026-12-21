@@ -157,9 +157,14 @@ test('a browser room’s host has the switch on the step itself, and turning it 
     await confirm.getByRole('button', { name: 'Cancel' }).click()
     await expect(d.toggle).not.toBeChecked()
 
-    // Nobody in a room without a keeper can choose shared storage: it says so, with no button.
+    // The owner configures storage in the same sheet, outside the dial.
     await d.level(5)
-    await expect(d.how).toHaveText('Each person here chooses where their own files go, in Settings. Only a room with a keeper can share one place for everyone.')
+    await expect(d.how).toHaveText('Open Files and voice notes to choose a server, who can use it and an upload limit per device. If you already set this up, use the same device.')
+    const storage = page.locator('#roomStorageSettings')
+    await storage.locator('summary').click()
+    const audience = storage.getByRole('combobox', { name: 'Who can use your storage?' })
+    await expect(audience).toHaveValue('')
+    await expect(audience).toHaveAccessibleDescription(/Link Signet contacts and request tiers and checks/)
     await expect(d.action).toBeHidden()
   } finally { await context.close() }
 })
