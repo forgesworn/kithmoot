@@ -2,12 +2,26 @@ import { describe, expect, it } from 'vitest'
 import { finalizeEvent, getPublicKey, verifiedSymbol } from 'nostr-tools/pure'
 import { base64 } from '@scure/base'
 import { buildLinkCard } from 'nostr-contact-card'
-import { readBoxStatus, BOX_STATUS_MAX_AGE } from './box-status.js'
+import { readBoxClaim, readBoxStatus, BOX_STATUS_MAX_AGE } from './box-status.js'
 import { boxFixture } from '../test/box-status-fixture.js'
 
 const { now, boxKey, masterKey, nodeKey, p, master, node, card, claim, pin, tags, status, withTag } = boxFixture()
 
 describe('box endpoint discovery requires the full signed claim and status chain', () => {
+  it('accepts only the explicit, minimal master profile without Stash', () => {
+    const bare = claim.tags.filter(t => t[3] !== 'stash')
+    const minimal = [...bare, ['profile', 'master-1']]
+    const valid = (tags: string[][]) => readBoxClaim(finalizeEvent({ kind: 30640, created_at: now, content: '', tags }, masterKey), now).ok
+    expect(valid(minimal)).toBe(true)
+    expect(valid(bare)).toBe(false)
+    for (const extra of [['profile', 'master-1'], ['name', 'unexpected'], claim.tags.find(t => t[3] === 'stash')!]) {
+      expect(valid([...minimal, extra])).toBe(false)
+    }
+    expect(valid([...bare, ['profile', 'master-1', 'extra']])).toBe(false)
+    expect(valid([...bare, ['profile', 'unknown']])).toBe(false)
+    expect(valid(minimal.map(t => t[0] === 'status' ? ['status', 'retired'] : t))).toBe(false)
+  })
+
   it('returns the signed message endpoint, never the Link transport hint', () => {
     const r = readBoxStatus(status(), claim, pin, now)
     expect(r.ok).toBe(true)
