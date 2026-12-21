@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-21-identity-safety",
+  "id": "2026-12-21-voice-room-storage",
   "date": "21 December 2026",
-  "title": "Lookalike warnings and pre-decision identity context",
+  "title": "Voice notes and private room storage",
   "changes": [
-    "Local lookalike and changed-key checks now flag exact names on new keys, confusable scripts or characters, invisible or direction marks, and small spelling changes on names and NIP-05 addresses using only your authorised local contacts and checks.",
-    "Join-request cards (in-room, away knocks, node rooms and invitation admission) and private-chat invitations now separate chosen name, key proof and previous identity check, with a direct Check identity review dialog before deciding or messaging a new key.",
-    "Identity checks, mutual rooms, introductions and lookalike details stay off OS notifications and never trigger third-party requests, while blocks, expiry, revoked Signet access and current authority are rechecked at decision time."
+    "Record a voice note in the conversation, listen back and discard it or choose Send. The recording stays on your device until you send it. Play received notes in the chat and adjust the speed.",
+    "Room owners can choose their own storage in Room info → Privacy and connection → Files and voice notes. To share it with one person for 30 days, link Signet contacts, verify each other as Kith or Kin and open the room together.",
+    "On a short landscape screen, the catch-up message leaves more space for the conversation."
   ]
 }

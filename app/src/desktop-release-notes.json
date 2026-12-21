@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.288",
+    "date": "21 December 2026",
+    "title": "Voice notes and private room storage",
+    "changes": [
+      "Record a voice note in the conversation, listen back and discard it or choose Send. The recording stays on your device until you send it. Play received notes in the chat and adjust the speed.",
+      "Room owners can choose their own storage in Room info → Privacy and connection → Files and voice notes. To share it with one person for 30 days, link Signet contacts, verify each other as Kith or Kin and open the room together.",
+      "On a short landscape screen, the catch-up message leaves more space for the conversation."
+    ]
+  },
+  {
     "desktopVersion": "0.1.287",
     "date": "21 December 2026",
     "title": "Lookalike warnings and pre-decision identity context",
