@@ -4563,8 +4563,112 @@ input[type="search"] { font-family: inherit; }
 .roomAccess input { margin: 0; width: 1.1rem; height: 1.1rem; }
 .approvalCard.knock .options button.primary { margin: 0; }
 .approvalCard.knock .note { display: block; margin: .3rem 0; overflow-wrap: anywhere; }
+.approvalCard.knock .knockChosenName:empty,
+.approvalCard.knock .knockIdentityCheck:empty,
+.approvalCard.knock .knockLookalike:empty,
+.approvalCard.knock .knockContext:empty,
 .approvalCard.knock .knockIntroduction:empty,
 .approvalCard.knock .knockStatus:empty { display: none; }
+.approvalCard.knock .knockLookalike {
+  padding: 0.35rem 0.55rem;
+  border-radius: var(--r-s);
+  color: var(--text);
+}
+.approvalCard.knock .knockLookalike.tone-warn {
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-left: 3px solid var(--warn);
+}
+.approvalCard.knock .knockLookalike.tone-info {
+  background: var(--selected);
+  border-left: 3px solid var(--accent);
+}
+.peopleLookalikeBanner,
+.dmLookalikeBanner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.5rem 0.75rem;
+  margin: 0.25rem 0.5rem;
+  border-radius: var(--r-s);
+  font-size: var(--fs-1);
+}
+.peopleLookalikeBanner.tone-warn,
+.dmLookalikeBanner.tone-warn {
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-left: 3px solid var(--warn);
+}
+.peopleLookalikeBanner.tone-info,
+.dmLookalikeBanner.tone-info {
+  background: var(--selected);
+  border-left: 3px solid var(--accent);
+}
+.peopleLookalikeCopy {
+  display: flex;
+  flex-direction: column;
+  gap: 0.15rem;
+  flex: 1 1 12rem;
+  min-width: 0;
+}
+.identityInspectDialog {
+  max-width: min(34rem, calc(100vw - 2rem));
+  width: 100%;
+  border-radius: var(--r-l, 12px);
+  border: 1px solid var(--border);
+  background: var(--panel);
+  color: var(--text);
+  padding: 1rem 1.25rem;
+}
+.identityInspectBody {
+  display: flex;
+  flex-direction: column;
+  gap: 0.75rem;
+}
+.identityInspectBody h3 { margin: 0; }
+.identityInspectFacts {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+.identityInspectRow {
+  display: flex;
+  flex-direction: column;
+  gap: 0.1rem;
+  padding: 0.35rem 0.5rem;
+  border-radius: var(--r-s);
+  background: var(--bg);
+}
+.identityInspectTerm {
+  font-size: var(--fs-0, 0.78rem);
+  color: var(--muted);
+  font-weight: 600;
+}
+.identityInspectValue {
+  font-size: var(--fs-1);
+  overflow-wrap: anywhere;
+}
+.identityInspectLookalike {
+  padding: 0.6rem 0.75rem;
+  border-radius: var(--r-s);
+}
+.identityInspectLookalike.tone-warn {
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-left: 3px solid var(--warn);
+}
+.identityInspectLookalike.tone-info {
+  background: var(--selected);
+  border-left: 3px solid var(--accent);
+}
+.identityInspectLookalikeHeadline { margin: 0 0 0.4rem; font-weight: 600; }
+.identityInspectMatches { margin: 0.25rem 0 0.5rem; padding-left: 1.1rem; }
+.identityInspectDiff { margin: 0 0 0.15rem; }
+.identityInspectActions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  justify-content: flex-end;
+}
 .approvalCard.knock:focus-visible { outline: 2px solid var(--focus); outline-offset: 2px; }
 /* A knock on a room that is not on screen: over any page, clear of the
    desktop title bar, until it is answered or expires. */

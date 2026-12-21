@@ -5,7 +5,7 @@ import { avatarInitial, avatarSlot } from './room-sections.js'
 import { setPeoplePicture } from './people-pictures.js'
 import { peopleSearchAddress, peopleSearchKey, peopleSearchQuery, type PeopleSearchResult } from './people-search.js'
 import { menuGroups, menuItem, wireMenu, type MenuHandle } from './menu.js'
-import { PeopleThreadView, timeWords, type ThreadHost, type ThreadSubject } from './people-thread.js'
+import { PeopleThreadView, timeWords, type ThreadHost, type ThreadLookalikeWarning, type ThreadSubject } from './people-thread.js'
 
 /**
  * People: the signed-in person's contacts, and the people they follow on
@@ -111,6 +111,8 @@ export interface PeopleActions {
   isBlocked(pubkey: string): boolean
   /** The state of the Nostr inbox, as one line over the list. */
   inboxLine(): { text: string; action?: { label: string; run(): void } } | undefined
+  /** Local lookalike warning before sending a first message to a new key. */
+  lookalikeFor?(person: Person): ThreadLookalikeWarning | undefined
   thread: ThreadHost
   pasteCard(opener: HTMLElement): void
   linkSignet(opener: HTMLElement): void
@@ -588,10 +590,12 @@ export class PeopleView {
 
   #subject(person: Person): ThreadSubject {
     const name = person.request ? shortNpub(person.pubkey) : person.name ?? shortNpub(person.pubkey)
+    const lookalikeWarning = this.#actions.lookalikeFor?.(person)
     return {
       pubkey: person.pubkey, name, ...(person.request || !person.picture ? {} : { picture: person.picture }),
       ...(person.address && !person.request ? { address: person.address } : {}),
       ...(!person.request && person.about ? { about: person.about } : {}),
+      ...(lookalikeWarning ? { lookalikeWarning } : {}),
       request: !!person.request, hasChat: !!this.#actions.privateChat(person.pubkey),
       openChat: () => this.#actions.privateChat(person.pubkey)?.open(),
       invite: opener => this.#openInvite(person, opener),

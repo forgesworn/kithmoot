@@ -50,6 +50,33 @@
   line-height: var(--lh-1);
   color: var(--muted);
 }
+.chatInvitations .invitationProof,
+.chatInvitations .invitationCheck,
+.chatInvitations .invitationContext {
+  font-size: var(--fs-1);
+  line-height: var(--lh-1);
+  color: var(--muted);
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+.chatInvitations .invitationLookalike {
+  font-size: var(--fs-1);
+  line-height: var(--lh-1);
+  margin-top: 4px;
+  padding: 4px 8px;
+  border-radius: var(--r-s);
+  overflow-wrap: anywhere;
+}
+.chatInvitations .invitationLookalike.tone-warn {
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-left: 3px solid var(--warn);
+  color: var(--text);
+}
+.chatInvitations .invitationLookalike.tone-info {
+  background: var(--selected);
+  border-left: 3px solid var(--accent);
+  color: var(--text);
+}
 
 /* Under the text, lined up with it, as in the mock-up. */
 .chatInvitations .invitationAnswers {

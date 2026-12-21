@@ -110,6 +110,8 @@ export interface KnownParticipant {
   name: string
   /** Unix seconds. Shown to a person, never used for a decision. */
   verifiedAt: number
+  /** Optional NIP-05 address known locally when this key was checked. */
+  nip05?: string
 }
 
 export type VerificationStatus =
