@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.287",
+    "date": "21 December 2026",
+    "title": "Lookalike warnings and pre-decision identity context",
+    "changes": [
+      "Local lookalike and changed-key checks now flag exact names on new keys, confusable scripts or characters, invisible or direction marks, and small spelling changes on names and NIP-05 addresses using only your authorised local contacts and checks.",
+      "Join-request cards (in-room, away knocks, node rooms and invitation admission) and private-chat invitations now separate chosen name, key proof and previous identity check, with a direct Check identity review dialog before deciding or messaging a new key.",
+      "Identity checks, mutual rooms, introductions and lookalike details stay off OS notifications and never trigger third-party requests, while blocks, expiry, revoked Signet access and current authority are rechecked at decision time."
+    ]
+  },
+  {
     "desktopVersion": "0.1.286",
     "date": "20 December 2026",
     "title": "Call recovery and clearer diagnostics",
