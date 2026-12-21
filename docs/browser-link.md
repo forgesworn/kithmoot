@@ -5,7 +5,10 @@ connection explicitly starts or resumes it and pairs a current `bothy:` code.
 The account, random transport seed, relay addresses and returned route records
 live in one sealed IndexedDB record under a non-extractable AES-GCM key. No
 pairing capability is persisted. Sign-out and account changes stop the engine;
-Forget this browser removes its local pairing as well.
+Forget this browser removes its local pairing and any private Link device
+grant after the existing retirement checks pass. Device access applies to
+every account using this profile. See [private relay for travel](existing-room-mls-chat.md#private-relay-for-travel)
+for setup and revocation. The release pin below predates grant support.
 
 Pairing prepares a carrier and does **not** change an existing room's transport
 by itself. Explicit [Bothy room activation](browser-room-activation.md) now

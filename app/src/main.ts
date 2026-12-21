@@ -58,7 +58,7 @@ import { unlockCultPack } from './nostr-packs.js'
 import { appendStandaloneEmoji, emojiGlyph, paintCustomEmoji } from './custom-emoji.js'
 import { BrowserLink } from './browser-link.js'
 import { boardAgentRoomCurrent, borrowBoardAgentRoom } from './board-agent-room.js'
-import { startBrowserLink } from './browser-link-runtime.js'
+import { linkDeviceAccess, startBrowserLink } from './browser-link-runtime.js'
 import { BrowserRoomRoutes } from './browser-room-routes.js'
 import { BrowserRoomConnections, StandaloneRoomConnection } from './standalone-room-connection.js'
 import { BrowserBothyFiles } from './browser-bothy-files.js'
@@ -2789,6 +2789,7 @@ async function forgetThisBrowserContents(): Promise<void> {
         + '- every room kept here, its keys and the history this browser kept of it\n'
         + '- contacts and verified people\n'
         + '- text size, appearance and volume choices\n'
+        + '- the private Link device grant (ask the operator to revoke it too)\n'
         + '- saved connections to Nostr signers\n'
         + '- requests to end sharing of your call relay that Spry has not confirmed (KithMoot stops asking)\n\n'
         + "It does not remove anything from relays or from other people's devices. "
@@ -2805,6 +2806,7 @@ async function forgetThisBrowserContents(): Promise<void> {
     await closeRoomBoardCatalogues()
     closeContextPanel()
     await browserLinkPanel.link.forget()
+    await linkDeviceAccess().remove()
     if (personaSelection || personaMenuSelection || expectingSavedPersonas()) await personaStore().erase()
     // As above, avoid creating a vault on a browser that never held one.
     if (nostrSession && (rendezvousBunker(nostrSession) || barkRendezvousFor(nostrSession.signer))) await rendezvousVault().clear(nostrSession.pubkey)
