@@ -1,14 +1,14 @@
 {
   "sourceRepository": "https://github.com/forgesworn/forgesworn-link",
-  "sourceCommit": "9076195e7a6e3173a58efd8c76b05705bccfdeb7",
+  "sourceCommit": "825119d1fd93c18102da91356d47ed61b745ec10",
   "wasiSdk": "34.0",
   "wasmBindgen": "0.2.129",
   "target": "web",
   "files": {
-    "link_web.d.ts": "fb33e8050f3355ab5d6bd89f566247ef5235072ebe471f512379f49882802ebb",
-    "link_web.js": "6273261db5c77a691af53deadea64f72beeaab41b5f91d143749d58ca7ba9767",
-    "link_web_bg.wasm": "26acdba45d0508991a5398bd44e75aa08fd1105001fb73224a95d3caf4fe1908",
-    "link_web_bg.wasm.d.ts": "1316db849622ffdc38928b7f5ee92af039f9cd7e214f1da5f2d91bc70ba7c086",
+    "link_web.d.ts": "3c651f53b25a4e3cbbe120b2b64ea26fd745a92162076164d4bcb027066a2d9b",
+    "link_web.js": "690fb9bede0cac2852a3100de33cda0f70776685f1b66bf7523b92b306bbd5fb",
+    "link_web_bg.wasm": "f8d2fb2ef1e48a14fb2ac54c2de98e43cb1be8f9bddab41a505074e9c43612e9",
+    "link_web_bg.wasm.d.ts": "4b4b76f2a207e525ac9304eed9af463785535c9a7f5a4371b661d4ba88713ad0",
     "snippets/link-web-0c2b9b8960ff03f7/inline0.js": "3cfde494452099c9590ada4bea0342d2b3381dbfaba670b7879477f5fc903e4a"
   }
 }

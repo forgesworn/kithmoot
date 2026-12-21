@@ -4,7 +4,7 @@ import { resolve, posix } from 'node:path'
 const root = resolve(process.argv[2] ?? 'app/public/link-web')
 // Compare with the complete two-host build even if the package and its
 // own file digests were replaced together.
-const manifestSha256 = 'aae8651588340fd1f2d1c0ddea6bcf68340f412e0b9b1b397b85880905d0acc8'
+const manifestSha256 = 'f098ceb8f400773de38bcbaabe180f80fe39eb7e02781a11b254f55288a0d665'
 const manifestBytes = readFileSync(resolve(root, 'manifest.json'))
 const manifest = JSON.parse(manifestBytes.toString('utf8'))
 if (!/^[a-f0-9]{40}$/.test(manifest.sourceCommit) || manifest.target !== 'web') throw new Error('Invalid Link provenance')

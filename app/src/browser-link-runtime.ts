@@ -3,7 +3,7 @@ import type { StartLink } from './browser-link-types.js'
 import type * as Binding from '../public/link-web/link_web.js'
 
 let binding: Promise<typeof Binding> | undefined
-const version = '9076195e7a6e3173a58efd8c76b05705bccfdeb7'
+const version = '825119d1fd93c18102da91356d47ed61b745ec10'
 /** Self-hosted pinned WASM, loaded only after the person opens Bothy. */
 function loadBridge(): Promise<typeof Binding> {
   return (binding ??= (async () => {
