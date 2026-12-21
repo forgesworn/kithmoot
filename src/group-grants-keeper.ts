@@ -118,6 +118,9 @@ export interface GroupGrantHost {
   /** Devices heard in the current epoch, with a credential valid now, and who each speaks for. */
   devices(): { device: string; participant: string }[]
   removed(): ReadonlySet<string>
+  /** Optional owner policy. Unix seconds, Infinity for normal renewal,
+   * zero to revoke, undefined to wait for fresh relationship evidence. */
+  grantUntil?(participant: string): number | undefined
   /** One message on the room's control channel. */
   send(op: ControlMessage): Promise<void>
   /** Complete a removal the keeper had begun before it stopped. */
@@ -361,6 +364,7 @@ export class GroupGrantKeeper {
       }
     }
     await this.sweep()
+    if (this.#closed || this.#closing) return
     const interval = this.#config.sweepIntervalMs ?? 3_600_000
     this.#sweepTimer = setInterval(() => { void this.sweep().catch(() => {}) }, interval)
     ;(this.#sweepTimer as unknown as { unref?: () => void }).unref?.()
@@ -478,10 +482,17 @@ export class GroupGrantKeeper {
     this.#touch()
   }
 
-  #mint(device: string, participant: string, server: string, now: number): GrantRecord {
+  #until(participant: string): number | undefined {
+    if (!this.#host.grantUntil) return Infinity
+    const end = this.#host.grantUntil(participant)
+    return end === Infinity || Number.isSafeInteger(end) ? end : undefined
+  }
+
+  #mint(device: string, participant: string, server: string, now: number): void {
     const id = newGrantId(this.#random)
     const createdAt = nextCreatedAt(now, this.#floor(server))
-    const expiration = createdAt + GRANT_LIFETIME_SECONDS
+    const expiration = Math.min(createdAt + GRANT_LIFETIME_SECONDS, this.#until(participant) ?? 0)
+    if (expiration <= createdAt) return
     const scopes = [...KEEPER_SCOPES]
     const event = buildGrant({
       authoritySk: this.#host.authoritySk, roomId: this.#host.roomId, device, server, scopes, bytes: this.#bytes, grantId: id, createdAt, expiration,
@@ -489,12 +500,12 @@ export class GroupGrantKeeper {
     const record: GrantRecord = { id, device, participant, server, createdAt, expiration, status: 'active', scopes, bytes: this.#bytes, event, posted: false, recorded: false }
     this.#ledger.grants.push(record)
     this.#addJournal({ server, kind: 'grant', grantId: id, device, event })
-    return record
   }
 
   #renew(record: GrantRecord, now: number): void {
     const createdAt = nextCreatedAt(now, record.createdAt, this.#floor(record.server))
-    const expiration = createdAt + GRANT_LIFETIME_SECONDS
+    const expiration = Math.min(createdAt + GRANT_LIFETIME_SECONDS, this.#until(record.participant) ?? 0)
+    if (expiration <= createdAt || (expiration === record.expiration && !record.needsRenewal)) return
     const event = buildGrant({
       authoritySk: this.#host.authoritySk, roomId: this.#host.roomId, device: record.device, server: record.server, scopes: record.scopes,
       bytes: this.#bytes, grantId: record.id, createdAt, expiration,
@@ -596,7 +607,7 @@ export class GroupGrantKeeper {
     const now = this.#host.now()
     // Somebody being removed counts as removed from the moment the ledger records it, before their rekey exists.
     const removed = new Set([...this.#host.removed(), ...this.#ledger.removing])
-    const heard = this.#host.devices()
+    const heard = this.#host.devices().filter(d => (this.#until(d.participant) ?? 0) > now)
     const heardBy = new Map(heard.map((d) => [d.device, d.participant]))
     let capHit = false
 
@@ -607,7 +618,11 @@ export class GroupGrantKeeper {
       if (who !== undefined && c.participant !== undefined && c.participant !== who) { delete this.#ledger.cooldown![key]; this.#touch() }
     }
     // A safety net: a participant removed by any route has nothing live.
-    for (const g of this.#ledger.grants) if (live(g, now) && removed.has(g.participant)) this.#revoke(g, now)
+    for (const g of this.#ledger.grants) {
+      if (!live(g, now)) continue
+      const until = this.#until(g.participant)
+      if (removed.has(g.participant) || (until !== undefined && until < g.expiration)) this.#revoke(g, now)
+    }
 
     for (const { device, participant } of heard) {
       if (removed.has(participant)) continue
@@ -766,7 +781,7 @@ export class GroupGrantKeeper {
     const now = this.#host.now()
     const last = this.#answered.get(device)
     if (last !== undefined && now - last < ANSWER_INTERVAL_SECONDS) return Promise.resolve()
-    if (this.#host.removed().has(participant)) return Promise.resolve()
+    if (this.#host.removed().has(participant) || (this.#until(participant) ?? 0) <= now) return Promise.resolve()
     this.#answered.set(device, now)
     if (this.#answered.size > 4_096) this.#answered.delete(this.#answered.keys().next().value!)
     return this.sweep().then(async () => {

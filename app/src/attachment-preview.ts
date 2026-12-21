@@ -17,6 +17,11 @@ export interface AttachmentPreview {
   destroy(): void
 }
 
+const voices = new Set<MessagePort>()
+export function pauseVoicePlayers(except?: MessagePort): void {
+  for (const port of voices) if (port !== except) port.postMessage({ type: 'voice:pause' })
+}
+
 const previews = new Map<string, Set<AttachmentPreview>>()
 
 export function destroyAttachmentPreviews(url: string): void {
@@ -27,6 +32,7 @@ export function destroyAttachmentPreviews(url: string): void {
 export function createAttachmentPreview(
   file: { url: string; blob: Blob; name: string },
   kind: AttachmentPreviewKind,
+  voice = false,
 ): AttachmentPreview {
   if (!previewAcceptsBlob(kind, file.blob)) throw new TypeError(`The verified Blob is not ${kind} media.`)
 
@@ -37,6 +43,7 @@ export function createAttachmentPreview(
   element.referrerPolicy = 'no-referrer'
 
   const channel = new MessageChannel()
+  if (voice) voices.add(channel.port1)
   let loaded = false
   let transferred = false
   let actual = false
@@ -44,6 +51,7 @@ export function createAttachmentPreview(
   let objectUrl: string | undefined
   channel.port1.addEventListener('message', event => {
     const data = event.data as { type?: string; url?: unknown } | null
+    if (voice && data?.type === 'voice:playing') pauseVoicePlayers(channel.port1)
     if (data?.type === ATTACHMENT_PREVIEW_URL && typeof data.url === 'string') objectUrl = data.url
   })
   channel.port1.start()
@@ -60,7 +68,7 @@ export function createAttachmentPreview(
     channel.port1.postMessage(message)
   }
   element.addEventListener('load', initialise, { once: true })
-  element.src = `${import.meta.env.BASE_URL}attachment-frame.html`
+  element.src = import.meta.env.BASE_URL + (voice ? 'voice-frame.html' : 'attachment-frame.html')
 
   const preview: AttachmentPreview = {
     element,
@@ -76,6 +84,7 @@ export function createAttachmentPreview(
       if (objectUrl) URL.revokeObjectURL(objectUrl)
       objectUrl = undefined
       channel.port1.postMessage({ type: ATTACHMENT_PREVIEW_DISPOSE })
+      voices.delete(channel.port1)
       channel.port1.close()
       if (!transferred) channel.port2.close()
       element.remove()

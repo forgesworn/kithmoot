@@ -43,6 +43,7 @@ export interface CardView {
   closedName: string
   /** "Image · 512 KB": the family and the download size. */
   closedMeta: string
+  voiceHost?: string
   opened?: OpenedAttachment
   /** The desktop app cannot open a blob: window, so a PDF is Save only there. */
   desktop: boolean
@@ -139,10 +140,10 @@ export function paintAttachmentCard(card: HTMLElement, v: CardView): void {
   }
 
   if (!opened || 'error' in opened) {
-    const actions = row(v.closedName, v.closedMeta)
+    const actions = row(v.closedName, v.voiceHost ? v.closedMeta + ' · ' + v.voiceHost : v.closedMeta)
     const show = el('button', 'actBtn')
     show.type = 'button'
-    named(show, opened ? 'Try again' : 'Show', v.closedName)
+    named(show, opened ? 'Try again' : v.voiceHost ? 'Load' : 'Show', v.closedName)
     show.dataset.focusKey = key
     show.addEventListener('click', () => v.show(show))
     actions.append(show)
@@ -159,6 +160,7 @@ export function paintAttachmentCard(card: HTMLElement, v: CardView): void {
 
   // Untrusted media is decoded only inside its opaque-origin frame. Native
   // desktop uses an Open action instead of creating a web media frame.
+  const voice = !!v.voiceHost && d.preview === 'audio' && /^Voice note\.(webm|ogg|m4a)$/.test(name)
   if (!v.nativeMedia && d.preview === 'image') {
     const preview = createAttachmentPreview(opened, 'image')
     const expand = el('button', 'attachmentImageExpand')
@@ -172,8 +174,9 @@ export function paintAttachmentCard(card: HTMLElement, v: CardView): void {
     frame.append(surface)
     body.append(frame)
     card.classList.add('hasMedia')
-  } else if (!v.nativeMedia && (d.preview === 'video' || d.preview === 'audio')) {
-    const preview = createAttachmentPreview(opened, d.preview)
+  } else if ((!v.nativeMedia || voice) && (d.preview === 'video' || d.preview === 'audio')) {
+    const preview = createAttachmentPreview(opened, d.preview, voice)
+    if (voice) preview.element.title = 'Voice note player'
     preview.element.dataset.focusKey = key
     const frame = el('div', 'attPreview')
     frame.append(preview.element)
@@ -193,7 +196,7 @@ export function paintAttachmentCard(card: HTMLElement, v: CardView): void {
     return a
   }
 
-  const nativeMedia = v.nativeMedia && (d.preview === 'image' || d.preview === 'video' || d.preview === 'audio')
+  const nativeMedia = v.nativeMedia && !voice && (d.preview === 'image' || d.preview === 'video' || d.preview === 'audio')
   if (nativeMedia || (d.preview === 'pdf' && !v.desktop)) {
     const open = button('Open', name, () => v.openViewer(opened, open))
     first(open)

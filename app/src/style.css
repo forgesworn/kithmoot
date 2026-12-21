@@ -1523,8 +1523,13 @@ body.sharePopup main.shareViewer { width: 100%; height: 100%; margin: 0; padding
   color: var(--on-accent);
 }
 
-#voiceNoteDialog { box-sizing: border-box; width: min(25rem, calc(100vw - 2rem)); }
-#voiceNoteDialog h3 { margin-top: 0; }
+#voiceNoteDialog { box-sizing: border-box; max-height: min(42vh, 20rem); overflow-y: auto; }
+#voiceNoteDialog h3, #voiceNoteDialog p { margin: 0 0 var(--s2); }
+#roomStorageSettings summary { cursor: pointer; padding: var(--s3) 0; font-weight: 600; }
+#roomStorageSettings input, #roomStorageSettings select, #roomStorageEnrolment {
+  display: block; box-sizing: border-box; width: 100%; min-width: 0; margin: var(--s2) 0 var(--s3);
+}
+#roomStorageEnrolment { overflow-wrap: anywhere; user-select: all; }
 #voiceNoteAudio { width: 100%; }
 #voiceNoteProgress { display: flex; gap: var(--s3); align-items: center; font-variant-numeric: tabular-nums; }
 #voiceNoteBar { flex: 1; min-width: 0; accent-color: var(--accent); }

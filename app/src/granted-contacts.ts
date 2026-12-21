@@ -17,6 +17,7 @@ export interface GrantedContactsView {
   truncated: boolean
   /** When Signet issued the copy in use, in seconds. */
   issuedAt?: number
+  expiresAt?: number
 }
 /** How long names outlive the owner's freshness window. Expiry almost always
  * means Signet was not opened, since it publishes only while its contacts are
@@ -51,7 +52,7 @@ export function grantedContactsView(args: { account: string | undefined; binding
   // Past the owner's window a name is still a label, but tiers and checks are
   // what people act on, so they go at expiry and names some time after.
   const expired = now >= projection.expiresAt
-  if (now >= projection.expiresAt + NAMES_OUTLIVE_EXPIRY_SECONDS) return { ...empty('lapsed', blocked), issuedAt: projection.issuedAt }
+  if (now >= projection.expiresAt + NAMES_OUTLIVE_EXPIRY_SECONDS) return { ...empty('lapsed', blocked), issuedAt: projection.issuedAt, expiresAt: projection.expiresAt }
   const trusted = (scope: typeof projection.scopes[number]) => !expired && has(scope)
   const contacts = new Map<string, GrantedContact>()
   for (const row of projection.contacts) {
@@ -70,7 +71,7 @@ export function grantedContactsView(args: { account: string | undefined; binding
       } else contacts.set(next.pubkey, next)
     }
   }
-  return { status: expired ? 'stale' : 'ready', contacts: [...contacts.values()], blocked, truncated: !!projection.truncated, issuedAt: projection.issuedAt }
+  return { status: expired ? 'stale' : 'ready', contacts: [...contacts.values()], blocked, truncated: !!projection.truncated, issuedAt: projection.issuedAt, expiresAt: projection.expiresAt }
 }
 /** Current owner-granted tier only. This does not mint a room admission proof. */
 export function grantedContactMeetsTier(view: GrantedContactsView, pubkey: string, minimum: 'kin' | 'kith' | 'ken'): boolean {

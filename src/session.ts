@@ -47,7 +47,7 @@ import { CALL_BELL_TTL_SECONDS, callBellListenTags, decodeCallBellEvent, encodeC
 import { ChatLog, MAX_PAST_EPOCHS, chatStreamsOf, deriveChannel } from './chat.js'
 import { ROOM_BOARD_CHANNEL } from './room-board-wire.js'
 import { verifyEventUncached } from './verify.js'
-import type { ChatMessage, ChatStream, DeliveryReceiptHooks, EpochRoot, PastEpoch } from './chat.js'
+import type { ChatAttachment, ChatMessage, ChatStream, DeliveryReceiptHooks, EpochRoot, PastEpoch } from './chat.js'
 import { CONTROL_CHANNEL } from './control.js'
 import { ASSIGNMENT_CHANNEL } from './assignments.js'
 import type { EventArchive } from './archive.js'
@@ -216,6 +216,9 @@ export interface EpochConflict {
 export interface RoomSessionBaseOptions {
   /** Keeper-signed node policy. Requires its scoped transport and call factory. */
   node?: NodeRoomRecord
+  /** Optional file route independent of the relay and TURN node. The client
+   * must check each URL against the current authority-signed room list. */
+  allowNodeAttachment?: (file: ChatAttachment) => boolean
   /** Fresh local safety decision. Does not remove a participant from anybody
    * else's room or revoke their room key. Exceptions refuse the remote peer. */
   isBlocked?: (participant: string) => boolean
@@ -1714,7 +1717,7 @@ export class RoomSession {
       ...(this.#opts.receipts ? { receipts: this.#opts.receipts } : {}),
       ...(this.#opts.onChatAccepted ? { onAccepted: this.#opts.onChatAccepted } : {}),
       expiresAt: this.#eventExpiration(),
-      ...(this.#opts.node && !this.#opts.node.existing ? { files: 'off' as const } : {}),
+      ...(this.#opts.node && !this.#opts.node.existing ? { files: this.#opts.allowNodeAttachment ?? 'off' as const } : {}),
       protocol: this.#opts.protocol,
     })
     }
@@ -4010,7 +4013,7 @@ export class RoomSession {
       ...(broadcastLifetime === undefined && this.#opts.receipts ? { receipts: this.#opts.receipts } : {}),
       ...(broadcastLifetime === undefined && this.#opts.onChatAccepted ? { onAccepted: this.#opts.onChatAccepted } : {}),
       expiresAt,
-      ...(this.#opts.node && !this.#opts.node.existing ? { files: 'off' as const } : {}),
+      ...(this.#opts.node && !this.#opts.node.existing ? { files: this.#opts.allowNodeAttachment ?? 'off' as const } : {}),
       protocol: this.#opts.protocol,
     })
     this.#channels.set(name, log)
