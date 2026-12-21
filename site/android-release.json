@@ -30,6 +30,6 @@
     "In Diagnostics, choose the call problem to preview and copy detailed call information.",
     "Choose Report a problem to review a shorter report and send it to support in an encrypted Nostr message."
   ],
-  "applyWhenIdle": false,
+  "applyWhenIdle": true,
   "published": "2026-12-20T20:21:14Z"
 }
