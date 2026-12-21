@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.262",
-  "versionCode": 285,
+  "versionName": "0.6.263",
+  "versionCode": 286,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 88061365,
-  "apkSha256": "25cd6b907878e1c4bdf4281f369c76c4380e0fd66a835664073459f1770190e4",
+  "apkBytes": 88147381,
+  "apkSha256": "c1116d22e753383b7ff8397824669f887160a69378d23675735ee3d5f60c638d",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.262-production.apk",
+  "downloadFilename": "kithmoot-0.6.263-production.apk",
   "releaseNotes": [
-    "Repairing a silent audio or video track no longer blocks answers from other devices. Repeated repairs have a limit.",
-    "In Diagnostics, choose the call problem to preview and copy detailed call information.",
-    "Choose Report a problem to review a shorter report and send it to support in an encrypted Nostr message."
+    "Warn locally on lookalike names and NIP-05 addresses using only your authorised contacts and encrypted on-device checks.",
+    "Join requests and private invitations now separate chosen name, key proof and prior check with a Check identity dialog.",
+    "Keep identity context off lock screens and third parties, and recheck expiry, blocks, Signet access and authority on act."
   ],
-  "applyWhenIdle": true,
-  "published": "2026-12-20T20:21:14Z"
+  "applyWhenIdle": false,
+  "published": "2026-12-21T15:13:49Z"
 }
