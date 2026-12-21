@@ -48,6 +48,7 @@ import { READ_POSITION_LABELS } from './read-position.js'
 import { ROOM_LABELS } from './room.js'
 import { ROOM_BOARD_LABELS } from './room-board-wire.js'
 import { ROOM_MESSAGE_TIMER_LABELS } from './room-message-timer.js'
+import { ROOM_MLS_MOVE_LABELS } from './room-mls-move.js'
 import { ROOM_RELAYS_LABELS } from './room-relays.js'
 import { ROOM_STORAGE_LABELS } from './room-storage.js'
 import { STATS_SHARING_LABELS } from './stats-sharing.js'
@@ -93,6 +94,7 @@ const FROZEN_LOCAL_LABELS: readonly string[] = [
   // salted by "den/" ahead of it), and referred to in prose elsewhere as
   // "every other `kithmoot/v1/*` label".
   'kithmoot/v1/',
+  'kithmoot/v1/admin2:',
   'kithmoot/v1/agent-owner:',
   'kithmoot/v1/ask-first-state:',
   'kithmoot/v1/assist',
@@ -117,6 +119,7 @@ const FROZEN_LOCAL_LABELS: readonly string[] = [
   'kithmoot/v1/media-key',
   'kithmoot/v1/meeting:',
   'kithmoot/v1/message-timer:',
+  'kithmoot/v1/move-chat:',
   'kithmoot/v1/pairing',
   'kithmoot/v1/read-position-id',
   'kithmoot/v1/recording:',
@@ -243,6 +246,7 @@ const MODULE_LABEL_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = 
   ['read-position.ts', READ_POSITION_LABELS],
   ['room-board-wire.ts', ROOM_BOARD_LABELS],
   ['room-message-timer.ts', ROOM_MESSAGE_TIMER_LABELS],
+  ['room-mls-move.ts', ROOM_MLS_MOVE_LABELS],
   ['room-relays.ts', ROOM_RELAYS_LABELS],
   ['room-storage.ts', ROOM_STORAGE_LABELS],
   ['stats-sharing.ts', STATS_SHARING_LABELS],

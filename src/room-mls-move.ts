@@ -2,6 +2,8 @@ import { schnorr } from '@noble/curves/secp256k1.js'
 import { sha256 } from '@noble/hashes/sha2'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 
+export const ROOM_MLS_MOVE_LABELS = ['kithmoot/v1/admin2:', 'kithmoot/v1/move-chat:'] as const
+
 const digest = (s: string) => sha256(new TextEncoder().encode(s))
 const hex = (s: string) => typeof s === 'string' && /^[0-9a-f]{64}(?![\s\S])/.test(s)
 
