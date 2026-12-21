@@ -68,13 +68,13 @@
   overflow-wrap: anywhere;
 }
 .chatInvitations .invitationLookalike.tone-warn {
-  background: color-mix(in srgb, var(--warn, #d97706) 15%, transparent);
-  border-left: 3px solid var(--warn, #d97706);
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-left: 3px solid var(--warn);
   color: var(--text);
 }
 .chatInvitations .invitationLookalike.tone-info {
   background: var(--selected);
-  border-left: 3px solid var(--accent, #0e7fa3);
+  border-left: 3px solid var(--accent);
   color: var(--text);
 }
 

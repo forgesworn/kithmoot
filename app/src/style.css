@@ -4575,12 +4575,12 @@ input[type="search"] { font-family: inherit; }
   color: var(--text);
 }
 .approvalCard.knock .knockLookalike.tone-warn {
-  background: color-mix(in srgb, var(--warn, #d97706) 15%, transparent);
-  border-left: 3px solid var(--warn, #d97706);
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-left: 3px solid var(--warn);
 }
 .approvalCard.knock .knockLookalike.tone-info {
   background: var(--selected);
-  border-left: 3px solid var(--accent, #0e7fa3);
+  border-left: 3px solid var(--accent);
 }
 .peopleLookalikeBanner,
 .dmLookalikeBanner {
@@ -4596,13 +4596,13 @@ input[type="search"] { font-family: inherit; }
 }
 .peopleLookalikeBanner.tone-warn,
 .dmLookalikeBanner.tone-warn {
-  background: color-mix(in srgb, var(--warn, #d97706) 15%, transparent);
-  border-left: 3px solid var(--warn, #d97706);
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-left: 3px solid var(--warn);
 }
 .peopleLookalikeBanner.tone-info,
 .dmLookalikeBanner.tone-info {
   background: var(--selected);
-  border-left: 3px solid var(--accent, #0e7fa3);
+  border-left: 3px solid var(--accent);
 }
 .peopleLookalikeCopy {
   display: flex;
@@ -4653,12 +4653,12 @@ input[type="search"] { font-family: inherit; }
   border-radius: var(--r-s);
 }
 .identityInspectLookalike.tone-warn {
-  background: color-mix(in srgb, var(--warn, #d97706) 15%, transparent);
-  border-left: 3px solid var(--warn, #d97706);
+  background: color-mix(in srgb, var(--warn) 15%, transparent);
+  border-left: 3px solid var(--warn);
 }
 .identityInspectLookalike.tone-info {
   background: var(--selected);
-  border-left: 3px solid var(--accent, #0e7fa3);
+  border-left: 3px solid var(--accent);
 }
 .identityInspectLookalikeHeadline { margin: 0 0 0.4rem; font-weight: 600; }
 .identityInspectMatches { margin: 0.25rem 0 0.5rem; padding-left: 1.1rem; }
