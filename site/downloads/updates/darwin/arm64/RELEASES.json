@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.286",
+  "currentRelease": "0.1.287",
   "releases": [
     {
-      "version": "0.1.286",
+      "version": "0.1.287",
       "updateTo": {
-        "version": "0.1.286",
-        "name": "0.1.286",
-        "pub_date": "2026-12-20T20:21:14Z",
-        "notes": "If a room node sends an invalid access response, calls pause until access is verified again and a fresh relay login is available. Call diagnostics keep every live connection in view, even when one device keeps retrying. They flag unanswered offers and stopped relay logins. In Diagnostics, choose Report a problem to preview a short report from this device and send it to support in an encrypted Nostr message.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.286/KithMoot-0.1.286-mac-arm64.zip",
-        "sha256": "22220458cfe48e3bc71c355a45e5a85688538fd3f7baac33ab8cf6ec9a884021",
-        "size": 212385351
+        "version": "0.1.287",
+        "name": "0.1.287",
+        "pub_date": "2026-12-21T15:13:48Z",
+        "notes": "Local lookalike and changed-key checks now flag exact names on new keys, confusable scripts or characters, invisible or direction marks, and small spelling changes on names and NIP-05 addresses using only your authorised local contacts and checks. Join-request cards (in-room, away knocks, node rooms and invitation admission) and private-chat invitations now separate chosen name, key proof and previous identity check, with a direct Check identity review dialog before deciding or messaging a new key. Identity checks, mutual rooms, introductions and lookalike details stay off OS notifications and never trigger third-party requests, while blocks, expiry, revoked Signet access and current authority are rechecked at decision time.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.287/KithMoot-0.1.287-mac-arm64.zip",
+        "sha256": "5279f820d2064a57ab88f78b37f59028cdebd06cc3fabd7d82e062196e526345",
+        "size": 212412353
       }
     }
   ]
