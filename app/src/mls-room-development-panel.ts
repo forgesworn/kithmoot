@@ -1,3 +1,4 @@
+import { linkDeviceAccess, saveLinkDeviceAccess } from './browser-link-runtime.js'
 import { installInvitationQr } from './mls-invitation-qr-panel.js'
 import { admin2ProductSelected } from './mls-invitation-profile.js'
 import { adminInvitationPreviewEnabled } from './mls-admin-invitation-engine.js'
@@ -27,6 +28,12 @@ export class BrowserMlsRoomDevelopmentPanel {
       <p>Account: <span data-account></span></p><p data-status role="status" aria-live="polite"></p>
       <fieldset><legend>Dedicated room connection</legend><p>This connection has its own saved routes. Link relays can observe connection timing and volume.</p>
       <label>Link relay addresses <input data-relays autocomplete="off" spellcheck="false" placeholder="wss://…"></label>
+      <details><summary>Private Link relay</summary>
+      <p>Enter a single WSS address above. Saving a grant restricts all new Link connections in this profile to that address, including the restore witness. Other homes may stop working. Restart all tabs after changes.</p>
+      <button type="button" data-read-access>Check saved relay</button>
+      <label>Device grant (64 hex digits) <input data-access-code type="password" autocomplete="off" maxlength="65" spellcheck="false"></label>
+      <button type="button" data-save-access>Save or replace grant</button>
+      <button type="button" data-remove-access>Remove grant…</button></details>
       <label>Room pairing code <input data-code type="password" autocomplete="off" maxlength="32768"></label>
       <button data-pair type="button">Pair room connection</button><button data-routes type="button">Read saved room routes</button><div data-route-list></div></fieldset>
       <fieldset data-bark-provision><legend>Bark rendezvous device</legend><p>After witness enrolment, ask Bark for a root-derived child encrypted to this browser’s protected dedicated target key. The signer must approve this exact target, index and expiry. The current child remains usable only until that bounded expiry.</p>
@@ -98,6 +105,30 @@ export class BrowserMlsRoomDevelopmentPanel {
       const result = this.#value(await this.#owner.provisionBark(index), epoch)
       this.#text('bark-device').textContent = `Public target: ${result.receipt.device}\nRendezvous: ${result.receipt.rendezvousPubkey}\nIndex: ${result.receipt.index}\nHandoff acceptance deadline: ${new Date(result.receipt.expiresAt * 1000).toISOString()}`
       this.#text('status').textContent = 'The actual encrypted Bark child was installed. Keep the account and foreground current for the bounded room ceremony.'
+    }) }
+    this.#button('read-access').onclick = () => { void this.#work(async epoch => {
+      const address = await linkDeviceAccess().address()
+      if (epoch === this.#epoch) this.#text('status').textContent = address ? 'Approved Link relay is ' + address : 'No private Link grant saved.'
+    }) }
+    this.#button('save-access').onclick = () => { void this.#work(async epoch => {
+      const input = this.#input('access-code')
+      const code = input.value
+      input.value = ''
+      if (!this.root.defaultView?.confirm('Restrict all new Link connections to this relay and replace any existing grant?')) {
+        this.#text('status').textContent = 'Device access unchanged.'
+        return
+      }
+      await saveLinkDeviceAccess(this.#input('relays').value.trim(), code)
+      if (epoch === this.#epoch) this.#text('status').textContent = 'Grant saved. Restart KithMoot and reopen all tabs to reconnect.'
+    }) }
+    this.#button('remove-access').onclick = () => { void this.#work(async epoch => {
+      this.#input('access-code').value = ''
+      if (!this.root.defaultView?.confirm('Use ordinary relay selection again? Ask the operator to revoke the old grant too.')) {
+        this.#text('status').textContent = 'Device access unchanged.'
+        return
+      }
+      await linkDeviceAccess().remove()
+      if (epoch === this.#epoch) this.#text('status').textContent = 'Grant removed. Restart KithMoot and reopen all tabs to reconnect.'
     }) }
     this.#button('close').onclick = () => this.close()
     this.dialog.addEventListener('cancel', event => { event.preventDefault(); this.close() })
@@ -218,7 +249,7 @@ export class BrowserMlsRoomDevelopmentPanel {
     this.#closeCodes?.()
     if (this.dialog.open) this.dialog.close()
     for (const name of ['account', 'status', 'route-list', 'room-list', 'bark-device']) this.#text(name).replaceChildren()
-    this.#input('code').value = ''; this.#input('relays').value = ''
+    this.#input('code').value = ''; this.#input('relays').value = ''; this.#input('access-code').value = ''
     this.#input('create-name').value = ''; this.#input('create-days').value = '7'
     this.#input('create-invitation').checked = false
     this.#input('create-admin-invitation').checked = admin2ProductSelected()

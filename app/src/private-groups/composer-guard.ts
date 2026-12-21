@@ -6,7 +6,7 @@ import { COPY } from './copy.js'
  * one. This is a cheap string test on every ordinary send, so it stays pure.
  */
 const GUIDE_LINE = COPY['C-P9-13']
-const FRAME = /(?:VMI2|PG1):[A-Za-z0-9+/=:-]{12,}/
+const FRAME = /(?:VMI2|PG1|KMM1):[A-Za-z0-9+/=:-]{12,}/
 const FAKE = /(?:^|\s)PGFAKE-(?:pass|join|invite|reply):/
 
 export function looksLikePrivateGroupCode(text: string): boolean {

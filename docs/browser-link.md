@@ -5,7 +5,10 @@ connection explicitly starts or resumes it and pairs a current `bothy:` code.
 The account, random transport seed, relay addresses and returned route records
 live in one sealed IndexedDB record under a non-extractable AES-GCM key. No
 pairing capability is persisted. Sign-out and account changes stop the engine;
-Forget this browser removes its local pairing as well.
+Forget this browser removes its local pairing and any private Link device
+grant after the existing retirement checks pass. Device access applies to
+every account using this profile. See [private relay for travel](existing-room-mls-chat.md#private-relay-for-travel)
+for setup and revocation. The release pin below includes the device access constructor.
 
 Pairing prepares a carrier and does **not** change an existing room's transport
 by itself. Explicit [Bothy room activation](browser-room-activation.md) now
@@ -44,16 +47,16 @@ Late responses are refused after the browser carrier stops.
 
 ## Pinned browser assets
 
-The local MLS candidate uses Link commit
-`9076195e7a6e3173a58efd8c76b05705bccfdeb7`, the same source as the Android bridge.
+The browser package uses Link commit
+`825119d1fd93c18102da91356d47ed61b745ec10`, the source reviewed for the Android bridge.
 The SHA-256 of `app/public/link-web/manifest.json` is
-`aae8651588340fd1f2d1c0ddea6bcf68340f412e0b9b1b397b85880905d0acc8`.
+`f098ceb8f400773de38bcbaabe180f80fe39eb7e02781a11b254f55288a0d665`.
 The manifest covers the JS module, imported snippet, WASM and both declaration
 files. The app loads these runtime assets from its own origin on connection.
 The JS and WASM URLs include the source revision. The service worker excludes
 Link from precaching.
 
-To reproduce this candidate, run
+To reproduce this build, set the verification script’s source pin to the commit above and its Cargo.lock SHA-256 to `6461801c5f80ee884620c9eeb544aec1da33148b478c3dc9482954e50a9f2a74`. Run
 `scripts/rebuild-link-web-linux.sh "$LINK" "$NEW_OUTPUT"` from the Vennel
 qualification checkout. Supply a Link checkout containing that commit and a
 new output path. The script pins the Linux toolchain and compares two builds.

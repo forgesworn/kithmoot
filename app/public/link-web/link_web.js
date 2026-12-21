@@ -92,6 +92,21 @@ export class LinkEngine {
         return ret;
     }
     /**
+     * Host supplies the independent grant and relay from private device storage.
+     * @param {LinkConfig} config
+     * @param {string} approved_relay
+     * @param {Uint8Array} grant
+     * @returns {Promise<LinkEngine>}
+     */
+    static startAdmitted(config, approved_relay, grant) {
+        const ptr0 = passStringToWasm0(approved_relay, wasm.__wbindgen_malloc, wasm.__wbindgen_realloc);
+        const len0 = WASM_VECTOR_LEN;
+        const ptr1 = passArray8ToWasm0(grant, wasm.__wbindgen_malloc);
+        const len1 = WASM_VECTOR_LEN;
+        const ret = wasm.linkengine_startAdmitted(config, ptr0, len0, ptr1, len1);
+        return ret;
+    }
+    /**
      * Open the endpoint on the host's transport seed and install the
      * persisted routes.  Relay-only; every relay must be `wss://`.
      * @param {LinkConfig} config
@@ -489,27 +504,27 @@ function __wbg_get_imports() {
             return ret;
         },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 1957, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [Externref], shim_idx: 2006, ret: Result(Unit), inner_ret: Some(Result(Unit)) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h7d97bd372f156272);
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("CloseEvent")], shim_idx: 816, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("CloseEvent")], shim_idx: 864, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93);
             return ret;
         },
         __wbindgen_generic_0000000000000003: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 816, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de_15);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("Event")], shim_idx: 864, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93_16);
             return ret;
         },
         __wbindgen_generic_0000000000000004: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("MessageEvent")], shim_idx: 816, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
-            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de_16);
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [NamedExternref("MessageEvent")], shim_idx: 864, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93_17);
             return ret;
         },
         __wbindgen_generic_0000000000000005: function(arg0, arg1) {
-            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 875, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
+            // Cast intrinsic for `Closure(Closure { owned: true, function: Function { arguments: [], shim_idx: 923, ret: Unit, inner_ret: Some(Unit) }, mutable: true }) -> Externref`.
             const ret = makeMutClosure(arg0, arg1, wasm_bindgen__convert__closures_____invoke__hd765ce821b1beae5);
             return ret;
         },
@@ -553,16 +568,16 @@ function wasm_bindgen__convert__closures_____invoke__hd765ce821b1beae5(arg0, arg
     wasm.wasm_bindgen__convert__closures_____invoke__hd765ce821b1beae5(arg0, arg1);
 }
 
-function wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de(arg0, arg1, arg2) {
-    wasm.wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93(arg0, arg1, arg2) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93(arg0, arg1, arg2);
 }
 
-function wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de_15(arg0, arg1, arg2) {
-    wasm.wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de_15(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93_16(arg0, arg1, arg2) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93_16(arg0, arg1, arg2);
 }
 
-function wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de_16(arg0, arg1, arg2) {
-    wasm.wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de_16(arg0, arg1, arg2);
+function wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93_17(arg0, arg1, arg2) {
+    wasm.wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93_17(arg0, arg1, arg2);
 }
 
 function wasm_bindgen__convert__closures_____invoke__h7d97bd372f156272(arg0, arg1, arg2) {
@@ -724,6 +739,13 @@ function makeMutClosure(arg0, arg1, f) {
     };
     CLOSURE_DTORS.register(real, state, state);
     return real;
+}
+
+function passArray8ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 1, 1) >>> 0;
+    getUint8ArrayMemory0().set(arg, ptr / 1);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passStringToWasm0(arg, malloc, realloc) {

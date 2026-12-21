@@ -11,7 +11,7 @@ type Foreground<T> = { state: 'done'; value: T } | { state: 'busy' } | { state: 
 
 /** The witnessed `rooms.read` value the owner returns for each saved room. */
 export interface MlsRoomReadValue {
-  name: string; session: string; phase: { type: string; reason?: string }; updateRequired: boolean
+  name: string; session: string; destination?: string; phase: { type: string; reason?: string }; updateRequired: boolean
   members: MlsMemberStatus[]; adminRoles?: { adminLeafIds: string[]; ownIsAdmin: boolean }; profile: string
   history: MlsHistoryEntry[]; outbox: { recordId: Uint8Array }[]
   /** The invitee's pending join and its safety words decision (E4). */
@@ -43,7 +43,7 @@ export function groupReading(read: MlsRoomReadValue): GroupReading | undefined {
   const admins = new Set(read.adminRoles?.adminLeafIds ?? [])
   const bytes = read.history.reduce((total, entry) => total + entry.body.byteLength, 0)
   return {
-    session: read.session, name: read.name, phase: read.phase.type, ...(read.phase.reason ? { phaseReason: read.phase.reason } : {}),
+    session: read.session, name: read.name, ...(read.destination ? { destination: read.destination } : {}), phase: read.phase.type, ...(read.phase.reason ? { phaseReason: read.phase.reason } : {}),
     isAdmin: read.adminRoles?.ownIsAdmin === true,
     // The box keeper is not part of the room state; see the E10 handover (Q2).
     isKeeperDevice: false,

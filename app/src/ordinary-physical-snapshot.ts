@@ -52,7 +52,7 @@ add('metadata', `kithmoot\\.(?:delivery-acks|delivered)\\.v1\\.${H}`)
 add('channelChecks', `kithmoot\\.channel-checks\\.v1\\.${H}\\.${H}`)
 add('roomBoards', `kithmoot\\.room-boards\\.v1\\.${H}\\.${H}`)
 add('journals', `kithmoot\\.shared-projects\\.v1\\.${H}(?:\\.journal\\.v2\\.${H})?|kithmoot\\.context\\.v1\\.${H}|kithmoot\\.assignments\\.v1\\.${H}\\.${H}(?:\\.journal\\.v2\\.${H})?`)
-add('private', `kithmoot\\.(?:box-discovery|history-recovery)\\.v1\\.${H}\\.${H}|kithmoot\\.(?:uploads|room-logo|storage-grants)\\.v1\\.${H}|kithmoot\\.(?:blob-deletes|blob-delete-groups|file-storage)\\.v1|kithmoot\\.blossom-server`)
+add('private', `kithmoot\\.(?:box-discovery|history-recovery)\\.v1\\.${H}\\.${H}|kithmoot\\.(?:uploads|room-logo|storage-grants|mls-chat-move)\\.v1\\.${H}|kithmoot\\.(?:blob-deletes|blob-delete-groups|file-storage)\\.v1|kithmoot\\.blossom-server`)
 // The Spry pairing holds the pairing's authority key; saved Spry offers hold
 // room relay grants; requests to end sharing hold a copy of the pairing key.
 // Private service authority, like storage grants.

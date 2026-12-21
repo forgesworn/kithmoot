@@ -6,11 +6,15 @@ import { AccountNetwork, accountNetworkDefault } from './account-network.js'
 const product = { VITE_MLS_INVITATION_PROFILE: 'admin2' }
 beforeEach(() => {
   vi.stubEnv('DEV', false)
-  for (const flag of ['VITE_MLS_INVITATION_PROFILE', 'VITE_ACCOUNT_NETWORK_DEFAULT', 'VITE_BROWSER_MLS_PREVIEW', 'VITE_BROWSER_MLS_INVITATION_PREVIEW', 'VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW', 'VITE_MIXED_INVITATION_LAB', 'VITE_MIXED_VAULT_ENGINE']) vi.stubEnv(flag, '')
+  vi.stubEnv('VITE_MLS_INVITATION_PROFILE', 'disabled')
+  for (const flag of ['VITE_ACCOUNT_NETWORK_DEFAULT', 'VITE_BROWSER_MLS_PREVIEW', 'VITE_BROWSER_MLS_INVITATION_PREVIEW', 'VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW', 'VITE_MIXED_INVITATION_LAB', 'VITE_MIXED_VAULT_ENGINE']) vi.stubEnv(flag, '')
 })
 afterEach(() => vi.unstubAllEnvs())
 function select() { for (const [key, value] of Object.entries(product)) vi.stubEnv(key, value) }
-test('strict selector defaults off and is independent of the account-network default', () => {
+test('release builds include Private groups independently of the account network', () => {
+  expect(mlsInvitationProfile({ PROD: true })).toBe('admin2')
+  expect(mlsInvitationProfile({ MODE: 'production', VITE_MLS_INVITATION_PROFILE: '' })).toBe('admin2')
+  expect(() => mlsInvitationProfile({ PROD: true, VITE_MIXED_INVITATION_LAB: 'true' })).toThrow('VITE_MIXED_INVITATION_LAB')
   expect(mlsInvitationProfile({})).toBe('disabled')
   expect(mlsInvitationProfile({ VITE_MLS_INVITATION_PROFILE: 'disabled' })).toBe('disabled')
   for (const value of ['Admin2', ' admin2', 'true', false, null]) expect(() => mlsInvitationProfile({ VITE_MLS_INVITATION_PROFILE: value })).toThrow('VITE_MLS_INVITATION_PROFILE')

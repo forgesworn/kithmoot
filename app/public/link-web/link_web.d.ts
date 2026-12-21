@@ -88,6 +88,10 @@ export class LinkEngine {
      */
     retireRoute(routeId: string): Promise<void>;
     /**
+     * Host supplies the independent grant and relay from private device storage.
+     */
+    static startAdmitted(config: LinkConfig, approved_relay: string, grant: Uint8Array): Promise<LinkEngine>;
+    /**
      * Open the endpoint on the host's transport seed and install the
      * persisted routes.  Relay-only; every relay must be `wss://`.
      */
@@ -135,6 +139,7 @@ export interface InitOutput {
     readonly linkengine_request: (a: number, b: any) => any;
     readonly linkengine_retireRoute: (a: number, b: number, c: number) => any;
     readonly linkengine_start: (a: any) => any;
+    readonly linkengine_startAdmitted: (a: any, b: number, c: number, d: number, e: number) => any;
     readonly linkengine_stop: (a: number) => any;
     readonly linkengine_upsertRoute: (a: number, b: any) => any;
     readonly linksocket_disconnect: (a: number) => [number, number];
@@ -143,9 +148,9 @@ export interface InitOutput {
     readonly ring_core_0_17_14__bn_mul_mont: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly wasm_bindgen__convert__closures_____invoke__h5d547dd7747139a6: (a: number, b: number, c: any, d: any) => void;
     readonly wasm_bindgen__convert__closures_____invoke__h7d97bd372f156272: (a: number, b: number, c: any) => [number, number];
-    readonly wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de_15: (a: number, b: number, c: any) => void;
-    readonly wasm_bindgen__convert__closures_____invoke__h2d74dbe1b52311de_16: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93_16: (a: number, b: number, c: any) => void;
+    readonly wasm_bindgen__convert__closures_____invoke__h1fddfc2c1bef5c93_17: (a: number, b: number, c: any) => void;
     readonly wasm_bindgen__convert__closures_____invoke__hd765ce821b1beae5: (a: number, b: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_realloc: (a: number, b: number, c: number, d: number) => number;

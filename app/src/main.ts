@@ -9,6 +9,8 @@ import { publishToInboxRelays } from './nostr-message-publish.js'
 import { prepareSupportReport, SUPPORT_RELAYS } from './support-report.js'
 import { directChatName } from './direct-chat-name.js'
 import { mlsOptedIn, mlsPreferenceKey, saveMlsOptIn } from './mls-device-preference.js'
+import { legacyChatHeld, MOVED_CHAT, MOVE_PREFIX } from './room-mls-move.js'
+import { showChatMove } from './room-mls-panel.js'
 import { mountPrivateGroups, type PrivateGroupsHost } from './private-groups/index.js'
 import { matchContact as matchSavedContact } from './private-groups/contact-match.js'
 import { admin2ProductSelected, browserMlsEnabled, keeperRequestTransport } from './mls-invitation-profile.js'
@@ -56,7 +58,7 @@ import { unlockCultPack } from './nostr-packs.js'
 import { appendStandaloneEmoji, emojiGlyph, paintCustomEmoji } from './custom-emoji.js'
 import { BrowserLink } from './browser-link.js'
 import { boardAgentRoomCurrent, borrowBoardAgentRoom } from './board-agent-room.js'
-import { startBrowserLink } from './browser-link-runtime.js'
+import { linkDeviceAccess, startBrowserLink } from './browser-link-runtime.js'
 import { BrowserRoomRoutes } from './browser-room-routes.js'
 import { BrowserRoomConnections, StandaloneRoomConnection } from './standalone-room-connection.js'
 import { BrowserBothyFiles } from './browser-bothy-files.js'
@@ -757,6 +759,7 @@ function sendDelaySeconds(): number {
 async function queueSend(prepared: PreparedSend, channel: string, opts: { files?: string[]; durable?: boolean; editable?: boolean; holdSeconds?: number; publish?: () => Promise<void>; storage?: boolean } = {}): Promise<void> {
   const roomId = currentRoomId()
   if (!roomId) throw new Error('Open a room to send a message.')
+  if (channel === 'Chat' && legacyChatHeld(deviceStore, roomId)) throw new Error(MOVED_CHAT)
   const sendingSession = session
   if (isTickMessage(prepared.message)) tickIds.add(prepared.message.id)
   await pendingSends.add({
@@ -766,6 +769,7 @@ async function queueSend(prepared: PreparedSend, channel: string, opts: { files?
       if (JSON.stringify(retained) !== JSON.stringify(prepared.event)) throw new Error('The prepared message changed while it was being saved.')
       // Members who moved no longer read the old route. A kept message waits
       // and goes from the node session once this device has followed.
+      if (channel === 'Chat' && legacyChatHeld(deviceStore, roomId)) throw new Error(MOVED_CHAT)
       if (opts.durable && waitingToMove(roomId)) throw new Error(NODE_MOVE_WAITING)
       await (opts.publish ?? prepared.publish)()
     }, durable: opts.durable ?? false,
@@ -1214,7 +1218,9 @@ let browserMlsRoomPanel: BrowserMlsRoomDevelopmentPanel | undefined
 /** Private groups delivery (E10), one per page; created by privateGroupsDriver(). */
 let privateGroupsDelivery: BrowserMlsDeliveryDriver | undefined
 let privateGroupScreens: PairedGroupsDriver | undefined
+let closeChatMove: (() => void) | undefined
 async function pauseBrowserMls(): Promise<void> {
+  closeChatMove?.()
   await invalidateBrowserMlsOwners([browserMlsGrantPanel, browserMlsPanel, browserMlsRoomPanel, privateGroupsDelivery])
 }
 
@@ -2783,6 +2789,7 @@ async function forgetThisBrowserContents(): Promise<void> {
         + '- every room kept here, its keys and the history this browser kept of it\n'
         + '- contacts and verified people\n'
         + '- text size, appearance and volume choices\n'
+        + '- the private Link device grant (ask the operator to revoke it too)\n'
         + '- saved connections to Nostr signers\n'
         + '- requests to end sharing of your call relay that Spry has not confirmed (KithMoot stops asking)\n\n'
         + "It does not remove anything from relays or from other people's devices. "
@@ -2799,6 +2806,7 @@ async function forgetThisBrowserContents(): Promise<void> {
     await closeRoomBoardCatalogues()
     closeContextPanel()
     await browserLinkPanel.link.forget()
+    await linkDeviceAccess().remove()
     if (personaSelection || personaMenuSelection || expectingSavedPersonas()) await personaStore().erase()
     // As above, avoid creating a vault on a browser that never held one.
     if (nostrSession && (rendezvousBunker(nostrSession) || barkRendezvousFor(nostrSession.signer))) await rendezvousVault().clear(nostrSession.pubkey)
@@ -5601,7 +5609,7 @@ function persistQuiet(): void {
  *  person writes it again. */
 async function requeueQuiet(s: RoomSession): Promise<void> {
   const roomId = currentRoomId()
-  if (!quietTransport || !roomId) return
+  if (!quietTransport || !roomId || legacyChatHeld(deviceStore, roomId)) return
   const kept = loadQuietState(deviceStore, roomId, nowSeconds())
   if (kept.queued.length === 0) return
   const transport = quietTransport
@@ -5614,7 +5622,10 @@ async function requeueQuiet(s: RoomSession): Promise<void> {
       continue
     }
     if (isTickMessage(msg)) tickIds.add(msg.id)
-    await pendingSends.add({ id: msg.id, roomId, channel: 'Chat', text: msg.text, files: [], event, publish: retained => transport.publish(retained), durable: false })
+    await pendingSends.add({ id: msg.id, roomId, channel: 'Chat', text: msg.text, files: [], event, publish: retained => {
+      if (legacyChatHeld(deviceStore, roomId)) throw new Error(MOVED_CHAT)
+      return transport.publish(retained)
+    }, durable: false })
   }
   persistQuiet()
 }
@@ -5624,7 +5635,7 @@ async function requeueQuiet(s: RoomSession): Promise<void> {
  *  known to have acknowledged is sent, and is not signed again. */
 function unsentRenewer(s: RoomSession): RenewSend {
   return async old => {
-    if (session !== s || currentRoomId() !== old.roomId || quietTransport) return undefined
+    if (session !== s || currentRoomId() !== old.roomId || quietTransport || legacyChatHeld(deviceStore, old.roomId)) return undefined
     // An acknowledgement that came after the outbox stopped waiting for one.
     if (sessionTransport?.publishEvidence(old.event.id)?.relays.some(relay => relay.acked)) return 'acknowledged'
     const root = s.epochKeys()
@@ -5658,6 +5669,7 @@ function unsentRenewer(s: RoomSession): RenewSend {
       ...(prepared.message.artwork?.length ? { artwork: prepared.message.artwork } : {}),
       publish: async retained => {
         if (JSON.stringify(retained) !== JSON.stringify(prepared.event)) throw new Error('The prepared message changed while it was being saved.')
+        if (legacyChatHeld(deviceStore, old.roomId)) throw new Error(MOVED_CHAT)
         await prepared.publish()
       },
     }
@@ -5684,6 +5696,7 @@ async function resumePending(s: RoomSession): Promise<void> {
     if (isTickMessage(msg)) tickIds.add(msg.id)
     pendingSends.resume(item.id, async retained => {
       if (session !== s || s.epochKeys().epoch !== root.epoch) throw new Error(CONVERSATION_MOVED)
+      if (legacyChatHeld(deviceStore, roomId)) throw new Error(MOVED_CHAT)
       if (waitingToMove(roomId)) throw new Error(NODE_MOVE_WAITING)
       await transport.publish(retained)
     }, unsentRenewer(s))
@@ -9598,6 +9611,7 @@ function renderRoomInfo(): void {
   $('roomRelaySettings').hidden = roomUsesBothy || !!nodeRoom
   // First activation must be reachable before a room has selected Bothy.
   // The panel still checks account, device, room scope and explicit consent.
+  $('roomMlsMove').hidden = !admin2ProductSelected() || !session || !roomAuthority() || !!nodeRoom || !!quietTransport || roomDestruct || roomEndsAt !== undefined
   $('roomBothySettings').hidden = !!nodeRoom || !roomUsesBothy && !nostrSession
 }
 
@@ -17868,7 +17882,11 @@ function selectChannel(name: string | undefined): void {
   }
 }
 
+function mainChatMoved(): boolean {
+  return !!session && legacyChatHeld(deviceStore, session.roomId)
+}
 function channelAvailable(name: string | undefined): boolean {
+  if (name === undefined && mainChatMoved()) return false
   if (roomUsesBothy) return name === undefined
   return name === undefined || [AGENT_CHANNEL, TRANSCRIPT_CHANNEL, MINUTES_CHANNEL].includes(name) || channels.includes(name)
 }
@@ -18412,7 +18430,9 @@ function renderComposer(): void {
   const readOnly = currentChannel !== undefined && WRITTEN_BY_AGENTS.includes(currentChannel)
   const closed = !channelAvailable(currentChannel)
   const draft = drafts.get(currentChannel)
-  $('chatForm').hidden = readOnly
+  const moved = currentChannel === undefined && mainChatMoved()
+  $('openMovedChat').hidden = !moved
+  $('chatForm').hidden = readOnly || moved
   const pollButton = $('chatPollCreate') as HTMLButtonElement
   pollButton.hidden = currentChannel !== undefined || !session || pollFromAttach()
   pollButton.disabled = closed
@@ -18454,7 +18474,7 @@ function renderComposer(): void {
   note.hidden = !readOnly && !closed
   renderDmLookalikeBanner()
   if (closed) {
-    note.textContent = 'This conversation is closed. Your draft stays here for you to copy. You can discard it from Room details.'
+    note.textContent = moved ? MOVED_CHAT : 'This conversation is closed. Your draft stays here for you to copy. You can discard it from Room details.'
     return
   }
   if (!readOnly) return
@@ -27052,6 +27072,36 @@ setInterval(() => {
 $('doorBothyRecovery').addEventListener('click', () => { void browserRoomPanel.open() })
 browserRoomRoutes.barrier.listen(renderDoorBothyRecovery)
 $('bothyCurrentRoom').addEventListener('click', () => { ($('bothySettings') as HTMLDialogElement).close(); void browserRoomPanel.open() })
+function reviewChatMove() {
+  const s = session, authority = roomAuthority(), account = nostrSession?.pubkey
+  if (!s || !authority || nodeRoom || quietTransport || roomDestruct || roomEndsAt !== undefined) return
+  closeRoomSheet()
+  const driver = privateGroupsDelivery
+  if (!account || !browserMlsOn || !privateGroups?.enabled() || !driver || account !== s.participant) {
+    setStatus('Sign in as this room’s participant and turn on Private groups in Settings → Relays.')
+    return
+  }
+  const token = identityGeneration, generation = mlsSwitchGeneration
+  const current = () => session === s && !s.closed && roomAuthority() === authority && nostrSession?.pubkey === account &&
+    token === identityGeneration && generation === mlsSwitchGeneration && browserMlsOn && !privateGroupsQuiet('delivery')
+  closeChatMove?.()
+  closeChatMove = showChatMove(deviceStore, {
+    room: s.roomId, authority, account, name: roomName || 'this room', current,
+    pending: () => pendingSends.items(s.roomId).some(item => item.channel === 'Chat') ||
+      draftHasWork(currentChannel === undefined ? captureDraft() : drafts.get(undefined)),
+    allowed: person => !s.removed.has(person) && !contactIsBlocked(person) &&
+      (!roomPolicy?.members?.length || roomPolicy.members.includes(person)),
+    targets: () => driver.chatMoveTargets(account),
+    open: id => privateGroups?.openMovedChat(id) ?? false,
+    create: () => privateGroups?.openNewGroup(), join: () => privateGroups?.openJoin(),
+    changed: () => { if (session === s) renderComposer() },
+  })
+}
+$('roomMlsMove').addEventListener('click', reviewChatMove)
+$('openMovedChat').addEventListener('click', reviewChatMove)
+window.addEventListener('storage', event => {
+  if (session && event.key === MOVE_PREFIX + session.roomId) renderComposer()
+})
 $('roomBothySettings').addEventListener('click', () => { closeRoomSheet(); void browserRoomPanel.open() })
 $('bothySettingsOpen').addEventListener('click', () => closeAppSettingsFor(() => browserLinkPanel.open()))
 window.addEventListener('pagehide', () => { void browserLinkPanel.stop(); void pauseBrowserMls().catch(() => undefined) })

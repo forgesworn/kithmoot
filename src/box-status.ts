@@ -107,7 +107,7 @@ export function readBoxClaim(raw: unknown, now: number): { ok: true; claim: Veri
     oneOf(value(c, 'role'), ['phone', 'box'], 'role')
     const state = value(c, 'status')!
     oneOf(state, ['active', 'retired'], 'claim status')
-    const allowed = new Set(['d', 'p', 'role', 'status', 'region', 'name', 'alt'])
+    const allowed = new Set(['d', 'p', 'role', 'status', 'region', 'name', 'alt', 'profile'])
     requireThat(c.tags.every(t => allowed.has(t[0]!)), 'unknown claim tag')
     const people = c.tags.filter(t => t[0] === 'p')
     requireThat(people.every(t => t.length === 4 && HEX.test(t[1]!) && ['node', 'master', 'stash', 'persona'].includes(t[3]!)), 'claim keys')
@@ -118,7 +118,13 @@ export function readBoxClaim(raw: unknown, now: number): { ok: true; claim: Veri
       const s = value(c, key, false); if (s !== undefined) requireThat(bytes(s) <= max, `claim ${key} too long`)
     }
     value(c, 'alt', false)
-    requireThat(state === 'active' ? people.filter(t => t[3] === 'stash').length === 1 : people.every(t => t[3] !== 'stash' && t[3] !== 'persona'), 'claim stash or retirement')
+    if (c.tags.some(t => t[0] === 'profile')) {
+      requireThat(value(c, 'profile') === 'master-1' && state === 'active' &&
+        c.tags.length === 6 && people.length === 2 &&
+        c.tags.every(t => t[0] === 'p' ? t[2] === '' : t.length === 2), 'invalid master-only claim')
+    } else {
+      requireThat(state === 'active' ? people.filter(t => t[3] === 'stash').length === 1 : people.every(t => t[3] !== 'stash' && t[3] !== 'persona'), 'claim stash or retirement')
+    }
 
     return { ok: true, claim: { id: c.id, node, master: c.pubkey, createdAt: c.created_at, state: state as 'active' | 'retired' } }
   } catch (error) {
