@@ -428,6 +428,27 @@ describe('ChatLog', () => {
     log.close()
   })
 
+  it('a node room checks each attachment against its current external storage policy', async () => {
+    const f = await fixture()
+    const transport = new SimTransport(new SimRelay())
+    const attachment = {
+      url: 'https://store.example/' + 'bb'.repeat(32), sha256: 'bb'.repeat(32),
+      key: 'cc'.repeat(32), name: 'Voice note.webm', type: 'audio/webm',
+    }
+    let enabled = false
+    const log = new ChatLog({ ...f, transport, now: () => NOW,
+      files: file => enabled && file.url === 'https://store.example/' + file.sha256 })
+    try {
+      expect(() => log.prepareSend('note', { attachments: [attachment] })).toThrow(/Files/)
+      enabled = true
+      await log.send('note', { attachments: [attachment] })
+      expect(log.messages().at(-1)?.attachments).toEqual([attachment])
+      expect(() => log.prepareSend('note', { attachments: [attachment, { ...attachment, url: 'https://other.example/file' }] })).toThrow(/Files/)
+      enabled = false
+      expect(() => log.prepareSend('note', { attachments: [attachment] })).toThrow(/Files/)
+    } finally { log.close() }
+  })
+
   it('retries the identical event after delivery with a lost acknowledgement', async () => {
     const f = await fixture()
     const transport = new SimTransport(new SimRelay())

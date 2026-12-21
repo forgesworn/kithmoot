@@ -49,11 +49,15 @@ test('only a window the app writes into itself may open here', () => {
 })
 
 test('only the bundled Girnel and attachment surfaces can be framed by the workspace', () => {
-  assert.ok(CSP.includes("frame-src https://kithmoot.forgesworn.dev/j/girnel/ https://kithmoot.forgesworn.dev/j/attachment-frame.html;"))
+  assert.ok(CSP.includes("frame-src https://kithmoot.forgesworn.dev/j/girnel/ https://kithmoot.forgesworn.dev/j/attachment-frame.html https://kithmoot.forgesworn.dev/j/voice-frame.html;"))
   assert.ok(appContentPolicy(HOME).includes("frame-ancestors 'none'"))
   assert.ok(appContentPolicy(HOME + 'girnel/embedded/index.html').includes("frame-ancestors 'self'"))
   assert.equal(appContentPolicy('https://elsewhere.test/j/girnel/'), CSP)
   assert.equal(appContentPolicy(HOME + 'attachment-frame.html'), ATTACHMENT_FRAME_CSP)
+  const voice = appContentPolicy(HOME + 'voice-frame.html')
+  assert.ok(voice.includes("connect-src 'none'") && voice.includes("default-src 'none'") && voice.includes('media-src blob:'))
+  assert.equal(appContentPolicy(HOME + 'voice-frame.html/extra'), CSP)
+  assert.equal(appContentPolicy('https://elsewhere.test/j/voice-frame.html'), CSP)
   assert.ok(ATTACHMENT_FRAME_CSP.includes("default-src 'none'"))
   assert.ok(ATTACHMENT_FRAME_CSP.includes("connect-src 'none'"))
   assert.ok(ATTACHMENT_FRAME_CSP.includes("media-src kithmoot-attachment:"))

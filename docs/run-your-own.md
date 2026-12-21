@@ -141,6 +141,61 @@ member-specific relay credentials through the room is still future work.
 
 ## Group storage nodes (experimental)
 
+### Share storage from an existing room
+
+The owner can set up a separately operated group server in the web or desktop
+app. The app ships without a room storage address. Android can use the signed
+setting and its own device grants. Make sure everyone has a compatible client
+before switching. An older client may still use its personal file settings.
+
+1. On the device that holds the room authority, open **Room info → Privacy and
+   connection → Files and voice notes**. Keep using that device to manage the
+   room. It keeps a local record of the grants it issues. Avoid clearing its
+   site data. Do not run another issuer for the same room.
+2. Give the operator the **public** enrolment shown there. On a group-mode
+   Wildbloom node supporting room scoping, replace the quota placeholder in
+   `--group-keeper <authority>:<bytes>:<room>` with the total room limit.
+   Retain other rooms' enrolments. Keep personal storage separate. No room
+   link, private key or file recovery key belongs on the server.
+3. Enter the HTTPS address and a limit in MiB **per device**. Choose either
+   the whole room (including future members) or your own identity and a
+   specific mutually verified Kith or Kin contact. To use the latter, open
+   the room together with the same identities verified in Signet. Share
+   current tiers, checks and blocks with the managing device. Verify the key
+   beside the name. A room title or contact card alone cannot grant access.
+4. Choose **Use my storage**. Check the host and send and play a short note
+   in each direction. Both clients need outbound access to the room transport
+   and to the HTTPS server. No incoming port is needed for a voice note.
+   If a server is down or refuses a grant, uploads stay on hold. Older
+   attachments stay at their original locations.
+
+A contact invitation ends after 30 days, including on a device added later.
+A stale or incomplete Signet projection pauses new grants. A confirmed block
+or downgrade triggers revocation when the issuer is running and can reach
+the node. Open the room regularly to process changes. Other members still see
+the chat and attachment descriptions. Use a separate two-person room for a
+private conversation. The contact list and the reason for access stay local.
+
+**Turn files off** publishes an empty list. This stops new uploads on clients
+that receive the update. It doesn't delete earlier data or recall downloaded
+files. Outstanding grants can stay valid until revocation reaches the server
+or the grants expire. To issue a fresh invitation, check the contact again
+and re-enable storage. Keep the old node reachable for pending revocations.
+
+### Check a voice-note reader
+
+After `npm run build:lib`, run
+`node test/fixtures/voice-note.mjs /tmp/example-voice` with a new directory
+and Playwright Chromium installed. The generator records synthetic WebM/Opus
+and checks the first tone, gap, second tone and encrypted round trip. Give a
+test reader the descriptor in `note.json` and serve the adjacent hash-named
+file from its local fixture transport. The address is intentionally invalid.
+The descriptor contains a disposable file key. Confirm playback waits for
+your action, seek to 1.15 seconds for the higher tone, then seek to zero
+and listen for the lower tone. Remove the fixture after use.
+
+### Operate a command-line keeper
+
 A room's keeper can be told of a group's own storage nodes, so that a node
 serves only the devices the keeper has admitted. A node is `wildbloomd`
 started with `--group-mode` and `--group-keeper <authority key>:<ceiling>`,

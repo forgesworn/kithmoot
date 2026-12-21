@@ -6,12 +6,36 @@ import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { stopIsolatedApp } from './isolated-app.mjs'
 import { createRoom, openSettings, closeSettings } from '../../test/browser.js'
-import { routeTestBlossom } from '../../test/blossom.js'
 import { HOME, ORIGIN } from '../policy.mjs'
 
 const desktop = fileURLToPath(new URL('../', import.meta.url))
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==', 'base64')
+// Electron handles HTTPS through a custom protocol outside Playwright routing.
+const FILE_FIXTURE = 'https://storage.example.test'
 const STORAGE_KEY = 'goal4-attachment-storage-canary'
+
+async function localFileServer(main: Page): Promise<void> {
+  await main.evaluate(origin => {
+    const files = new Map<string, ArrayBuffer>()
+    const request = window.fetch.bind(window)
+    window.fetch = async (input, init) => {
+      const url = new URL(input instanceof Request ? input.url : String(input), location.href)
+      if (url.origin !== origin) return request(input, init)
+      const req = new Request(input, init)
+      if (req.method === 'PUT' && url.pathname === '/upload') {
+        const bytes = await req.arrayBuffer()
+        if (new TextDecoder().decode(bytes.slice(0, 8)) !== 'FSWNENC2') return new Response(null, { status: 400 })
+        const digest = new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))
+        const sha256 = [...digest].map(byte => byte.toString(16).padStart(2, '0')).join('')
+        files.set('/' + sha256, bytes)
+        return Response.json({ sha256, size: bytes.byteLength, url: origin + '/' + sha256 }, { status: 201 })
+      }
+      const file = files.get(url.pathname)
+      return file ? new Response(file.slice(0), { headers: { 'content-type': 'application/octet-stream', 'content-length': String(file.byteLength) } })
+        : new Response(null, { status: 404 })
+    }
+  }, FILE_FIXTURE)
+}
 
 type AttachmentBridge = {
   beginAttachment(metadata: { name: string; type: string; kind: string; size: number }): Promise<string | null>
@@ -288,6 +312,74 @@ test('hostile SVG stays inert and the attachment window cannot navigate, open po
   }
 })
 
+test('a voice note plays in an opaque inline frame and never opens an attachment window', async () => {
+  const profile = await mkdtemp(join(tmpdir(), 'kithmoot-desktop-voice-'))
+  let app: ElectronApplication | undefined
+  try {
+    app = await launch(profile)
+    const main = await app.firstWindow()
+    main.on('dialog', dialog => { void dialog.accept().catch(() => {}) })
+    const relay = 'ws://127.0.0.1:17777'
+    await main.context().routeWebSocket(url => url.href !== relay + '/', socket => socket.close())
+    await createRoom(main, HOME, [relay])
+    await localFileServer(main)
+    await openSettings(main, 'Privacy')
+    const details = main.locator('#privacyDeviceDetails')
+    if (!await details.evaluate(element => (element as HTMLDetailsElement).open)) await details.locator('summary').first().click()
+    await main.locator('#privacyFiles').click()
+    await main.getByRole('radio', { name: 'My own server' }).check()
+    await main.locator('#attachServer').fill(FILE_FIXTURE)
+    await main.locator('#saveFileStorage').click()
+    await expect(main.locator('#fileOwnCheck')).toContainText('Files you send go to storage.example.test.')
+    await closeSettings(main)
+    // The real recorder gets a synthetic audio track, never the computer's microphone.
+    await main.evaluate(() => {
+      const NativeRecorder = MediaRecorder
+      window.MediaRecorder = class extends NativeRecorder {
+        override start(slice?: number) {
+          this.addEventListener('dataavailable', ({ data }) => {
+            if (data.size > 0) document.documentElement.dataset.gotAudio = 'true'
+          })
+          super.start(slice)
+        }
+      }
+      const context = new AudioContext()
+      const output = context.createMediaStreamDestination()
+      const tone = context.createOscillator()
+      tone.connect(output)
+      tone.start()
+      navigator.mediaDevices.getUserMedia = async () => {
+        await context.resume()
+        return output.stream
+      }
+    })
+    await main.locator('#voiceNoteOpen').click()
+    const action = main.locator('#voiceNoteAction')
+    await action.click()
+    await expect(main.locator('html')).toHaveAttribute('data-got-audio', 'true', { timeout: 45_000 })
+    await expect.poll(() => main.locator('#voiceNoteBar').evaluate(el => (el as HTMLProgressElement).value)).toBeGreaterThanOrEqual(2)
+    await action.click()
+    await expect(action).toHaveText('Add to message')
+    await action.click()
+    await main.locator('#chatForm button[type=submit]').click()
+    const card = main.locator('#chatLog .attachment').filter({ hasText: 'Voice note' }).first()
+    await expect(card).toBeVisible()
+    await card.getByRole('button', { name: /^Load/ }).click()
+    const iframe = card.locator('iframe')
+    await expect(iframe).toHaveAttribute('sandbox', 'allow-scripts')
+    const audio = iframe.contentFrame().locator('audio')
+    await expect(audio).toBeVisible()
+    expect(await audio.evaluate(() => [self.origin, 'kithmootDesktop' in window, 'require' in window])).toEqual(['null', false, false])
+    await audio.evaluate((el: HTMLAudioElement) => el.play())
+    await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(0.2)
+    await audio.evaluate((el: HTMLAudioElement) => el.pause())
+    expect(await attachmentWindowCount(app)).toBe(0)
+  } finally {
+    await stopIsolatedApp(app, profile)
+    await rm(profile, { recursive: true, force: true })
+  }
+})
+
 test('a real attachment opens natively and retraction closes its viewer', async () => {
   const profile = await mkdtemp(join(tmpdir(), 'kithmoot-desktop-attachment-ui-'))
   let app: ElectronApplication | undefined
@@ -296,13 +388,16 @@ test('a real attachment opens natively and retraction closes its viewer', async 
     const main = await app.firstWindow()
     const relay = 'ws://127.0.0.1:17777'
     await main.context().routeWebSocket(url => url.href !== `${relay}/`, socket => socket.close())
-    await routeTestBlossom(main.context(), ORIGIN)
     await createRoom(main, HOME, [relay])
+    await localFileServer(main)
     await openSettings(main, 'Privacy')
-    await main.locator('#settingsPane .infoRow', { has: main.locator('.infoRowTitle', { hasText: /^Where files go$/ }) }).click()
+    const details = main.locator('#privacyDeviceDetails')
+    if (!await details.evaluate(element => (element as HTMLDetailsElement).open)) await details.locator('summary').first().click()
+    await main.locator('#privacyFiles').click()
     await main.getByRole('radio', { name: 'My own server' }).check()
-    await main.locator('#attachServer').fill(ORIGIN)
+    await main.locator('#attachServer').fill(FILE_FIXTURE)
     await main.locator('#saveFileStorage').click()
+    await expect(main.locator('#fileOwnCheck')).toContainText('Files you send go to storage.example.test.')
     await closeSettings(main)
 
     await main.locator('#chatInput').evaluate((input, encoded) => {

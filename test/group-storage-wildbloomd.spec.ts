@@ -7,11 +7,15 @@ import { createServer as createTlsServer } from 'node:tls'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { deflateSync, crc32 } from 'node:zlib'
-import { finalizeEvent } from 'nostr-tools/pure'
-import { hexToBytes } from '@noble/hashes/utils'
+import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 import { RoomAgent } from '../src/agent.js'
-import { buildGroupToken } from '../src/group-storage.js'
-import { open, newDeviceContext, TEST_RELAY_HTTP } from './browser.js'
+import { encryptEnvelope } from '@forgesworn/context/blossom'
+import { kithAccess, storageGrantEnd } from '../app/src/room-storage-owner.js'
+import { GrantReceiver } from '../src/group-grants.js'
+import { GroupGrantKeeper } from '../src/group-grants-keeper.js'
+import { GroupStorage, buildGroupToken } from '../src/group-storage.js'
+import { createRoom, join as enterCreatedRoom, openRoomInfoPage, open, newDeviceContext, TEST_RELAY_HTTP } from './browser.js'
 import { LOCAL_TEST_RELAY } from './relays.js'
 import { agentRelaysFor } from './relays.js'
 import { MemoryStore } from './group-grants-fixtures.js'
@@ -297,6 +301,223 @@ test.describe('group storage on a real Wildbloom node', () => {
       await node.stop()
     }
   })
+
+  test('a Kith invite grants two people access, excludes a third and revokes the guest on block', async () => {
+    test.setTimeout(120_000)
+    const node = await RealGroupNode.prepare()
+    const authoritySk = generateSecretKey(), authority = getPublicKey(authoritySk)
+    const roomId = getPublicKey(generateSecretKey())
+    const now = () => Math.floor(Date.now() / 1000)
+    function member() {
+      const deviceSk = generateSecretKey(), device = getPublicKey(deviceSk)
+      const participant = getPublicKey(generateSecretKey())
+      const receiver = new GrantReceiver({ authority, roomId, device })
+      const files = new GroupStorage({ roomId, nodes: () => [node.origin], deviceSk, receiver, fetch: node.fetch })
+      return { deviceSk, device, participant, receiver, files }
+    }
+    const owner = member(), guest = member(), other = member()
+    const people = [owner, guest, other]
+    const audience = { owner: owner.participant, guest: guest.participant, until: now() + 3600 }
+    const view = {
+      status: 'ready' as const, expiresAt: now() + 600, blocked: new Set<string>(), truncated: false,
+      contacts: [guest, other].map(person => ({ pubkey: person.participant, name: 'Same name',
+        tier: 'kith' as const, verification: 'mutual' as const, checks: [] })),
+    }
+    let issuer: GroupGrantKeeper | undefined
+    try {
+      await node.start(`${authority}:${CEILING}:${roomId}`)
+      issuer = await GroupGrantKeeper.open({ nodes: [node.origin], bytes: 1048576, store: new MemoryStore(), fetch: node.fetch }, {
+        authoritySk, roomId, keeperParticipant: owner.participant, now,
+        devices: () => people, removed: () => new Set(), removeParticipant: async () => {},
+        grantUntil: id => storageGrantEnd(audience, id, now(), true, key => kithAccess(view, key, now())),
+        async send(op) {
+          if (op.op === 'storage-grant') for (const person of people) person.receiver.offer(op.event, now())
+        },
+      })
+      await issuer.start()
+      const sealed = encryptEnvelope(new Uint8Array([1, 2, 3]), { type: 'audio/webm', name: 'Voice note.webm' })
+      expect((await guest.files.upload(sealed.envelope, sealed.sha256)).status).toBe('stored')
+      const status = async (person: typeof guest) => (await readAs(node, bytesToHex(person.deviceSk), sealed.sha256)).status
+      await expect.poll(() => status(owner), { timeout: 30_000 }).toBe(200)
+      expect(await status(guest)).toBe(200)
+      expect(await status(other)).toBe(403)
+      view.blocked.add(guest.participant)
+      await issuer.sweep()
+      await expect.poll(() => status(guest), { timeout: 30_000 }).toBe(403)
+      expect(await status(owner)).toBe(200)
+    } finally {
+      issuer?.close()
+      await node.stop()
+    }
+  })
+
+  test('an owner switches an existing room to private storage for both people', async ({ browser, baseURL }) => {
+    test.setTimeout(240_000)
+    const node = await RealGroupNode.prepare()
+    const people: Device[] = []
+    try {
+      const ada = await device(browser, baseURL!, node)
+      people.push(ada)
+      const link = await createRoom(ada.page, baseURL!)
+      await enterCreatedRoom(ada.page)
+      const bob = await device(browser, baseURL!, node)
+      people.push(bob)
+      await enter(bob.page, link, 'Bob')
+      await openRoomInfoPage(bob.page, 'Privacy and connection')
+      await expect(bob.page.locator('#roomStorageSettings')).toHaveJSProperty('hidden', true)
+      await bob.page.locator('#roomSheetClose').click()
+      await openRoomInfoPage(ada.page, 'Privacy and connection')
+      await expect(ada.page.locator('#roomStorageSettings')).toBeVisible()
+      await ada.page.locator('#roomStorageSettings summary').click()
+      const enrol = await ada.page.locator('#roomStorageEnrolment').innerText()
+      expect(enrol).toMatch(/^--group-keeper [a-f0-9]{64}:<room-quota-in-bytes>:[a-f0-9]{64}$/)
+      await node.start(enrol.slice('--group-keeper '.length).replace('<room-quota-in-bytes>', String(CEILING)))
+      await ada.page.locator('#roomStorageAddress').fill(node.origin)
+      await ada.page.locator('#roomStorageLimit').fill('8')
+      await ada.page.locator('#roomStorageApply').click()
+      await expect(ada.page.locator('#roomStorageResult')).toContainText('Choose who')
+      await ada.page.locator('#roomStorageAudience').selectOption('room')
+      await ada.page.locator('#roomStorageApply').click()
+      await expect(ada.page.locator('#roomStorageResult')).toContainText('Storage shared', { timeout: 45_000 })
+      await Promise.all(people.map(p => holdsList(p.page, [node.origin])))
+      await Promise.all(people.map(p => holdsGrants(p.page)))
+      await ada.page.locator('#roomSheetClose').click()
+      for (const [i, person] of people.entries()) {
+        await pick(person.page, { name: 'sample' + i + '.png', mimeType: 'image/png', buffer: png(96, [64 + i, 130, 109]) })
+        await person.page.locator('#chatForm button[type=submit]').click()
+        await expect.poll(() => person.hits.filter(h => h.method === 'PUT' && h.status === 201).length, { timeout: 45_000 }).toBe(1)
+        await expect(people[1 - i]!.page.locator('#chatLog .attachment')).toHaveCount(i + 1, { timeout: 30_000 })
+      }
+      await openRoomInfoPage(ada.page, 'Privacy and connection')
+      if (await ada.page.locator('#roomStorageWithdraw').isHidden()) await ada.page.locator('#roomStorageSettings summary').click()
+      await ada.page.locator('#roomStorageWithdraw').click()
+      await ada.page.locator('#actionConfirm').click()
+      await Promise.all(people.map(p => holdsList(p.page, [])))
+      for (const person of people) expect(person.offsite).toEqual([])
+    } finally {
+      for (const p of people) await p.context.close().catch(() => {})
+      await node.stop()
+    }
+  })
+
+  test('voice notes go both ways between web and desktop through a closed room store', async ({ browser, baseURL }) => {
+    test.setTimeout(240_000)
+    // The two Chromium surfaces exercise their respective builds. Electron's
+    // native viewer and an actual Android phone need independent checks.
+    const desktopBase = new URL(process.env.E2E_DESKTOP_BASE_URL ?? baseURL!)
+    if (!process.env.E2E_DESKTOP_BASE_URL) desktopBase.port = String(Number(desktopBase.port) + 1)
+    const node = await RealGroupNode.prepare()
+    let keeper: RoomAgent | undefined
+    const people: Device[] = []
+
+    const record = async ({ page, hits }: Device, interrupt: boolean) => {
+      const uploads: string[] = []
+      page.on('request', request => {
+        const url = new URL(request.url())
+        if (request.method() === 'PUT' && url.origin === node.origin && url.pathname === '/upload') {
+          uploads.push(request.postDataBuffer()?.subarray(0, 8).toString() ?? '')
+        }
+      })
+      await page.locator('#voiceNoteOpen').click()
+      const action = page.locator('#voiceNoteAction')
+      await action.click()
+      await expect(action).toHaveText('Stop')
+      await expect.poll(() => page.locator('#voiceNoteBar').evaluate(el => (el as HTMLProgressElement).value)).toBeGreaterThanOrEqual(2)
+      await action.click()
+      await expect(action).toHaveText('Add to message')
+      const preview = page.locator('#voiceNoteAudio')
+      await preview.evaluate((audio: HTMLAudioElement) => audio.play())
+      await expect.poll(() => preview.evaluate((audio: HTMLAudioElement) => audio.currentTime)).toBeGreaterThan(0.15)
+      await action.click()
+      await expect(page.locator('#attachStaged')).toContainText('Voice note')
+      expect(uploads).toEqual([])
+
+      // Interrupt the return note while the chat relay is still working.
+      const endpoint = `${node.origin}/upload`
+      if (interrupt) await page.route(endpoint, route => route.abort('connectionrefused'))
+      await page.locator('#chatForm button[type=submit]').click()
+      if (interrupt) {
+        const pending = page.locator('#outbox .pendingMsg')
+        await expect(pending.locator('.pendingStatus')).toContainText('Waiting for the group', { timeout: 30_000 })
+        await expect(page.locator('#chatLog .attachment')).toHaveCount(1)
+        expect(hits.filter(hit => hit.method === 'PUT')).toEqual([])
+        await page.unroute(endpoint)
+        if (await pending.isVisible()) await pending.getByRole('button', { name: 'Retry' }).click({ timeout: 3_000 }).catch(() => {})
+      }
+      await expect.poll(() => hits.filter(hit => hit.method === 'PUT' && hit.status === 201).length, { timeout: 60_000 }).toBe(1)
+      expect(uploads.length).toBeGreaterThanOrEqual(interrupt ? 2 : 1)
+      expect([...new Set(uploads)]).toEqual(['FSWNENC2'])
+    }
+
+    const listen = async ({ page, hits }: Device, count: number) => {
+      const cards = page.locator('#chatLog .attachment').filter({ hasText: 'Voice note' })
+      await expect(cards).toHaveCount(count, { timeout: 30_000 })
+      expect(hits.some(hit => hit.method === 'GET' && hit.status === 200)).toBe(false)
+      const card = cards.last()
+      await card.getByRole('button', { name: /^Load/ }).click()
+      const audio = card.frameLocator('iframe.attachmentPreviewFrame').locator('audio')
+      await expect(audio).toBeVisible({ timeout: 20_000 })
+      expect(await audio.evaluate((el: HTMLAudioElement) => el.paused)).toBe(true)
+      const frame = card.locator('iframe.attachmentPreviewFrame')
+      await expect(frame).toHaveAttribute('sandbox', 'allow-scripts')
+      await frame.contentFrame().getByRole('button', { name: /Playback speed/ }).click()
+      await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(1.25)
+      await audio.evaluate((el: HTMLAudioElement) => el.play())
+      await expect.poll(() => audio.evaluate((el: HTMLAudioElement) => el.currentTime)).toBeGreaterThan(0.25)
+      await audio.evaluate((el: HTMLAudioElement) => el.pause())
+      expect(hits.some(hit => hit.method === 'GET' && hit.status === 200)).toBe(true)
+    }
+
+    try {
+      keeper = await RoomAgent.create({
+        base: baseURL!, name: 'Keeper', roomName: 'Our group', agent: false, ...agentRelaysFor(baseURL!),
+        groupGrants: { nodes: [node.origin], bytes: CEILING, store: new MemoryStore(), fetch: node.fetch,
+          backoff: { baseMs: 200, maxMs: 2_000 }, pushBudgetMs: 5_000, rosterDelayMs: 100, sweepIntervalMs: 30_000 },
+      })
+      await node.start(`${keeper.link.invitation!.inviter}:${CEILING}:${keeper.roomId}`)
+      const announced = await stored1063()
+      const ada = await device(browser, baseURL!, node)
+      people.push(ada)
+      await enter(ada.page, keeper.url, 'Ada')
+      await holdsList(ada.page, [node.origin])
+      await holdsGrants(ada.page)
+      await record(ada, false)
+      await expect(ada.page.locator('#chatLog .attachment')).toHaveCount(1, { timeout: 30_000 })
+      const rows = await ada.page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('kithmoot.uploads.v1.')).map(([, v]) => v))
+      const [{ url, sha256 }] = JSON.parse(rows[0]!) as Array<{ url: string; sha256: string }>
+      expect(url).toBe(`${node.origin}/${sha256}`)
+      const bare = await fetch(`http://127.0.0.1:${node.daemonPort}/${sha256}`)
+      expect(bare.status).toBe(401)
+      await bare.body?.cancel()
+
+      // The second member first opens the room after the note has arrived.
+      const bob = await device(browser, desktopBase.href, node)
+      people.push(bob)
+      await enter(bob.page, keeper.url.replace(new URL(baseURL!).origin, desktopBase.origin), 'Bob')
+      await expect(bob.page.locator('html[data-desktop]')).toHaveCount(1)
+      await holdsList(bob.page, [node.origin])
+      await holdsGrants(bob.page)
+      await listen(bob, 1)
+      await record(bob, true)
+      await listen(ada, 2)
+      const adaSk = await deviceSk(ada.page), bobSk = await deviceSk(bob.page)
+      expect((await readAs(node, bobSk, sha256)).status).toBe(200)
+      await keeper.remove(keeper.roster().find(person => person.name === 'Bob')!.participant)
+      await expect.poll(async () => (await readAs(node, bobSk, sha256)).status, { timeout: 60_000 }).toBe(403)
+      expect((await readAs(node, adaSk, sha256)).status).toBe(200)
+      for (const member of people) {
+        const origin = new URL(member.page.url()).origin
+        expect((await Promise.all(member.sent.map(request => preflight(node, origin, request)))).filter(Boolean)).toEqual([])
+        expect(member.offsite).toEqual([])
+      }
+      expect(await stored1063()).toBe(announced)
+    } finally {
+      for (const p of people) await p.context.close().catch(() => {})
+      await keeper?.leave().catch(() => {})
+      await node.stop()
+    }
+  })
+
   test('the keeper an operator runs prints what the node enrols, and a node started with it serves the room', async ({ browser, baseURL }) => {
     test.setTimeout(300_000)
     // localhost, so the keeper process reaches the node by name with the node's certificate trusted, as it would a real one.

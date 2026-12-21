@@ -935,9 +935,9 @@ export interface ChatLogOptions {
   /** A conference room's end: every message, reaction, edit and retraction
    *  this log sends carries it as an expiration. See `withExpiration`. */
   expiresAt?: ExpirationDeadline
-  /** Node v1 has no file service. Refuse sends and hide received shares
-   * before any attachment consumer sees them. Ordinary logs omit this. */
-  files?: 'off'
+  /** A node room has no built-in file service. Only a separately
+   * authorised room store can accept attachments there. */
+  files?: 'off' | ((file: ChatAttachment) => boolean)
   /** Delivery receipts (kind 1465) on this log's streams. Given, the log's
    *  one subscription asks for receipts too, under a filter of their own so
    *  they never displace chat history, and hands each one that passes
@@ -1536,7 +1536,9 @@ export class ChatLog {
     // room could open before src/channel-names.ts refused it; the board
     // reads that stream itself (src/room-board-log.ts).
     if (msg.board !== undefined) return undefined
-    if (this.#opts.files === 'off') delete msg.attachments
+    const files = this.#opts.files
+    if (files === 'off') delete msg.attachments
+    else if (files && msg.attachments) msg.attachments = msg.attachments.filter(files)
     if (this.#blocked(msg.participant) || (msg.speaker && this.#blocked(msg.speaker)) || (past && this.#removed(msg.participant))) return undefined
     return { message: msg, stream: d, ...(expiresAt === undefined ? {} : { expiresAt }) }
   }
@@ -1665,10 +1667,13 @@ export class ChatLog {
     return this.#prepareOwned(text, sendOpts, this.#opts.protocol)
   }
   #prepareOwned(text: string, sendOpts: SendOptions, execution: ProtocolExecution | undefined): PreparedSend {
-    if (this.#opts.files === 'off' && sendOpts.attachments?.length) throw new Error('Files are not available in this node room')
     this.#opts.protocol?.check('chat-preparation')
     if (this.#opts.protocol && typeof text !== 'string') throw new Error('chat text must be a string')
     if (this.#opts.protocol) { sendOpts = captureProtocolData(sendOpts); this.#opts.protocol.check('chat-preparation') }
+    const files = this.#opts.files
+    if (files && sendOpts.attachments?.length && (files === 'off' || !sendOpts.attachments.every(files))) {
+      throw new Error('Files are not available in this node room')
+    }
     if (this.#closed) throw new Error('this conversation has closed')
     const credential = this.#credential
     const deviceSk = this.#opts.deviceSk

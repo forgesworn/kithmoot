@@ -177,7 +177,7 @@ import { MessageActions, type MessageAction } from './message-actions.js'
 import { ConversationSearch } from './conversation-search.js'
 import { AttachmentViewer } from './attachment-viewer.js'
 import { NativeAttachmentViewer, nativeAttachmentSupport } from './native-attachment-viewer.js'
-import { destroyAttachmentPreviews } from './attachment-preview.js'
+import { destroyAttachmentPreviews, pauseVoicePlayers } from './attachment-preview.js'
 import { paintAttachmentCard, openingErrorText, type OpenedAttachment, type OpenedFile } from './attachment-card.js'
 import { fullTextOf, longTextShare } from './long-text-share.js'
 import { assessAttachment, cleanFileName, familyLabel, SNIFF_BYTES } from '../../src/attachment-safety.js'
@@ -475,6 +475,8 @@ import { removeStaleTemporaryUploadsHere } from './temp-upload-cleanup.js'
 import type { GroupDeletes } from './blob-deletion.js'
 import { ROOM_STORAGE_PREFIX, adoptRoomStorage, forgetRoomStorageRecord, listedBaseOf, loadRoomStorageRecord, newerRoomStorage, recordFromAdmission, recordFromOp, storeRoomStorageRecord, usableGroupBase, type RoomStorageRecord } from './room-storage-record.js'
 import { forgetGrantReceiver, grantsEndingSoon, grantsEndingWords, holdsAnyGrant, loadGrantReceiver, sayOnce, saveGrantReceiver } from './group-room-grants.js'
+import { kithAccess, checkClosedStorage, claimStorageOwner, forgetStorageOwner, openStorageOwner, signStorageChoice, storageBase, storageOwner, type StorageOwner } from './room-storage-owner.js'
+import type { GroupGrantHost, GroupGrantKeeper } from '../../src/group-grants-keeper.js'
 import type { GrantReceiver } from '../../src/group-grants.js'
 import { BLOB_DELETE_RETRY_SECONDS, deleteUploads, forgetRoomUploads, recordUpload, retryPendingBlobDeletes, roomUploads, uploadOrigins, uploadsFromEvents, type FileDeletionReport, type UploadedBlob } from './blob-deletion.js'
 import { RoomTabs } from './room-tabs.js'
@@ -1107,7 +1109,7 @@ function automaticFacts(): AutomaticFacts {
   return {
     manualBlock: manual === undefined ? undefined : typeof manual === 'string' ? manual : manual.reason,
     recording: !!activeRecording || !!pendingRecording,
-    voiceNote: voiceNoteDialog.open || (voiceNoteDraft !== undefined && voiceNoteDraft.state.status !== 'idle'),
+    voiceNote: !voiceNoteDialog.hidden || (voiceNoteDraft !== undefined && voiceNoteDraft.state.status !== 'idle'),
     ringing: callRinging() || incomingCallTracker.ringing || savedRoomRing.anyRinging(),
     modalOpen: document.querySelector('dialog[open]') !== null,
     signInBusy: loginBusy || identityRestoring,
@@ -6183,6 +6185,7 @@ function setBlocked(participant: string, blocked: boolean): void {
   if (blocked) blockParticipant(deviceStore, self, participant, Date.now())
   else unblockParticipant(deviceStore, self, participant)
   localBlocks = undefined
+  refreshStorageContacts()
   renderContactInbox()
   renderPeople()
 }
@@ -6190,6 +6193,7 @@ function setBlocked(participant: string, blocked: boolean): void {
 window.addEventListener('storage', event => {
   if (event.key !== null && !event.key.startsWith(BLOCK_PREFIX)) return
   localBlocks = undefined
+  refreshStorageContacts()
   renderContactInbox()
   renderPeople()
 })
@@ -6239,7 +6243,7 @@ function renderIdentity(): void {
     unavailable: () => accountNetwork.nostr ? undefined : NOSTR_MODE_REQUIRED,
     relays: () => relayConnections.configuration('default').filter(relay => relay.read && relay.write).map(relay => relay.url),
     store: deviceStore, qr: renderQr,
-    changed: view => { grantedContactView = view; nostrInboxPanel?.reconcile(); legacyMessagesPanel?.reconcile(); session?.refreshContactPolicy(); boxDiscovery?.reconcile(); renderContacts(); renderApprovals(); renderContactInbox(); renderPeople() },
+    changed: view => { grantedContactView = view; refreshStorageContacts(); nostrInboxPanel?.reconcile(); legacyMessagesPanel?.reconcile(); session?.refreshContactPolicy(); boxDiscovery?.reconcile(); renderContacts(); renderApprovals(); renderContactInbox(); renderPeople() },
     message: messageContact,
   })
   grantedContactsPanel.reconcile()
@@ -9048,7 +9052,8 @@ function renderCallChips(views: ParticipantView[], callId: string | undefined): 
  */
 function renderCallState(views: ParticipantView[]): void {
   const calls = mediaSession()?.calls() ?? []
-  if (calls.length && voiceNoteDialog.open && voiceNoteDraft?.state.status !== 'idle') closeVoiceNote()
+  if (calls.length) pauseVoicePlayers()
+  if (calls.length && !voiceNoteDialog.hidden && voiceNoteDraft?.state.status !== 'idle') closeVoiceNote()
   const state = callStanceNow(views)
   const stance = callStance(state)
   const mineOn = stance === 'leave'
@@ -9857,11 +9862,14 @@ async function publishGroupInvitation(
   { forRoom, scope, endsAt, destruct, roomRelays }: { forRoom?: string; scope?: string; endsAt?: number; destruct?: boolean; roomRelays?: string[] } = {},
 ): Promise<void> {
   if (await browserRoomRoutes.selected(deriveRoom(secret).roomId)) throw new Error('New invitations are unavailable on this Bothy text route.')
+  const storageId = deriveRoom(secret).roomId
+  const storage = newerRoomStorage(session?.roomId === storageId ? roomStorageRecord() : undefined,
+    loadRoomStorageRecord(localStorage, storageId))
   const pool = scope ? relayConnections.pool(scope, relayUrls) : forRoom ? relayConnections.pool(`room:${forRoom}`, relayUrls) : configuredPool(relayUrls)
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([
-      pool.publish(encodePersistentInvitation({ invitation, roomSecret: secret, inviterSk, now: nowSeconds(), endsAt, ...(destruct ? { destruct: true } : {}), ...(roomRelays?.length ? { relays: roomRelays } : {}) })),
+      pool.publish(encodePersistentInvitation({ invitation, roomSecret: secret, inviterSk, now: Math.max(nowSeconds(), storage?.version ?? 0), ...(storage ? { storage: storage.nodes } : {}), endsAt, ...(destruct ? { destruct: true } : {}), ...(roomRelays?.length ? { relays: roomRelays } : {}) })),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('the relays did not save the group invitation')), 15_000) }),
     ])
   } finally {
@@ -12874,6 +12882,202 @@ function scheduleRoomStorageRepost(s: RoomSession): void {
   }, 30_000 + Math.random() * 30_000)
 }
 
+interface StorageIssuer {
+  abort: AbortController
+  keeper?: GroupGrantKeeper
+  off?: () => void
+  busy: boolean
+}
+let storageIssuer: StorageIssuer | undefined
+
+function storageAuthority(): Uint8Array | undefined {
+  if (!session || !isRoomAuthority() || keeperParticipant !== undefined || session.closed) return
+  const key = nodeRoom?.authoritySk ?? invitationAuthoritySk
+  if (key && getPublicKey(key) === roomAuthority()) return key
+}
+
+function stopStorageIssuer(): void {
+  storageIssuer?.off?.()
+  storageIssuer?.abort.abort()
+  storageIssuer = undefined
+}
+
+function storageHostNames(): string {
+  return roomStorageRecord()?.nodes.map(base => new URL(base).host).join(', ') ?? ''
+}
+
+function refreshStorageContacts(): void {
+  if (!session) return
+  storageIssuer?.keeper?.noteRoster()
+  renderStorageSettings()
+}
+
+function storageGuestAccess(key: string) {
+  return blockedHere(key) ? 'deny' : kithAccess(grantedContactView, key, nowSeconds())
+}
+
+function storageGuests(s: RoomSession): Set<string> {
+  const guests = new Set<string>()
+  for (const d of s.devicesHeardThisEpoch()) {
+    if (d.participant === s.participant || s.removed.has(d.participant) || storageGuestAccess(d.participant) !== 'allow') continue
+    const proof = verifyDeviceCredential(d.credential, { roomId: s.roomId, now: nowSeconds(), acceptPerson: true })
+    if (proof.ok && proof.device === d.device && proof.participant === d.participant) guests.add(d.participant)
+  }
+  return guests
+}
+
+function renderStorageSettings(): void {
+  const room = session?.roomId, authority = roomAuthority()
+  const nodes = roomStorageRecord()?.nodes ?? []
+  const access = $('roomStorageAccess')
+  access.hidden = !nodes.length
+  access.textContent = !nodes.length ? '' : storageHostNames() + (roomGroup && holdsAnyGrant(roomGroup.receiver, nodes, nowSeconds())
+    ? ' · This device has a grant.' : ' · Waiting for access. Ask the owner to open this room on the device that manages storage.')
+  const panel = $('roomStorageSettings')
+  panel.hidden = true
+  if (!session || !room || !authority || !storageAuthority()) return
+  let saved: StorageOwner | undefined
+  try { saved = storageOwner(localStorage, room, authority) } catch { return }
+  if (roomStorageRecord() && !saved) return
+  panel.hidden = false
+  const address = $('roomStorageAddress') as HTMLInputElement
+  const limit = $('roomStorageLimit') as HTMLInputElement
+  if (saved && !address.value && saved.policy.nodes.length) address.value = saved.policy.nodes[0]!
+  if (saved && !limit.value) limit.value = String(Number(saved.bytes) / 1048576)
+  const apply = $('roomStorageApply') as HTMLButtonElement
+  const withdraw = $('roomStorageWithdraw') as HTMLButtonElement
+  withdraw.hidden = !saved?.policy.nodes.length
+  withdraw.disabled = apply.disabled = storageIssuer?.busy === true
+  address.disabled = limit.disabled = apply.disabled || !withdraw.hidden
+  const audience = $('roomStorageAudience') as HTMLSelectElement
+  const active = saved?.policy.nodes.length ? saved.audience : undefined
+  const selected = active === 'room' ? 'room' : active?.guest ?? audience.value
+  const options = [new Option('Choose who can use storage', ''), new Option('Everyone in this room, including future members', 'room')]
+  const guests = storageGuests(session)
+  if (active && active !== 'room') guests.add(active.guest)
+  for (const key of guests) {
+    const contact = grantedContactView?.contacts.find(c => c.pubkey === key)
+    const label = sanitiseDisplayName(contact?.name) || 'Contact'
+    const end = active && active !== 'room' && active.guest === key
+      ? ' · ends ' + new Date(active.until * 1000).toLocaleDateString() + (storageGuestAccess(key) !== 'allow' ? ' · check Signet' : '')
+      : ' · 30 days'
+    options.push(new Option('Me and ' + label + ' (' + shortKey(key) + ')' + end, key))
+  }
+  if (JSON.stringify(options.map(o => [o.value, o.text])) !== JSON.stringify(Array.from(audience.options, o => [o.value, o.text]))) audience.replaceChildren(...options)
+  audience.value = options.some(option => option.value === selected) ? selected : ''
+  audience.disabled = address.disabled
+  apply.textContent = withdraw.hidden ? 'Use my storage' : 'Share settings again'
+  $('roomStorageEnrolment').textContent = '--group-keeper ' + authority + ':<room-quota-in-bytes>:' + room
+}
+
+async function runRoomStorage(s: RoomSession, action: 'apply' | 'withdraw' | 'resume'): Promise<void> {
+  const authoritySk = storageAuthority(), authority = roomAuthority()
+  if (!authoritySk || !authority || session !== s || storageIssuer?.busy) return
+  const issuer: StorageIssuer = storageIssuer ?? { abort: new AbortController(), busy: false }
+  const { signal } = issuer.abort
+  const status = $('roomStorageResult')
+  const current = () => {
+    signal.throwIfAborted()
+    if (session !== s || storageAuthority() !== authoritySk) throw Error('Reopen this room to check ownership.')
+  }
+  try {
+    const saved = storageOwner(localStorage, s.roomId, authority)
+    if (action === 'resume' && !saved) return
+    if (action === 'withdraw' && !saved?.policy.nodes.length) return
+    const claim = !storageIssuer
+    storageIssuer = issuer
+    issuer.busy = true
+    renderStorageSettings()
+    if (claim) await claimStorageOwner(s.roomId, signal)
+    current()
+    const host: GroupGrantHost = {
+      roomId: s.roomId, authoritySk, keeperParticipant: s.participant, now: nowSeconds,
+      devices() {
+        current()
+        const devices = s.devicesHeardThisEpoch().filter(d => {
+          const proof = verifyDeviceCredential(d.credential, { roomId: s.roomId, now: nowSeconds(), acceptPerson: true })
+          return proof.ok && proof.device === d.device && proof.participant === d.participant
+        })
+        return [...devices, { device: s.device, participant: s.participant }]
+      },
+      removed: () => s.removed,
+      async send(op) {
+        current()
+        if (op.op === 'storage-grant') ingestStorageGrant(op)
+        await s.channel(CONTROL_CHANNEL).send(encodeControl(op))
+      },
+      async removeParticipant(participant) {
+        current()
+        const runtime = nodeRuntimes.get(s)
+        if (!runtime) throw Error('Finish the removal on this room’s host.')
+        await runtime.remove(participant)
+        await issuer.keeper?.afterRemoval(participant)
+      },
+    }
+    let next = saved
+    if (action === 'apply' && !saved?.policy.nodes.length) {
+      const amount = ($('roomStorageLimit') as HTMLInputElement).valueAsNumber
+      if (!Number.isInteger(amount) || amount < 1 || amount > 1048576) throw Error('Choose a whole number of MiB between 1 and 1048576.')
+      const selected = ($('roomStorageAudience') as HTMLSelectElement).value
+      if (!selected) throw Error('Choose who can use your storage first.')
+      const base = storageBase(($('roomStorageAddress') as HTMLInputElement).value)
+      status.textContent = 'Checking private access…'
+      await checkClosedStorage(base, signal)
+      current()
+      if (selected !== 'room' && !storageGuests(s).has(selected)) throw Error('Verify this contact in Signet and open the room together.')
+      next = signStorageChoice(host, [base], String(amount * 1048576), selected === 'room' ? 'room'
+        : { owner: s.participant, guest: selected, until: nowSeconds() + 30 * 86400 }, saved)
+    } else if (action === 'withdraw' && saved) {
+      next = signStorageChoice(host, [], saved.bytes, saved.audience, saved)
+    }
+    if (!next) return
+    const record = next.policy
+    const held = roomStorageRecord()
+    if (held && held.version >= record.version && JSON.stringify(held.nodes) !== JSON.stringify(record.nodes)) {
+      throw Error('Another device has changed this room’s storage.')
+    }
+    if (!issuer.keeper || next !== saved) {
+      issuer.off?.()
+      issuer.keeper?.close()
+      issuer.keeper = await openStorageOwner(host, next, signal, next !== saved, storageGuestAccess)
+      current()
+      adoptRoomStorageRecord(s.roomId, record)
+      const stored = loadRoomStorageRecord(localStorage, s.roomId)
+      if (!stored || JSON.stringify(stored.nodes) !== JSON.stringify(record.nodes)) throw Error('Cannot save the room storage setting on this device.')
+      await issuer.keeper.start()
+      current()
+      issuer.off = s.onChange(() => issuer.keeper?.noteRoster())
+    }
+    if (action !== 'resume' || !held || held.version < record.version) {
+      await postRoomStorage(s, record)
+      current()
+      if (roomInvitationCapability?.persistent && !nodeRoom) {
+        await publishGroupInvitation(roomInvitationCapability, roomSecret, authoritySk, relays,
+          { roomRelays: signedRoomRelays(), endsAt: roomEndsAt, destruct: roomDestruct })
+        current()
+      }
+    }
+    status.textContent = record.nodes.length
+      ? 'Storage shared. Check each device can send and play a note. If access fails, check enrolment with the operator.'
+      : 'New uploads are off. Existing files stay on the server.'
+  } catch (error) {
+    if (signal.aborted) return
+    if (!issuer.keeper) stopStorageIssuer()
+    status.textContent = error instanceof Error ? error.message : 'Could not update room storage. Try again.'
+  } finally {
+    issuer.busy = false
+    if (session === s) renderStorageSettings()
+  }
+}
+
+$('roomStorageApply').addEventListener('click', () => { if (session) void runRoomStorage(session, 'apply') })
+$('roomStorageWithdraw').addEventListener('click', async () => {
+  const s = session
+  if (s && await confirmRoomAction({ title: 'Turn files off for everyone?', message: 'New files and voice notes will stop. Old uploads stay on the server. Existing access can last until grants expire.', confirmLabel: 'Turn files off' })) {
+    void runRoomStorage(s, 'withdraw')
+  }
+})
+
 /** This device's way into the room's storage for the room on screen. */
 interface RoomGroup { roomId: string; receiver: GrantReceiver; storage: GroupStorage; abort: AbortController; deviceSk: Uint8Array; lockedOut: { say(): void; reset(): void } }
 let roomGroup: RoomGroup | undefined
@@ -12886,7 +13090,6 @@ const STORAGE_GRANT_ASK_MS = 10 * 60_000
 
 function startRoomGroup(s: RoomSession): void {
   stopRoomGroup()
-  if (nodeRoom && !nodeRoom.node.existing) return
   const authority = roomAuthority()
   if (!authority) return
   const roomId = s.roomId
@@ -12908,10 +13111,17 @@ function startRoomGroup(s: RoomSession): void {
   })
   roomGroup = { roomId, receiver, storage, abort, deviceSk, lockedOut }
   checkGrantsSoon(s)
+  if (storageAuthority()) void runRoomStorage(s, 'resume')
 }
 
 /** Let go of the room's storage: nothing more is asked of its nodes. The grants are kept for the next visit unless the room is being forgotten. */
 function stopRoomGroup(keep = true): void {
+  pauseVoicePlayers()
+  stopStorageIssuer()
+  $('roomStorageSettings').removeAttribute('open')
+  $('roomStorageAudience').replaceChildren()
+  for (const id of ['roomStorageAddress', 'roomStorageLimit']) ($(id) as HTMLInputElement).value = ''
+  $('roomStorageEnrolment').textContent = $('roomStorageResult').textContent = ''
   clearTimeout(grantCheckTimer)
   clearTimeout(grantSaveTimer)
   const group = roomGroup
@@ -12934,6 +13144,7 @@ function ingestStorageGrant(control: Extract<ControlMessage, { op: 'storage-gran
   // The receiver checks the keeper's signature against the authority pinned in the link, and keeps only what concerns this device.
   if (!group.receiver.offer(control.event, nowSeconds())) return
   group.lockedOut.reset()
+  renderRoomFilesLine()
   scheduleGrantSave(group.roomId, group.receiver)
   pendingSends.wakeStorage()
   checkGrantsSoon()
@@ -16296,7 +16507,14 @@ function renderHost(): void {
       if (nodeRoom) {
         const runtime = session && nodeRuntimes.get(session)
         if (!runtime || !await confirmRoomAction({ title: `Remove ${label}?`, message: 'This revokes their devices, ends their calls on this node and moves the room to a new key. Their app deletes its local room data when it learns of the removal. Copies they already kept elsewhere remain theirs.', confirmLabel: 'Remove from room', danger: true })) return
-        try { await runtime.remove(view.participant); shareRoomOwner(currentRoomId()); setStatus(`${label} was removed from this room.`) }
+        try {
+          const keeper = storageIssuer?.keeper
+          await keeper?.beforeRemoval(view.participant)
+          await runtime.remove(view.participant)
+          await keeper?.afterRemoval(view.participant)
+          shareRoomOwner(currentRoomId())
+          setStatus(`${label} was removed from this room.`)
+        }
         catch { setStatus('Removal was not confirmed. Retry to finish revoking access and changing the room key.') }
         return
       }
@@ -16386,6 +16604,9 @@ function ingestControl(messages: ChatMessage[]): void {
         break
       case 'storage':
         ingestRoomStorage(control, m.sentAt)
+        break
+      case 'storage-grant?':
+        void storageIssuer?.keeper?.answer(m.device, m.participant).catch(() => {})
         break
       case 'storage-grant':
         ingestStorageGrant(control)
@@ -16813,6 +17034,7 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
       id: key.replace(/[^A-Za-z0-9_-]/g, '_'),
       index,
       closedName: closed.name,
+      ...(/^Voice note\.(webm|ogg|m4a)$/.test(closed.name) && a.type?.startsWith('audio/') ? { voiceHost: URL.canParse(a.url) ? new URL(a.url).host || 'Private file' : 'Private file' } : {}),
       closedMeta,
       opened: openedAttachments.get(key),
       desktop: import.meta.env.VITE_DESKTOP === 'true',
@@ -17796,7 +18018,7 @@ $('chatPollCreate').onclick = createRoomPoll
 /** Whether + is shown at all: a node room that does not exist yet has
  *  nowhere to put a file. */
 function attachHidden(): boolean {
-  return !!nodeRoom && !nodeRoom.node.existing
+  return !!nodeRoom && !nodeRoom.node.existing && !roomStorageRecord()
 }
 
 /** On a phone a poll is made from +, not from a button of its own, so the
@@ -17827,7 +18049,7 @@ function renderComposer(): void {
   if (readOnly || closed) chatArtPicker?.close()
   ;($('attachToggle') as HTMLButtonElement).disabled = closed || Boolean(draft.job)
   const voiceNote = $('voiceNoteOpen') as HTMLButtonElement
-  voiceNote.hidden = readOnly || attachHidden() || !!savedReader
+  voiceNote.hidden = readOnly || attachHidden() || !!savedReader || roomStorageRecord()?.nodes.length === 0
   voiceNote.disabled = closed || !!draft.job || !!draft.editing
   // A held file does not stop Send where Send is the act (the one-time
   // notice) or where the file can go now. It does where nothing can take it
@@ -21115,10 +21337,20 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       ? { forwarderMedia: () => forwarderMedia.ready, forwarderMediaPipeline: forwarderMedia }
       : {}
     sessionAuthority = roomAuthority()
+    const nodeOptions = roomNode ? {
+      node: roomNode.node,
+      requireFreshEpoch: !roomNode.node.existing && !roomNode.authoritySk,
+      allowNodeAttachment(file: ChatAttachment) {
+        const { room, authority } = roomNode.node
+        const record = session?.roomId === room ? roomStorageRecord() : loadRoomStorageRecord(localStorage, room)
+        if (!record?.sig || !listedBaseOf(record.nodes, file.url, file.sha256)) return false
+        return !!recordFromOp({ ...record, sig: record.sig }, room, authority)
+      },
+    } : {}
     const roomCallProfile = roomNode ? readCallProfile(location.search, localStorage, sessionStorage, 2) : callProfile
     const s = credential
       ? new RoomSession({
-          ...(roomNode ? { node: roomNode.node, requireFreshEpoch: !roomNode.node.existing && !roomNode.authoritySk } : {}),
+          ...nodeOptions,
           isBlocked: contactIsBlocked,
           transport,
           secret: roomSecret,
@@ -21176,7 +21408,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           onDiagnostic: (event) => callTimeline.record(event.kind, short(event.device), event.detail),
         })
       : new RoomSession({
-          ...(roomNode ? { node: roomNode.node, requireFreshEpoch: !roomNode.node.existing && !roomNode.authoritySk } : {}),
+          ...nodeOptions,
           isBlocked: contactIsBlocked,
           transport,
           secret: roomSecret,
@@ -24208,6 +24440,7 @@ function forgetLocally(roomId: string): void {
   // The room's storage list and the grants that let this device use it go with it.
   if (roomGroup?.roomId === roomId) stopRoomGroup(false)
   forgetRoomStorageRecord(localStorage, roomId)
+  forgetStorageOwner(localStorage, roomId)
   forgetGrantReceiver(localStorage, roomId)
   // This browser's copy of the room's board, whoever was signed in when it was kept.
   try {
@@ -28729,6 +28962,7 @@ async function copyMeetingCode(): Promise<void> {
 
 async function endRoomForEveryone(destruct = false): Promise<void> {
   if (!canEndRoom()) throw new Error('Only the browser that started this room can end it.')
+  await storageIssuer?.keeper?.beforeClose()
   if (nodeRoom) {
     const runtime = session && nodeRuntimes.get(session)
     // Local unpairing does not remove this room's authority or prevent its
@@ -31207,7 +31441,7 @@ function deviceFileDestination(): FileDestination {
  * for the places that route the `group` result.
  */
 function fileDestination(): FileDestination {
-  if (nodeRoom && !nodeRoom.node.existing) return { kind: 'off', reason: 'chosen' }
+  if (attachHidden()) return { kind: 'off', reason: 'chosen' }
   const record = roomStorageRecord()
   return resolveFileDestination({
     store: localStorage, roomUsesBothy,
@@ -31272,6 +31506,7 @@ function renderFileStorage(): void {
 
 /** Room info › Privacy and connection: where files sent in this room go. */
 function renderRoomFilesLine(): void {
+  renderStorageSettings()
   const line = $('roomFilesLine')
   const destination = fileDestination()
   // Bothy keeps its own copy, in the Bothy panel.
@@ -31323,6 +31558,8 @@ function renderFilesSettings(): void {
  *  the tray, the composer, Settings and Room info all follow. */
 function fileDestinationChanged(): void {
   if (!fileStorageBooted) return
+  renderRoomFilesLine()
+  if (!voiceNoteDialog.hidden) $('voiceNoteRoute').textContent = voiceNoteDestination()
   renderRoomPrivacyScore()
   renderStaged()
   renderComposer()
@@ -31431,7 +31668,7 @@ const draftStages = new WeakMap<ConversationDraft, (stage: string) => void>()
  * The key goes into the staged attachment and nowhere else.
  */
 async function shareDroppedFile(file: File, draft: ConversationDraft, signal: AbortSignal, server: string, settled?: (file: File) => void): Promise<void> {
-  if (nodeRoom && !nodeRoom.node.existing) throw Error('Files are off in this hosted room.')
+  if (attachHidden()) throw Error('Files are off in this hosted room.')
   signal.throwIfAborted()
   // A room that names its own storage never announces an upload as a bare kind
   // 1063, and never sends a file anywhere this device chose: its files go
@@ -31565,7 +31802,7 @@ const GROUP_STORAGE_OUT_OF_REACH = 'The group’s storage is not somewhere this 
  * waiting for anything that will change, so those say so in the tray instead.
  */
 async function shareDroppedFileToGroup(file: File, draft: ConversationDraft, signal: AbortSignal, settled?: (file: File) => void): Promise<void> {
-  if (nodeRoom && !nodeRoom.node.existing) throw Error('Files are off in this hosted room.')
+  if (attachHidden()) throw Error('Files are off in this hosted room.')
   signal.throwIfAborted()
   const startGeneration = roomGeneration
   dropProgress(draft, 'Removing file metadata on this device:', file)
@@ -31841,7 +32078,7 @@ function useLongText(draft: ConversationDraft, fullText: string): boolean {
  * device until a person acts.
  */
 async function shareDroppedFiles(files: FileList | File[] | null): Promise<void> {
-  if (nodeRoom && !nodeRoom.node.existing) { setStatus('Files are off in this hosted room.'); return }
+  if (attachHidden()) { setStatus('Files are off in this hosted room.'); return }
   const generation = roomGeneration, privateRoute = bothyFiles()
   const draft = captureDraft()
   if (!channelAvailable(currentChannel) || (currentChannel !== undefined && WRITTEN_BY_AGENTS.includes(currentChannel))) return
@@ -31974,12 +32211,14 @@ $('attachFile').addEventListener('change', () => {
 
 // A local draft until Send. In particular, don't pass the recording to the
 // file picker handler, which can upload on selection for a configured server.
-const voiceNoteDialog = $('voiceNoteDialog') as HTMLDialogElement
+const voiceNoteDialog = $('voiceNoteDialog')
 let voiceNoteDraft: import('./voice-note.js').VoiceNote | undefined
 let voiceNoteTimer: ReturnType<typeof setInterval> | undefined
 
 function closeVoiceNote(): void {
-  if (voiceNoteDialog.open) voiceNoteDialog.close()
+  voiceNoteDialog.hidden = true
+  $('voiceNoteOpen').setAttribute('aria-expanded', 'false')
+  clearInterval(voiceNoteTimer)
   voiceNoteDraft?.clear()
   voiceNoteDraft = undefined
 }
@@ -31992,12 +32231,21 @@ function voiceNoteRestriction(): string | undefined {
   return undefined
 }
 
+function voiceNoteDestination(): string {
+  const route = fileDestination()
+  if (route.kind === 'group') return 'Encrypted for this room via ' + storageHostNames()
+  if (route.kind === 'bothy') return 'Encrypted for this room via Bothy'
+  if (route.kind === 'off' || route.kind === 'withdrawn') return 'File uploads are off.'
+  return 'Encrypted for this room via ' + fileHost(route.origin)
+}
+
 function renderVoiceNote(state: import('./voice-note.js').VoiceNoteState): void {
   clearInterval(voiceNoteTimer)
   const audio = $('voiceNoteAudio') as HTMLAudioElement
   audio.hidden = state.status !== 'ready'
   if (state.status === 'ready') audio.src = state.url
   else if (audio.hasAttribute('src')) { audio.pause(); audio.removeAttribute('src'); audio.load() }
+  $('voiceNoteRoute').textContent = voiceNoteDestination()
   const recording = state.status === 'recording'
   $('voiceNoteProgress').hidden = !recording
   if (recording) {
@@ -32027,28 +32275,33 @@ function renderVoiceNote(state: import('./voice-note.js').VoiceNoteState): void 
 
 $('voiceNoteOpen').addEventListener('click', async () => {
   const owner = session, channel = currentChannel
-  if (!owner || voiceNoteDialog.open) return
+  if (!owner || !voiceNoteDialog.hidden) return
   try {
     const { VoiceNote } = await import('./voice-note.js')
-    if (session !== owner || channel !== currentChannel || voiceNoteDialog.open || document.hidden) return
+    if (session !== owner || channel !== currentChannel || !voiceNoteDialog.hidden || document.hidden) return
+    pauseVoicePlayers()
     voiceNoteDraft = new VoiceNote(renderVoiceNote)
     renderVoiceNote(voiceNoteDraft.state)
-    openSheet(voiceNoteDialog, $('voiceNoteAction').hidden ? 'voiceNoteCancel' : 'voiceNoteAction')
+    voiceNoteDialog.hidden = false
+    $('voiceNoteOpen').setAttribute('aria-expanded', 'true')
+    $($('voiceNoteAction').hidden ? 'voiceNoteCancel' : 'voiceNoteAction').focus()
   } catch (error) { setStatus(describeError(error)) }
 })
 $('voiceNoteCancel').addEventListener('click', closeVoiceNote)
-voiceNoteDialog.addEventListener('cancel', closeVoiceNote)
-voiceNoteDialog.addEventListener('close', () => { if (!voiceNoteDialog.open) closeVoiceNote() })
+voiceNoteDialog.addEventListener('keydown', event => {
+  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeVoiceNote(); $('voiceNoteOpen').focus() }
+})
 window.addEventListener('pagehide', closeVoiceNote)
+navigator.mediaDevices?.addEventListener?.('devicechange', () => pauseVoicePlayers())
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden || !voiceNoteDialog.open) return
+  if (!document.hidden || voiceNoteDialog.hidden) return
   if (voiceNoteDraft?.state.status === 'recording') voiceNoteDraft.stop()
   else if (voiceNoteDraft?.state.status === 'requesting') closeVoiceNote()
   ;($('voiceNoteAudio') as HTMLAudioElement).pause()
 })
 $('voiceNoteAction').addEventListener('click', () => {
   const note = voiceNoteDraft
-  if (!note || !voiceNoteDialog.open) return
+  if (!note || voiceNoteDialog.hidden) return
   if (note.state.status === 'recording') { note.stop(); return }
   const restriction = voiceNoteRestriction()
   if (restriction) { $('voiceNoteStatus').textContent = restriction; return }

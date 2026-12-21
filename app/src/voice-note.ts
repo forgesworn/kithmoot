@@ -73,7 +73,13 @@ export class VoiceNote {
   stop(): void {
     if (this.state.status !== 'recording' || !this.#recorder) return
     this.#set({ status: 'stopping' })
-    try { this.#recorder.stop() } catch { this.#fail('Recording could not be finished. Please try again.') }
+    try {
+      this.#recorder.stop()
+      this.#stream?.getTracks().forEach(track => track.stop())
+      this.#stream = undefined
+      clearTimeout(this.#timer)
+      if (this.#recorder) this.#timer = setTimeout(() => this.#fail('Recording could not be finished. Please try again.'), 5000)
+    } catch { this.#fail('Recording could not be finished. Please try again.') }
   }
 
   /** Discard, or release the preview after its File was added to a draft. */

@@ -1162,6 +1162,20 @@
              `renderStaged` in app/src/main.ts. -->
         <p id="fileTrayAnnounce" class="sr-only" role="status" aria-live="polite" aria-atomic="true" data-board-chat></p>
         <div id="attachMenu" data-board-chat></div>
+        <section hidden data-board-chat role="group" id="voiceNoteDialog" class="fileTray" aria-labelledby="voiceNoteTitle" aria-describedby="voiceNoteStatus">
+          <h3 id="voiceNoteTitle">Voice note</h3>
+          <p id="voiceNoteStatus" role="status"></p>
+          <div id="voiceNoteProgress" hidden>
+            <progress id="voiceNoteBar" max="120" value="0" aria-label="Recording time"></progress>
+            <span id="voiceNoteTime" role="timer">0:00 / 2:00</span>
+          </div>
+          <p id="voiceNoteRoute" class="note"></p>
+          <audio id="voiceNoteAudio" controls hidden aria-label="Listen to your voice note"></audio>
+          <div class="voiceNoteActions">
+            <button id="voiceNoteCancel" type="button">Cancel</button>
+            <button id="voiceNoteAction" type="button" class="primary">Record</button>
+          </div>
+        </section>
         <div id="fileTray" class="fileTray" role="group" aria-label="Files to send" hidden data-board-chat>
           <div id="attachStaged" class="trayChips"></div>
           <div id="fileNotice" class="trayNotice" hidden>
@@ -1225,7 +1239,7 @@
                       aria-autocomplete="list" aria-controls="mentions" aria-expanded="false"></textarea>
             <button type="button" id="emojiToggle" aria-label="Emoji, GIFs and stickers" data-tip="Emoji, GIFs and stickers"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-smile"/></svg></button>
           </div>
-          <button type="button" id="voiceNoteOpen" aria-label="Voice note" data-tip="Voice note" aria-haspopup="dialog" aria-controls="voiceNoteDialog" hidden>
+          <button type="button" id="voiceNoteOpen" aria-label="Voice note" data-tip="Voice note" aria-expanded="false" aria-controls="voiceNoteDialog" hidden>
             <svg class="i" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true" focusable="false"><rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>
           </button>
           <button type="submit" class="primary" aria-label="Send" data-tip="Send"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-send"/></svg></button>
@@ -1958,20 +1972,6 @@
       <p id="roomPollStatus" class="note" role="status"></p>
     </dialog>
     <!-- The room creation form opens from the New menu on any screen. -->
-    <dialog id="voiceNoteDialog" class="profileSettings" aria-labelledby="voiceNoteTitle" aria-describedby="voiceNoteStatus">
-      <h3 id="voiceNoteTitle">Voice note</h3>
-      <p id="voiceNoteStatus" role="status"></p>
-      <div id="voiceNoteProgress" hidden>
-        <progress id="voiceNoteBar" max="120" value="0" aria-label="Recording time"></progress>
-        <span id="voiceNoteTime" role="timer">0:00 / 2:00</span>
-      </div>
-      <audio id="voiceNoteAudio" controls hidden aria-label="Listen to your voice note"></audio>
-      <div class="voiceNoteActions">
-        <button id="voiceNoteCancel" type="button">Cancel</button>
-        <button id="voiceNoteAction" type="button" class="primary">Record</button>
-      </div>
-    </dialog>
-
     <dialog id="newRoomDialog" class="profileSettings" aria-labelledby="newRoomHeading">
     <section id="setup">
       <!-- autocomplete off on the form itself: Firefox restores every control
@@ -2664,6 +2664,27 @@
 
       <section class="infoPage" data-info-page="privacy" data-info-title="Privacy and connection" hidden>
         <div id="roomPrivacyDial"></div>
+        <!-- Where files sent in this room go. Filled in by `renderRoomFilesLine` in app/src/main.ts. -->
+        <p id="roomFilesLine" class="note"></p>
+        <p id="roomStorageAccess" class="note" hidden></p>
+        <details id="roomStorageSettings" hidden>
+          <summary>Files and voice notes</summary>
+          <p class="note">This server will store new files for this room. Older files stay where they are. Open this room on this device to grant access to new devices.</p>
+          <label for="roomStorageAudience">Who can use your storage?</label>
+          <select id="roomStorageAudience"></select>
+          <p id="roomStorageAudienceHelp" class="note">To share with one person for 30 days, verify each other in Signet as Kith and open this room together. Share tiers and checks with KithMoot. Other room members will see file messages but cannot load them without access.</p>
+          <label for="roomStorageLimit">Upload limit per device (MiB)</label>
+          <input id="roomStorageLimit" type="number" min="1" max="1048576" step="1" inputmode="numeric" autocomplete="off">
+          <p class="note">Ask the operator to enrol this public room and authority in group mode. Check the total room quota with them.</p>
+          <code id="roomStorageEnrolment"></code>
+          <label for="roomStorageAddress">Private server address</label>
+          <input id="roomStorageAddress" type="url" autocomplete="off" autocapitalize="none" spellcheck="false" placeholder="https://">
+          <div class="voiceNoteActions">
+            <button type="button" id="roomStorageWithdraw" hidden>Turn files off</button>
+            <button type="button" id="roomStorageApply" class="primary">Use my storage</button>
+          </div>
+          <p id="roomStorageResult" class="note" role="status"></p>
+        </details>
         <details class="privacyScoreHelp privacyDialDetails" id="privacyRoomDetails">
           <summary>Room privacy details and settings</summary>
           <section class="privacyScorePanel" aria-labelledby="roomPrivacyScoreHeading">
@@ -2677,8 +2698,6 @@
           <!-- A self-destructing room says once what that can and cannot do. -->
           <p id="roomDestructState" class="note" hidden></p>
           <p id="quietState" class="note" hidden></p>
-          <!-- Where files sent in this room go. Filled in by `renderRoomFilesLine` in app/src/main.ts. -->
-          <p id="roomFilesLine" class="note"></p>
           <section id="assist" hidden>
             <div class="toggles">
               <button id="toggleAssist" class="toggle" data-on="false" aria-pressed="false" hidden>
