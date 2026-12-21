@@ -549,6 +549,23 @@ export type {
 
 export { verificationWords, verificationStatus, VERIFY_NAMESPACE } from './verification.js'
 export type { KnownParticipant, VerificationStatus, VerificationView, VerificationWords } from './verification.js'
+export {
+  assessIdentityLookalike,
+  authorisedLookalikeContacts,
+  damerauLevenshtein,
+  normaliseIdentityLabel,
+} from './lookalike.js'
+export type {
+  AuthorisedContactsInput,
+  ContactSource,
+  KnownIdentityContact,
+  LookalikeAssessment,
+  LookalikeCandidate,
+  LookalikeMatch,
+  LookalikeReason,
+  LookalikeStatus,
+  NormalisedIdentityLabel,
+} from './lookalike.js'
 
 export { REACTION_EMOJIS, normaliseReaction, reactionsFor, toggleReaction, reactionText, type ChatReaction } from './reactions.js'
 

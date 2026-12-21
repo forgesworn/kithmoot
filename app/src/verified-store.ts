@@ -49,7 +49,8 @@ export function verifiedParticipants(store: DeviceStore): KnownParticipant[] {
       if (typeof parsed.participant !== 'string' || !/^[0-9a-f]{64}$/.test(parsed.participant)) continue
       if (typeof parsed.name !== 'string') continue
       if (typeof parsed.verifiedAt !== 'number' || !Number.isFinite(parsed.verifiedAt)) continue
-      out.push({ participant: parsed.participant, name: parsed.name, verifiedAt: parsed.verifiedAt })
+      const nip05 = typeof parsed.nip05 === 'string' && parsed.nip05.trim() ? parsed.nip05.trim() : undefined
+      out.push({ participant: parsed.participant, name: parsed.name, verifiedAt: parsed.verifiedAt, ...(nip05 ? { nip05 } : {}) })
     } catch {
       // Same reasoning: unreadable is not verified.
     }
@@ -69,9 +70,11 @@ export function rememberVerified(
   participant: string,
   name: string,
   now: number,
+  nip05?: string,
 ): void {
   const key = participant.toLowerCase()
   if (!/^[0-9a-f]{64}$/.test(key)) throw new Error('a participant key is 64 hex characters')
+  const cleanNip05 = nip05?.trim() || undefined
 
   store.set(
     keyFor(key),
@@ -82,6 +85,7 @@ export function rememberVerified(
       // rather than colliding with every other unnamed person.
       name: sanitiseDisplayName(name) ?? '',
       verifiedAt: Math.floor(now / 1000),
+      ...(cleanNip05 ? { nip05: cleanNip05 } : {}),
     } satisfies KnownParticipant),
   )
   prune(store)
