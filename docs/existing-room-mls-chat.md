@@ -60,3 +60,29 @@ that stale group membership, a changed roster during confirmation, a wrong
 keeper and a mismatched destination cannot move the chat. Verify old history,
 file retrieval and calls separately. A successful transport check alone
 cannot establish any of these room behaviours.
+
+## Private relay for travel
+
+A relay with device access requires a compatible Link build on every device.
+A grant authorises a connection to the relay. Membership, the keeper claim,
+witness enrolment and mailbox pairing are separate steps. Give each device
+its own grant over a private channel. Keep it out of the room invitation,
+address, diagnostic exports and chat.
+
+On Android open **Settings → Relays → Private groups → Private Link relay**.
+On web or desktop open **Private groups → Dedicated room connection** and
+expand **Private Link relay**. Enter the relay address and the grant issued
+for that device. Use a lowercase DNS name, the standard WSS port and an
+explicit path. A build without device access support cannot save a grant.
+
+Saving a grant restricts all new Link connections on that installation or
+browser profile to the approved relay. Check other paired homes first. Use
+the same single address for the mailbox and witness. Close and restart all
+instances after a change. Keep the grant on the device while travelling.
+The relay can associate connections using the same grant and observe their
+timing and volume.
+
+Revoke a lost or replaced grant on the server. Removing it locally restores
+ordinary relay selection for new connections. Restart all instances to end
+existing sessions. A damaged record, unavailable bridge or refused grant
+must leave the connection offline.
