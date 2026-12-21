@@ -177,7 +177,7 @@ import { MessageActions, type MessageAction } from './message-actions.js'
 import { ConversationSearch } from './conversation-search.js'
 import { AttachmentViewer } from './attachment-viewer.js'
 import { NativeAttachmentViewer, nativeAttachmentSupport } from './native-attachment-viewer.js'
-import { destroyAttachmentPreviews } from './attachment-preview.js'
+import { destroyAttachmentPreviews, pauseVoicePlayers } from './attachment-preview.js'
 import { paintAttachmentCard, openingErrorText, type OpenedAttachment, type OpenedFile } from './attachment-card.js'
 import { fullTextOf, longTextShare } from './long-text-share.js'
 import { assessAttachment, cleanFileName, familyLabel, SNIFF_BYTES } from '../../src/attachment-safety.js'
@@ -267,7 +267,9 @@ import { AdvertTracker, CallTimeline, PairHealthSampler, type PairSample } from 
 import { readCallProfile } from './call-profile.js'
 import { loadVolumeLevel, storeVolumeLevel, volumeLevelCount } from './volume-store.js'
 import { contactCheckView } from './contact-check-view.js'
-import { participantVerification, rememberVerified, scopedVerificationStore, verifiedParticipants } from './verified-store.js'
+import { forgetVerified, participantVerification, rememberVerified, scopedVerificationStore, verifiedParticipants } from './verified-store.js'
+import { buildPreDecisionContext, recheckDecisionAuthority, safeKnockNotificationContent, type PreDecisionContext } from './pre-decision-context.js'
+import { showIdentityInspectDialog } from './identity-inspect-dialog.js'
 import { BLOCK_PREFIX, blockParticipant, blocksFor, unblockParticipant } from './block-store.js'
 import { Notifier, notifySettings, setNotifySettings, titleWithCount, type Arrival, type NotificationContent } from './notify.js'
 import {
@@ -475,6 +477,8 @@ import { removeStaleTemporaryUploadsHere } from './temp-upload-cleanup.js'
 import type { GroupDeletes } from './blob-deletion.js'
 import { ROOM_STORAGE_PREFIX, adoptRoomStorage, forgetRoomStorageRecord, listedBaseOf, loadRoomStorageRecord, newerRoomStorage, recordFromAdmission, recordFromOp, storeRoomStorageRecord, usableGroupBase, type RoomStorageRecord } from './room-storage-record.js'
 import { forgetGrantReceiver, grantsEndingSoon, grantsEndingWords, holdsAnyGrant, loadGrantReceiver, sayOnce, saveGrantReceiver } from './group-room-grants.js'
+import { kithAccess, checkClosedStorage, claimStorageOwner, forgetStorageOwner, openStorageOwner, signStorageChoice, storageBase, storageOwner, type StorageOwner } from './room-storage-owner.js'
+import type { GroupGrantHost, GroupGrantKeeper } from '../../src/group-grants-keeper.js'
 import type { GrantReceiver } from '../../src/group-grants.js'
 import { BLOB_DELETE_RETRY_SECONDS, deleteUploads, forgetRoomUploads, recordUpload, retryPendingBlobDeletes, roomUploads, uploadOrigins, uploadsFromEvents, type FileDeletionReport, type UploadedBlob } from './blob-deletion.js'
 import { RoomTabs } from './room-tabs.js'
@@ -1107,7 +1111,7 @@ function automaticFacts(): AutomaticFacts {
   return {
     manualBlock: manual === undefined ? undefined : typeof manual === 'string' ? manual : manual.reason,
     recording: !!activeRecording || !!pendingRecording,
-    voiceNote: voiceNoteDialog.open || (voiceNoteDraft !== undefined && voiceNoteDraft.state.status !== 'idle'),
+    voiceNote: !voiceNoteDialog.hidden || (voiceNoteDraft !== undefined && voiceNoteDraft.state.status !== 'idle'),
     ringing: callRinging() || incomingCallTracker.ringing || savedRoomRing.anyRinging(),
     modalOpen: document.querySelector('dialog[open]') !== null,
     signInBusy: loginBusy || identityRestoring,
@@ -3624,10 +3628,226 @@ interface Knock extends InvitationRequest {
   state: 'waiting' | 'sending' | 'failed'
   declining?: boolean
   refusal?: InvitationRefusalAttempt
+  /** Whether the card showed a Signet-backed identity check when last painted. */
+  reliedOnSignetCheck?: boolean
+  /** Explicit user confirmation after reviewing a lookalike/changed-key warning. */
+  lookalikeConfirmed?: boolean
   timer?: ReturnType<typeof setTimeout>
   resolve: (yes: boolean) => void
 }
 const knocks = new Map<string, Knock>()
+
+const confirmedInvitations = new Set<string>()
+const invitationReliedOnSignet = new Map<string, boolean>()
+const confirmedDmPeers = new Set<string>()
+
+function localBlockedSet(): Set<string> {
+  const out = new Set<string>()
+  const self = nostrSession?.pubkey
+  if (self) for (const entry of blocksFor(deviceStore, self)) out.add(entry.participant.toLowerCase())
+  if (grantedContactView) for (const pk of grantedContactView.blocked) out.add(pk.toLowerCase())
+  return out
+}
+
+function localObserverPubkey(): string | undefined {
+  const candidate = nostrSession?.pubkey ?? meParticipant
+  return candidate && /^[0-9a-f]{64}$/.test(candidate) ? candidate : undefined
+}
+
+function localVerifiedContacts(): ReturnType<typeof verifiedParticipants> {
+  const observer = localObserverPubkey()
+  return observer ? verifiedParticipants(scopedVerificationStore(deviceStore, observer)) : []
+}
+
+function localCardContacts(): { pubkey: string; name?: string; readAt?: number }[] {
+  return contacts(deviceStore).map(c => ({
+    pubkey: c.p,
+    ...(c.name ? { name: contactLabel(c) } : {}),
+    readAt: c.readAt,
+  }))
+}
+
+function localFollowContacts(): { pubkey: string; name?: string; nip05?: string }[] {
+  // Strictly reads already-held local memory; never triggers network profile fetches.
+  return follows.snapshot().pubkeys.map(pubkey => {
+    const profile = profiles.get(pubkey)
+    return {
+      pubkey,
+      ...(profile?.name ? { name: profile.name } : {}),
+      ...(profile?.nip05 ? { nip05: profile.nip05 } : {}),
+    }
+  })
+}
+
+function localPriorInteraction(pubkey: string): { hasPrivateChat: boolean; messageCount: number; lastAt?: number } | undefined {
+  const chat = privateChatWith(pubkey)
+  const chatMessages = chat ? heldMessages(chat.roomId) : []
+  const nostrThread = peopleNostrInbox?.threads().find(t => t.peer === pubkey)
+  const nostrCount = nostrThread?.messages.length ?? 0
+  const messageCount = chatMessages.length + nostrCount
+  if (!chat && messageCount === 0) return undefined
+  const lastChat = chatMessages.reduce<number | undefined>((max, m) => (max === undefined || m.sentAt > max ? m.sentAt : max), undefined)
+  const lastNostr = nostrThread?.messages.reduce<number | undefined>((max, m) => (max === undefined || m.sentAt > max ? m.sentAt : max), undefined)
+  const lastAt = lastChat !== undefined && lastNostr !== undefined ? Math.max(lastChat, lastNostr) : (lastChat ?? lastNostr)
+  return { hasPrivateChat: Boolean(chat), messageCount, ...(lastAt !== undefined ? { lastAt } : {}) }
+}
+
+function localMutualRooms(pubkey: string): { roomId: string; name: string }[] {
+  return roomsSharedWith(pubkey).map(room => ({ roomId: room.roomId, name: knownRoomLabel(room) }))
+}
+
+function preDecisionContextForKnock(knock: Knock, now: number): PreDecisionContext {
+  const proved = knock.kind === 'member' ? knock.participant : knock.verifiedParticipant
+  const claimed = knock.kind !== 'member' && !knock.verifiedParticipant ? knock.participant : undefined
+  const intro = introductionForKnock(knock, now)
+  const sponsorName = intro ? (savedTrustContactName(intro.sponsor) ?? shownAs(intro.sponsor, nameInRoom(intro.sponsor)).name) : undefined
+  // Read cached NIP-05 only for an already-proved key; never trigger a lookup.
+  const cachedNip05 = proved ? profiles.get(proved)?.nip05 : undefined
+  return buildPreDecisionContext({
+    kind: knock.kind === 'node' ? 'node-knock'
+      : knock.kind === 'keeper' ? 'keeper-knock'
+      : knock.kind === 'member' ? 'member-ask'
+      : 'invitation-knock',
+    ...(knock.name !== undefined ? { chosenName: knock.name } : {}),
+    ...(cachedNip05 ? { nip05: cachedNip05 } : {}),
+    ...(knock.device ? { deviceKey: knock.device } : {}),
+    ...(proved ? { verifiedParticipant: proved } : {}),
+    ...(claimed ? { claimedParticipant: claimed } : {}),
+    roomCredentialVerified: knock.kind === 'member',
+    ...(localObserverPubkey() ? { selfPubkey: localObserverPubkey() } : {}),
+    blocked: localBlockedSet(),
+    ...(grantedContactView ? { grantedContacts: grantedContactView } : {}),
+    verifiedLocal: localVerifiedContacts(),
+    cards: localCardContacts(),
+    follows: localFollowContacts(),
+    ...(proved ? { priorInteraction: localPriorInteraction(proved), mutualRooms: localMutualRooms(proved) } : {}),
+    ...(intro ? { introduction: { sponsor: intro.sponsor, ...(sponsorName ? { sponsorName } : {}), bot: Boolean(intro.bot), expiresAt: intro.expiresAt } } : {}),
+    now,
+    expiresAt: knock.expiresAt ?? knock.at + KNOCK_WAIT_MS / 1000,
+  })
+}
+
+function preDecisionContextForInvitation(invitation: ContactInvitation, now: number): PreDecisionContext {
+  const peer = invitation.sender
+  const signet = grantedContactView && (grantedContactView.status === 'ready' || grantedContactView.status === 'stale')
+    ? grantedContactView.contacts : []
+  const contact = signet.find(entry => entry.pubkey === peer)
+  const card = contactFor(deviceStore, peer)
+  const known = Boolean(contact || card || follows.follows(peer))
+  const cachedProfile = profiles.get(peer)
+  const chosenName = known ? (cachedProfile?.name ?? contact?.name ?? (card?.name ? contactLabel(card) : undefined)) : undefined
+  const nip05 = cachedProfile?.nip05
+  const nodeParsed = invitation.node ? parseNodeRoomLink(invitation.link, now) : undefined
+  const expiresAt = invitation.node && !nodeParsed ? now : undefined
+  const sponsor = messageIntroductions.sponsor(peer)
+  const sponsorName = sponsor ? (shownAs(sponsor).name ?? shortKey(sponsor)) : undefined
+  return buildPreDecisionContext({
+    kind: 'private-invitation',
+    ...(chosenName ? { chosenName } : {}),
+    ...(nip05 ? { nip05 } : {}),
+    verifiedParticipant: peer,
+    ...(localObserverPubkey() ? { selfPubkey: localObserverPubkey() } : {}),
+    blocked: localBlockedSet(),
+    ...(grantedContactView ? { grantedContacts: grantedContactView } : {}),
+    verifiedLocal: localVerifiedContacts(),
+    cards: localCardContacts(),
+    follows: localFollowContacts(),
+    priorInteraction: localPriorInteraction(peer),
+    mutualRooms: localMutualRooms(peer),
+    ...(sponsor ? { introduction: { sponsor, ...(sponsorName ? { sponsorName } : {}), bot: false, expiresAt: now + 3600 } } : {}),
+    now,
+    ...(expiresAt !== undefined ? { expiresAt } : {}),
+  })
+}
+
+function preDecisionContextForNewKey(peer: string, name?: string, nip05?: string): PreDecisionContext {
+  const cached = profiles.get(peer)
+  const resolvedName = name ?? cached?.name
+  const resolvedNip05 = nip05 ?? cached?.nip05
+  const now = nowSeconds()
+  const sponsor = messageIntroductions.sponsor(peer)
+  const sponsorName = sponsor ? (shownAs(sponsor).name ?? shortKey(sponsor)) : undefined
+  return buildPreDecisionContext({
+    kind: 'new-key-message',
+    ...(resolvedName ? { chosenName: resolvedName } : {}),
+    ...(resolvedNip05 ? { nip05: resolvedNip05 } : {}),
+    verifiedParticipant: peer,
+    ...(localObserverPubkey() ? { selfPubkey: localObserverPubkey() } : {}),
+    blocked: localBlockedSet(),
+    ...(grantedContactView ? { grantedContacts: grantedContactView } : {}),
+    verifiedLocal: localVerifiedContacts(),
+    cards: localCardContacts(),
+    follows: localFollowContacts(),
+    priorInteraction: localPriorInteraction(peer),
+    mutualRooms: localMutualRooms(peer),
+    ...(sponsor ? { introduction: { sponsor, ...(sponsorName ? { sponsorName } : {}), bot: false, expiresAt: now + 3600 } } : {}),
+    now,
+  })
+}
+
+function openIdentityInspect(
+  ctx: PreDecisionContext,
+  opts: { heading?: string; proceedLabel?: string; onProceed?: () => void } = {},
+): void {
+  const observer = localObserverPubkey()
+  const inRoomPeer = ctx.provedPubkey && session && channelChecks && channelChecksSession === session
+    ? session.participants().find(v => v.participant === ctx.provedPubkey) : undefined
+  showIdentityInspectDialog({
+    context: ctx,
+    ...(opts.heading ? { heading: opts.heading } : {}),
+    ...(opts.proceedLabel ? { proceedLabel: opts.proceedLabel } : {}),
+    ...(opts.onProceed ? { onProceed: opts.onProceed } : {}),
+    ...(inRoomPeer ? { onCompareWords: () => showVerification(inRoomPeer, ctx.authorisedContactName ?? ctx.chosenName ?? short(inRoomPeer.participant) ?? inRoomPeer.participant, ctx.lookalike.status === 'warning' ? 'key-changed' : 'unknown') } : {}),
+    ...(observer ? {
+      onMarkChecked: (pubkey, label) => {
+        const nip05 = profiles.get(pubkey)?.nip05
+        rememberVerified(scopedVerificationStore(deviceStore, observer), pubkey, label, Date.now(), nip05)
+        if (session) render(session.participants(), meParticipant)
+        renderApprovals(); renderInvitations(); renderContactInbox(); renderPeople(); renderDmLookalikeBanner()
+      },
+      onForgetCheck: pubkey => {
+        forgetVerified(scopedVerificationStore(deviceStore, observer), pubkey)
+        if (session) render(session.participants(), meParticipant)
+        renderApprovals(); renderInvitations(); renderContactInbox(); renderPeople(); renderDmLookalikeBanner()
+      },
+    } : {}),
+  })
+}
+
+function confirmPreDecision(ctx: PreDecisionContext, heading: string, proceedLabel: string): Promise<boolean> {
+  return new Promise(resolve => {
+    let decided = false
+    openIdentityInspect(ctx, {
+      heading,
+      proceedLabel,
+      onProceed: () => { decided = true; resolve(true) },
+    })
+    const dialog = document.getElementById('identityInspectDialog') as HTMLDialogElement | null
+    dialog?.addEventListener('close', () => { if (!decided) resolve(false) }, { once: true })
+  })
+}
+
+function knockHasAuthority(knock: Knock, now: number): boolean {
+  if (knock.kind === 'keeper') {
+    if (knock.roomId === session?.roomId && !session.closed) return admins.has(meParticipant)
+    return Boolean(watchedKeepers.get(knock.roomId)?.admins.has(roomSelf(knock.roomId)))
+  }
+  if (knock.kind === 'node') {
+    if (knock.keeper?.aborted || !nostrSession?.pubkey) return false
+    if (nodeRoom?.node.room === knock.roomId) {
+      return Boolean(nodeRoom.authoritySk && nodeRoom.phase === 'active' && (nodeRoom.node.endsAt ?? Infinity) > now)
+    }
+    return true
+  }
+  if (knock.kind === 'invitation') {
+    if (knock.roomId !== currentRoomId() || !session || session.closed) return false
+    if (!roomInvitationCapability || !invitationTransport || !invitationAuthoritySk) return false
+    if (invitationDelegation?.some(d => d.expiresAt <= now)) return false
+    return roomEndsAt === undefined || now < roomEndsAt
+  }
+  // member re-entry ask
+  return knock.roomId === currentRoomId() && Boolean(session && !session.closed)
+}
 
 function knockLabel(knock: InvitationRequest): string {
   if (knock.participant) return shownAs(knock.participant, knock.name).name ?? 'Somebody'
@@ -3723,7 +3943,12 @@ function notifyKnock(knock: Knock): void {
   const away = document.hidden || Boolean(window.kithmootDesktop && !document.hasFocus())
   if (!away || !notifySettings(deviceStore).enabled) return
   if (roomNotificationLevel(deviceStore, nostrSession?.pubkey, knock.roomId, notificationProjectsForRoom(knock.roomId), nowSeconds()) === 'off') return
-  void deliverKnockNotice({ title: `${knockLabel(knock)} wants to join`, body: `Asking to join ${knockRoomName(knock.roomId)}.`, tag: `knock:${knock.roomId}` }, knock.roomId).catch(() => {})
+  const safe = safeKnockNotificationContent({
+    roomLabel: knockRoomName(knock.roomId),
+    guestLabel: knockLabel(knock),
+    includePreview: notifySettings(deviceStore).showText,
+  })
+  void deliverKnockNotice({ title: safe.title, body: safe.body, tag: `knock:${knock.roomId}` }, knock.roomId).catch(() => {})
 }
 
 /** As a message's notice: the bell only when it is on and no call is live,
@@ -3845,6 +4070,26 @@ function answerApprovedKeeperKnock(knock: Knock): void {
 }
 
 async function sendKeeperKnockAnswer(s: RoomSession, knock: Knock, yes: boolean): Promise<void> {
+  const now = nowSeconds()
+  const recheck = recheckDecisionAuthority({
+    now,
+    expiresAt: knock.expiresAt ?? knock.at + KNOCK_WAIT_MS / 1000,
+    blocked: yes && Boolean(knock.participant && contactIsBlocked(knock.participant)),
+    ...(yes && grantedContactView?.status ? { grantedStatus: grantedContactView.status } : {}),
+    reliedOnSignetCheck: yes && Boolean(knock.reliedOnSignetCheck),
+    hasAuthority: session === s && !s.closed && admins.has(meParticipant),
+  })
+  if (!recheck.ok) {
+    if (recheck.reason === 'contact-access-revoked' || recheck.reason === 'contact-access-unavailable') {
+      knock.reliedOnSignetCheck = false
+      knock.state = 'waiting'
+      renderApprovals()
+    } else {
+      withdrawKnock(knock)
+    }
+    setStatus(recheck.message!, 'problem')
+    return
+  }
   knock.state = 'sending'
   renderApprovals()
   try {
@@ -3928,6 +4173,39 @@ function askAboutUnknown(asking: RoomSession, asker: { participant: string; devi
 
 function answerKnock(knock: Knock, yes: boolean): void {
   if (knocks.get(knock.request) !== knock || knock.state !== 'waiting') return
+  const now = nowSeconds()
+  const ctx = preDecisionContextForKnock(knock, now)
+  const recheck = recheckDecisionAuthority({
+    now,
+    expiresAt: knock.expiresAt ?? knock.at + KNOCK_WAIT_MS / 1000,
+    blocked: yes ? ctx.blocked : false,
+    ...(yes && grantedContactView?.status ? { grantedStatus: grantedContactView.status } : {}),
+    reliedOnSignetCheck: yes && Boolean(knock.reliedOnSignetCheck),
+    hasAuthority: knockHasAuthority(knock, now),
+  })
+  if (!recheck.ok) {
+    if (recheck.reason === 'contact-access-revoked' || recheck.reason === 'contact-access-unavailable') {
+      knock.reliedOnSignetCheck = false
+      renderApprovals()
+      setStatus(recheck.message!, 'problem')
+      return
+    }
+    withdrawKnock(knock)
+    setStatus(recheck.message!, 'problem')
+    return
+  }
+  if (yes && ctx.requiresConfirmation && !knock.lookalikeConfirmed) {
+    openIdentityInspect(ctx, {
+      heading: 'Check identity before letting in',
+      proceedLabel: 'Let in anyway',
+      onProceed: () => {
+        if (knocks.get(knock.request) !== knock) return
+        knock.lookalikeConfirmed = true
+        answerKnock(knock, true)
+      },
+    })
+    return
+  }
   if (knock.kind === 'keeper') { answerKeeperKnock(knock, yes); return }
   // A node room's keeper answers for its own room; any other knock only
   // for the room it came in on.
@@ -5490,6 +5768,9 @@ const profiles = new ProfileBook({
       // what is under the tab they picked. See `repaintActiveChat`.
       repaintActiveChat()
     }
+    renderApprovals()
+    renderInvitations()
+    renderDmLookalikeBanner()
     renderRooms()
     renderPeople()
   },
@@ -6009,6 +6290,39 @@ async function openContactInvitation(invitation: ContactInvitation): Promise<voi
   const peer = invitation.sender === account.pubkey ? invitation.recipient : invitation.sender
   const current = () => nostrSession === account && contactInbox === inbox && !contactIsBlocked(peer) && !bookmarks?.forgotten(invitation.room)
     && inbox.snapshot().invitations.some(entry => entry.id === invitation.id)
+  const now = nowSeconds()
+  const nodeCheck = invitation.node ? parseNodeRoomLink(invitation.link, now) : undefined
+  const ctx = preDecisionContextForInvitation(invitation, now)
+  const recheck = recheckDecisionAuthority({
+    now,
+    ...(invitation.node && (!nodeCheck || nodeCheck.room !== invitation.room) ? { expiresAt: now } : {}),
+    blocked: ctx.blocked,
+    grantedStatus: grantedContactView?.status,
+    reliedOnSignetCheck: invitationReliedOnSignet.get(invitation.id) === true,
+    hasAuthority: current(),
+  })
+  if (!recheck.ok) {
+    if (recheck.reason === 'contact-access-revoked') {
+      invitationReliedOnSignet.set(invitation.id, false)
+      renderInvitations(); renderContactInbox()
+    }
+    throw Error(recheck.message ?? 'This private chat invitation is no longer available.')
+  }
+  if (ctx.requiresConfirmation && !confirmedInvitations.has(invitation.id)) {
+    const ok = await confirmPreDecision(ctx, 'Check identity before accepting invitation', 'Accept anyway')
+    if (!ok) return
+    confirmedInvitations.add(invitation.id)
+    const afterNow = nowSeconds()
+    const afterNode = invitation.node ? parseNodeRoomLink(invitation.link, afterNow) : undefined
+    const afterRecheck = recheckDecisionAuthority({
+      now: afterNow,
+      ...(invitation.node && (!afterNode || afterNode.room !== invitation.room) ? { expiresAt: afterNow } : {}),
+      blocked: contactIsBlocked(peer),
+      grantedStatus: grantedContactView?.status,
+      hasAuthority: current(),
+    })
+    if (!afterRecheck.ok) throw Error(afterRecheck.message ?? 'This private chat invitation is no longer available.')
+  }
   if (!current()) return
   const name = grantedContactView?.contacts.find(contact => contact.pubkey === peer)?.name
   if (invitation.node) {
@@ -6044,6 +6358,12 @@ async function inviteToNodeChat(peer: string, name?: string, note?: () => Promis
   if (!signer) return 'This signer can receive on Nostr here. Connect a browser signer to send a private chat invitation.'
   const owner: Parameters<typeof createBrowserNodeRoom>[2] = { pubkey: signer.pubkey, signEvent: event => signer.signEvent(event, current) }
   const label = name ?? shortKey(peer)
+  const lookalikeCtx = preDecisionContextForNewKey(peer, name)
+  if (lookalikeCtx.requiresConfirmation && !confirmedDmPeers.has(peer)) {
+    const ok = await confirmPreDecision(lookalikeCtx, 'Check identity before messaging', 'Continue anyway')
+    if (!ok || !current()) return
+    confirmedDmPeers.add(peer)
+  }
   startingContactMessage = true
   try {
     if (!await confirmAction({ title: `Invite ${label} to a private chat?`, message: `KithMoot sends the encrypted invitation through Nostr. Your chat runs on ${new URL(pair.origin).hostname}.`,
@@ -6089,12 +6409,20 @@ function renderContactInbox(): void {
     const name = grantedContactView?.contacts.find(contact => contact.pubkey === peer)?.name ?? shortKey(peer)
     const row = previous.get(invitation.id) ?? document.createElement('li'); row.dataset.invitation = invitation.id
     previous.delete(invitation.id)
-    const label = row.querySelector<HTMLSpanElement>('span') ?? document.createElement('span'); label.className = 'contactLabel'; label.textContent = `${name} wants a private conversation`; label.title = npubEncode(peer)
+    const label = row.querySelector<HTMLSpanElement>('.contactLabel') ?? document.createElement('span'); label.className = 'contactLabel'; label.textContent = `${name} wants a private conversation`; label.title = npubEncode(peer)
+    const invCtx = preDecisionContextForInvitation(invitation, nowSeconds())
+    invitationReliedOnSignet.set(invitation.id, invCtx.reliedOnSignetCheck)
+    const detail = row.querySelector<HTMLSpanElement>('.contactInviteContext') ?? document.createElement('span')
+    detail.className = 'note contactInviteContext'
+    detail.textContent = [invCtx.keyProofLine, invCtx.previousCheckLine, invCtx.lookalike.status === 'warning' ? invCtx.lookalike.summary : undefined, invCtx.mutualRoomsLine].filter(Boolean).join(' · ')
+    const inspect = row.querySelector<HTMLButtonElement>('[data-action=inspect]') ?? document.createElement('button')
+    inspect.type = 'button'; inspect.textContent = 'Check identity'; inspect.dataset.action = 'inspect'
+    inspect.onclick = () => openIdentityInspect(preDecisionContextForInvitation(invitation, nowSeconds()), { heading: 'Check identity before accepting' })
     const open = row.querySelector<HTMLButtonElement>('[data-action=open]') ?? document.createElement('button'); open.type = 'button'; open.textContent = 'Open conversation'; open.dataset.action = 'open'; open.setAttribute('aria-label', `Open conversation with ${name}`)
     open.onclick = () => { void openContactInvitation(invitation).catch(error => { contactInboxMessage = describeError(error); renderContactInbox() }) }
     const dismiss = row.querySelector<HTMLButtonElement>('[data-action=dismiss]') ?? document.createElement('button'); dismiss.type = 'button'; dismiss.textContent = 'Dismiss'; dismiss.dataset.action = 'dismiss'
     dismiss.onclick = () => { void contactInbox?.dismiss(invitation.id).catch(error => { contactInboxMessage = describeError(error); renderContactInbox() }) }
-    if (!row.childElementCount) row.append(label, open, dismiss)
+    if (!row.childElementCount) row.append(label, detail, inspect, open, dismiss)
     if (list.children[index] !== row) list.insertBefore(row, list.children[index] ?? null)
     index++
   }
@@ -6120,6 +6448,12 @@ async function messageContact(peer: string, name?: string, note?: () => Promise<
   }
   if (existing) { ($('contactsDialog') as HTMLDialogElement).close(); await switchRoom(existing.known); return }
   if (!inbox?.snapshot().ready) { contactInboxMessage = 'Wait for your private inbox to open, or retry its connection.'; renderContactInbox(); return }
+  const lookalikeCtx = preDecisionContextForNewKey(peer, name)
+  if (lookalikeCtx.requiresConfirmation && !confirmedDmPeers.has(peer)) {
+    const ok = await confirmPreDecision(lookalikeCtx, 'Check identity before messaging', 'Continue anyway')
+    if (!ok || !current()) return
+    confirmedDmPeers.add(peer)
+  }
   startingContactMessage = true
   contactInboxMessage = `Starting a private conversation with ${name ?? shortKey(peer)}…`; renderContactInbox()
   let createdRoom: string | undefined, retained = false
@@ -6183,6 +6517,7 @@ function setBlocked(participant: string, blocked: boolean): void {
   if (blocked) blockParticipant(deviceStore, self, participant, Date.now())
   else unblockParticipant(deviceStore, self, participant)
   localBlocks = undefined
+  refreshStorageContacts()
   renderContactInbox()
   renderPeople()
 }
@@ -6190,6 +6525,7 @@ function setBlocked(participant: string, blocked: boolean): void {
 window.addEventListener('storage', event => {
   if (event.key !== null && !event.key.startsWith(BLOCK_PREFIX)) return
   localBlocks = undefined
+  refreshStorageContacts()
   renderContactInbox()
   renderPeople()
 })
@@ -6239,7 +6575,7 @@ function renderIdentity(): void {
     unavailable: () => accountNetwork.nostr ? undefined : NOSTR_MODE_REQUIRED,
     relays: () => relayConnections.configuration('default').filter(relay => relay.read && relay.write).map(relay => relay.url),
     store: deviceStore, qr: renderQr,
-    changed: view => { grantedContactView = view; nostrInboxPanel?.reconcile(); legacyMessagesPanel?.reconcile(); session?.refreshContactPolicy(); boxDiscovery?.reconcile(); renderContacts(); renderApprovals(); renderContactInbox(); renderPeople() },
+    changed: view => { grantedContactView = view; refreshStorageContacts(); nostrInboxPanel?.reconcile(); legacyMessagesPanel?.reconcile(); session?.refreshContactPolicy(); boxDiscovery?.reconcile(); renderContacts(); renderApprovals(); renderContactInbox(); renderPeople() },
     message: messageContact,
   })
   grantedContactsPanel.reconcile()
@@ -9048,7 +9384,8 @@ function renderCallChips(views: ParticipantView[], callId: string | undefined): 
  */
 function renderCallState(views: ParticipantView[]): void {
   const calls = mediaSession()?.calls() ?? []
-  if (calls.length && voiceNoteDialog.open && voiceNoteDraft?.state.status !== 'idle') closeVoiceNote()
+  if (calls.length) pauseVoicePlayers()
+  if (calls.length && !voiceNoteDialog.hidden && voiceNoteDraft?.state.status !== 'idle') closeVoiceNote()
   const state = callStanceNow(views)
   const stance = callStance(state)
   const mineOn = stance === 'leave'
@@ -9857,11 +10194,14 @@ async function publishGroupInvitation(
   { forRoom, scope, endsAt, destruct, roomRelays }: { forRoom?: string; scope?: string; endsAt?: number; destruct?: boolean; roomRelays?: string[] } = {},
 ): Promise<void> {
   if (await browserRoomRoutes.selected(deriveRoom(secret).roomId)) throw new Error('New invitations are unavailable on this Bothy text route.')
+  const storageId = deriveRoom(secret).roomId
+  const storage = newerRoomStorage(session?.roomId === storageId ? roomStorageRecord() : undefined,
+    loadRoomStorageRecord(localStorage, storageId))
   const pool = scope ? relayConnections.pool(scope, relayUrls) : forRoom ? relayConnections.pool(`room:${forRoom}`, relayUrls) : configuredPool(relayUrls)
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
     await Promise.race([
-      pool.publish(encodePersistentInvitation({ invitation, roomSecret: secret, inviterSk, now: nowSeconds(), endsAt, ...(destruct ? { destruct: true } : {}), ...(roomRelays?.length ? { relays: roomRelays } : {}) })),
+      pool.publish(encodePersistentInvitation({ invitation, roomSecret: secret, inviterSk, now: Math.max(nowSeconds(), storage?.version ?? 0), ...(storage ? { storage: storage.nodes } : {}), endsAt, ...(destruct ? { destruct: true } : {}), ...(roomRelays?.length ? { relays: roomRelays } : {}) })),
       new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error('the relays did not save the group invitation')), 15_000) }),
     ])
   } finally {
@@ -11394,6 +11734,7 @@ function render(views: ParticipantView[], me: string): void {
   // A private conversation is titled for the other person, whose name
   // arrives with their presence, not with the link.
   if (dmPeer(roomPolicy, me) && $('roomTitle').textContent !== currentRoomLabel()) renderRoomTitle()
+  renderDmLookalikeBanner()
   // A catalogue can arrive before its participant's roster entry. Refresh
   // an open completion when presence catches up, or the ^ menu stays empty
   // until the person types again.
@@ -12874,6 +13215,202 @@ function scheduleRoomStorageRepost(s: RoomSession): void {
   }, 30_000 + Math.random() * 30_000)
 }
 
+interface StorageIssuer {
+  abort: AbortController
+  keeper?: GroupGrantKeeper
+  off?: () => void
+  busy: boolean
+}
+let storageIssuer: StorageIssuer | undefined
+
+function storageAuthority(): Uint8Array | undefined {
+  if (!session || !isRoomAuthority() || keeperParticipant !== undefined || session.closed) return
+  const key = nodeRoom?.authoritySk ?? invitationAuthoritySk
+  if (key && getPublicKey(key) === roomAuthority()) return key
+}
+
+function stopStorageIssuer(): void {
+  storageIssuer?.off?.()
+  storageIssuer?.abort.abort()
+  storageIssuer = undefined
+}
+
+function storageHostNames(): string {
+  return roomStorageRecord()?.nodes.map(base => new URL(base).host).join(', ') ?? ''
+}
+
+function refreshStorageContacts(): void {
+  if (!session) return
+  storageIssuer?.keeper?.noteRoster()
+  renderStorageSettings()
+}
+
+function storageGuestAccess(key: string) {
+  return blockedHere(key) ? 'deny' : kithAccess(grantedContactView, key, nowSeconds())
+}
+
+function storageGuests(s: RoomSession): Set<string> {
+  const guests = new Set<string>()
+  for (const d of s.devicesHeardThisEpoch()) {
+    if (d.participant === s.participant || s.removed.has(d.participant) || storageGuestAccess(d.participant) !== 'allow') continue
+    const proof = verifyDeviceCredential(d.credential, { roomId: s.roomId, now: nowSeconds(), acceptPerson: true })
+    if (proof.ok && proof.device === d.device && proof.participant === d.participant) guests.add(d.participant)
+  }
+  return guests
+}
+
+function renderStorageSettings(): void {
+  const room = session?.roomId, authority = roomAuthority()
+  const nodes = roomStorageRecord()?.nodes ?? []
+  const access = $('roomStorageAccess')
+  access.hidden = !nodes.length
+  access.textContent = !nodes.length ? '' : storageHostNames() + (roomGroup && holdsAnyGrant(roomGroup.receiver, nodes, nowSeconds())
+    ? ' · This device has a grant.' : ' · Waiting for access. Ask the owner to open this room on the device that manages storage.')
+  const panel = $('roomStorageSettings')
+  panel.hidden = true
+  if (!session || !room || !authority || !storageAuthority()) return
+  let saved: StorageOwner | undefined
+  try { saved = storageOwner(localStorage, room, authority) } catch { return }
+  if (roomStorageRecord() && !saved) return
+  panel.hidden = false
+  const address = $('roomStorageAddress') as HTMLInputElement
+  const limit = $('roomStorageLimit') as HTMLInputElement
+  if (saved && !address.value && saved.policy.nodes.length) address.value = saved.policy.nodes[0]!
+  if (saved && !limit.value) limit.value = String(Number(saved.bytes) / 1048576)
+  const apply = $('roomStorageApply') as HTMLButtonElement
+  const withdraw = $('roomStorageWithdraw') as HTMLButtonElement
+  withdraw.hidden = !saved?.policy.nodes.length
+  withdraw.disabled = apply.disabled = storageIssuer?.busy === true
+  address.disabled = limit.disabled = apply.disabled || !withdraw.hidden
+  const audience = $('roomStorageAudience') as HTMLSelectElement
+  const active = saved?.policy.nodes.length ? saved.audience : undefined
+  const selected = active === 'room' ? 'room' : active?.guest ?? audience.value
+  const options = [new Option('Choose who can use storage', ''), new Option('Everyone in this room, including future members', 'room')]
+  const guests = storageGuests(session)
+  if (active && active !== 'room') guests.add(active.guest)
+  for (const key of guests) {
+    const contact = grantedContactView?.contacts.find(c => c.pubkey === key)
+    const label = sanitiseDisplayName(contact?.name) || 'Contact'
+    const end = active && active !== 'room' && active.guest === key
+      ? ' · ends ' + new Date(active.until * 1000).toLocaleDateString() + (storageGuestAccess(key) !== 'allow' ? ' · check Signet' : '')
+      : ' · 30 days'
+    options.push(new Option('Me and ' + label + ' (' + shortKey(key) + ')' + end, key))
+  }
+  if (JSON.stringify(options.map(o => [o.value, o.text])) !== JSON.stringify(Array.from(audience.options, o => [o.value, o.text]))) audience.replaceChildren(...options)
+  audience.value = options.some(option => option.value === selected) ? selected : ''
+  audience.disabled = address.disabled
+  apply.textContent = withdraw.hidden ? 'Use my storage' : 'Share settings again'
+  $('roomStorageEnrolment').textContent = '--group-keeper ' + authority + ':<room-quota-in-bytes>:' + room
+}
+
+async function runRoomStorage(s: RoomSession, action: 'apply' | 'withdraw' | 'resume'): Promise<void> {
+  const authoritySk = storageAuthority(), authority = roomAuthority()
+  if (!authoritySk || !authority || session !== s || storageIssuer?.busy) return
+  const issuer: StorageIssuer = storageIssuer ?? { abort: new AbortController(), busy: false }
+  const { signal } = issuer.abort
+  const status = $('roomStorageResult')
+  const current = () => {
+    signal.throwIfAborted()
+    if (session !== s || storageAuthority() !== authoritySk) throw Error('Reopen this room to check ownership.')
+  }
+  try {
+    const saved = storageOwner(localStorage, s.roomId, authority)
+    if (action === 'resume' && !saved) return
+    if (action === 'withdraw' && !saved?.policy.nodes.length) return
+    const claim = !storageIssuer
+    storageIssuer = issuer
+    issuer.busy = true
+    renderStorageSettings()
+    if (claim) await claimStorageOwner(s.roomId, signal)
+    current()
+    const host: GroupGrantHost = {
+      roomId: s.roomId, authoritySk, keeperParticipant: s.participant, now: nowSeconds,
+      devices() {
+        current()
+        const devices = s.devicesHeardThisEpoch().filter(d => {
+          const proof = verifyDeviceCredential(d.credential, { roomId: s.roomId, now: nowSeconds(), acceptPerson: true })
+          return proof.ok && proof.device === d.device && proof.participant === d.participant
+        })
+        return [...devices, { device: s.device, participant: s.participant }]
+      },
+      removed: () => s.removed,
+      async send(op) {
+        current()
+        if (op.op === 'storage-grant') ingestStorageGrant(op)
+        await s.channel(CONTROL_CHANNEL).send(encodeControl(op))
+      },
+      async removeParticipant(participant) {
+        current()
+        const runtime = nodeRuntimes.get(s)
+        if (!runtime) throw Error('Finish the removal on this room’s host.')
+        await runtime.remove(participant)
+        await issuer.keeper?.afterRemoval(participant)
+      },
+    }
+    let next = saved
+    if (action === 'apply' && !saved?.policy.nodes.length) {
+      const amount = ($('roomStorageLimit') as HTMLInputElement).valueAsNumber
+      if (!Number.isInteger(amount) || amount < 1 || amount > 1048576) throw Error('Choose a whole number of MiB between 1 and 1048576.')
+      const selected = ($('roomStorageAudience') as HTMLSelectElement).value
+      if (!selected) throw Error('Choose who can use your storage first.')
+      const base = storageBase(($('roomStorageAddress') as HTMLInputElement).value)
+      status.textContent = 'Checking private access…'
+      await checkClosedStorage(base, signal)
+      current()
+      if (selected !== 'room' && !storageGuests(s).has(selected)) throw Error('Verify this contact in Signet and open the room together.')
+      next = signStorageChoice(host, [base], String(amount * 1048576), selected === 'room' ? 'room'
+        : { owner: s.participant, guest: selected, until: nowSeconds() + 30 * 86400 }, saved)
+    } else if (action === 'withdraw' && saved) {
+      next = signStorageChoice(host, [], saved.bytes, saved.audience, saved)
+    }
+    if (!next) return
+    const record = next.policy
+    const held = roomStorageRecord()
+    if (held && held.version >= record.version && JSON.stringify(held.nodes) !== JSON.stringify(record.nodes)) {
+      throw Error('Another device has changed this room’s storage.')
+    }
+    if (!issuer.keeper || next !== saved) {
+      issuer.off?.()
+      issuer.keeper?.close()
+      issuer.keeper = await openStorageOwner(host, next, signal, next !== saved, storageGuestAccess)
+      current()
+      adoptRoomStorageRecord(s.roomId, record)
+      const stored = loadRoomStorageRecord(localStorage, s.roomId)
+      if (!stored || JSON.stringify(stored.nodes) !== JSON.stringify(record.nodes)) throw Error('Cannot save the room storage setting on this device.')
+      await issuer.keeper.start()
+      current()
+      issuer.off = s.onChange(() => issuer.keeper?.noteRoster())
+    }
+    if (action !== 'resume' || !held || held.version < record.version) {
+      await postRoomStorage(s, record)
+      current()
+      if (roomInvitationCapability?.persistent && !nodeRoom) {
+        await publishGroupInvitation(roomInvitationCapability, roomSecret, authoritySk, relays,
+          { roomRelays: signedRoomRelays(), endsAt: roomEndsAt, destruct: roomDestruct })
+        current()
+      }
+    }
+    status.textContent = record.nodes.length
+      ? 'Storage shared. Check each device can send and play a note. If access fails, check enrolment with the operator.'
+      : 'New uploads are off. Existing files stay on the server.'
+  } catch (error) {
+    if (signal.aborted) return
+    if (!issuer.keeper) stopStorageIssuer()
+    status.textContent = error instanceof Error ? error.message : 'Could not update room storage. Try again.'
+  } finally {
+    issuer.busy = false
+    if (session === s) renderStorageSettings()
+  }
+}
+
+$('roomStorageApply').addEventListener('click', () => { if (session) void runRoomStorage(session, 'apply') })
+$('roomStorageWithdraw').addEventListener('click', async () => {
+  const s = session
+  if (s && await confirmRoomAction({ title: 'Turn files off for everyone?', message: 'New files and voice notes will stop. Old uploads stay on the server. Existing access can last until grants expire.', confirmLabel: 'Turn files off' })) {
+    void runRoomStorage(s, 'withdraw')
+  }
+})
+
 /** This device's way into the room's storage for the room on screen. */
 interface RoomGroup { roomId: string; receiver: GrantReceiver; storage: GroupStorage; abort: AbortController; deviceSk: Uint8Array; lockedOut: { say(): void; reset(): void } }
 let roomGroup: RoomGroup | undefined
@@ -12886,7 +13423,6 @@ const STORAGE_GRANT_ASK_MS = 10 * 60_000
 
 function startRoomGroup(s: RoomSession): void {
   stopRoomGroup()
-  if (nodeRoom && !nodeRoom.node.existing) return
   const authority = roomAuthority()
   if (!authority) return
   const roomId = s.roomId
@@ -12908,10 +13444,17 @@ function startRoomGroup(s: RoomSession): void {
   })
   roomGroup = { roomId, receiver, storage, abort, deviceSk, lockedOut }
   checkGrantsSoon(s)
+  if (storageAuthority()) void runRoomStorage(s, 'resume')
 }
 
 /** Let go of the room's storage: nothing more is asked of its nodes. The grants are kept for the next visit unless the room is being forgotten. */
 function stopRoomGroup(keep = true): void {
+  pauseVoicePlayers()
+  stopStorageIssuer()
+  $('roomStorageSettings').removeAttribute('open')
+  $('roomStorageAudience').replaceChildren()
+  for (const id of ['roomStorageAddress', 'roomStorageLimit']) ($(id) as HTMLInputElement).value = ''
+  $('roomStorageEnrolment').textContent = $('roomStorageResult').textContent = ''
   clearTimeout(grantCheckTimer)
   clearTimeout(grantSaveTimer)
   const group = roomGroup
@@ -12934,6 +13477,7 @@ function ingestStorageGrant(control: Extract<ControlMessage, { op: 'storage-gran
   // The receiver checks the keeper's signature against the authority pinned in the link, and keeps only what concerns this device.
   if (!group.receiver.offer(control.event, nowSeconds())) return
   group.lockedOut.reset()
+  renderRoomFilesLine()
   scheduleGrantSave(group.roomId, group.receiver)
   pendingSends.wakeStorage()
   checkGrantsSoon()
@@ -16145,11 +16689,20 @@ function renderApprovals(): void {
       card.tabIndex = -1
       const who = document.createElement('span')
       who.className = 'who'
+      const chosen = document.createElement('span')
+      chosen.className = 'note knockChosenName'
       const evidence = document.createElement('span')
       evidence.className = 'note knockEvidence'
       // A keeper's knock: a name is only what they typed, an account what they proved.
       evidence.textContent = knock.kind === 'keeper' ? knock.verifiedParticipant ? `Signed in as ${shortNpub(knock.verifiedParticipant)}` : 'Name not checked'
         : `Device ${shortKey(knock.device)} · ${knock.kind === 'member' ? 'Account verified by this room’s device credential.' : knock.verifiedParticipant ? 'Account verified by a signature for this request.' : knock.participant ? 'Account claimed by the guest; not verified for this request.' : 'Name supplied by the guest.'}`
+      const identityCheck = document.createElement('span')
+      identityCheck.className = 'note knockIdentityCheck'
+      const lookalike = document.createElement('span')
+      lookalike.className = 'note knockLookalike'
+      lookalike.setAttribute('role', 'status')
+      const contextLine = document.createElement('span')
+      contextLine.className = 'note knockContext'
       const introduction = document.createElement('span')
       introduction.className = 'note knockIntroduction'
       introduction.setAttribute('aria-live', 'polite')
@@ -16168,6 +16721,14 @@ function renderApprovals(): void {
         button.addEventListener('click', () => answerKnock(knock, yes))
         options.append(button)
       }
+      const inspect = document.createElement('button')
+      inspect.type = 'button'
+      inspect.dataset.action = 'inspect'
+      inspect.textContent = 'Check identity'
+      inspect.addEventListener('click', () => openIdentityInspect(preDecisionContextForKnock(knock, nowSeconds()), {
+        heading: 'Check identity before letting in',
+      }))
+      options.append(inspect)
       if (elsewhere && knownRoom(roomStore(), knock.roomId)) {
         const open = document.createElement('button')
         open.type = 'button'
@@ -16175,7 +16736,7 @@ function renderApprovals(): void {
         open.addEventListener('click', () => openKnockRoom(knock))
         options.append(open)
       }
-      card.append(who, evidence, introduction, status, options)
+      card.append(who, chosen, evidence, identityCheck, lookalike, contextLine, introduction, status, options)
       ;(elsewhere ? away : box).append(card)
     }
     card.setAttribute('role', 'group')
@@ -16190,6 +16751,27 @@ function renderApprovals(): void {
       room.textContent = knockRoomName(knock.roomId)
       who.append(' wants to join ', room, '.')
     } else who.append(' wants to join.')
+    const ctx = preDecisionContextForKnock(knock, now)
+    knock.reliedOnSignetCheck = ctx.reliedOnSignetCheck
+    const chosenEl = card.querySelector<HTMLElement>('.knockChosenName')!
+    const chosenText = ctx.authorisedContactName && ctx.chosenName && ctx.authorisedContactName.toLowerCase() !== ctx.chosenName.toLowerCase()
+      ? `${ctx.chosenNameLine} · Saved contact: ${ctx.authorisedContactName}`
+      : ctx.chosenNameLine
+    if (chosenEl.textContent !== chosenText) chosenEl.textContent = chosenText
+    const checkEl = card.querySelector<HTMLElement>('.knockIdentityCheck')!
+    if (checkEl.textContent !== ctx.previousCheckLine) checkEl.textContent = ctx.previousCheckLine
+    const lookalikeEl = card.querySelector<HTMLElement>('.knockLookalike')!
+    const lookalikeText = ctx.lookalike.status === 'warning' || ctx.lookalike.status === 'known-renamed'
+      ? [ctx.lookalike.summary, ctx.lookalike.matches[0]?.difference].filter(Boolean).join(' ')
+      : ''
+    if (lookalikeEl.textContent !== lookalikeText) lookalikeEl.textContent = lookalikeText
+    lookalikeEl.hidden = !lookalikeText
+    lookalikeEl.classList.toggle('tone-warn', ctx.lookalike.status === 'warning')
+    lookalikeEl.classList.toggle('tone-info', ctx.lookalike.status === 'known-renamed')
+    const contextEl = card.querySelector<HTMLElement>('.knockContext')!
+    const contextText = [ctx.priorInteractionLine, ctx.mutualRoomsLine].filter(Boolean).join(' · ')
+    if (contextEl.textContent !== contextText) contextEl.textContent = contextText
+    contextEl.hidden = !contextText
     const introduction = introductionForKnock(knock, now)
     const advice = card.querySelector<HTMLElement>('.knockIntroduction')!
     const sponsor = introduction && (savedTrustContactName(introduction.sponsor) ?? shownAs(introduction.sponsor, nameInRoom(introduction.sponsor)).name)
@@ -16296,7 +16878,14 @@ function renderHost(): void {
       if (nodeRoom) {
         const runtime = session && nodeRuntimes.get(session)
         if (!runtime || !await confirmRoomAction({ title: `Remove ${label}?`, message: 'This revokes their devices, ends their calls on this node and moves the room to a new key. Their app deletes its local room data when it learns of the removal. Copies they already kept elsewhere remain theirs.', confirmLabel: 'Remove from room', danger: true })) return
-        try { await runtime.remove(view.participant); shareRoomOwner(currentRoomId()); setStatus(`${label} was removed from this room.`) }
+        try {
+          const keeper = storageIssuer?.keeper
+          await keeper?.beforeRemoval(view.participant)
+          await runtime.remove(view.participant)
+          await keeper?.afterRemoval(view.participant)
+          shareRoomOwner(currentRoomId())
+          setStatus(`${label} was removed from this room.`)
+        }
         catch { setStatus('Removal was not confirmed. Retry to finish revoking access and changing the room key.') }
         return
       }
@@ -16386,6 +16975,9 @@ function ingestControl(messages: ChatMessage[]): void {
         break
       case 'storage':
         ingestRoomStorage(control, m.sentAt)
+        break
+      case 'storage-grant?':
+        void storageIssuer?.keeper?.answer(m.device, m.participant).catch(() => {})
         break
       case 'storage-grant':
         ingestStorageGrant(control)
@@ -16813,6 +17405,7 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
       id: key.replace(/[^A-Za-z0-9_-]/g, '_'),
       index,
       closedName: closed.name,
+      ...(/^Voice note\.(webm|ogg|m4a)$/.test(closed.name) && a.type?.startsWith('audio/') ? { voiceHost: URL.canParse(a.url) ? new URL(a.url).host || 'Private file' : 'Private file' } : {}),
       closedMeta,
       opened: openedAttachments.get(key),
       desktop: import.meta.env.VITE_DESKTOP === 'true',
@@ -17099,6 +17692,7 @@ function repaintActiveChat(): void {
   if (!s) return
   const log = currentChannel === undefined ? s.chat : channelLogs.get(currentChannel)
   renderChat(log ? log.messages() : [])
+  renderDmLookalikeBanner()
 }
 
 // ---------------------------------------------------------------------------
@@ -17796,7 +18390,7 @@ $('chatPollCreate').onclick = createRoomPoll
 /** Whether + is shown at all: a node room that does not exist yet has
  *  nowhere to put a file. */
 function attachHidden(): boolean {
-  return !!nodeRoom && !nodeRoom.node.existing
+  return !!nodeRoom && !nodeRoom.node.existing && !roomStorageRecord()
 }
 
 /** On a phone a poll is made from +, not from a button of its own, so the
@@ -17827,7 +18421,7 @@ function renderComposer(): void {
   if (readOnly || closed) chatArtPicker?.close()
   ;($('attachToggle') as HTMLButtonElement).disabled = closed || Boolean(draft.job)
   const voiceNote = $('voiceNoteOpen') as HTMLButtonElement
-  voiceNote.hidden = readOnly || attachHidden() || !!savedReader
+  voiceNote.hidden = readOnly || attachHidden() || !!savedReader || roomStorageRecord()?.nodes.length === 0
   voiceNote.disabled = closed || !!draft.job || !!draft.editing
   // A held file does not stop Send where Send is the act (the one-time
   // notice) or where the file can go now. It does where nothing can take it
@@ -17858,6 +18452,7 @@ function renderComposer(): void {
   updateDraftHelp()
   const note = $('readOnlyNote')
   note.hidden = !readOnly && !closed
+  renderDmLookalikeBanner()
   if (closed) {
     note.textContent = 'This conversation is closed. Your draft stays here for you to copy. You can discard it from Room details.'
     return
@@ -17867,6 +18462,59 @@ function renderComposer(): void {
     currentChannel === MINUTES_CHANNEL
       ? 'Nothing is typed here. Minutes are written by an agent; the Chat tab is where you say something to the room.'
       : 'Nothing is typed here. This is written down by an agent as people speak; the Chat tab is where you say something to the room.'
+}
+
+function activeDmLookalikeContext(): { peer: string; ctx: PreDecisionContext } | undefined {
+  if (!session || session.closed || currentChannel !== undefined) return undefined
+  const room = knownRoom(roomStore(), session.roomId)
+  const peer = dmPeer(roomPolicy, session.participant) ?? (room ? dmPeerOf(room) : undefined)
+  if (!peer) return undefined
+  // Only warn before the first message we send to a new key in this DM.
+  const sentAny = conversationMessages(undefined).some(m => m.participant === session?.participant)
+  if (sentAny) return undefined
+  const peerProfile = profiles.get(peer)
+  const peerName = nameInRoom(peer) ?? peerProfile?.name
+  const ctx = preDecisionContextForNewKey(peer, peerName, peerProfile?.nip05)
+  if (ctx.lookalike.status !== 'warning' && !(ctx.lookalike.status === 'known-renamed' && ctx.lookalike.matches.length > 0)) return undefined
+  return { peer, ctx }
+}
+
+function renderDmLookalikeBanner(): void {
+  const form = document.getElementById('chatForm')
+  if (!form || !form.parentElement) return
+  let banner = document.getElementById('dmLookalikeBanner')
+  const info = activeDmLookalikeContext()
+  if (!info) {
+    if (banner) banner.hidden = true
+    return
+  }
+  if (!banner) {
+    banner = document.createElement('div')
+    banner.id = 'dmLookalikeBanner'
+    banner.className = 'dmLookalikeBanner'
+    banner.setAttribute('role', 'status')
+    form.parentElement.insertBefore(banner, form)
+  }
+  banner.hidden = false
+  banner.classList.toggle('tone-warn', info.ctx.requiresConfirmation)
+  banner.classList.toggle('tone-info', !info.ctx.requiresConfirmation)
+  const copy = document.createElement('div')
+  copy.className = 'peopleLookalikeCopy'
+  const title = document.createElement('strong')
+  title.textContent = info.ctx.lookalike.summary ?? 'Check this key before messaging.'
+  copy.append(title)
+  if (info.ctx.lookalike.matches[0]?.difference) {
+    const diff = document.createElement('span')
+    diff.className = 'note'
+    diff.textContent = info.ctx.lookalike.matches[0]!.difference
+    copy.append(diff)
+  }
+  const inspect = document.createElement('button')
+  inspect.type = 'button'
+  inspect.className = 'quiet'
+  inspect.textContent = 'Check identity'
+  inspect.addEventListener('click', () => openIdentityInspect(info.ctx, { heading: 'Check identity before messaging' }))
+  banner.replaceChildren(copy, inspect)
 }
 
 /** Ask the keeper to open or close one. A request, not an announcement:
@@ -19174,8 +19822,9 @@ function showVerification(view: ParticipantView, name: string, status: string): 
   showChannelCheckDialog({ checks, peer: view.participant, name: name || short(view.participant) || view.participant, changed: status === 'key-changed',
     current: () => session === current && channelChecks === checks && !contactIsBlocked(view.participant),
     onCompared: () => {
-      rememberVerified(scopedVerificationStore(deviceStore, current.participant), view.participant, name, Date.now())
+      rememberVerified(scopedVerificationStore(deviceStore, current.participant), view.participant, name, Date.now(), profiles.get(view.participant)?.nip05)
       render(current.participants(), meParticipant)
+      renderDmLookalikeBanner()
     },
   })
 }
@@ -21115,10 +21764,20 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       ? { forwarderMedia: () => forwarderMedia.ready, forwarderMediaPipeline: forwarderMedia }
       : {}
     sessionAuthority = roomAuthority()
+    const nodeOptions = roomNode ? {
+      node: roomNode.node,
+      requireFreshEpoch: !roomNode.node.existing && !roomNode.authoritySk,
+      allowNodeAttachment(file: ChatAttachment) {
+        const { room, authority } = roomNode.node
+        const record = session?.roomId === room ? roomStorageRecord() : loadRoomStorageRecord(localStorage, room)
+        if (!record?.sig || !listedBaseOf(record.nodes, file.url, file.sha256)) return false
+        return !!recordFromOp({ ...record, sig: record.sig }, room, authority)
+      },
+    } : {}
     const roomCallProfile = roomNode ? readCallProfile(location.search, localStorage, sessionStorage, 2) : callProfile
     const s = credential
       ? new RoomSession({
-          ...(roomNode ? { node: roomNode.node, requireFreshEpoch: !roomNode.node.existing && !roomNode.authoritySk } : {}),
+          ...nodeOptions,
           isBlocked: contactIsBlocked,
           transport,
           secret: roomSecret,
@@ -21176,7 +21835,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           onDiagnostic: (event) => callTimeline.record(event.kind, short(event.device), event.detail),
         })
       : new RoomSession({
-          ...(roomNode ? { node: roomNode.node, requireFreshEpoch: !roomNode.node.existing && !roomNode.authoritySk } : {}),
+          ...nodeOptions,
           isBlocked: contactIsBlocked,
           transport,
           secret: roomSecret,
@@ -24208,6 +24867,7 @@ function forgetLocally(roomId: string): void {
   // The room's storage list and the grants that let this device use it go with it.
   if (roomGroup?.roomId === roomId) stopRoomGroup(false)
   forgetRoomStorageRecord(localStorage, roomId)
+  forgetStorageOwner(localStorage, roomId)
   forgetGrantReceiver(localStorage, roomId)
   // This browser's copy of the room's board, whoever was signed in when it was kept.
   try {
@@ -25331,7 +25991,9 @@ function invitationModel(): WaitingInvitation[] {
     // would tell those relays who wrote to this account.
     if (known) wantProfiles([peer])
     const profile = known ? profiles.get(peer) : undefined
-    return { id: invitation.id, pubkey: peer, sentAt: invitation.sentAt, ...inviterIdentity({
+    const context = preDecisionContextForInvitation(invitation, nowSeconds())
+    invitationReliedOnSignet.set(invitation.id, context.reliedOnSignetCheck)
+    return { id: invitation.id, pubkey: peer, sentAt: invitation.sentAt, context, ...inviterIdentity({
       ...(contact?.name ? { signetName: contact.name } : {}), ...(card?.name ? { cardName: contactLabel(card) } : {}), known,
       ...(profile ? { profile: { ...(profile.name ? { name: profile.name } : {}), ...(profile.picture ? { picture: profile.picture } : {}) } } : {}),
     }) }
@@ -25354,6 +26016,13 @@ function renderInvitations(): void {
       await declineAndBlockInvitation(id, invitation.sender, {
         account: () => nostrSession, inbox: () => contactInbox,
         block: sender => setBlocked(sender, true),
+      })
+    },
+    inspect: id => {
+      const invitation = waitingInvitations().find(entry => entry.id === id)
+      if (!invitation) return
+      openIdentityInspect(preDecisionContextForInvitation(invitation, nowSeconds()), {
+        heading: 'Check identity before accepting',
       })
     },
     when: sentAt => whenWords(sentAt),
@@ -25699,6 +26368,18 @@ function linkSignetContacts(opener: HTMLElement): void {
     },
     isBlocked: contactIsBlocked,
     inboxLine: peopleInboxLine,
+    lookalikeFor: person => {
+      const ctx = preDecisionContextForNewKey(person.pubkey, person.name, person.address)
+      if (ctx.lookalike.status !== 'warning' && !(ctx.lookalike.status === 'known-renamed' && ctx.lookalike.matches.length > 0)) return undefined
+      return {
+        summary: ctx.lookalike.summary ?? 'Check this key before messaging.',
+        differences: ctx.lookalike.matches.map(m => m.difference),
+        ...(ctx.lookalike.verifyHint ? { verifyHint: ctx.lookalike.verifyHint } : {}),
+        requiresConfirmation: ctx.requiresConfirmation,
+        inspect: () => openIdentityInspect(ctx, { heading: 'Check identity before messaging' }),
+        confirmSend: () => confirmPreDecision(ctx, 'Check identity before messaging', 'Send anyway'),
+      }
+    },
     thread: peopleThreadHost(),
     pasteCard: pasteContactCard,
     linkSignet: linkSignetContacts,
@@ -28729,6 +29410,7 @@ async function copyMeetingCode(): Promise<void> {
 
 async function endRoomForEveryone(destruct = false): Promise<void> {
   if (!canEndRoom()) throw new Error('Only the browser that started this room can end it.')
+  await storageIssuer?.keeper?.beforeClose()
   if (nodeRoom) {
     const runtime = session && nodeRuntimes.get(session)
     // Local unpairing does not remove this room's authority or prevent its
@@ -30731,6 +31413,14 @@ $('chatForm').addEventListener('submit', async (event) => {
   const attachments = draft.attachments
   const artwork = draft.artwork
   if ((!typed && attachments.length === 0 && artwork.length === 0) || !session) return
+  // Before the first message to a new key in a 1:1 DM room, require explicit confirmation
+  // when a local lookalike or changed-key warning is active.
+  const dmLookalike = activeDmLookalikeContext()
+  if (dmLookalike && dmLookalike.ctx.requiresConfirmation && !confirmedDmPeers.has(dmLookalike.peer)) {
+    const ok = await confirmPreDecision(dmLookalike.ctx, 'Check identity before sending', 'Send anyway')
+    if (!ok || !session) return
+    confirmedDmPeers.add(dmLookalike.peer)
+  }
   // A file with nothing said about it still gets a caption, because the
   // caption is all a client that has never heard of attachments will show.
   // The name is cleaned as a card shows it, so a name built to read
@@ -31207,7 +31897,7 @@ function deviceFileDestination(): FileDestination {
  * for the places that route the `group` result.
  */
 function fileDestination(): FileDestination {
-  if (nodeRoom && !nodeRoom.node.existing) return { kind: 'off', reason: 'chosen' }
+  if (attachHidden()) return { kind: 'off', reason: 'chosen' }
   const record = roomStorageRecord()
   return resolveFileDestination({
     store: localStorage, roomUsesBothy,
@@ -31272,6 +31962,7 @@ function renderFileStorage(): void {
 
 /** Room info › Privacy and connection: where files sent in this room go. */
 function renderRoomFilesLine(): void {
+  renderStorageSettings()
   const line = $('roomFilesLine')
   const destination = fileDestination()
   // Bothy keeps its own copy, in the Bothy panel.
@@ -31323,6 +32014,8 @@ function renderFilesSettings(): void {
  *  the tray, the composer, Settings and Room info all follow. */
 function fileDestinationChanged(): void {
   if (!fileStorageBooted) return
+  renderRoomFilesLine()
+  if (!voiceNoteDialog.hidden) $('voiceNoteRoute').textContent = voiceNoteDestination()
   renderRoomPrivacyScore()
   renderStaged()
   renderComposer()
@@ -31431,7 +32124,7 @@ const draftStages = new WeakMap<ConversationDraft, (stage: string) => void>()
  * The key goes into the staged attachment and nowhere else.
  */
 async function shareDroppedFile(file: File, draft: ConversationDraft, signal: AbortSignal, server: string, settled?: (file: File) => void): Promise<void> {
-  if (nodeRoom && !nodeRoom.node.existing) throw Error('Files are off in this hosted room.')
+  if (attachHidden()) throw Error('Files are off in this hosted room.')
   signal.throwIfAborted()
   // A room that names its own storage never announces an upload as a bare kind
   // 1063, and never sends a file anywhere this device chose: its files go
@@ -31565,7 +32258,7 @@ const GROUP_STORAGE_OUT_OF_REACH = 'The group’s storage is not somewhere this 
  * waiting for anything that will change, so those say so in the tray instead.
  */
 async function shareDroppedFileToGroup(file: File, draft: ConversationDraft, signal: AbortSignal, settled?: (file: File) => void): Promise<void> {
-  if (nodeRoom && !nodeRoom.node.existing) throw Error('Files are off in this hosted room.')
+  if (attachHidden()) throw Error('Files are off in this hosted room.')
   signal.throwIfAborted()
   const startGeneration = roomGeneration
   dropProgress(draft, 'Removing file metadata on this device:', file)
@@ -31841,7 +32534,7 @@ function useLongText(draft: ConversationDraft, fullText: string): boolean {
  * device until a person acts.
  */
 async function shareDroppedFiles(files: FileList | File[] | null): Promise<void> {
-  if (nodeRoom && !nodeRoom.node.existing) { setStatus('Files are off in this hosted room.'); return }
+  if (attachHidden()) { setStatus('Files are off in this hosted room.'); return }
   const generation = roomGeneration, privateRoute = bothyFiles()
   const draft = captureDraft()
   if (!channelAvailable(currentChannel) || (currentChannel !== undefined && WRITTEN_BY_AGENTS.includes(currentChannel))) return
@@ -31974,12 +32667,14 @@ $('attachFile').addEventListener('change', () => {
 
 // A local draft until Send. In particular, don't pass the recording to the
 // file picker handler, which can upload on selection for a configured server.
-const voiceNoteDialog = $('voiceNoteDialog') as HTMLDialogElement
+const voiceNoteDialog = $('voiceNoteDialog')
 let voiceNoteDraft: import('./voice-note.js').VoiceNote | undefined
 let voiceNoteTimer: ReturnType<typeof setInterval> | undefined
 
 function closeVoiceNote(): void {
-  if (voiceNoteDialog.open) voiceNoteDialog.close()
+  voiceNoteDialog.hidden = true
+  $('voiceNoteOpen').setAttribute('aria-expanded', 'false')
+  clearInterval(voiceNoteTimer)
   voiceNoteDraft?.clear()
   voiceNoteDraft = undefined
 }
@@ -31992,12 +32687,21 @@ function voiceNoteRestriction(): string | undefined {
   return undefined
 }
 
+function voiceNoteDestination(): string {
+  const route = fileDestination()
+  if (route.kind === 'group') return 'Encrypted for this room via ' + storageHostNames()
+  if (route.kind === 'bothy') return 'Encrypted for this room via Bothy'
+  if (route.kind === 'off' || route.kind === 'withdrawn') return 'File uploads are off.'
+  return 'Encrypted for this room via ' + fileHost(route.origin)
+}
+
 function renderVoiceNote(state: import('./voice-note.js').VoiceNoteState): void {
   clearInterval(voiceNoteTimer)
   const audio = $('voiceNoteAudio') as HTMLAudioElement
   audio.hidden = state.status !== 'ready'
   if (state.status === 'ready') audio.src = state.url
   else if (audio.hasAttribute('src')) { audio.pause(); audio.removeAttribute('src'); audio.load() }
+  $('voiceNoteRoute').textContent = voiceNoteDestination()
   const recording = state.status === 'recording'
   $('voiceNoteProgress').hidden = !recording
   if (recording) {
@@ -32027,28 +32731,33 @@ function renderVoiceNote(state: import('./voice-note.js').VoiceNoteState): void 
 
 $('voiceNoteOpen').addEventListener('click', async () => {
   const owner = session, channel = currentChannel
-  if (!owner || voiceNoteDialog.open) return
+  if (!owner || !voiceNoteDialog.hidden) return
   try {
     const { VoiceNote } = await import('./voice-note.js')
-    if (session !== owner || channel !== currentChannel || voiceNoteDialog.open || document.hidden) return
+    if (session !== owner || channel !== currentChannel || !voiceNoteDialog.hidden || document.hidden) return
+    pauseVoicePlayers()
     voiceNoteDraft = new VoiceNote(renderVoiceNote)
     renderVoiceNote(voiceNoteDraft.state)
-    openSheet(voiceNoteDialog, $('voiceNoteAction').hidden ? 'voiceNoteCancel' : 'voiceNoteAction')
+    voiceNoteDialog.hidden = false
+    $('voiceNoteOpen').setAttribute('aria-expanded', 'true')
+    $($('voiceNoteAction').hidden ? 'voiceNoteCancel' : 'voiceNoteAction').focus()
   } catch (error) { setStatus(describeError(error)) }
 })
 $('voiceNoteCancel').addEventListener('click', closeVoiceNote)
-voiceNoteDialog.addEventListener('cancel', closeVoiceNote)
-voiceNoteDialog.addEventListener('close', () => { if (!voiceNoteDialog.open) closeVoiceNote() })
+voiceNoteDialog.addEventListener('keydown', event => {
+  if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeVoiceNote(); $('voiceNoteOpen').focus() }
+})
 window.addEventListener('pagehide', closeVoiceNote)
+navigator.mediaDevices?.addEventListener?.('devicechange', () => pauseVoicePlayers())
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden || !voiceNoteDialog.open) return
+  if (!document.hidden || voiceNoteDialog.hidden) return
   if (voiceNoteDraft?.state.status === 'recording') voiceNoteDraft.stop()
   else if (voiceNoteDraft?.state.status === 'requesting') closeVoiceNote()
   ;($('voiceNoteAudio') as HTMLAudioElement).pause()
 })
 $('voiceNoteAction').addEventListener('click', () => {
   const note = voiceNoteDraft
-  if (!note || !voiceNoteDialog.open) return
+  if (!note || voiceNoteDialog.hidden) return
   if (note.state.status === 'recording') { note.stop(); return }
   const restriction = voiceNoteRestriction()
   if (restriction) { $('voiceNoteStatus').textContent = restriction; return }

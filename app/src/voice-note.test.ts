@@ -99,3 +99,14 @@ test('duration limit stops recording; a size overflow discards it', async () => 
   expect(note.state.status).toBe('error')
   expect(track.stop).toHaveBeenCalledOnce()
 })
+
+test('stop releases the microphone even if the recorder never delivers its final chunk', async () => {
+  const note = new VoiceNote(() => {})
+  await note.start()
+  note.stop()
+  expect(track.stop).toHaveBeenCalledOnce()
+  vi.advanceTimersByTime(5001)
+  expect(note.state.status).toBe('error')
+  Recorder.instances[0]!.finish()
+  expect(note.state.status).toBe('error')
+})

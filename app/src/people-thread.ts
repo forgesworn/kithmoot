@@ -31,6 +31,15 @@ export interface ThreadHost {
   focusField(): boolean
 }
 
+export interface ThreadLookalikeWarning {
+  summary: string
+  differences: string[]
+  verifyHint?: string
+  requiresConfirmation: boolean
+  inspect(): void
+  confirmSend(): Promise<boolean>
+}
+
 export interface ThreadSubject {
   pubkey: string
   name: string
@@ -39,6 +48,8 @@ export interface ThreadSubject {
   about?: string
   request: boolean
   hasChat: boolean
+  /** Local lookalike or renamed-key warning before messaging a new key. */
+  lookalikeWarning?: ThreadLookalikeWarning
   /** Opens the saved private chat. */
   openChat(): void
   invite(opener: HTMLElement): void
@@ -79,6 +90,9 @@ export class PeopleThreadView {
   #log = document.createElement('ol')
   #intro = document.createElement('div')
   #outcomeNote = document.createElement('p')
+  #lookalikeBar = document.createElement('div')
+  #lookalikeKey = ''
+  readonly #confirmedLookalikes = new Set<string>()
   #bar = document.createElement('div')
   #announce = document.createElement('p')
   #form = document.createElement('form')
@@ -112,6 +126,9 @@ export class PeopleThreadView {
     this.#announce.setAttribute('aria-live', 'polite')
     this.#outcomeNote.className = 'peopleThreadStatus note'
     this.#outcomeNote.setAttribute('role', 'status')
+    this.#lookalikeBar.className = 'peopleLookalikeBanner'
+    this.#lookalikeBar.setAttribute('role', 'status')
+    this.#lookalikeBar.hidden = true
     this.#bar.className = 'peopleThreadBar'
     this.#form.className = 'peopleComposer'
     this.#form.noValidate = true
@@ -134,7 +151,7 @@ export class PeopleThreadView {
     this.#count.setAttribute('aria-live', 'polite')
     field.append(this.#lane, this.#input, this.#send)
     this.#form.append(field, this.#count)
-    this.element.append(this.#scroll, this.#announce, this.#outcomeNote, this.#bar, this.#form)
+    this.element.append(this.#scroll, this.#announce, this.#outcomeNote, this.#lookalikeBar, this.#bar, this.#form)
 
     this.#form.addEventListener('submit', event => event.preventDefault())
     this.#input.addEventListener('input', () => {
@@ -232,6 +249,7 @@ export class PeopleThreadView {
     const status = busy && ['checking', 'preparing'].includes(busy.last.phase) ? busy.last.status : ''
     this.#outcomeNote.textContent = status
     this.#outcomeNote.hidden = !status
+    this.#paintLookalikeBanner(subject, messages.some(message => message.author === self))
     this.#paintBar()
     this.#paintComposer()
     if (this.#host.visible() && thread?.unread) this.#markRead(subject.pubkey, messages.filter(message => message.author !== self).map(message => message.id))
@@ -408,6 +426,13 @@ export class PeopleThreadView {
     const text = this.#input.value
     if (!subject || !text.trim() || this.#busy() || !this.#host.availability().ready) return
     if (encoder.encode(text).byteLength > MAX_BYTES) return
+    const self = this.#host.self()
+    const priorSent = (this.#host.thread(subject.pubkey)?.messages ?? []).some(message => message.author === self)
+    if (!priorSent && subject.lookalikeWarning?.requiresConfirmation && !this.#confirmedLookalikes.has(subject.pubkey)) {
+      const ok = await subject.lookalikeWarning.confirmSend()
+      if (!ok || this.#subject?.pubkey !== subject.pubkey) return
+      this.#confirmedLookalikes.add(subject.pubkey)
+    }
     const engine = this.#host.engine(() => this.reconcile())
     if (!engine) return
     const entry: Pending = { key: ++this.#key, text, engine, last: engine.snapshot(), startedAt: Date.now(), announced: false, details: false }
@@ -457,6 +482,35 @@ export class PeopleThreadView {
     this.#input.style.height = 'auto'
     this.#input.style.height = `${Math.min(this.#input.scrollHeight, 144)}px`
     this.#input.parentElement?.classList.toggle('grown', this.#input.scrollHeight > 48)
+  }
+
+  #paintLookalikeBanner(subject: ThreadSubject, alreadySentByMe: boolean): void {
+    const warning = !alreadySentByMe ? subject.lookalikeWarning : undefined
+    const key = warning ? JSON.stringify([subject.pubkey, warning.summary, warning.differences, warning.requiresConfirmation]) : ''
+    if (key === this.#lookalikeKey && this.#lookalikeBar.hidden === !warning) return
+    this.#lookalikeKey = key
+    this.#lookalikeBar.replaceChildren()
+    this.#lookalikeBar.hidden = !warning
+    if (!warning) return
+    this.#lookalikeBar.classList.toggle('tone-warn', warning.requiresConfirmation)
+    this.#lookalikeBar.classList.toggle('tone-info', !warning.requiresConfirmation)
+    const copy = document.createElement('div')
+    copy.className = 'peopleLookalikeCopy'
+    const headline = document.createElement('strong')
+    headline.textContent = warning.summary
+    copy.append(headline)
+    if (warning.differences[0]) {
+      const diff = document.createElement('span')
+      diff.className = 'note'
+      diff.textContent = warning.differences[0]
+      copy.append(diff)
+    }
+    const inspect = document.createElement('button')
+    inspect.type = 'button'
+    inspect.className = 'quiet'
+    inspect.textContent = 'Check identity'
+    inspect.addEventListener('click', event => { if (event.isTrusted) warning.inspect() })
+    this.#lookalikeBar.append(copy, inspect)
   }
 
   #paintBar(): void {

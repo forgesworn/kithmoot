@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en-GB">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; media-src blob:; connect-src 'none'; object-src 'none'; form-action 'none'; base-uri 'none'">
+  <title>Voice note</title>
+  <link rel="stylesheet" href="voice-frame.css">
+  <script defer src="voice-frame.js"></script>
+</head>
+<body>
+  <audio controls preload="metadata" aria-label="Voice note"></audio>
+  <button type="button" aria-label="Playback speed, 1 times">1×</button>
+  <span hidden role="status">This device cannot play the note.</span>
+</body>
+</html>
