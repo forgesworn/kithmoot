@@ -2671,8 +2671,8 @@
           <summary>Files and voice notes</summary>
           <p class="note">This server will store new files for this room. Older files stay where they are. Open this room on this device to grant access to new devices.</p>
           <label for="roomStorageAudience">Who can use your storage?</label>
-          <select id="roomStorageAudience"></select>
-          <p id="roomStorageAudienceHelp" class="note">To share with one person for 30 days, verify each other in Signet as Kith and open this room together. Share tiers and checks with KithMoot. Other room members will see file messages but cannot load them without access.</p>
+          <select id="roomStorageAudience" aria-describedby="roomStorageAudienceHelp"></select>
+          <p id="roomStorageAudienceHelp" class="note">To share with one person for 30 days, verify each other as Kith or Kin in Signet. In People, choose Add a contact → Link Signet contacts and request tiers and checks. Open this room together, then select their name and check their key. Other members can see file messages but need access to load them.</p>
           <label for="roomStorageLimit">Upload limit per device (MiB)</label>
           <input id="roomStorageLimit" type="number" min="1" max="1048576" step="1" inputmode="numeric" autocomplete="off">
           <p class="note">Ask the operator to enrol this public room and authority in group mode. Check the total room quota with them.</p>
