@@ -145,7 +145,7 @@
     "@anthropic-ai/sdk": "^0.123.0",
     "@forgesworn/context": "0.2.0",
     "@forgesworn/context-tools": "0.2.0",
-    "@forgesworn/fold-kit": "github:forgesworn/fold-kit#e823706f912043f5bb3bfadca42ec6ac5e5b34ad",
+    "@forgesworn/fold-kit": "github:forgesworn/fold-kit#a930553ed371967d464283684ca1f174030ac762",
     "@forgesworn/qr": "0.3.20",
     "@forgesworn/signet-contacts": "github:forgesworn/signet-contacts#fbb13cdeefb3e07421228ab3245b7e17e403ecab",
     "@js-temporal/polyfill": "0.5.1",
@@ -167,9 +167,9 @@
     "spoken-token": "^2.1.0",
     "timezones-ical-library": "3.0.0",
     "werift": "^0.24.4",
+    "ws": "^8.23.1",
     "yjs": "13.6.33",
-    "zod": "^4.6.7",
-    "ws": "^8.23.1"
+    "zod": "^4.6.7"
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.13.0",

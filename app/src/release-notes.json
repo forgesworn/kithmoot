@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-21-private-link",
-  "date": "21 December 2026",
-  "title": "Private groups and access while travelling",
+  "id": "2026-12-22-post-quantum-ordinary-rooms",
+  "date": "22 December 2026",
+  "title": "Post-quantum protection for ordinary rooms",
   "changes": [
-    "Turn on Private groups (MLS) in Settings → Relays. The setting starts off. Each device needs its own pairing with a home and restore witness.",
-    "For a private Link relay, save the grant issued for this device. This restricts new Link connections to that relay on any network. Other homes may stop working.",
-    "Move chat to MLS in Room details opens a verified private group for new text on this device. Check the group and the keeper code first. Earlier messages, files and calls stay in the original room. Other devices can still post there until they move."
+    "Ordinary rooms now use hybrid FIPS 203 ML-KEM-768 and NIP-44 encryption (pq1) so newly issued room keys resist harvest-now, decrypt-later attacks while staying compatible with existing devices.",
+    "Room invitations, 0-RTT member admission and automatic rekeys now carry hybrid post-quantum key material, splitting larger rekeys cleanly within relay event limits.",
+    "Room details and Privacy settings show post-quantum protection status for each active ordinary room."
   ]
 }
