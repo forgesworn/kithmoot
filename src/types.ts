@@ -1,3 +1,4 @@
+import type { AgentFileCapabilities } from './agent-file-capabilities.js'
 import type { Reachability } from './reachability.js'
 import type { LiveRecordingState } from './live-recording.js'
 import type { RoomProfile } from './room-profile.js'
@@ -242,6 +243,9 @@ export interface RosterEntry {
   /** This agent's current driver supports signed request-received markers.
    * Absent on drivers that send ordinary replies without those markers. */
   requestReceipts?: boolean
+  /** Optional sanitised file types and byte limit this agent can process (G9).
+   * Only meaningful with `agent: true`; dropped on any other entry. */
+  fileCapabilities?: AgentFileCapabilities
   /**
    * A Lightning address (`name@host`, LUD-16) that whoever runs this agent
    * has put beside its name, so a person who found the agent useful can zap

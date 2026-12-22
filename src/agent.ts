@@ -272,6 +272,8 @@ interface CommonAgentOptions {
   agent?: boolean
   /** Opt in when this driver sends signed request-received markers. */
   requestReceipts?: boolean
+  /** Optional file-processing capabilities declared by this agent in room presence. */
+  fileCapabilities?: import('./agent-file-capabilities.js').AgentFileCapabilities
   /** A Lightning address for whoever runs this agent, published on the roster
    *  entry like the name. Self-declared, not verified. */
   zap?: string
@@ -1217,6 +1219,7 @@ export class RoomAgent {
       name: opts.name,
       agent: opts.agent ?? true,
       requestReceipts: opts.requestReceipts,
+      fileCapabilities: opts.fileCapabilities,
       zap: opts.zap,
       owner: opts.owner,
       now: opts.now,

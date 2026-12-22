@@ -241,6 +241,12 @@ import { activityAt, formatActivityTime, mutedUntilText, presenceText, previewLi
 import { arrangeRooms, loadPins, setPinned } from './room-pins.js'
 import { roomProject, setRoomProject } from './room-projects.js'
 import { SharedProjectsPanel } from './shared-projects.js'
+import {
+  assessStagedFilesForAgents,
+  type AgentFileCapabilities,
+  type RoomAgentCapabilitySubject,
+  type StagedFileInfo,
+} from '../../src/agent-file-capabilities.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
 import { RoomMessageTimers, signRoomMessageTimer, type MessageTimerSeconds } from '../../src/room-message-timer.js'
 import { DISAPPEARING_LIMITS_NOTE, runExpiryPurge, type ExpiryPurgeReport } from '../../src/expiry-purge.js'
@@ -11760,6 +11766,7 @@ function updateUi(): void {
 const agentParticipants = new Set<string>()
 const agentDisplayNames = new Map<string, string>()
 const receiptAgents = new Set<string>()
+const agentFileCapabilities = new Map<string, AgentFileCapabilities>()
 const requestStatusUpdates = new Map<HTMLElement, () => void>()
 setInterval(() => {
   for (const [element, update] of requestStatusUpdates) {
@@ -11782,11 +11789,28 @@ function render(views: ParticipantView[], me: string): void {
   // until the person types again.
   if (document.activeElement === $('chatInput')) renderMentionPicker()
   const knownAgentCount = agentParticipants.size
+  let agentCapabilitiesChanged = false
+  const presentAgents = new Set<string>()
   for (const view of views) if (view.agent) {
+    presentAgents.add(view.participant)
     agentParticipants.add(view.participant)
     if (view.name) agentDisplayNames.set(view.participant, view.name)
     if (view.requestReceipts) receiptAgents.add(view.participant)
     else receiptAgents.delete(view.participant)
+    const prevCaps = agentFileCapabilities.get(view.participant)
+    if (view.fileCapabilities) {
+      if (JSON.stringify(prevCaps) !== JSON.stringify(view.fileCapabilities)) {
+        agentFileCapabilities.set(view.participant, view.fileCapabilities)
+        agentCapabilitiesChanged = true
+      }
+    } else if (prevCaps !== undefined) {
+      agentFileCapabilities.delete(view.participant)
+      agentCapabilitiesChanged = true
+    }
+  }
+  if (agentCapabilitiesChanged || agentParticipants.size !== knownAgentCount) {
+    const activeDraft = drafts.get(currentChannel)
+    if (activeDraft.attachments.length || (activeDraft.pendingFiles?.length ?? 0) > 0) renderStaged()
   }
   checkPassLapse()
   // Beside a docked call the room on screen carries no media, and the tiles,
@@ -24646,6 +24670,7 @@ function resetRoomState(): void {
   agentParticipants.clear()
   agentDisplayNames.clear()
   receiptAgents.clear()
+  agentFileCapabilities.clear()
   requestStatusUpdates.clear()
   handledInvites.clear()
   approvals.clear()
@@ -31998,6 +32023,54 @@ function renderStaged(): void {
     action.textContent = state.action?.label ?? ''
     action.onclick = state.action?.run ?? null
   }
+  // Pre-Send agent file-processing guidance (G9): computed locally from
+  // declared capabilities and staged file metadata, never fetching files.
+  const guidanceBox = $('agentFileGuidance')
+  const stagedFiles: StagedFileInfo[] = [
+    ...draft.attachments.map(a => ({ name: a.name ?? 'Encrypted file', type: a.type, size: a.size })),
+    ...(bothyFiles() ? [] : draft.pendingFiles ?? []).map(file => ({ name: file.name, type: file.type, size: file.size })),
+  ]
+  const views = session?.participants() ?? []
+  const meKey = meParticipant || currentParticipant()
+  const inputText = (($('chatInput') as HTMLTextAreaElement).value || draft.text || '').toLowerCase()
+  const agentSubjects: RoomAgentCapabilitySubject[] = []
+  const seenAgents = new Set<string>()
+  for (const view of views) {
+    if (!view.agent) continue
+    seenAgents.add(view.participant)
+    const label = view.name ?? agentDisplayNames.get(view.participant)
+    const targeted = !!label && inputText.includes(`@${label.toLowerCase()}`)
+    agentSubjects.push({
+      participant: view.participant,
+      ...(label ? { name: label } : {}),
+      present: true,
+      targeted,
+      ...(view.fileCapabilities ? { capabilities: view.fileCapabilities } : {}),
+    })
+  }
+  for (const participant of agentParticipants) {
+    if (seenAgents.has(participant)) continue
+    const label = agentDisplayNames.get(participant)
+    if (!label || !inputText.includes(`@${label.toLowerCase()}`)) continue
+    agentSubjects.push({
+      participant,
+      name: label,
+      present: false,
+      targeted: true,
+      ...(agentFileCapabilities.get(participant) ? { capabilities: agentFileCapabilities.get(participant) } : {}),
+    })
+  }
+  const humanRecipients = views.filter(v => !v.agent && v.participant !== meKey).length
+  const guidance = assessStagedFilesForAgents(stagedFiles, agentSubjects, nowSeconds(), {
+    humanRecipientCount: humanRecipients,
+  })
+  guidanceBox.hidden = readOnly || guidance.lines.length === 0
+  if (!guidanceBox.hidden) {
+    const parts = [...guidance.lines, ...(guidance.memberNotice ? [guidance.memberNotice] : [])]
+    guidanceBox.replaceChildren(...parts.map(text => { const p = document.createElement('p'); p.textContent = text; return p }))
+  } else {
+    guidanceBox.replaceChildren()
+  }
   // What went wrong: refused files, then the last upload's failure.
   const lines = [...(draft.refusedFiles?.entries() ?? [])].filter(([file]) => draft.pendingFiles?.includes(file)).map(([, text]) => text)
   if (draft.fileError) lines.push(draft.fileError.text)
@@ -33171,6 +33244,10 @@ function showPasteSize(): void {
   input.removeAttribute('aria-invalid')
 }
 $('chatInput').addEventListener('input', showPasteSize)
+$('chatInput').addEventListener('input', () => {
+  const activeDraft = drafts.get(currentChannel)
+  if (activeDraft.attachments.length || (activeDraft.pendingFiles?.length ?? 0) > 0) renderStaged()
+})
 
 // The effect controls start where a remembered choice from this browser's
 // last call says they start (`call-prefs.ts`), or otherwise where the

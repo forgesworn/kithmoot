@@ -44,6 +44,7 @@ import type { ScreenAnnotation } from './signal.js'
 import type { PeerRelay, RelayPair } from './peer-relay.js'
 import { encodeDescriptorEvent, decodeDescriptorEvent } from './descriptor.js'
 import { CALL_BELL_TTL_SECONDS, callBellListenTags, decodeCallBellEvent, encodeCallBellEvent, type CallBellState } from './call-bell.js'
+import { sanitiseAgentFileCapabilities, type AgentFileCapabilities } from './agent-file-capabilities.js'
 import { ChatLog, MAX_PAST_EPOCHS, chatStreamsOf, deriveChannel, mayDisappear } from './chat.js'
 import type { RoomMessageTimers } from './room-message-timer.js'
 import { ROOM_BOARD_CHANNEL } from './room-board-wire.js'
@@ -153,6 +154,8 @@ export interface ParticipantView {
   agent?: boolean
   /** At least one current agent device supports request-received markers. */
   requestReceipts?: boolean
+  /** Self-declared file types and byte ceiling this agent can process (G9). */
+  fileCapabilities?: AgentFileCapabilities
   /** The Lightning address whoever runs this agent declared on its roster
    *  entry. Self-asserted and unverified, like `name`: show it in full. */
   zap?: string
@@ -302,6 +305,8 @@ export interface RoomSessionBaseOptions {
   onChatExpired?: (messages: ChatMessage[]) => void
   /** Advertise only while a driver that issues request receipts is attached. */
   requestReceipts?: boolean
+  /** Optional file-processing capabilities declared by this agent on presence. */
+  fileCapabilities?: AgentFileCapabilities
   /** A Lightning address (`name@host`) for whoever runs this agent, published
    *  on its roster entry like the name. Self-declared, not verified. */
   zap?: string
@@ -3278,6 +3283,7 @@ export class RoomSession {
       ...(!left && live && (!live.recording.on || self.call?.id === live.call) ? { liveRecording: live } : {}),
       ...(this.#opts.agent === true ? { agent: true } : {}),
       ...(this.#opts.agent === true && this.#opts.requestReceipts === true ? { requestReceipts: true } : {}),
+      ...(this.#opts.agent === true && this.#opts.fileCapabilities ? { fileCapabilities: sanitiseAgentFileCapabilities(this.#opts.fileCapabilities) } : {}),
       ...(zap ? { zap } : {}),
       ...(this.#ownerToCarry() ? { owner: this.#ownerToCarry() } : {}),
       ...(this.#ownerClaimToCarry() ? { ownerClaim: this.#ownerClaimToCarry() } : {}),
@@ -3497,6 +3503,17 @@ export class RoomSession {
   async setRequestReceipts(enabled: boolean): Promise<void> {
     if (this.#opts.requestReceipts === enabled) return
     this.#opts.requestReceipts = enabled
+    if (this.#self && !this.#left) await this.#publishEntry(true)
+  }
+
+  get fileCapabilities(): AgentFileCapabilities | undefined {
+    return this.#opts.agent === true ? sanitiseAgentFileCapabilities(this.#opts.fileCapabilities) : undefined
+  }
+
+  /** Restate an agent's declared file capabilities when its runtime or model changes. */
+  async setFileCapabilities(capabilities: AgentFileCapabilities | undefined): Promise<void> {
+    const clean = capabilities ? sanitiseAgentFileCapabilities(capabilities) : undefined
+    this.#opts.fileCapabilities = clean
     if (this.#self && !this.#left) await this.#publishEntry(true)
   }
 
@@ -4379,6 +4396,10 @@ export class RoomSession {
           (recordingRank === previousRecordingRank && entry.updatedAt >= previousRecordingPresence.updatedAt)) recordingPresence.set(entry.device, entry)
       if (entry.agent === true) view.agent = true
       if (entry.agent === true && entry.requestReceipts === true) view.requestReceipts = true
+      if (entry.agent === true && entry.fileCapabilities !== undefined &&
+          (view.fileCapabilities === undefined || entry.fileCapabilities.updatedAt >= view.fileCapabilities.updatedAt)) {
+        view.fileCapabilities = entry.fileCapabilities
+      }
       // The address follows the name's rule: the most recently restated one
       // wins, so an agent restarted with a new address is not shown the old
       // one off a device entry that has yet to lapse.
