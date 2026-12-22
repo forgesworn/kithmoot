@@ -145,7 +145,7 @@ test('your tile opens the live gate and remembers the threshold without muting',
   await expect(mixer.getByRole('button', { name: 'Mute Whole room in mix' })).toBeEnabled()
 })
 
-for (const profile of ['1', '2']) test(`speech priority is on by default, pauses only the camera until the person shows it (profile ${profile})`, async ({ browser, baseURL, browserName }) => {
+for (const profile of ['1', '2']) test(`speech priority is on by default, automatically restores only the affected camera (profile ${profile})`, async ({ browser, baseURL, browserName }) => {
   test.skip(browserName !== 'chromium', 'Needs microphone source and receiver reports')
   const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
   try {
@@ -168,7 +168,7 @@ for (const profile of ['1', '2']) test(`speech priority is on by default, pauses
       const senders = pcs.filter(p => p.connectionState === 'connected').flatMap(pc => pc.getSenders())
       const videos = senders.filter(s => s.track?.kind === 'video')
       const encoding = (share: boolean) => videos.find(s => (s.track?.contentHint === 'detail') === share)?.getParameters().encodings[0]
-      return { camera: encoding(false)?.active !== false, screen: encoding(true)?.active !== false,
+      return { camera: encoding(false)?.active !== false, cap: encoding(false)?.maxBitrate, screen: encoding(true)?.active !== false,
         both: !!encoding(true) && !!encoding(false),
         mic: senders.some(s => s.track?.kind === 'audio' && s.track.enabled) }
     })
@@ -201,21 +201,40 @@ for (const profile of ['1', '2']) test(`speech priority is on by default, pauses
     })
     await expect.poll(limits, { timeout: 45_000 }).toEqual({ ...initial, camera: false })
     await expect(sender.locator('#speechPauseNote')).toBeVisible()
-    await expect(sender.locator('#speechPauseMessage')).toHaveText(/^Your connection is struggling: your camera is paused for some people so you can be heard\.$/)
+    await expect(sender.locator('#speechPauseMessage')).toHaveText(/^Camera paused for Bob because audio packets were lost\. Retrying at low quality after at least 10 seconds of clear audio\.$/)
     await expect(sender.getByRole('button', { name: 'Show camera anyway' })).toBeVisible()
+    // The share is still moving, so a total across video tracks could pass
+    // even if the camera stayed frozen. Follow its negotiated mid instead.
+    const cameraMid = await sender.evaluate(() => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      return pcs.filter(pc => pc.connectionState === 'connected').flatMap(pc => pc.getTransceivers())
+        .find(t => t.sender.track?.kind === 'video' && t.sender.track.contentHint !== 'detail')?.mid
+    })
+    expect(cameraMid).toBeTruthy()
+    const cameraFrames = () => listener.evaluate(async mid => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      let frames = 0
+      for (const pc of pcs.filter(p => p.connectionState === 'connected')) {
+        const stats = await pc.getStats()
+        stats.forEach(r => {
+          if (r.type === 'inbound-rtp' && r.kind === 'video' && r.mid === mid) frames += r.framesDecoded ?? 0
+        })
+      }
+      return frames
+    }, cameraMid)
     const before = await listener.evaluate(inbound)
     await expect.poll(async () => {
       const now = await listener.evaluate(inbound)
       return now.audioEnergy > before.audioEnergy
     }).toBe(true)
     await sender.evaluate(() => (window as unknown as { recover(): void }).recover())
-    // Loss clearing does not bring the camera back: it stays paused for the call.
-    await sender.waitForTimeout(15_000)
-    expect(await limits()).toEqual({ ...initial, camera: false })
-    await expect(sender.locator('#speechPauseNote')).toBeVisible()
-    await sender.getByRole('button', { name: 'Show camera anyway' }).click()
-    await expect.poll(limits, { timeout: 15_000 }).toEqual(initial)
+    // Only the camera steps up. No click, reconnect or change to the stored preference.
+    await expect.poll(limits, { timeout: 55_000 }).toEqual({ ...initial, cap: 120_000 })
     await expect(sender.locator('#speechPauseNote')).toBeHidden()
+    await expect.poll(limits, { timeout: 55_000 }).toEqual({ ...initial, cap: 300_000 })
+    const resumed = await cameraFrames()
+    await expect.poll(cameraFrames).toBeGreaterThan(resumed)
+    await expect.poll(limits, { timeout: 55_000 }).toEqual(initial)
     await openSettings(sender, 'Calls')
     await expect(choice).toBeChecked()
   } finally { await Promise.all([a.close(), b.close()]) }
@@ -249,7 +268,7 @@ test('speech priority pauses the camera for everyone when the connection cannot 
       }
     })
     await expect.poll(camera, { timeout: 25_000 }).toBe(false)
-    const message = /^Your connection is struggling: your camera is paused for everyone so you can be heard\.$/
+    const message = /^Camera paused for Bob because the upload was congested\. Retrying at low quality after at least 10 seconds of clear audio\.$/
     await expect(sender.locator('#speechPauseMessage')).toHaveText(message)
     // Muted, there is no speech to protect: the camera goes out and the note goes.
     await sender.locator('#toggleMic').click()

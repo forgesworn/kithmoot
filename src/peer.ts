@@ -1,4 +1,4 @@
-import { CameraBudget, capCameraSender, type CameraRung } from './camera-budget.js'
+import { CameraBudget, capCameraSender, type CameraControl, type CameraRung } from './camera-budget.js'
 import { normaliseHex } from './hex.js'
 import { hideLocalAddressesInSignal, HIDE_HOST_CANDIDATES } from './local-address-filter.js'
 import { isSessionMismatch, replacesSession, sameShape, sdpSession, sdpShape, type SdpSession } from './sdp-shape.js'
@@ -289,7 +289,7 @@ export interface PeerFactory {
   onIceRestart?: (peer: RTCPeerConnectionLike, restart: () => void, rebuild?: () => void) => void
   /** Let the app reduce only this connection's camera budget while
    * microphone packets are being lost. */
-  onCameraBudgetReady?: (peer: RTCPeerConnectionLike, reduce: (on: boolean) => void) => void
+  onCameraBudgetReady?: (peer: RTCPeerConnectionLike, reduce: CameraControl) => void
   /** Register the protocol's restart after its handlers are installed. A
    * credential owner can then initiate recovery without bypassing signalling.
    * `settled` ends a restart episode the owner has proven complete on a
@@ -829,9 +829,10 @@ export class Peer implements NegotiatingPeer {
       opts.onConnectionState?.(state)
       if (state === 'failed' || state === 'closed') this.close()
     }
-    opts.factory.onCameraBudgetReady?.(this.#pc, on => {
-      if (this.#closed || on === this.#cameraBudget.reduced) return
+    opts.factory.onCameraBudgetReady?.(this.#pc, (on, limit) => {
+      if (this.#closed || (on === this.#cameraBudget.reduced && limit === this.#cameraBudget.limit)) return
       this.#cameraBudget.reduced = on
+      this.#cameraBudget.limit = limit
       this.#applyCameraRung()
     })
     opts.factory.onIceRestartReady?.(this.#pc, () => { if (!this.#closed && this.#pc.signalingState !== 'closed') this.#restartIce(true) }, () => {

@@ -1,8 +1,9 @@
 {
-  "id": "2026-12-22-post-quantum-ordinary-rooms",
+  "id": "2026-12-22-camera-recovery",
   "date": "22 December 2026",
-  "title": "Post-quantum protection for ordinary rooms",
+  "title": "Camera recovery and post-quantum protection for ordinary rooms",
   "changes": [
+    "If audio breaks up, your camera can slow down or pause for the affected connections. The call shows who is affected and tries video again at low quality when audio improves.",
     "Ordinary rooms now use hybrid FIPS 203 ML-KEM-768 and NIP-44 encryption (pq1) so newly issued room keys resist harvest-now, decrypt-later attacks while staying compatible with existing devices.",
     "Room invitations, 0-RTT member admission and automatic rekeys now carry hybrid post-quantum key material, splitting larger rekeys cleanly within relay event limits.",
     "Room details and Privacy settings show post-quantum protection status for each active ordinary room."

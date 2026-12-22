@@ -1,3 +1,7 @@
+export function hasAudioPressure(played: number, missed: number): boolean {
+  return played >= 0 && missed >= 3 && missed * 20 >= played + missed
+}
+
 /** Hysteresis shared by forwarded audio deadlines and WebRTC loss reports.
  * Count one observation per fresh sample. The caller chooses the media
  * budget, sample interval and expiry when observations stop. */
@@ -10,7 +14,7 @@ export class AudioPressure {
   }
 
   sample(played: number, missed: number, reduced: boolean): 'reduce' | 'restore' | undefined {
-    const pressure = played >= 0 && missed >= 3 && missed * 20 >= played + missed
+    const pressure = hasAudioPressure(played, missed)
     this.#bad = pressure ? this.#bad + 1 : 0
     if (reduced && played > 0 && missed >= 0) {
       this.#recovery.push({ played, missed })

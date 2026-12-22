@@ -32,6 +32,16 @@ export interface CameraRung {
   maxHeight: number
 }
 
+export type SpeechLimit = 'low' | 'medium'
+export type CameraControl = (paused: boolean, limit?: SpeechLimit) => void
+
+// Both are below even the smallest group ceiling. Keep stable identities
+// so deferred sender changes can tell when a newer budget has won.
+const speechRungs = {
+  low: Object.freeze({ maxBitrate: 120_000, maxFramerate: 10, maxHeight: 180 }),
+  medium: Object.freeze({ maxBitrate: 300_000, maxFramerate: 15, maxHeight: 270 }),
+}
+
 /** Pressure is local to a connection. A camera paused to leave room for
  * speech (`reduced`) stops sending on this connection's sender and nothing
  * else: the group rung stays what it was, so that membership changes while
@@ -39,14 +49,15 @@ export interface CameraRung {
 export class CameraBudget {
   group: Readonly<CameraRung> | undefined
   reduced = false
+  limit?: SpeechLimit
 
   get current(): Readonly<CameraRung> | undefined {
-    return this.group
+    return this.limit ? speechRungs[this.limit] : this.group
   }
 
   /** Whether any sender change is needed for a camera that is sent. */
   get applies(): boolean {
-    return this.reduced || this.group !== undefined
+    return this.reduced || this.current !== undefined
   }
 }
 
@@ -131,8 +142,9 @@ function applyRung(s: ParameterisedSender | null, rung: Readonly<CameraRung> | u
     const before = state()
     // Only a pause made here is lifted here: an `active` the sender was given
     // by something else is preserved with the rest of its settings.
-    if (paused) { encoding.active = false; pausedHere.add(s) }
-    else if (pausedHere.delete(s)) encoding.active = true
+    const resume = !paused && pausedHere.has(s)
+    if (paused && encoding.active !== false) { encoding.active = false; pausedHere.add(s) }
+    else if (resume) encoding.active = true
     if (rung === undefined) {
       delete encoding.maxBitrate
       delete encoding.maxFramerate
@@ -151,23 +163,25 @@ function applyRung(s: ParameterisedSender | null, rung: Readonly<CameraRung> | u
         }, delay))
       }
     }
-    if (state() === before) return false
-    void s.setParameters(parameters).catch(() => {
+    const applied = () => { if (resume && isCurrent() && s.track === track) pausedHere.delete(s) }
+    if (state() === before) { applied(); return false }
+    void s.setParameters(parameters).then(applied, () => {
       // An engine that refuses the frame-rate or size ceiling would lose the
       // bitrate ceiling with it: ask again for that alone, which every engine
       // that has `setParameters` takes. Lifting needs no fallback, and nor
       // does a rung the caller has since moved off: the refusal can settle
       // after a newer rung (or a lift) was applied, and must not undo it.
       if (s.track !== track || track.contentHint === 'detail' || track.readyState === 'ended' || !isCurrent()) return
-      if (rung === undefined && !paused) return
+      if (rung === undefined && !paused && !resume) return
       try {
         const retry = s.getParameters!()
         const first = retry.encodings?.[0]
         if (!first) return
         if (paused) first.active = false
-        else if (rung && first.maxBitrate !== rung.maxBitrate) first.maxBitrate = rung.maxBitrate
-        else return
-        void s.setParameters!(retry).catch(() => {})
+        else if (resume) first.active = true
+        else if (!rung || first.maxBitrate === rung.maxBitrate) return
+        if (rung) first.maxBitrate = rung.maxBitrate
+        void s.setParameters!(retry).then(applied, () => {})
       } catch { /* closed meanwhile */ }
     })
     return true
