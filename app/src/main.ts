@@ -144,6 +144,8 @@ import { chatPollResults, type ChatPoll } from '../../src/chat-polls.js'
 import { refOf } from '../../src/messages.js'
 import { createPoll, pollCard } from './chat-poll-ui.js'
 import { PendingSends, StorageStuckError, NODE_MOVE_WAITING, PENDING_SEND_PREFIX, renewOptions, type PendingSend, type RenewSend } from './pending-sends.js'
+import { SendTracer } from './send-trace.js'
+import { TransferCancelledError, TransferScheduler } from './transfer-scheduler.js'
 import { DeliveryTicks, deliveryWords, isTickMessage, type DeliveryState } from './delivery-state.js'
 import { DeliveredLedger, DELIVERY_RECEIPTS_SETTING, DELIVERED_FOOTNOTE, DELIVERED_LINK_ROOM_NOTE, deliveredView, deliveredWords, deliveryLine, sendsDeliveryReceipts, type DeliveredBy, type DeliveredView } from './delivery-receipts.js'
 import { DeliveryReceiptWriter, type ReceiptPublisher } from '../../src/delivery-receipt-writer.js'
@@ -669,6 +671,9 @@ const OPENED_FROM_LINK = location.hash.length > 1 && (() => {
  *  shown at the door before admission says which room it is. */
 let linkArrivalOver = false
 
+const sendTracer = new SendTracer()
+const transferScheduler = new TransferScheduler(2)
+
 /** This device's unsent messages, kept across a reload for ordinary chat,
  *  and sent as soon as a relay will take them. See pending-sends.ts. */
 const pendingSends = new PendingSends({
@@ -688,9 +693,16 @@ const pendingSends = new PendingSends({
     : navigator.onLine !== false,
   onDisconnected: () => sessionTransport?.recoverForSend?.(),
   onChange: () => { outbox.render(); refreshRoomNavigation(); sweepHeldEnvelopes() },
+  onEnqueued: item => sendTracer.enqueue(item.id, item.roomId, { hasFiles: item.files.length > 0 }),
+  onPublishStart: item => sendTracer.publishStart(item.id),
   onAcknowledged: item => {
+    sendTracer.ack(item.id)
     // Only messages that render as a row get a tick; a reaction or an edit is not one.
     if (tickIds.delete(item.id)) delivery.note(item.roomId, item.id, item.event, !!quietTransport)
+  },
+  onArrived: ids => { for (const id of ids) sendTracer.display(id) },
+  onFailed: item => {
+    if (item.state === 'refused' || item.state === 'unknown' || item.state === 'moved') sendTracer.fail(item.id, item.state)
   },
   active: () => session ? currentRoomId() : undefined,
 })
@@ -2703,6 +2715,8 @@ async function signOutOfNostr(): Promise<void> {
       const managed = personaSelection !== undefined
       if (managed) keepPersonaSelection(await personaStore().disconnect(account?.pubkey), null)
       identityGeneration++
+      sendTracer.clear()
+      transferScheduler.cancelAll()
       admissionController?.abort()
       clearImportedHistorySearch()
       relayConnections.clearAuthentication()
@@ -2811,6 +2825,8 @@ async function forgetThisBrowserContents(): Promise<void> {
     // As above, avoid creating a vault on a browser that never held one.
     if (nostrSession && (rendezvousBunker(nostrSession) || barkRendezvousFor(nostrSession.signer))) await rendezvousVault().clear(nostrSession.pubkey)
     identityGeneration++
+    sendTracer.clear()
+    transferScheduler.cancelAll()
     admissionController?.abort()
     clearImportedHistorySearch()
     const s = session
@@ -17307,10 +17323,10 @@ function pruneOpenedAttachments(logId: string, conversation: { byKey: Map<string
  * before the key touches it, then opened. The result is the same decrypted file
  * a plain fetch gives, so the one safety decision runs on it unchanged.
  */
-async function openGroupAttachment(a: ChatAttachment, base: string): Promise<DecryptedEnvelopeBlob> {
+async function openGroupAttachment(a: ChatAttachment, base: string, signal?: AbortSignal): Promise<DecryptedEnvelopeBlob> {
   const group = roomGroup
   if (!group || group.roomId !== currentRoomId()) throw new Error('Join the room first.')
-  const envelope = await group.storage.get(a.sha256, { prefer: base, maxBytes: DEFAULT_MAX_BLOB_ATTACHMENT_BYTES })
+  const envelope = await group.storage.get(a.sha256, { prefer: base, maxBytes: DEFAULT_MAX_BLOB_ATTACHMENT_BYTES, signal })
   if (await sha256BlobHex(envelope) !== a.sha256.toLowerCase()) throw new Error('The download is not the file the message named.')
   return decryptEnvelopeBlob(envelope, a.key)
 }
@@ -17343,10 +17359,15 @@ function openAttachmentFile(logId: string, m: ChatMessage, index: number, a: Cha
       // node never answers an unauthenticated read.
       const groupBase = location ? undefined : listedBaseOf(roomStorageRecord()?.nodes ?? [], a.url, a.sha256)
       if (!location && !groupBase && bothyFiles()) throw new Error('This file uses a public store. Public downloads are held on this Bothy route.')
-      const file = location
-        ? await privateFiles.download(a, new AbortController().signal)
-        : groupBase ? await openGroupAttachment(a, groupBase)
-        : await fetchAttachmentBlob(a)
+      const file = await transferScheduler.schedule({
+        id: `download:${key}`,
+        roomId: currentRoomId(),
+        kind: 'download',
+        run: signal => location
+          ? privateFiles.download(a, signal)
+          : groupBase ? openGroupAttachment(a, groupBase, signal)
+          : fetchAttachmentBlob(a, { signal }),
+      }).promise
       if (generation !== roomGeneration) return undefined
       // One decision, on the decrypted file, whichever fetch produced it.
       const head = new Uint8Array(await file.source.slice(0, SNIFF_BYTES).arrayBuffer())
@@ -17373,6 +17394,7 @@ function openAttachmentFile(logId: string, m: ChatMessage, index: number, a: Cha
       openedAttachments.set(key, opened)
       return opened
     } catch (err) {
+      if (err instanceof TransferCancelledError) return undefined
       // The reason and nothing else: an error here never carries the key.
       if (generation !== roomGeneration || !liveAttachmentKeys.get(logId)?.has(key)) return undefined
       const why = openingErrorText(err, host)
@@ -24448,6 +24470,7 @@ function resetRoomState(): void {
   admissionController = undefined
   guestAdmissionPreview?.close()
   guestAdmissionPreview = undefined
+  transferScheduler.cancelAll('download')
   for (const key of openedAttachments.keys()) disposeOpenedAttachment(key)
   attachmentViewer.close()
   nativeAttachmentViewer.close()
@@ -33712,6 +33735,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
     // name, so every one this device knows goes before the text is copied.
     recentProblems: knownNames ? recentProblems.map(problem => ({ at: problem.at, message: redactNames(problem.message, knownNames) })) : [],
     checks: diagnostics.lastResults.map(result => ({ stage: result.stage, outcome: result.outcome, code: result.code })),
+    sendTrace: sendTracer.summary(),
     unavailable,
   }
   try {

@@ -11,6 +11,7 @@
  */
 
 import { SHARED_WORDS, type SharedConnection, type SharedFacts, type SharedPeer, type SharedRelay, type SharedWordSet, type StatsScope } from '../../src/stats-sharing.js'
+import type { SendTraceSummary } from './send-trace.js'
 
 export const AGENT_DIAGNOSTICS_FORMAT = 'kithmoot-diagnostics/1'
 
@@ -128,6 +129,8 @@ export interface AgentDiagnosticsInput {
   scope?: 'device' | 'room' | 'call'
   recentProblems: Array<{ at: string; message: string }>
   checks: Array<{ stage: string; outcome: string; code: string }>
+  /** Aggregate local send-stage timings (enqueue -> publish -> ack -> display), with no message text. */
+  sendTrace?: SendTraceSummary
   /** Sections that could not be read, with the reason in a word or two. */
   unavailable: string[]
 }
@@ -703,6 +706,7 @@ export function buildAgentDiagnostics(input: AgentDiagnosticsInput, others?: rea
     },
     recentProblems: input.recentProblems.map(problem => ({ at: problem.at, message: scrub(problem.message) })),
     checks: input.checks.filter(check => /^[A-Z][A-Z0-9_]{2,48}$/.test(check.code)),
+    ...(input.sendTrace && input.sendTrace.recorded > 0 ? { sendTrace: input.sendTrace } : {}),
     unavailable: input.unavailable.length ? input.unavailable : undefined,
   }
   return [
