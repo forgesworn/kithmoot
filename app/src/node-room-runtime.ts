@@ -308,6 +308,8 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
       const removed = () => new Set([...journal?.removed ?? [], ...session.removed, ...loadSharedOwner(store, state.participant, state.node.room)?.removed ?? []])
       desk = hostRoomEpoch({ transport: pool, roomId: state.node.room, authoritySk: state.authoritySk, roomKey: root.roomKey,
         current: () => session.currentEpoch(), removed,
+        credentialFor: device => s?.credentialFor(device),
+        pqSealFor: device => s?.pqSealFor(device),
         known: person => journal?.members.includes(person) === true && !removed().has(person),
         members: () => journal?.members ?? [state.participant], closed: () => stopped,
         expiresAt: () => Math.min(now() + 30 * 86400, state.node.endsAt ?? Infinity) })

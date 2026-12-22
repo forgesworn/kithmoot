@@ -30,6 +30,7 @@ import { CALL_STUDIO_LABELS } from './call-studio.js'
 import { CHAT_LABELS, CHANNEL_ID_INFO, CHANNEL_KEY_INFO } from './chat.js'
 import { DELEGATED_STORAGE_LABELS } from './delegated-storage-grants.js'
 import { DELIVERY_RECEIPT_LABELS } from './delivery-receipt.js'
+import { DM_LABELS } from './dm.js'
 import { DEN_CLIENT_LABELS } from './den-client.js'
 import { EPOCH_LABELS, EPOCH_ID_INFO, EPOCH_KEY_INFO } from './epoch.js'
 import { EPOCH_COMMIT_LABELS } from './epoch-commit.js'
@@ -42,6 +43,7 @@ import { MEMBER_EPOCH_LABELS } from './member-epoch.js'
 import { NEARBY_DISCOVERY_LABELS } from './nearby-ble-wire.js'
 import { OWNERSHIP_LABELS } from './ownership.js'
 import { PEER_ASSIST_LABELS } from './peer-assist.js'
+import { SEAL_LABELS } from './seal.js'
 import { PAIRING_LABELS } from './pairing.js'
 import { PERSISTENT_INVITATION_LABELS } from './persistent-invitation.js'
 import { PROJECT_DIRECTORY_LABELS } from './project-directory.js'
@@ -122,6 +124,7 @@ const FROZEN_LOCAL_LABELS: readonly string[] = [
   'kithmoot/v1/message-timer:',
   'kithmoot/v1/move-chat:',
   'kithmoot/v1/pairing',
+  'kithmoot/v1/pq-dm-invite-mlkem768',
   'kithmoot/v1/read-position-id',
   'kithmoot/v1/recording:',
   'kithmoot/v1/recording-capture:',
@@ -162,8 +165,10 @@ const FROZEN_KIT_ONLY_LABELS: readonly string[] = [
   'kithmoot/v1/epoch-key',
   'kithmoot/v1/epoch-request-key',
   'kithmoot/v1/epoch-request:',
+  'kithmoot/v1/hybrid-seal-mlkem768',
   'kithmoot/v1/kindred:',
   'kithmoot/v1/member-epoch-request-key',
+  'kithmoot/v1/pq-seal-mlkem768',
   'kithmoot/v2/invitation-account-proof',
   'kithmoot/v2/invitation-delegation:',
   'kithmoot/v2/invitation-id',
@@ -239,6 +244,7 @@ const MODULE_LABEL_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = 
   ['chat.ts', CHAT_LABELS],
   ['delegated-storage-grants.ts', DELEGATED_STORAGE_LABELS],
   ['delivery-receipt.ts', DELIVERY_RECEIPT_LABELS],
+  ['dm.ts', DM_LABELS],
   ['den-client.ts', DEN_CLIENT_LABELS],
   ['forwarder.ts', FORWARDER_LABELS],
   ['media-crypto.ts', MEDIA_CRYPTO_LABELS],
@@ -340,6 +346,10 @@ describe('labels moved to @forgesworn/fold-kit (re-exported unchanged, no longer
     expect([...MEMBER_EPOCH_LABELS].sort()).toEqual(['kithmoot/v1/member-epoch-request-key'])
   })
 
+  it('SEAL_LABELS (seal.ts)', () => {
+    expect([...SEAL_LABELS].sort()).toEqual(['kithmoot/v1/hybrid-seal-mlkem768', 'kithmoot/v1/pq-seal-mlkem768'])
+  })
+
   it('INVITATION_LABELS (invitation.ts)', () => {
     expect([...INVITATION_LABELS].sort()).toEqual([
       'kithmoot/v2/invitation-account-proof',
@@ -361,6 +371,7 @@ describe('labels moved to @forgesworn/fold-kit (re-exported unchanged, no longer
       ...EPOCH_LABELS,
       ...EPOCH_COMMIT_LABELS,
       ...MEMBER_EPOCH_LABELS,
+      ...SEAL_LABELS,
       ...INVITATION_LABELS,
       ...PERSISTENT_INVITATION_LABELS,
     ])

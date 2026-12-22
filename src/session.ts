@@ -1,5 +1,6 @@
 import { getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '@noble/hashes/utils'
+import { base64urlnopad } from '@scure/base'
 import { readNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import { assertNodeRoomTransport, assertNodeCallFactory } from './kithmoot-node.js'
 import type { ExpirationDeadline } from './expiration.js'
@@ -11,10 +12,21 @@ import { consumeNativeSessionBinding, nativeChatView, type NativeSessionBinding,
   type NativeSessionPlan, type NativeSessionView } from './session-native-binding.js'
 import type { Event } from 'nostr-tools/pure'
 import { deriveRoom } from './room.js'
+import { smallEnvelopeNearbyTransports } from './nearby-room.js'
 import { requestFreshRootEpoch } from './fresh-epoch.js'
 import { randomFraction } from './random.js'
 import { createDeviceCredential, verifyDeviceCredential } from './credential.js'
-import { credentialSeal, generateSealKey, newerCredential } from './seal.js'
+import {
+  credentialPqSeal,
+  credentialSeal,
+  generatePqSealKey,
+  generateSealKey,
+  newerCredential,
+  pqBackend,
+  pqSealFromSeed,
+  verifiedPqSealEk,
+  type PqSealDecryptKey,
+} from './seal.js'
 import { hexEquals, normaliseHex } from './hex.js'
 import type { ParticipantIdentity } from './identity.js'
 import { AssignmentLog, type AssignmentStorage } from './assignment-log.js'
@@ -59,12 +71,15 @@ import type { EventArchive } from './archive.js'
 import {
   EpochRefusedError,
   decodeRekeyEvent,
+  decodeRekeyShardEvent,
   deriveEpoch,
   encodeRekeyEvent,
+  encodeRekeyEvents,
   epochsInWindow,
   generateEpochSecret,
   HISTORY_WINDOW_SECONDS,
   peekRekeyEvent,
+  readRekeyCommit,
   requestRoomEpoch,
 } from './epoch.js'
 import type { EpochKeys, EpochRefusal, LeftEpoch, RekeyNotice, RoomEpoch } from './epoch.js'
@@ -72,7 +87,7 @@ import { MAX_MEMBER_EPOCH_CHAIN, hostMemberEpochDesk, memberEpochSource, readRek
 import type { MemberEpochSource } from './member-epoch.js'
 import type { RelayTransport } from './relay-pool.js'
 import { verificationWords } from './verification.js'
-import { capRecipients, orderRecipients } from './rekey-schedule.js'
+import { orderRecipients } from './rekey-schedule.js'
 import { spryDevicePublicKey } from './spry-key.js'
 import type {
   AgentOwnership,
@@ -81,6 +96,7 @@ import type {
   ForwarderRef,
   IceServerRef,
   KindredProof,
+  PqProtectionStatus,
   RoomDescriptor,
   RoomPolicy,
   RosterEntry,
@@ -513,6 +529,8 @@ export interface RoomSessionBaseOptions {
    * bell is rung. Omit for a room with no end: every event is then
    * byte-identical to one from before conference rooms existed.
    */
+  /** Paired ML-KEM-768 + classical seal keys kept for this room, oldest first. */
+  pqSealKeys?: readonly PqSealDecryptKey[]
   endsAt?: number
 }
 
@@ -551,18 +569,11 @@ export interface PrimaryRoomSessionOptions extends RoomSessionBaseOptions {
    */
   sealKeys?: readonly Uint8Array[]
   /** Called with every credential this device mints for itself, at join and
-   *  at each renewal, and the secret of the seal key it names, so the
-   *  embedding can keep both to offer as `resume` and in `sealKeys`. */
-  onCredential?: (credential: DeviceCredential, sealSk?: Uint8Array) => void
+   *  at each renewal, and the secrets of the classical + PQ seal keys it names. */
+  onCredential?: (credential: DeviceCredential, sealSk?: Uint8Array, pqSeed?: Uint8Array) => void
   /** Required retention before a newly minted own credential can be used.
-   * Resolve only after atomically retaining the exact credential and seal.
-   * Rejection or a lost acknowledgement keeps the same private candidate for
-   * retry; expiry is not proof of absence. Inputs are isolated copies; mutable
-   * seal bytes are wiped when the callback settles, so copy anything retained.
-   * A durable embedding must reconcile pending storage on restart before
-   * constructing a new session. This hook alone supplies no crash recovery.
-   * `onCredential` remains a convenience observer, called after acknowledgement. */
-  retainCredential?: (credential: DeviceCredential, sealSk?: Uint8Array) => Promise<void>
+   * Resolve only after atomically retaining the exact credential and seals. */
+  retainCredential?: (credential: DeviceCredential, sealSk?: Uint8Array, pqSeed?: Uint8Array) => Promise<void>
 }
 
 /**
@@ -817,7 +828,9 @@ export class RoomSession {
    * caught has lapsed and the room has rekeyed. See `seal.ts`.
    */
   #sealKeys = new Map<string, Uint8Array>()
-  #pendingCredential?: { credential: DeviceCredential; sealSk?: Uint8Array }
+  #pqSealKeys = new Map<string, { pqSeed: Uint8Array; pqEk: Uint8Array; sealSk?: Uint8Array }>()
+  #peerPqSeals = new Map<string, string>()
+  #pendingCredential?: { credential: DeviceCredential; sealSk?: Uint8Array; pqSeed?: Uint8Array }
   #credentialWork?: Promise<DeviceCredential>
   #retentionWork?: Promise<void>
   #joinWork?: Promise<void>
@@ -971,6 +984,7 @@ export class RoomSession {
   /** Rekeys heard for epochs ahead of this one, by epoch, until this session
    *  reaches the epoch each is sealed to. */
   readonly #pendingRekeys = new Map<number, Event>()
+  readonly #rekeyShardsByPrimary = new Map<string, Event[]>()
   /** The rekey that moved this session into each recent epoch, by event
    *  id, so a different one for the same epoch is noticed whenever it
    *  arrives. */
@@ -1049,6 +1063,7 @@ export class RoomSession {
     this.#roomKey = roomKey
     this.#opts = opts
     for (const sk of opts.identity ? opts.sealKeys ?? [] : []) this.#keepSealKey(sk)
+    for (const entry of opts.pqSealKeys ?? []) this.#keepPqSealKey(entry)
     this.#epochSecret = opts.epoch && opts.epoch.epoch > 0 ? opts.epoch : { epoch: 0, secret: opts.secret }
     this.#epoch = deriveEpoch(this.#epochSecret)
     allocatedEpochKey = this.#epoch.key
@@ -1105,7 +1120,7 @@ export class RoomSession {
       if (native) {
         this.#nativeRevoked = true; this.#nativeDiscard?.(); this.#protocolTimers?.close()
         for (const key of this.#sealKeys.values()) key.fill(0)
-        this.#sealKeys.clear(); allocatedRoomKey?.fill(0); allocatedEpochKey?.fill(0)
+        this.#sealKeys.clear(); this.#wipePqSealKeys(); allocatedRoomKey?.fill(0); allocatedEpochKey?.fill(0)
         native.revoke()
       }
       throw error
@@ -1247,32 +1262,37 @@ export class RoomSession {
       this.#keepSealKey(candidate.sealSk)
       candidate.sealSk.fill(0)
     }
+    candidate.pqSeed?.fill(0)
     return candidate.credential
   }
 
-  #mintCredential(devicePubkey: string, ttlSeconds: number, execution = this.#opts.protocol): Promise<{ credential: DeviceCredential; sealSk?: Uint8Array }> {
-    let candidate: { credential: DeviceCredential; sealSk?: Uint8Array } | undefined
+  #mintCredential(devicePubkey: string, ttlSeconds: number, execution = this.#opts.protocol): Promise<{ credential: DeviceCredential; sealSk?: Uint8Array; pqSeed?: Uint8Array }> {
+    let candidate: { credential: DeviceCredential; sealSk?: Uint8Array; pqSeed?: Uint8Array } | undefined
     return protocolTask(execution, 'credential-mint', async owned => {
       candidate = await this.#mintOwnedCredential(devicePubkey, ttlSeconds, owned)
       return candidate
-    }).catch(error => { candidate?.sealSk?.fill(0); throw error })
+    }).catch(error => { candidate?.sealSk?.fill(0); candidate?.pqSeed?.fill(0); throw error })
   }
 
-  async #mintOwnedCredential(devicePubkey: string, ttlSeconds: number, execution: ProtocolExecution | undefined): Promise<{ credential: DeviceCredential; sealSk?: Uint8Array }> {
+  async #mintOwnedCredential(devicePubkey: string, ttlSeconds: number, execution: ProtocolExecution | undefined): Promise<{ credential: DeviceCredential; sealSk?: Uint8Array; pqSeed?: Uint8Array }> {
     const identity = this.#opts.identity
     if (!identity) throw new Error('this device cannot sign for the participant, so it cannot issue credentials')
     let seal: ReturnType<typeof generateSealKey> | undefined
+    let pq: ReturnType<typeof generatePqSealKey> | undefined
     try {
       const prepare = () => {
       execution?.check('credential-preparation')
       if (this.#left || this.#closed || this.#opts.admissionSignal?.aborted) throw new Error('room admission cancelled')
-      seal = normaliseHex(devicePubkey) === this.device ? generateSealKey() : undefined
+      const isOwnDevice = normaliseHex(devicePubkey) === this.device
+      seal = isOwnDevice ? generateSealKey() : undefined
+      pq = isOwnDevice && !smallEnvelopeNearbyTransports.has(this.#admissionTransport) ? generatePqSealKey() : undefined
       const pending = createDeviceCredential({
         identity,
         devicePubkey,
         roomId: this.roomId,
         expiresAt: this.#now() + ttlSeconds,
         ...(seal ? { seal: seal.pubkey } : {}),
+        ...(pq ? { pqSeal: pq.commitment } : {}),
         now: this.#now,
       })
       void pending.catch(() => {})
@@ -1284,17 +1304,19 @@ export class RoomSession {
       const handoff = () => {
         execution?.check('credential-handoff')
         if (this.#left || this.#closed || this.#opts.admissionSignal?.aborted) throw new Error('room admission cancelled')
-        return { credential, ...(seal ? { sealSk: seal.secretKey } : {}) }
+        return { credential, ...(seal ? { sealSk: seal.secretKey } : {}), ...(pq ? { pqSeed: pq.seed } : {}) }
       }
       return execution ? await execution.run('credential-handoff', handoff) : handoff()
     } catch (error) {
       seal?.secretKey.fill(0)
+      pq?.seed.fill(0)
       throw error
     }
   }
 
   #discardPendingCredential(): void {
     this.#pendingCredential?.sealSk?.fill(0)
+    this.#pendingCredential?.pqSeed?.fill(0)
     this.#pendingCredential = undefined
   }
 
@@ -1326,12 +1348,13 @@ export class RoomSession {
     const hook = this.#opts.retainCredential
     if (hook) {
       const sealCopy = candidate.sealSk?.slice()
+      const pqCopy = candidate.pqSeed?.slice()
       const credentialCopy = { ...candidate.credential, tags: candidate.credential.tags.map(tag => [...tag]) }
       // Register the handoff before invoking embedding code: even a callback
       // that closes synchronously must see the work orderly close waits for.
       const retention = Promise.resolve().then(() => {
         if (this.#left || this.#closed || this.#opts.admissionSignal?.aborted) throw new Error('room admission cancelled')
-        return hook(credentialCopy, sealCopy)
+        return hook(credentialCopy, sealCopy, pqCopy)
       })
       this.#retentionWork = retention
       try {
@@ -1340,6 +1363,7 @@ export class RoomSession {
         throw new CredentialRetentionError(error instanceof Error ? error.message : 'device credential retention failed', { cause: error })
       } finally {
         sealCopy?.fill(0)
+        pqCopy?.fill(0)
         if (this.#retentionWork === retention) this.#retentionWork = undefined
       }
     }
@@ -1355,6 +1379,7 @@ export class RoomSession {
       throw new CredentialRetentionError('retained device credential expired before use')
     }
     if (candidate.sealSk) this.#keepSealKey(candidate.sealSk)
+    if (candidate.pqSeed) this.#keepPqSealKey({ pqSeed: candidate.pqSeed, sealSk: candidate.sealSk })
     this.#discardPendingCredential()
     return credential
   }
@@ -1381,6 +1406,56 @@ export class RoomSession {
   #sealSks(): Uint8Array[] {
     this.#opts.protocol?.check('seal-key-access')
     return [...this.#sealKeys.values()].reverse()
+  }
+
+  #keepPqSealKey(entry: { pqSeed: Uint8Array; sealSk?: Uint8Array; pqEk?: Uint8Array }): void {
+    if (entry.pqSeed.length !== 64) return
+    let key: { ek: Uint8Array; commitment: string }
+    try {
+      key = pqSealFromSeed(entry.pqSeed)
+    } catch {
+      return
+    }
+    this.#pqSealKeys.delete(key.commitment)
+    this.#pqSealKeys.set(key.commitment, {
+      pqSeed: entry.pqSeed.slice(),
+      pqEk: key.ek,
+      ...(entry.sealSk && entry.sealSk.length === 32 ? { sealSk: entry.sealSk.slice() } : {}),
+    })
+    if (this.#pqSealKeys.size > MAX_SEAL_KEYS) {
+      const [oldest, old] = this.#pqSealKeys.entries().next().value!
+      old.pqSeed.fill(0)
+      old.sealSk?.fill(0)
+      this.#pqSealKeys.delete(oldest)
+    }
+  }
+
+  #wipePqSealKeys(): void {
+    for (const entry of this.#pqSealKeys.values()) {
+      entry.pqSeed.fill(0)
+      entry.sealSk?.fill(0)
+    }
+    this.#pqSealKeys.clear()
+  }
+
+  #pqSealDecryptKeys(): PqSealDecryptKey[] {
+    this.#opts.protocol?.check('seal-key-access')
+    return [...this.#pqSealKeys.values()].reverse().map(entry => ({
+      pqSeed: entry.pqSeed,
+      pqEk: entry.pqEk,
+      ...(entry.sealSk ? { sealSk: entry.sealSk } : {}),
+    }))
+  }
+
+  #activePqKey(): { ek: Uint8Array; ekBase64: string; commitment: string } | undefined {
+    if (smallEnvelopeNearbyTransports.has(this.#admissionTransport)) return undefined
+    const cred = this.#self?.credential
+    if (!cred) return undefined
+    const commitment = credentialPqSeal(cred)
+    if (typeof commitment !== 'string') return undefined
+    const stored = this.#pqSealKeys.get(commitment)
+    if (!stored) return undefined
+    return { ek: stored.pqEk, ekBase64: base64urlnopad.encode(stored.pqEk), commitment }
   }
 
   /** Remember a device's credential if it is newer than the one held. */
@@ -1472,6 +1547,37 @@ export class RoomSession {
     return this.#newestCredentials.get(normaliseHex(device))
   }
 
+  /** Verified canonical ML-KEM-768 encapsulation key for `device` (bound to its
+   *  newest credential's `pqseal` tag), or undefined when absent/uncommitted. */
+  pqSealFor(device: string): string | undefined {
+    const key = normaliseHex(device)
+    const raw = this.#peerPqSeals.get(key)
+    if (!raw) return undefined
+    const cred = this.#newestCredentials.get(key)
+    const ek = verifiedPqSealEk(raw, cred)
+    return ek ? raw : undefined
+  }
+
+  /** Post-quantum hybrid protection status for the current ordinary room session. */
+  pqProtection(): PqProtectionStatus {
+    const seen = new Map<string, boolean>()
+    if (this.#self && !this.#left) seen.set(this.device, this.#activePqKey() !== undefined)
+    for (const entry of this.#entries.values()) {
+      if (entry.left) continue
+      const pq = typeof entry.pqSeal === 'string' && verifiedPqSealEk(entry.pqSeal, entry.credential) !== undefined
+      const prev = seen.get(entry.device)
+      seen.set(entry.device, (prev ?? false) || pq)
+    }
+    let pqDevices = 0
+    for (const ok of seen.values()) if (ok) pqDevices++
+    return {
+      active: pqDevices > 0 && this.#activePqKey() !== undefined,
+      pqDevices,
+      totalDevices: seen.size,
+      backend: pqBackend(),
+    }
+  }
+
   join(tracks: TrackAdvert[], claims: Partial<Record<SingularRole, number>>): Promise<void> {
     if (this.#joinWork) return this.#joinWork
     if (this.#self) return Promise.reject(new Error('room already joined'))
@@ -1540,15 +1646,19 @@ export class RoomSession {
       let replayComplete!: () => void
       const replayed = new Promise<void>(resolve => { replayComplete = resolve })
       this.#unsubRekey = this.#opts.transport.subscribe(
-        [{ kinds: [KINDS.ROOM_REKEY], '#d': [this.roomId], authors: [this.#opts.authority] }],
+        [{ kinds: [KINDS.ROOM_REKEY, KINDS.ROOM_REKEY_SHARD], '#d': [this.roomId], authors: [this.#opts.authority] }],
         (event) => this.#ingestRekey(event),
         replayComplete,
       )
       try {
         // The rekeys this device kept, through the same door as a relay's:
         // a relay that forgot them cannot put this device back in epoch 0.
-        const kept = await this.#opts.archive?.read({ kind: KINDS.ROOM_REKEY, d: this.roomId, limit: 1_000 }).catch(() => [])
+        const [kept, keptShards] = await Promise.all([
+          this.#opts.archive?.read({ kind: KINDS.ROOM_REKEY, d: this.roomId, limit: 1_000 }).catch(() => []),
+          this.#opts.archive?.read({ kind: KINDS.ROOM_REKEY_SHARD, d: this.roomId, limit: 1_000 }).catch(() => []),
+        ])
         for (const event of kept ?? []) this.#ingestRekey(event)
+        for (const event of keptShards ?? []) this.#ingestRekey(event)
         await this.#settleEpoch(replayed, execution)
         if (this.#left || this.#opts.admissionSignal?.aborted) throw new Error('room admission cancelled')
         this.#freshEpochConfirmed = true
@@ -1815,6 +1925,8 @@ export class RoomSession {
       // credential would be unreadable here until the next renewal.
       const seal = credentialSeal(resume)
       if (typeof seal === 'string' && !this.#sealKeys.has(seal)) return undefined
+      const pq = credentialPqSeal(resume)
+      if (typeof pq === 'string' && !this.#pqSealKeys.has(pq)) return undefined
       const expiresAt = credentialExpiresAt(resume)
       return Number.isFinite(expiresAt) && expiresAt - now >= RESUME_MIN_REMAINING_SECONDS ? resume : undefined
     } catch {
@@ -1845,8 +1957,10 @@ export class RoomSession {
   #announceCredential(credential: DeviceCredential): void {
     const seal = credentialSeal(credential)
     const sk = typeof seal === 'string' ? this.#sealKeys.get(seal)?.slice() : undefined
+    const pqCommit = credentialPqSeal(credential)
+    const pqSeed = typeof pqCommit === 'string' ? this.#pqSealKeys.get(pqCommit)?.pqSeed.slice() : undefined
     try {
-      this.#opts.onCredential?.(credential, sk)
+      this.#opts.onCredential?.(credential, sk, pqSeed)
     } catch {
       // Keeping it is the embedding's convenience; the room does not wait on it.
     }
@@ -2073,7 +2187,8 @@ export class RoomSession {
           authority: this.#opts.authority!, deviceSk: this.#opts.deviceSk, roomKey: this.#roomKey,
           credential: this.#self!.credential, proof: this.#opts.proof, now: this.#now, floor,
           timeoutMs: this.#opts.epochRequestTimeoutMs ?? DEFAULT_EPOCH_REQUEST_TIMEOUT_MS,
-          expiresAt: this.#eventExpiration(), sealSks: () => this.#sealSks(),
+          expiresAt: this.#eventExpiration(), sealSks: () => this.#sealSks(), pqSealKeys: () => this.#pqSealDecryptKeys(),
+          ...(this.#activePqKey() ? { pqSeal: this.#activePqKey()!.ek } : {}),
           signals: [this.#admissionAbort.signal, ...(this.#opts.admissionSignal ? [this.#opts.admissionSignal] : [])], protocol: execution })
         execution?.retain(pending); void pending.catch(() => {})
         return { pending }
@@ -2139,10 +2254,40 @@ export class RoomSession {
     return false
   }
 
+  #ingestRekeyShard(event: Event): void {
+    if (!this.#opts.authority || !hexEquals(event.pubkey, this.#opts.authority)) return
+    if (event.tags.find(t => t[0] === 'd')?.[1]?.toLowerCase() !== this.roomId) return
+    const epochTag = event.tags.find(t => t[0] === 'epoch')?.[1]
+    if (!epochTag || !/^[1-9][0-9]{0,6}$/.test(epochTag)) return
+    const epoch = Number(epochTag)
+    if (epoch <= this.#epoch.epoch) return
+    const primaryId = event.tags.find(t => t[0] === 'e')?.[1]?.toLowerCase()
+    const partTag = event.tags.find(t => t[0] === 'part')?.[1]
+    if (!primaryId || !/^[0-9a-f]{64}$/.test(primaryId) || !partTag || !/^[1-9][0-9]{0,6}$/.test(partTag)) return
+    if (!verifyEventUncached(event)) return
+    this.#opts.archive?.keep(event)
+    let list = this.#rekeyShardsByPrimary.get(primaryId)
+    if (!list) {
+      if (this.#rekeyShardsByPrimary.size >= 64) {
+        const oldest = this.#rekeyShardsByPrimary.keys().next().value!
+        this.#rekeyShardsByPrimary.delete(oldest)
+      }
+      list = []
+      this.#rekeyShardsByPrimary.set(primaryId, list)
+    }
+    if (list.some(existing => existing.id === event.id) || list.length >= 64) return
+    list.push(event)
+    if (this.#unsub && this.#drainRekeys()) this.#catchUp().catch(() => {})
+  }
+
   /** Never throws: a relay subscription handler. */
   #ingestRekey(event: Event): void {
     this.#opts.protocol?.check('rekey-ingress')
     if (!this.#opts.authority) return
+    if (event.kind === KINDS.ROOM_REKEY_SHARD) {
+      this.#ingestRekeyShard(event)
+      return
+    }
     const epoch = peekRekeyEvent(event, { roomId: this.roomId, authority: this.#opts.authority })
     if (epoch === null) return
     this.#opts.archive?.keep(event)
@@ -2185,10 +2330,40 @@ export class RoomSession {
         current: this.#epoch,
         deviceSk: this.#opts.deviceSk,
         sealSks: this.#sealSks(),
+        pqSealKeys: this.#pqSealDecryptKeys(),
       })
       // Left pending when it cannot be acted on, so the session still knows
       // it is behind (and keeps asking) until a grant moves it past it.
       if (!notice) return true
+      if (!notice.closed && !notice.secret && !notice.removed.includes(this.participant)) {
+        const expectedCommit = readRekeyCommit(next, {
+          roomId: this.roomId,
+          authority: this.#opts.authority!,
+          current: this.#epoch,
+        })
+        const shards = this.#rekeyShardsByPrimary.get(next.id)
+        if (expectedCommit && shards) {
+          const pqKeys = this.#pqSealDecryptKeys()
+          const sealSks = this.#sealSks()
+          for (const shard of shards) {
+            const opened = decodeRekeyShardEvent(shard, {
+              roomId: this.roomId,
+              authority: this.#opts.authority!,
+              current: this.#epoch,
+              deviceSk: this.#opts.deviceSk,
+              sealSks,
+              pqSealKeys: pqKeys,
+              primaryId: next.id,
+              expectedCommit,
+            })
+            if (opened?.secret) {
+              notice.secret = opened.secret
+              if (opened.sealedMode === 'pq-hybrid') notice.sealedMode = 'pq-hybrid'
+              break
+            }
+          }
+        }
+      }
       if (notice.closed) {
         this.#pendingRekeys.delete(at)
         this.#closed = true
@@ -2214,6 +2389,7 @@ export class RoomSession {
         return true
       }
       this.#pendingRekeys.delete(at)
+      this.#rekeyShardsByPrimary.delete(next.id)
       this.#keepRekey(notice.epoch, next)
       this.#followed.set(notice.epoch, next.id)
       this.#moveToEpoch({ epoch: notice.epoch, secret: notice.secret }, notice)
@@ -2280,6 +2456,8 @@ export class RoomSession {
             this.#unknownHere = true
           },
           sealSks: () => this.#sealSks(),
+          pqSealKeys: () => this.#pqSealDecryptKeys(),
+          ...(this.#activePqKey() ? { pqSeal: this.#activePqKey()!.ek } : smallEnvelopeNearbyTransports.has(this.#admissionTransport) ? {} : { pq: true }),
         })
         this.#unknownHere = false
         if (this.#left || this.#closed) return
@@ -2343,6 +2521,8 @@ export class RoomSession {
         removed: () => this.#removed,
         expected: () => this.#highestKnownEpoch(),
         sealSks: () => this.#sealSks(),
+        pqSealKeys: () => this.#pqSealDecryptKeys(),
+        ...(this.#activePqKey() ? { pqSeal: this.#activePqKey()!.ek } : smallEnvelopeNearbyTransports.has(this.#admissionTransport) ? {} : { pq: true }),
         now: this.#now,
         expiresAt: this.#eventExpiration(),
       })
@@ -2434,6 +2614,7 @@ export class RoomSession {
         // knows; anybody else is the caller's to let in (#207).
         known: (participant) => this.knows(participant),
         credentialFor: (device) => this.credentialFor(device),
+        pqSealFor: (device) => this.pqSealFor(device),
         onUnknown: (request) => {
           try {
             this.#opts.onUnknownAsking?.({ participant: request.participant, device: request.device })
@@ -2642,18 +2823,22 @@ export class RoomSession {
     const now = this.#now()
     // A removed participant's devices are never among the window's, however
     // recently they were seen.
-    const recipients = scheduled
+    const recipients = (scheduled
       ? orderRecipients(online, this.recentCredentials(now)
         .filter((d) => d.device !== this.device && !this.#removed.has(d.participant))
         .map((d) => ({ device: d.device, credential: d.credential, seen: d.seen })))
       : online
+    ).map((r) => {
+      const pq = this.pqSealFor(r.device)
+      return pq !== undefined ? { ...r, pqSeal: pq } : r
+    })
     const members = this.memberList().filter((p) => !removed.includes(p))
-    const encode = (sealedTo: readonly { device: string; credential?: DeviceCredential }[]) => encodeRekeyEvent({
+    const events = encodeRekeyEvents({
       roomId: this.roomId,
       authoritySk: opts.authoritySk,
       current: this.#epoch,
       next,
-      recipients: sealedTo,
+      recipients,
       removed,
       by: opts.by,
       closed: opts.closed,
@@ -2670,9 +2855,8 @@ export class RoomSession {
       now,
       expiresAt: this.#eventExpiration(),
     })
-    // Only a scheduled rekey is cut: one for a removal is sealed to the
-    // roster alone, as it always was.
-    const event = scheduled ? capRecipients(recipients, encode).event : encode(recipients)
+    const event = events[0]!
+    const shards = events.slice(1)
     const notice: RekeyNotice = {
       epoch: next.epoch,
       removed,
@@ -2692,7 +2876,10 @@ export class RoomSession {
       if (this.#opts.commitRekey) {
         await this.#opts.commitRekey(event, next, notice)
         if (this.#left) throw new Error('room left during durable rekey')
-      } else await this.#opts.transport.publish(event)
+        for (const shard of shards) await this.#opts.transport.publish(shard)
+      } else {
+        for (const ev of events) await this.#opts.transport.publish(ev)
+      }
     } catch (err) {
       if (this.#opts.commitRekey) {
         await this.leave()
@@ -3266,11 +3453,13 @@ export class RoomSession {
     // Arrivals and their replies normally exchange the profile. Restate it
     // occasionally to recover from a missed packet without growing every heartbeat.
     const ownProfile = !left && this.#profile && (shareProfile || !reply && now - this.#profileSentAt >= 120) ? this.#profile : undefined
+    const pqKey = !left ? this.#activePqKey() : undefined
     const entry: RosterEntry = {
       participant: this.participant,
       device: this.device,
       sid: this.sid,
       credential: self.credential,
+      ...(pqKey ? { pqSeal: pqKey.ekBase64 } : {}),
       tracks: self.tracks,
       claims: self.claims,
       updatedAt: now,
@@ -4112,7 +4301,18 @@ export class RoomSession {
     // only a newer one is kept.
     this.#noteCredential(entry.device, entry.credential)
     this.#noteSeen(entry.device, entry.updatedAt)
-    if (this.#newestCredentials.has(normaliseHex(entry.device))) this.#credentialEpoch.set(normaliseHex(entry.device), this.#epoch.epoch)
+    const devKey = normaliseHex(entry.device)
+    const latestCred = this.#newestCredentials.get(devKey)
+    if (typeof entry.pqSeal === 'string' && verifiedPqSealEk(entry.pqSeal, latestCred ?? entry.credential)) {
+      this.#peerPqSeals.delete(devKey)
+      this.#peerPqSeals.set(devKey, entry.pqSeal)
+      if (this.#peerPqSeals.size > MAX_NEWEST_CREDENTIALS) {
+        this.#peerPqSeals.delete(this.#peerPqSeals.keys().next().value!)
+      }
+    } else if (latestCred && this.#peerPqSeals.has(devKey) && !verifiedPqSealEk(this.#peerPqSeals.get(devKey), latestCred)) {
+      this.#peerPqSeals.delete(devKey)
+    }
+    if (this.#newestCredentials.has(devKey)) this.#credentialEpoch.set(devKey, this.#epoch.epoch)
 
     // The presence identity, which is the device key only for an entry that
     // names no page session - see `presenceKey`. Two tabs of one browser
@@ -4574,6 +4774,9 @@ export class RoomSession {
     this.#left = true
     for (const sk of this.#sealKeys.values()) sk.fill(0)
     this.#sealKeys.clear()
+    this.#wipePqSealKeys()
+    this.#peerPqSeals.clear()
+    this.#rekeyShardsByPrimary.clear()
     if (this.#replyTimer !== undefined) clearTimeout(this.#replyTimer)
     this.#replyTimer = undefined
     if (this.#heartbeatTimer !== undefined) clearInterval(this.#heartbeatTimer)
@@ -4623,6 +4826,9 @@ export class RoomSession {
     this.#roomKey.fill(0); this.#epoch.key.fill(0); this.#epochSecret.secret.fill(0)
     for (const key of this.#sealKeys.values()) key.fill(0)
     this.#sealKeys.clear()
+    this.#wipePqSealKeys()
+    this.#peerPqSeals.clear()
+    this.#rekeyShardsByPrimary.clear()
     for (const secret of this.#secrets.values()) secret.fill(0)
     this.#secrets.clear()
     for (const past of this.#pastEpochs) past.root?.key.fill(0)

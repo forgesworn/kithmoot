@@ -2,7 +2,7 @@ import { equalBytes } from '@noble/curves/utils.js'
 import { matchFilters, type Filter } from 'nostr-tools/filter'
 import type { Event } from 'nostr-tools/pure'
 import { KINDS } from './kinds.js'
-import { connectNearbyBle, type ConnectNearbyBleOptions, type NearbyBleLink } from './nearby-ble.js'
+import { connectNearbyBle, isSmallEnvelopeNearbyLink, type ConnectNearbyBleOptions, type NearbyBleLink } from './nearby-ble.js'
 import { NEARBY_MAX_FRAME_BYTES, nearbyRoomDiscovery } from './nearby-ble-wire.js'
 import type { RelayTransport } from './relay-pool.js'
 import { deriveRoom } from './room.js'
@@ -23,8 +23,10 @@ const liveKinds = new Set<number>([
   KINDS.CHAT, KINDS.ROSTER, KINDS.DELIVERY_RECEIPT, KINDS.EPOCH_REQUEST, KINDS.MEMBER_EPOCH_REQUEST,
 ])
 const inboundKinds = new Set<number>([
-  ...liveKinds, ...historyKinds, KINDS.ROOM_REKEY, KINDS.EPOCH_GRANT, KINDS.MEMBER_EPOCH_GRANT,
+  ...liveKinds, ...historyKinds, KINDS.ROOM_REKEY, KINDS.ROOM_REKEY_SHARD, KINDS.EPOCH_GRANT, KINDS.MEMBER_EPOCH_GRANT,
 ])
+
+export const smallEnvelopeNearbyTransports = new WeakSet<RelayTransport>()
 
 function packet(kind: string, payload: object): Uint8Array {
   const json = encoder.encode(JSON.stringify({ k: kind, p: payload }))
@@ -172,6 +174,7 @@ async function connectNearbyRoomTransport(options: ConnectNearbyRoomTransportOpt
   options.signal?.throwIfAborted()
   transport = new NearbyRoomTransport(link, scope, options.now ?? (() => Math.floor(Date.now() / 1000)),
     () => options.signal?.removeEventListener('abort', ended), ended)
+  if (isSmallEnvelopeNearbyLink(link)) smallEnvelopeNearbyTransports.add(transport)
   options.signal?.addEventListener('abort', ended, { once: true })
   return transport
 }

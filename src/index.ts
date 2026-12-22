@@ -48,8 +48,11 @@ export {
   deriveEpoch,
   generateEpochSecret,
   encodeRekeyEvent,
+  encodeRekeyEvents,
   decodeRekeyEvent,
+  decodeRekeyShardEvent,
   peekRekeyEvent,
+  readRekeyCommit,
   HISTORY_WINDOW_SECONDS,
   MAX_HISTORY_EPOCHS,
   epochsInWindow,
@@ -122,12 +125,15 @@ export type {
   RoomEpoch,
   EpochKeys,
   RekeyNotice,
+  RekeyShardBody,
+  RekeyShardNotice,
   LeftEpoch,
   EpochRefusal,
   EpochRequest,
   EpochGrant,
   EncodeRekeyOptions,
   DecodeRekeyOptions,
+  DecodeRekeyShardOptions,
   PeekRekeyOptions,
   EncodeEpochRequestOptions,
   DecodeEpochRequestOptions,
@@ -187,8 +193,47 @@ export {
   PERSON_CREDENTIAL_MAX_SECONDS,
   RestampedCredentialExpiryError,
 } from './credential.js'
-export { SEAL_TAG, isSealPubkey, generateSealKey, credentialSeal, sealTarget, newerCredential } from './seal.js'
-export type { SealKey } from './seal.js'
+export {
+  SEAL_TAG,
+  PQ_SEAL_TAG,
+  PQ_SEAL_COMMITMENT_INFO,
+  HYBRID_SEAL_INFO,
+  PQ_SEAL_PREFIX,
+  SENDER_TAG,
+  sealSender,
+  isSealPubkey,
+  isPqSealCommitment,
+  generateSealKey,
+  generatePqSealKey,
+  pqSealFromSeed,
+  pqSealCommitment,
+  parsePqSealEk,
+  credentialSeal,
+  credentialPqSeal,
+  verifiedPqSealEk,
+  sealTarget,
+  hybridConversationKey,
+  hybridSealTo,
+  openHybridSealed,
+  sealTo,
+  openSealed,
+  newerCredential,
+  SEAL_LABELS,
+  ML_KEM_768_EK_BYTES,
+  ML_KEM_768_DK_BYTES,
+  ML_KEM_768_CT_BYTES,
+  ML_KEM_768_SS_BYTES,
+  ML_KEM_768_SEED_BYTES,
+  initPqWasm,
+  pqBackend,
+  mlKem768CheckEk,
+  mlKem768Keygen,
+  mlKem768KeygenFromSeed,
+  mlKem768Encaps,
+  mlKem768Decaps,
+  mlKem768DecapsFromSeed,
+} from './seal.js'
+export type { SealKey, PqSealKey, PqSealDecryptKey, SealToOptions } from './seal.js'
 export { encodePersistentInvitation, decodePersistentInvitation, requestPersistentRoomAdmission, isInvitationRelays, requireInvitationRelays, MAX_INVITATION_RELAYS } from './persistent-invitation.js'
 export type { PersistentRoomAdmission } from './persistent-invitation.js'
 export { readRendezvousProvision, readRendezvousProvisionEnvelope, RENDEZVOUS_PURPOSE, RENDEZVOUS_PROVISION_MAX_SECONDS } from './rendezvous-provisioning.js'
@@ -206,7 +251,7 @@ export { wrapSignal, unwrapSignal, unwrapSignalEvent, SIGNAL_EXPIRATION_SECONDS,
 export type { AnnotationPoint, ScreenAnnotation, SignalBody, SignalType } from './signal.js'
 export { RELAY_TEST_STAGES, RELAY_TEST_ANSWER_MS, RELAY_TEST_RUN_MS, RELAY_TEST_COOLDOWN_MS, RELAY_TEST_SIGNALS_PER_WINDOW, MAX_RELAY_TEST_ENDPOINT_LENGTH, validRelayTestRequest, validRelayTestResult, relayTestVerdict, relayTestFinding } from './relay-test.js'
 export type { RelayTestStage, RelayTestRequest, RelayTestResult, RelayTestObservations, RelayTestVerdict } from './relay-test.js'
-export type { RosterEntry, TrackAdvert, TrackRole, SingularRole, DeviceCredential, CallMembership } from './types.js'
+export type { RosterEntry, TrackAdvert, TrackRole, SingularRole, DeviceCredential, CallMembership, PqProtectionStatus } from './types.js'
 export {
   RoomSession,
   PRESENCE_TTL_SECONDS,

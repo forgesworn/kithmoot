@@ -10,6 +10,11 @@ import {
 const DEFAULT_GATT_WRITE_BYTES = 20
 const MAX_PENDING_WRITES = 8
 const GATT_OPERATION_TIMEOUT_MS = 5_000
+const smallEnvelopeLinks = new WeakSet<NearbyBleLink>()
+
+export function isSmallEnvelopeNearbyLink(link: NearbyBleLink): boolean {
+  return smallEnvelopeLinks.has(link)
+}
 
 interface GattCharacteristic extends EventTarget {
   value?: DataView
@@ -147,7 +152,7 @@ export async function connectNearbyBle(options: ConnectNearbyBleOptions): Promis
     let writeBytes = budget ? await readWriteBytes(budget) : DEFAULT_GATT_WRITE_BYTES
     assertOpen()
 
-    return {
+    const link: NearbyBleLink = {
       write: async bytes => {
         assertOpen()
         if (pendingWrites >= MAX_PENDING_WRITES) throw new Error('The nearby Bluetooth send queue is full.')
@@ -182,6 +187,10 @@ export async function connectNearbyBle(options: ConnectNearbyBleOptions): Promis
       },
       close,
     }
+    if (wideWrite === undefined && nearbyEnvelopeCapacity(writeBytes) < 6_000) {
+      smallEnvelopeLinks.add(link)
+    }
+    return link
   } catch (error) {
     if (closed) gatt.disconnect()
     else close()

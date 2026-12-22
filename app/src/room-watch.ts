@@ -49,7 +49,9 @@ import type { ReceiptPublisher } from '../../src/delivery-receipt-writer.js'
 import type { ExpirationDeadline } from '../../src/expiration.js'
 import type { DeviceCredential } from '../../src/types.js'
 import { getPublicKey } from 'nostr-tools/pure'
-import { decodeRekeyEvent, deriveEpoch, peekRekeyEvent, type EpochKeys, type RekeyNotice, type RoomEpoch } from '../../src/epoch.js'
+import { decodeRekeyEvent, decodeRekeyShardEvent, deriveEpoch, peekRekeyEvent, readRekeyCommit, type EpochKeys, type RekeyNotice, type RoomEpoch } from '../../src/epoch.js'
+import type { PqSealDecryptKey } from '../../src/seal.js'
+import { verifyEventUncached } from '../../src/verify.js'
 import { CONTROL_CHANNEL } from '../../src/control.js'
 import { RoomNameBook, roomNameFromMessage, type RoomNameRecord } from '../../src/room-name.js'
 import { RoomLogoBook, roomLogoFromMessage, type RoomLogoRecord } from '../../src/room-logo.js'
@@ -197,6 +199,8 @@ export interface RoomWatchOptions {
   /** The seal key secrets this device's credentials have named in the
    *  room, tried before the device key. Asked at each rekey. */
   sealSks?: () => readonly Uint8Array[]
+  /** Paired ML-KEM-768 + classical seal keys this device holds. */
+  pqSealKeys?: () => readonly PqSealDecryptKey[]
   /**
    * The watch followed a rekey into the next epoch, with this device's own
    * copy of it: chat, presence and the name are read there from now on,
@@ -276,6 +280,7 @@ export class RoomWatch {
   #epoch: (EpochRoot & { epoch: number }) | undefined
   /** Rekeys heard ahead of this epoch, by epoch, until each can be read. */
   readonly #pendingRekeys = new Map<number, Event>()
+  readonly #rekeyShardsByPrimary = new Map<string, Event[]>()
   /** When the room left each epoch this watch followed it out of. */
   readonly #rekeyedAt = new Map<number, number>()
   #closed = false
@@ -342,11 +347,11 @@ export class RoomWatch {
       this.#unsubRoom = this.#opts.transport.subscribe(
         [
           { kinds: [KINDS.ROSTER], '#d': [this.#epoch?.id ?? roomId] },
-          ...(follows ? [{ kinds: [KINDS.ROOM_REKEY], '#d': [roomId], authors: [authority] }] : []),
+          ...(follows ? [{ kinds: [KINDS.ROOM_REKEY, KINDS.ROOM_REKEY_SHARD], '#d': [roomId], authors: [authority] }] : []),
           ...(this.#bellTags.length ? [{ kinds: [KINDS.CALL_BELL], '#d': this.#bellTags }] : []),
         ],
         (event) => {
-          if (event.kind === KINDS.ROOM_REKEY) {
+          if (event.kind === KINDS.ROOM_REKEY || event.kind === KINDS.ROOM_REKEY_SHARD) {
             if (follows) this.#ingestRekey(event)
           } else if (event.kind === KINDS.CALL_BELL) this.#ingestBell(event)
           else this.#ingest(event)
@@ -540,6 +545,25 @@ export class RoomWatch {
    *  then followed if it holds a copy for this device. */
   #ingestRekey(event: Event): void {
     if (this.#closed) return
+    if (event.kind === KINDS.ROOM_REKEY_SHARD) {
+      if (!this.#opts.authority || !hexEquals(event.pubkey, this.#opts.authority)) return
+      if (event.tags.find(t => t[0] === 'd')?.[1]?.toLowerCase() !== this.#opts.roomId.toLowerCase()) return
+      const primaryId = event.tags.find(t => t[0] === 'e')?.[1]?.toLowerCase()
+      const epochTag = event.tags.find(t => t[0] === 'epoch')?.[1]
+      const partTag = event.tags.find(t => t[0] === 'part')?.[1]
+      if (!primaryId || !/^[0-9a-f]{64}$/.test(primaryId) || !epochTag || !/^[1-9][0-9]{0,6}$/.test(epochTag) || !partTag || !/^[1-9][0-9]{0,6}$/.test(partTag)) return
+      if (Number(epochTag) <= this.epoch || !verifyEventUncached(event)) return
+      let list = this.#rekeyShardsByPrimary.get(primaryId)
+      if (!list) {
+        if (this.#rekeyShardsByPrimary.size >= 64) this.#rekeyShardsByPrimary.delete(this.#rekeyShardsByPrimary.keys().next().value!)
+        list = []
+        this.#rekeyShardsByPrimary.set(primaryId, list)
+      }
+      if (list.some(e => e.id === event.id) || list.length >= 64) return
+      list.push(event)
+      if (!this.#subscribing) this.#drainRekeys()
+      return
+    }
     const epoch = peekRekeyEvent(event, { roomId: this.#opts.roomId, authority: this.#opts.authority! })
     if (epoch === null || epoch <= this.epoch || this.#pendingRekeys.has(epoch)) return
     this.#pendingRekeys.set(epoch, event)
@@ -561,13 +585,43 @@ export class RoomWatch {
       const left: EpochKeys = this.#epoch ?? { epoch: 0, id: this.#opts.roomId, key: this.#opts.roomKey }
       const next = this.#pendingRekeys.get(left.epoch + 1)
       if (!next) return
+      const sealSks = this.#opts.sealSks?.()
+      const pqSealKeys = this.#opts.pqSealKeys?.()
       const notice = decodeRekeyEvent(next, {
         roomId: this.#opts.roomId,
         authority: this.#opts.authority!,
         current: left,
         deviceSk: this.#opts.deviceSk!,
-        sealSks: this.#opts.sealSks?.(),
+        sealSks,
+        pqSealKeys,
       })
+      if (notice && !notice.closed && !notice.secret && !notice.removed.includes(this.#opts.authority ?? '')) {
+        const expectedCommit = readRekeyCommit(next, {
+          roomId: this.#opts.roomId,
+          authority: this.#opts.authority!,
+          current: left,
+        })
+        const shards = this.#rekeyShardsByPrimary.get(next.id)
+        if (expectedCommit && shards) {
+          for (const shard of shards) {
+            const opened = decodeRekeyShardEvent(shard, {
+              roomId: this.#opts.roomId,
+              authority: this.#opts.authority!,
+              current: left,
+              deviceSk: this.#opts.deviceSk!,
+              sealSks,
+              pqSealKeys,
+              primaryId: next.id,
+              expectedCommit,
+            })
+            if (opened?.secret) {
+              notice.secret = opened.secret
+              if (opened.sealedMode === 'pq-hybrid') notice.sealedMode = 'pq-hybrid'
+              break
+            }
+          }
+        }
+      }
       // Removed, closed, or not in the room when it rekeyed: no copy, and
       // the watch stays where it is. Left pending, so a later ingest does
       // not try it again; opening the room is what finds out.
@@ -580,6 +634,7 @@ export class RoomWatch {
         return
       }
       this.#pendingRekeys.delete(left.epoch + 1)
+      this.#rekeyShardsByPrimary.delete(next.id)
       this.#follow(left, { epoch: notice.epoch, secret: notice.secret }, notice)
     }
   }

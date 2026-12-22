@@ -1370,6 +1370,7 @@ export class RoomAgent {
             // Sealed by the newest credential the roster has shown for the
             // device, so a copied device heals (see seal.ts).
             credentialFor: (device) => session.credentialFor(device),
+            pqSealFor: (device) => session.pqSealFor(device),
             // A room that asks first sends no card from here: somebody it
             // still does not know is a removed person under a new key, a
             // stranger holding a changed room's old link, or a member it lost

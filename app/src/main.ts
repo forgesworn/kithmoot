@@ -212,6 +212,7 @@ import {
   loadDeviceKeyFor,
   loadKeptAdmission,
   loadOwnCredentialFor,
+  loadOwnPqSealKeysFor,
   loadOwnSealKeysFor,
   personaDeviceStore,
   storeCredentialFor,
@@ -576,7 +577,7 @@ import { closeCataloguesBeforeAccountAdoption, closeFailedRoomWithCatalogues } f
 import type { WorkspaceWorkPanel, WorkspaceObservation } from './workspace-work.js'
 import { observeWorkspaceActivity, workspaceAccountAdmission } from './workspace-observer.js'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
-import { credentialSeal } from '../../src/seal.js'
+import { credentialPqSeal, credentialSeal, initPqWasm, pqSealFromSeed } from '../../src/seal.js'
 import { npubEncode, decode as nip19Decode } from 'nostr-tools/nip19'
 import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils'
 import { base64urlnopad } from '@scure/base'
@@ -591,6 +592,9 @@ import { signinRelays, signerRestoreStorage } from './signet-relays.js'
 import { icon, installIcons } from './icons.js'
 import { addReveal } from './reveal.js'
 import { forgeSwornStorageNotice } from './forgesworn-stored-file.js'
+
+// Start non-blocking Rust WASM activation for ML-KEM-768 (pure TS handles sync or restricted CSP).
+void initPqWasm()
 
 // The icon sprite, written once, before anything draws a button that uses it.
 installIcons()
@@ -2225,6 +2229,8 @@ function accountPassForRoom(): DeviceCredential | undefined {
     // no signer it could not mint another.
     const seal = credentialSeal(pass)
     if (typeof seal === 'string' && !loadOwnSealKeysFor(store, roomId).some(sk => getPublicKey(sk) === seal)) return undefined
+    const pqCommit = credentialPqSeal(pass)
+    if (typeof pqCommit === 'string' && !loadOwnPqSealKeysFor(store, roomId).some(entry => pqSealFromSeed(entry.pqSeed).commitment === pqCommit)) return undefined
     const expiresAt = Number(pass.tags.find(tag => tag[0] === 'expiration')?.[1])
     return expiresAt - now >= RESUME_MIN_REMAINING_SECONDS ? pass : undefined
   } catch {
@@ -5291,6 +5297,7 @@ function startAuthorityDesk(s: RoomSession, authoritySk: Uint8Array): void {
     members: () => s.memberList(),
     past: () => s.pastSecrets(),
     credentialFor: device => s.credentialFor(device),
+    pqSealFor: device => s.pqSealFor(device),
     closed: () => s.closed,
     // Nobody else is put to the maker as a card: holding the old key proves
     // nothing, and anybody holding it could otherwise raise cards at will.
@@ -9638,6 +9645,13 @@ function renderRoomInfo(): void {
   if (__RECAP_PILOT__) $('openRecapPanel').hidden = !recapRoom()
   const route = nodeRoom ? 'KithMoot node · Calls through this node' : roomUsesBothy ? 'Bothy route' : 'public relays'
   setInfoSub('infoSubPrivacy', `Encrypted · ${route}`)
+  const pq = session?.pqProtection()
+  const pqLabel = pq?.active
+    ? (pq.pqDevices >= pq.totalDevices && pq.totalDevices > 0
+        ? 'Post-quantum hybrid (ML-KEM-768 + secp256k1)'
+        : `Post-quantum hybrid (${pq.pqDevices}/${pq.totalDevices} devices)`)
+    : ''
+  setInfoSub('infoSubPq', pqLabel)
   renderRoomPrivacyScore()
   renderRoomFilesLine()
   renderRoomMessageTimer()
@@ -22168,8 +22182,9 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           resume: loadOwnCredentialFor(credentialStore, sessionRoomId, nowSeconds()),
           ...testSessionTiming(),
           sealKeys: loadOwnSealKeysFor(credentialStore, sessionRoomId),
-          onCredential: (minted, sealSk) => {
-            try { storeOwnCredentialFor(credentialStore, sessionRoomId, minted, sealSk) } catch { /* storage may be unavailable */ }
+          pqSealKeys: loadOwnPqSealKeysFor(credentialStore, sessionRoomId),
+          onCredential: (minted, sealSk, pqSeed) => {
+            try { storeOwnCredentialFor(credentialStore, sessionRoomId, minted, sealSk, pqSeed) } catch { /* storage may be unavailable */ }
           },
           deviceSk,
           factory: roomUsesBothy ? undefined : factory,
@@ -23003,6 +23018,7 @@ function watchKnownRoom(room: KnownRoom): void {
       authority,
       deviceSk,
       sealSks: () => loadOwnSealKeysFor(credentialStore, roomId).reverse(),
+      pqSealKeys: () => loadOwnPqSealKeysFor(credentialStore, roomId).reverse(),
       onEpoch: (moved: WatchedRekey) => {
         if (!rotation) { keepWatchedRekey(roomId, secret, moved); return }
         followRotatedRekey(roomId, rotation.participant, moved)
@@ -23232,6 +23248,7 @@ function startNodeBells(held: BrowserNodeRoom): void {
       ...(epoch ? { epoch } : {}),
       deviceSk: held.deviceSk,
       sealSks: () => loadOwnSealKeysFor(credentialStore, roomId).reverse(),
+      pqSealKeys: () => loadOwnPqSealKeysFor(credentialStore, roomId).reverse(),
       allowed: () => live && accountNetwork.nostr && roomId !== currentRoomId() && dockedCall?.session.roomId !== roomId,
       now: nowSeconds,
       onBell: (bell, owner) => savedRoomBell(roomId, bell, owner, watch.device, participant),

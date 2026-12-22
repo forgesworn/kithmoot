@@ -356,10 +356,10 @@ describe('a node room\'s bells go to its own node only', () => {
       expect(node.auths[0]!.tags).toEqual(expect.arrayContaining([['room', r.roomId], ['mode', 'room']]))
       expect(watch.device).toBe(r.device)
       // The list watch's REQ for a public room, and no chat.
-      for (const req of node.reqs) for (const filter of req) expect([[KINDS.ROSTER], [KINDS.ROOM_REKEY], [KINDS.CALL_BELL]]).toContainEqual(filter.kinds)
+      for (const req of node.reqs) for (const filter of req) expect([[KINDS.ROSTER], [KINDS.ROOM_REKEY, KINDS.ROOM_REKEY_SHARD], [KINDS.CALL_BELL]]).toContainEqual(filter.kinds)
       expect(node.reqs[0]).toEqual([
         { kinds: [KINDS.ROSTER], '#d': [r.roomId] },
-        { kinds: [KINDS.ROOM_REKEY], '#d': [r.roomId], authors: [r.node.authority] },
+        { kinds: [KINDS.ROOM_REKEY, KINDS.ROOM_REKEY_SHARD], '#d': [r.roomId], authors: [r.node.authority] },
         { kinds: [KINDS.CALL_BELL], '#d': callBellListenTags(r.roomKey, NOW) },
       ])
 

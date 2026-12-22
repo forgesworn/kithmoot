@@ -179,9 +179,15 @@ export const OWN_CREDENTIAL_PREFIX = 'kithmoot.own-credential.'
  *  room again from its first rekey, so every one is kept as the device key
  *  is kept, up to `MAX_OWN_SEAL_KEYS`, and forgotten with the room. */
 export const OWN_SEAL_PREFIX = 'kithmoot.own-seal.'
+export const OWN_PQ_SEAL_PREFIX = 'kithmoot.own-pq-seal.'
 /** The session's own bound (`MAX_SEAL_KEYS`): a renewal every six hours for
  *  a little over a month. */
 export const MAX_OWN_SEAL_KEYS = 128
+
+export interface StoredPqSealKey {
+  pqSeed: Uint8Array
+  sealSk?: Uint8Array
+}
 
 /** This browser's own credential for a room, or undefined. One past its
  *  expiry, or that does not parse, is removed on the way through. */
@@ -212,14 +218,54 @@ export function loadOwnSealKeysFor(store: DeviceStore, roomId: string): Uint8Arr
   }
 }
 
-/** Keep the credential, and add the secret of the seal key it names to
- *  those kept for the room. */
-export function storeOwnCredentialFor(store: DeviceStore, roomId: string, credential: DeviceCredential, sealSk?: Uint8Array): void {
+/** Keep the credential, and add the secret of the seal key (and optional paired
+ *  ML-KEM-768 seed) it names to those kept for the room. */
+export function storeOwnCredentialFor(
+  store: DeviceStore,
+  roomId: string,
+  credential: DeviceCredential,
+  sealSk?: Uint8Array,
+  pqSeed?: Uint8Array,
+): void {
   store.set(OWN_CREDENTIAL_PREFIX + roomId, JSON.stringify(credential))
-  if (!sealSk || sealSk.length !== 32) return
-  const hex = bytesToHex(sealSk)
-  const kept = loadOwnSealKeysFor(store, roomId).map((sk) => bytesToHex(sk)).filter((h) => h !== hex)
-  store.set(OWN_SEAL_PREFIX + roomId, JSON.stringify([...kept, hex].slice(-MAX_OWN_SEAL_KEYS)))
+  if (sealSk && sealSk.length === 32) {
+    const hex = bytesToHex(sealSk)
+    const kept = loadOwnSealKeysFor(store, roomId).map((sk) => bytesToHex(sk)).filter((h) => h !== hex)
+    store.set(OWN_SEAL_PREFIX + roomId, JSON.stringify([...kept, hex].slice(-MAX_OWN_SEAL_KEYS)))
+  }
+  if (pqSeed && pqSeed.length === 64) {
+    const pqHex = bytesToHex(pqSeed)
+    const sealHex = sealSk && sealSk.length === 32 ? bytesToHex(sealSk) : undefined
+    const kept = loadOwnPqSealKeysFor(store, roomId)
+      .filter((entry) => bytesToHex(entry.pqSeed) !== pqHex)
+      .map((entry) => ({
+        pqSeed: bytesToHex(entry.pqSeed),
+        ...(entry.sealSk ? { sealSk: bytesToHex(entry.sealSk) } : {}),
+      }))
+    const next = [...kept, { pqSeed: pqHex, ...(sealHex ? { sealSk: sealHex } : {}) }].slice(-MAX_OWN_SEAL_KEYS)
+    store.set(OWN_PQ_SEAL_PREFIX + roomId, JSON.stringify(next))
+  }
+}
+
+/** Paired PQ + classical seal key secrets kept for this browser in a room, oldest first. */
+export function loadOwnPqSealKeysFor(store: DeviceStore, roomId: string): StoredPqSealKey[] {
+  try {
+    const parsed = JSON.parse(store.get(OWN_PQ_SEAL_PREFIX + roomId) ?? '[]') as unknown
+    if (!Array.isArray(parsed)) return []
+    const out: StoredPqSealKey[] = []
+    for (const item of parsed) {
+      if (!item || typeof item !== 'object') continue
+      const row = item as { pqSeed?: unknown; sealSk?: unknown }
+      if (typeof row.pqSeed !== 'string' || !/^[0-9a-f]{128}$/i.test(row.pqSeed)) continue
+      const sealSk = typeof row.sealSk === 'string' && /^[0-9a-f]{64}$/i.test(row.sealSk)
+        ? hexToBytes(row.sealSk)
+        : undefined
+      out.push({ pqSeed: hexToBytes(row.pqSeed), ...(sealSk ? { sealSk } : {}) })
+    }
+    return out
+  } catch {
+    return []
+  }
 }
 
 /** Forget this browser's own credential for one room, or for every room. */
@@ -227,9 +273,14 @@ export function forgetOwnCredentials(store: DeviceStore, roomId?: string): void 
   if (roomId !== undefined) {
     store.remove(OWN_CREDENTIAL_PREFIX + roomId)
     store.remove(OWN_SEAL_PREFIX + roomId)
+    store.remove(OWN_PQ_SEAL_PREFIX + roomId)
     return
   }
-  for (const key of store.keys()) if (key.startsWith(OWN_CREDENTIAL_PREFIX) || key.startsWith(OWN_SEAL_PREFIX)) store.remove(key)
+  for (const key of store.keys()) {
+    if (key.startsWith(OWN_CREDENTIAL_PREFIX) || key.startsWith(OWN_SEAL_PREFIX) || key.startsWith(OWN_PQ_SEAL_PREFIX)) {
+      store.remove(key)
+    }
+  }
 }
 
 /** Whether this browser has been paired as somebody's secondary device, in

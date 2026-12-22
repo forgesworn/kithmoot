@@ -41,6 +41,7 @@ import { assertNodeRoomTransport, nodeRoomTransport } from '../../src/kithmoot-n
 import type { RelayTransport } from '../../src/relay-pool.js'
 import type { EpochRoot } from '../../src/chat.js'
 import type { RekeyNotice } from '../../src/epoch.js'
+import type { PqSealDecryptKey } from '../../src/seal.js'
 import type { CallBell } from '../../src/call-bell.js'
 import type { RoomPolicy } from '../../src/types.js'
 import type { DeviceStore } from './device-store.js'
@@ -250,6 +251,8 @@ export interface NodeBellWatchOptions {
   deviceSk: Uint8Array
   /** The seal keys this device's credentials named in the room. */
   sealSks?: () => readonly Uint8Array[]
+  /** Paired ML-KEM-768 + classical seal keys for hybrid PQ rekeys. */
+  pqSealKeys?: () => readonly PqSealDecryptKey[]
   /** Checked before every frame: false stops the watch sending anything. */
   allowed: () => boolean
   now?: () => number
@@ -324,6 +327,7 @@ export class NodeBellWatch {
         authority: opts.node.authority,
         deviceSk: this.#deviceSk,
         ...(opts.sealSks ? { sealSks: opts.sealSks } : {}),
+        ...(opts.pqSealKeys ? { pqSealKeys: opts.pqSealKeys } : {}),
         bells: { onBell: (bell, owner) => { if (!this.#closed) opts.onBell(bell, owner) } },
         onEpoch: moved => { if (!this.#closed) opts.onEpoch?.(moved) },
         onUnreachable: () => {

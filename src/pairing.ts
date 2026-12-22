@@ -5,6 +5,7 @@ import { bytesToHex, randomBytes } from '@noble/hashes/utils'
 import { KINDS } from './kinds.js'
 import { withExpiration } from './expiration.js'
 import { createDeviceCredential, verifyDeviceCredential } from './credential.js'
+import { isPqSealCommitment, isSealPubkey } from './seal.js'
 import { verifyEventUncached } from './verify.js'
 import { normaliseHex } from './hex.js'
 import type { ParticipantIdentity } from './identity.js'
@@ -61,6 +62,8 @@ function pairingProof(code: Uint8Array, roomId: string, device: string): string 
 interface PairingRequestBody {
   device: string
   proof: string
+  seal?: string
+  pqSeal?: string
 }
 
 export interface EncodePairingRequestOptions {
@@ -69,6 +72,9 @@ export interface EncodePairingRequestOptions {
   roomKey: Uint8Array
   /** The secondary device's own secret key. */
   deviceSk: Uint8Array
+  /** Optional classical seal pubkey and ML-KEM-768 commitment for the minted credential. */
+  seal?: string
+  pqSeal?: string
   /** Unix seconds. */
   now: number
   /** A conference room's end: the event carries it as an expiration. See
@@ -78,7 +84,12 @@ export interface EncodePairingRequestOptions {
 
 export function encodePairingRequest(opts: EncodePairingRequestOptions): Event {
   const device = getPublicKey(opts.deviceSk)
-  const body: PairingRequestBody = { device, proof: pairingProof(opts.code, opts.roomId, device) }
+  const body: PairingRequestBody = {
+    device,
+    proof: pairingProof(opts.code, opts.roomId, device),
+    ...(opts.seal !== undefined && isSealPubkey(opts.seal) ? { seal: normaliseHex(opts.seal) } : {}),
+    ...(opts.pqSeal !== undefined && isPqSealCommitment(opts.pqSeal) ? { pqSeal: normaliseHex(opts.pqSeal) } : {}),
+  }
   return finalizeEvent(
     {
       kind: KINDS.PAIRING_REQUEST,
@@ -101,7 +112,7 @@ export interface DecodePairingRequestOptions {
 export function decodePairingRequest(
   event: Event,
   opts: DecodePairingRequestOptions,
-): { device: string } | null {
+): { device: string; seal?: string; pqSeal?: string } | null {
   try {
     if (event.kind !== KINDS.PAIRING_REQUEST) return null
     if (event.tags.find((t) => t[0] === 'd')?.[1] !== opts.roomId) return null
@@ -118,7 +129,11 @@ export function decodePairingRequest(
     // into a device credential by `hostPairing` below - canonicalise it
     // here so that credential's `device` tag is never a case away from
     // what everything else calls this device.
-    return { device: normaliseHex(body.device) }
+    return {
+      device: normaliseHex(body.device),
+      ...(isSealPubkey(body.seal) ? { seal: normaliseHex(body.seal) } : {}),
+      ...(isPqSealCommitment(body.pqSeal) ? { pqSeal: normaliseHex(body.pqSeal) } : {}),
+    }
   } catch {
     return null
   }
@@ -271,6 +286,8 @@ export function hostPairing(opts: HostPairingOptions): { close(): void } {
           roomId: opts.roomId,
           expiresAt: now() + (opts.ttlSeconds ?? DEFAULT_TTL_SECONDS),
           now,
+          ...(request.seal ? { seal: request.seal } : {}),
+          ...(request.pqSeal ? { pqSeal: request.pqSeal } : {}),
         })
         if (closed) return
         const grant = encodePairingGrant(credential, {
@@ -295,6 +312,9 @@ export interface RequestPairingOptions {
   code: Uint8Array
   /** This device's own key. Generated here, never transferred. */
   deviceSk: Uint8Array
+  /** Optional classical seal pubkey and ML-KEM-768 commitment to bind into the minted credential. */
+  seal?: string
+  pqSeal?: string
   now?: () => number
   timeoutMs?: number
   retryMs?: number
@@ -348,6 +368,8 @@ export function requestPairing(opts: RequestPairingOptions): Promise<DeviceCrede
         roomId: opts.roomId,
         roomKey: opts.roomKey,
         deviceSk: opts.deviceSk,
+        ...(opts.seal !== undefined ? { seal: opts.seal } : {}),
+        ...(opts.pqSeal !== undefined ? { pqSeal: opts.pqSeal } : {}),
         now: now(),
         expiresAt: opts.expiresAt,
       })
