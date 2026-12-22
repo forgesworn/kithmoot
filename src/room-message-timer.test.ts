@@ -6,6 +6,11 @@ import { bytesToHex } from '@noble/hashes/utils'
 import { RoomMessageTimers, signRoomMessageTimer, verifyRoomMessageTimer, MESSAGE_TIMER_SECONDS, type MessageTimerSeconds } from './room-message-timer.js'
 import { encodeControl, decodeControl } from './control.js'
 import { ChatLog, decodeChatEvent, encodeChatEvent } from './chat.js'
+import { RoomSession } from './session.js'
+import { CONTROL_CHANNEL } from './control.js'
+import { ROOM_BOARD_CHANNEL } from './room-board-wire.js'
+import { ASSIGNMENT_CHANNEL } from './assignments.js'
+import { STATS_CHANNEL } from './stats-sharing.js'
 import { chatEventDeadline } from './chat-expiry.js'
 import { deriveRoom } from './room.js'
 import { createDeviceCredential } from './credential.js'
@@ -145,5 +150,41 @@ describe('owner-signed room timer', () => {
       expect(() => log.prepare('Too late', { replaces: id })).toThrow()
       await expect(first.publish()).rejects.toThrow()
     } finally { peer.close(); log.close() }
+  })
+
+  it('RoomSession.setMessageTimers applies timers only to conversation channels and never throws on room streams', async () => {
+    const secret = new Uint8Array(32).fill(8)
+    const relay = new SimRelay()
+    const session = new RoomSession({
+      transport: new SimTransport(relay),
+      secret,
+      identity: localIdentity(generateSecretKey()),
+      deviceSk: generateSecretKey(),
+      name: 'Owner',
+      now: () => now,
+      announceJitterMs: 0,
+    })
+    try {
+      await session.join([], {})
+      // Open room-stream and internal channels BEFORE attaching timers (matching desktop/web room boot).
+      const control = session.channel(CONTROL_CHANNEL)
+      session.channel(ROOM_BOARD_CHANNEL)
+      session.channel(STATS_CHANNEL)
+      const garden = session.channel('garden')
+
+      const timers = new RoomMessageTimers(session.roomId, authority)
+      timers.apply(signed(300), now)
+      expect(() => session.setMessageTimers(timers)).not.toThrow()
+
+      // Opening room streams AFTER timers are set must not throw either.
+      expect(() => session.channel(ASSIGNMENT_CHANNEL)).not.toThrow()
+      expect(() => session.channel('boards')).not.toThrow()
+
+      expect(session.chat.prepare('Main').message.disappearsAt).toBe(now + 300)
+      expect(garden.prepare('Garden').message.disappearsAt).toBe(now + 300)
+      expect(control.prepare('Control').message.disappearsAt).toBeUndefined()
+    } finally {
+      await session.leave()
+    }
   })
 })
