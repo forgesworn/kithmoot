@@ -224,7 +224,7 @@ describe('audio during a native callback burst', () => {
     router.close()
   })
 
-  function timedStage(policy?: 4 | 8 | 'adaptive') {
+  function timedStage(policy?: 4 | 8 | 'adaptive', publishers = 16) {
     vi.useFakeTimers()
     let now = 0
     const router = new RealtimeForwarder(16, () => now, policy)
@@ -232,7 +232,7 @@ describe('audio during a native callback burst', () => {
     listener.send.mockImplementation(() => { now += 2.5; return true })
     router.attach('source', sender(), [PUBLICATION.id], [])
     router.attach('listener', listener, ['ff'.repeat(16)], [PUBLICATION.id], true)
-    for (let i = 0; i < 14; i++) router.attach(String(i), sender(), [i.toString(16).repeat(32)], [])
+    for (let i = 0; i < 14; i++) router.attach(String(i), sender(), i < publishers - 2 ? [i.toString(16).repeat(32)] : [], [])
     const audio = datagram('audio')
     return { router, deliver(at: number, wait: number) {
       now = at
@@ -258,8 +258,17 @@ describe('audio during a native callback burst', () => {
     router.close()
   })
 
-  it('clears pressure when the stage shrinks and starts fresh after a rejoin', () => {
-    const { router, deliver } = timedStage()
+  it('counts publishers separately from listeners under pressure', () => {
+    const { router, deliver } = timedStage('adaptive', 11)
+    deliver(0, 4)
+    deliver(10, 4)
+    deliver(20, 4)
+    expect(router.snapshot().extendedAudioWindows).toBe(0)
+    router.close()
+  })
+
+  it('clears pressure when the stage shrinks below twelve publishers and starts fresh after a rejoin', () => {
+    const { router, deliver } = timedStage('adaptive', 12)
     deliver(0, 4)
     deliver(10, 4)
     deliver(20, 8)
@@ -314,7 +323,7 @@ describe('audio during a native callback burst', () => {
     const router = new RealtimeForwarder(16, () => 0, 8), listener = sender()
     router.attach('source', sender(), [PUBLICATION.id], [])
     router.attach('listener', listener, ['ff'.repeat(16)], [PUBLICATION.id], true)
-    for (let i = 0; i < 13; i++) router.attach(String(i), sender(), [i.toString(16).repeat(32)], [])
+    for (let i = 0; i < 9; i++) router.attach(String(i), sender(), [i.toString(16).repeat(32)], [])
     const speech = datagram('audio')
     router.receive('source', speech)
     router.attach('last', sender(), ['dd'.repeat(16)], [])

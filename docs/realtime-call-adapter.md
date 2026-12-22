@@ -360,7 +360,7 @@ node dist/realtime-forwarder.mjs /private/path/operator.json
 ```
 
 The default `"stageAudioBatchMs": "adaptive"` starts at 4 ms. When
-at least 16 peers publish, two slow audio flushes in one 20 ms period
+at least 12 peers publish, two slow audio flushes in one 20 ms period
 temporarily select 8 ms for new batches. This can reduce channel sends
 at the cost of up to 4 ms more waiting and more speech affected by a
 lost packet. Only receivers that negotiated batching are eligible.
@@ -539,7 +539,7 @@ machine's operator.
 
 The [trial measurements](evidence/realtime-gallery-20261222.json) cover
 one Mac running Chromium, the native operator and generated media over
-loopback. Each publisher sent one copy. Every trial included two protected
+loopback. Each publisher used one link. Every trial included two protected
 presentations with audio. All used PCM and four cameras per viewer except
 the two-camera comparison.
 
@@ -555,9 +555,34 @@ host contention from operator and endpoint costs, repeat with the operator
 and browsers on separate machines before increasing the load. These trials
 establish neither real-network performance nor capacity in an ordinary room.
 
+#### Twelve-publisher audio trials
+
+The [follow-up trials](evidence/realtime-batching-20261222.json)
+used the same Mac, four visible cameras per viewer and two presentations
+with audio. The browser bundle stayed the same. The candidate measures
+audio flushes at 12 publishers, down from 16. A six-publisher check passed
+without opening any longer batches.
+
+| Twelve publishers | Channel sends/s | Gaps over 150 ms | Outcome |
+| --- | ---: | ---: | --- |
+| Previous default | 2,763 | 599 | Failed |
+| Fixed 4 ms | 2,768 | 554 | Failed |
+| Fixed 8 ms, two runs | 2,297 and 2,232 | 0 and 0 | Both passed |
+| Adaptive, two runs | 2,283 and 2,283 | 64 and 0 | Failed then passed |
+| Adaptive, longer repeat | 2,281 | 1,024 | Failed |
+
+The short trials requested 12 seconds of measurements. One 45-second
+trial lost a peer during setup before receiving media. The longer repeat
+measured 59.6 seconds including sampling delays. The 48 selected camera
+paths and 22 share videos kept advancing. The operator timer ran up to
+607 ms late. Counts sum gaps across 132 microphone and 22 share audio
+paths, so one interruption can affect many counts. The automatic policy
+reduced send volume under pressure. Further work needs to separate the
+operator and clients and measure audible speech on independent hosts.
+
 #### Finding pauses in generated stage audio
 
-For a 16-person forwarded stage with batching enabled, compare
+For a forwarded stage with 12, 16, 24 or 32 publishers and batching enabled, compare
 `REALTIME_STAGE_AUDIO_BATCH_MS=adaptive`, `4` and `8`. Read the selected
 policy in `stage.stageAudioBatchMs`. For each counter under `forwarding`,
 subtract `operatorSamples.measurementStart` from

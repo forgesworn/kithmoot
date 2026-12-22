@@ -1,0 +1,317 @@
+{
+  "date": "2026-12-22",
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "scope": "Generated audio and video on one Mac, direct loopback, native SDK operator, no listening test or private room integration",
+  "conditions": {
+    "audioPlayout": "pcm",
+    "presenters": 2,
+    "camerasPerListener": 4,
+    "priority": "nice -n 15"
+  },
+  "previousBase": "ea96f03d",
+  "previous": {
+    "fixtureSha256": "7cce941ac9d2b4658976c464915cbf91d9ee0126e3f961b7628dea858814759d",
+    "operatorSha256": "3ef11a03b38d8a1f7a4d8f952fa79c2fc2f4b052ac3709067070d4042b65c094",
+    "audioOperatorSha256": "1cb1d0049d7800e40155389ad61f921156c6b5f084d47e33a8a8c7a8724b2ab8"
+  },
+  "candidate": {
+    "fixtureSha256": "7cce941ac9d2b4658976c464915cbf91d9ee0126e3f961b7628dea858814759d",
+    "operatorSha256": "7672972aa4954599abe9c9781b96c1ed8e35dbc810369a13289be40b1e430605",
+    "audioOperatorSha256": "71b1bdee971739415dd120fc5efe006848093bb2c7aaf063c0286d9db0744a23"
+  },
+  "sourcePins": [
+    {
+      "repository": "sapflow",
+      "reviewedRevision": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df"
+    },
+    {
+      "repository": "relayswarm",
+      "reviewedRevision": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+    }
+  ],
+  "runs": [
+    {
+      "participants": 12,
+      "operator": "previous",
+      "batchWindow": "adaptive",
+      "requestedSeconds": 12,
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "measurementMs": 17594,
+      "microphone": {
+        "directions": 132,
+        "stalledWindows": 0,
+        "gapsOver20ms": 1934,
+        "gapsOver150ms": 533
+      },
+      "presentationAudio": {
+        "directions": 22,
+        "stalledWindows": 0,
+        "gapsOver20ms": 293,
+        "gapsOver150ms": 66
+      },
+      "video": {
+        "cameras": 48,
+        "shares": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "p95AgeMs": 286
+      },
+      "sendsPerSecond": 2763,
+      "extendedAudioWindows": 0,
+      "audioWindows": 2487,
+      "droppedDatagrams": 0,
+      "maxTimerSlipMs": 373
+    },
+    {
+      "participants": 12,
+      "operator": "candidate",
+      "batchWindow": "adaptive",
+      "requestedSeconds": 12,
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "measurementMs": 16376,
+      "microphone": {
+        "directions": 132,
+        "stalledWindows": 0,
+        "gapsOver20ms": 770,
+        "gapsOver150ms": 43
+      },
+      "presentationAudio": {
+        "directions": 22,
+        "stalledWindows": 0,
+        "gapsOver20ms": 122,
+        "gapsOver150ms": 21
+      },
+      "video": {
+        "cameras": 48,
+        "shares": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "p95AgeMs": 201
+      },
+      "sendsPerSecond": 2283,
+      "extendedAudioWindows": 1493,
+      "audioWindows": 1493,
+      "droppedDatagrams": 12,
+      "maxTimerSlipMs": 399
+    },
+    {
+      "participants": 12,
+      "operator": "candidate",
+      "batchWindow": 8,
+      "requestedSeconds": 12,
+      "passed": true,
+      "measurementMs": 16475,
+      "microphone": {
+        "directions": 132,
+        "stalledWindows": 0,
+        "gapsOver20ms": 404,
+        "gapsOver150ms": 0
+      },
+      "presentationAudio": {
+        "directions": 22,
+        "stalledWindows": 0,
+        "gapsOver20ms": 65,
+        "gapsOver150ms": 0
+      },
+      "video": {
+        "cameras": 48,
+        "shares": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "p95AgeMs": 188
+      },
+      "sendsPerSecond": 2297,
+      "extendedAudioWindows": 1510,
+      "audioWindows": 1510,
+      "droppedDatagrams": 5,
+      "maxTimerSlipMs": 208,
+      "confirmedPageChanges": 3,
+      "separateShareControl": true
+    },
+    {
+      "participants": 12,
+      "operator": "candidate",
+      "batchWindow": 4,
+      "requestedSeconds": 12,
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "measurementMs": 17070,
+      "microphone": {
+        "directions": 132,
+        "stalledWindows": 0,
+        "gapsOver20ms": 1378,
+        "gapsOver150ms": 477
+      },
+      "presentationAudio": {
+        "directions": 22,
+        "stalledWindows": 0,
+        "gapsOver20ms": 224,
+        "gapsOver150ms": 77
+      },
+      "video": {
+        "cameras": 48,
+        "shares": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "p95AgeMs": 274
+      },
+      "sendsPerSecond": 2768,
+      "extendedAudioWindows": 0,
+      "audioWindows": 2504,
+      "droppedDatagrams": 0,
+      "maxTimerSlipMs": 577
+    },
+    {
+      "participants": 12,
+      "operator": "candidate",
+      "batchWindow": 8,
+      "requestedSeconds": 12,
+      "passed": true,
+      "measurementMs": 15733,
+      "microphone": {
+        "directions": 132,
+        "stalledWindows": 0,
+        "gapsOver20ms": 281,
+        "gapsOver150ms": 0
+      },
+      "presentationAudio": {
+        "directions": 22,
+        "stalledWindows": 0,
+        "gapsOver20ms": 37,
+        "gapsOver150ms": 0
+      },
+      "video": {
+        "cameras": 48,
+        "shares": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "p95AgeMs": 164
+      },
+      "sendsPerSecond": 2232,
+      "extendedAudioWindows": 1427,
+      "audioWindows": 1427,
+      "droppedDatagrams": 0,
+      "maxTimerSlipMs": 199,
+      "confirmedPageChanges": 3,
+      "separateShareControl": true
+    },
+    {
+      "participants": 12,
+      "operator": "candidate",
+      "batchWindow": "adaptive",
+      "requestedSeconds": 12,
+      "passed": true,
+      "measurementMs": 15693,
+      "microphone": {
+        "directions": 132,
+        "stalledWindows": 0,
+        "gapsOver20ms": 220,
+        "gapsOver150ms": 0
+      },
+      "presentationAudio": {
+        "directions": 22,
+        "stalledWindows": 0,
+        "gapsOver20ms": 44,
+        "gapsOver150ms": 0
+      },
+      "video": {
+        "cameras": 48,
+        "shares": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "p95AgeMs": 166
+      },
+      "sendsPerSecond": 2283,
+      "extendedAudioWindows": 1416,
+      "audioWindows": 1416,
+      "droppedDatagrams": 0,
+      "maxTimerSlipMs": 211,
+      "confirmedPageChanges": 3,
+      "separateShareControl": true
+    },
+    {
+      "participants": 6,
+      "operator": "candidate",
+      "batchWindow": "adaptive",
+      "requestedSeconds": 8,
+      "passed": true,
+      "measurementMs": 8371,
+      "microphone": {
+        "directions": 30,
+        "stalledWindows": 0,
+        "gapsOver20ms": 0,
+        "gapsOver150ms": 0
+      },
+      "presentationAudio": {
+        "directions": 10,
+        "stalledWindows": 0,
+        "gapsOver20ms": 0,
+        "gapsOver150ms": 0
+      },
+      "video": {
+        "cameras": 24,
+        "shares": 10,
+        "frozen": 0,
+        "unexpected": 0,
+        "p95AgeMs": 149
+      },
+      "sendsPerSecond": 1386,
+      "extendedAudioWindows": 0,
+      "audioWindows": 1405,
+      "droppedDatagrams": 0,
+      "maxTimerSlipMs": 10,
+      "confirmedPageChanges": 3,
+      "separateShareControl": true
+    },
+    {
+      "participants": 12,
+      "operator": "candidate",
+      "batchWindow": "adaptive",
+      "requestedSeconds": 45,
+      "passed": false,
+      "preMediaPeersOnFailure": 11,
+      "receivedDatagramsOnSetupFailure": 0,
+      "failure": "page.evaluate: Error: Real-time peer closed."
+    },
+    {
+      "participants": 12,
+      "operator": "candidate",
+      "batchWindow": "adaptive",
+      "requestedSeconds": 45,
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "measurementMs": 59582,
+      "microphone": {
+        "directions": 132,
+        "stalledWindows": 0,
+        "gapsOver20ms": 2446,
+        "gapsOver150ms": 916
+      },
+      "presentationAudio": {
+        "directions": 22,
+        "stalledWindows": 0,
+        "gapsOver20ms": 382,
+        "gapsOver150ms": 108
+      },
+      "video": {
+        "cameras": 48,
+        "shares": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "p95AgeMs": 204
+      },
+      "sendsPerSecond": 2281,
+      "extendedAudioWindows": 5433,
+      "audioWindows": 5433,
+      "droppedDatagrams": 72,
+      "maxTimerSlipMs": 607
+    }
+  ]
+}

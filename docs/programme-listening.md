@@ -2622,8 +2622,8 @@ rate as the default. Private reports are under `km-due-batches-20261216`.
 
 ## Adaptive audio batching
 
-At 16 publishing peers the operator normally gives microphone packets
-4 ms to share a channel send. If two audio flushes each occupy at least
+At 12 or more publishing peers the operator normally gives microphone
+packets 4 ms to share a channel send. If two audio flushes each occupy at least
 2.5 ms and finish within 20 ms of each other, new windows use 8 ms for
 one second. A further qualifying pair renews that second. The operator
 uses elapsed time because waiting inside a transport call can hold up
@@ -2634,13 +2634,24 @@ remain available.
 ### Replaying a busy stage
 
 The [regression test](../src/realtime/forwarder-load.test.ts) models four
-seconds of staggered speech, camera and presentation traffic. With a
-simulated service cost of 0.22 ms per send, the worst delay before
-processing an arrival fell from 160.35 to 9.36 ms. Both builds forwarded
-all 59,040 subscribed datagrams. Sends fell from 18,863 to 14,567. At
-0.15 ms per send, both builds had the same result. At 0.30 ms the
-adaptive forwarder still fell more than 400 ms behind. A larger batch
-cannot make an overloaded operator reliable.
+seconds of staggered speech, camera and presentation traffic. With 16
+participants and a simulated service cost of 0.22 ms per send, the
+worst delay before processing an arrival fell from 160.35 to 9.36 ms.
+Both builds forwarded all 59,040 subscribed datagrams. Sends fell from
+18,863 to 14,567. At 0.15 ms per send, both builds had the same result.
+At 0.30 ms the adaptive forwarder still fell more than 400 ms behind.
+A larger batch cannot make an overloaded operator reliable.
+
+At 12 publishers and 0.30 ms per send the same model measured 11.89 ms
+maximum processing delay with a fixed 4 ms batch window and 7.82 ms
+with adaptive batching. At 32 publishers and 0.08 ms per send these
+delays were 122.03 ms and 8.97 ms. Both policies eventually delivered
+all 221,216 subscribed datagrams at 32 publishers. The model deliberately
+varies the send cost. At 0.21 ms per send the adaptive case fell 6.17 s
+behind in just four seconds. A queue deadline set only when the operator
+processes a packet cannot detect time spent waiting for that callback.
+The [browser trials](realtime-call-adapter.md#twelve-publisher-audio-trials)
+measure playback separately.
 
 ### Testing slower sends with 50 players
 

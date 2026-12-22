@@ -28,6 +28,7 @@ describe('forwarded stage measurements', () => {
     expect(stageProfile({ ...env, REALTIME_STAGE_AUDIO_BATCH_MS: 'adaptive' }, [16], true).stageAudioBatchMs).toBe('adaptive')
     expect(stageProfile({ ...env, REALTIME_STAGE_AUDIO_BATCH_MS: '4' }, [16], true).stageAudioBatchMs).toBe(4)
     expect(stageProfile(env, [16], true).stageAudioBatchMs).toBe(8)
+    expect(stageProfile(env, [12, 16, 24, 32], true).stageAudioBatchMs).toBe(8)
     expect(() => stageProfile({ ...env, REALTIME_STAGE_AUDIO_BATCH_MS: '9' }, [16], true)).toThrow()
     expect(() => stageProfile({ ...env, REALTIME_AUDIO_BATCHING: '0' }, [16], true)).toThrow()
     expect(() => stageProfile(env, [8, 16], true)).toThrow()
