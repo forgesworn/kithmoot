@@ -3,11 +3,12 @@ import { hexToBytes } from '@noble/hashes/utils'
 import type { DeviceCredential } from '../../src/types.js'
 import { parseRoomLink } from '../../src/link.js'
 import { verifyDeviceCredential } from '../../src/credential.js'
-import { credentialSeal } from '../../src/seal.js'
+import { credentialPqSeal, credentialSeal, pqSealFromSeed } from '../../src/seal.js'
+import type { PqSealDecryptKey } from '../../src/seal.js'
 import { OrdinaryStateHold } from './ordinary-state-codec.js'
 import { OrdinaryStateOwner, type OrdinaryScope } from './ordinary-state-owner.js'
-import { DEVICE_PREFIX, CREDENTIAL_PREFIX, OWN_CREDENTIAL_PREFIX, OWN_SEAL_PREFIX, MAX_OWN_SEAL_KEYS,
-  deviceKeyFor, loadDeviceKeyFor, loadCredentialFor, loadOwnCredentialFor, loadOwnSealKeysFor,
+import { DEVICE_PREFIX, CREDENTIAL_PREFIX, OWN_CREDENTIAL_PREFIX, OWN_SEAL_PREFIX, OWN_PQ_SEAL_PREFIX, MAX_OWN_SEAL_KEYS,
+  deviceKeyFor, loadDeviceKeyFor, loadCredentialFor, loadOwnCredentialFor, loadOwnSealKeysFor, loadOwnPqSealKeysFor,
   storeCredentialFor, storeOwnCredentialFor, type DeviceStore } from './device-store.js'
 
 const HEX = /^[0-9a-f]{64}$/i
@@ -68,7 +69,7 @@ export class OrdinaryRoomDeviceState {
   private constructor(options: Options, scope: OrdinaryScope) {
     this.#options = options; this.#scope = scope
     const prefix = 'kithmoot.account.' + options.account + '.'
-    this.#names = new Map([DEVICE_PREFIX, CREDENTIAL_PREFIX, OWN_CREDENTIAL_PREFIX, OWN_SEAL_PREFIX].map(name => [name + options.roomId, prefix + name + options.roomId]))
+    this.#names = new Map([DEVICE_PREFIX, CREDENTIAL_PREFIX, OWN_CREDENTIAL_PREFIX, OWN_SEAL_PREFIX, OWN_PQ_SEAL_PREFIX].map(name => [name + options.roomId, prefix + name + options.roomId]))
     this.#binding = prefix + 'kithmoot.device-owner.' + options.roomId
   }
   static async open(options: Options): Promise<OrdinaryRoomDeviceState> {
@@ -146,6 +147,19 @@ export class OrdinaryRoomDeviceState {
     } else if (name === OWN_SEAL_PREFIX + this.#options.roomId) {
       if (!Array.isArray(value) || value.length > MAX_OWN_SEAL_KEYS || new Set(value).size !== value.length) hold()
       for (const item of value) { if (typeof item !== 'string' || !/^[0-9a-f]{64}$/.test(item)) hold(); secret(item) }
+    } else if (name === OWN_PQ_SEAL_PREFIX + this.#options.roomId) {
+      if (!Array.isArray(value) || value.length > MAX_OWN_SEAL_KEYS) hold()
+      const seen = new Set<string>()
+      for (const item of value) {
+        if (!item || typeof item !== 'object' || Array.isArray(item)) hold()
+        const rec = item as { pqSeed?: unknown; sealSk?: unknown }
+        if (typeof rec.pqSeed !== 'string' || !/^[0-9a-f]{128}$/i.test(rec.pqSeed) || seen.has(rec.pqSeed)) hold()
+        seen.add(rec.pqSeed)
+        if (rec.sealSk !== undefined) {
+          if (typeof rec.sealSk !== 'string' || !/^[0-9a-f]{64}$/i.test(rec.sealSk)) hold()
+          secret(rec.sealSk)
+        }
+      }
     } else credential(value, this.#options.roomId)
   }
   #view(store: DeviceStore): DeviceStore {
@@ -238,6 +252,7 @@ export class OrdinaryRoomDeviceState {
   }
   loadDeviceKey(): Promise<Uint8Array | undefined> { return this.#secretResult(false, store => loadDeviceKeyFor(store, this.#options.roomId)) }
   sealKeys(): Promise<Uint8Array[]> { return this.#secretResult(false, store => loadOwnSealKeysFor(store, this.#options.roomId)) }
+  pqSealKeys(): Promise<PqSealDecryptKey[]> { return this.#track(this.#read(store => loadOwnPqSealKeysFor(store, this.#options.roomId))) }
   ownCredential(now: number): Promise<DeviceCredential | undefined> {
     if (!integer(now)) hold()
     return this.#mutate(store => {
@@ -271,14 +286,16 @@ export class OrdinaryRoomDeviceState {
   }
   /** Credential and the complete seal history share one encrypted candidate.
    * Suitable for RoomSession.retainCredential after owner bootstrap/migration. */
-  retainOwnCredential(input: DeviceCredential, sealSk?: Uint8Array): Promise<void> {
-    const saved = structuredClone(input), seal = sealSk?.slice()
+  retainOwnCredential(input: DeviceCredential, sealSk?: Uint8Array, pqSeed?: Uint8Array): Promise<void> {
+    const saved = structuredClone(input), seal = sealSk?.slice(), pq = pqSeed?.slice()
     return this.#mutate(store => {
-      const bound = this.#boundCredential(store, saved), namedSeal = credentialSeal(bound)
+      const bound = this.#boundCredential(store, saved), namedSeal = credentialSeal(bound), namedPq = credentialPqSeal(bound)
       if (seal && (seal.length !== 32 || !namedSeal || getPublicKey(seal) !== namedSeal.toLowerCase())) hold()
       if (namedSeal && !seal) hold()
-      storeOwnCredentialFor(store, this.#options.roomId, bound, seal)
-    }).finally(() => seal?.fill(0))
+      if (pq && (pq.length !== 64 || !namedPq || pqSealFromSeed(pq).commitment !== namedPq.toLowerCase())) hold()
+      if (namedPq && !pq) hold()
+      storeOwnCredentialFor(store, this.#options.roomId, bound, seal, pq)
+    }).finally(() => { seal?.fill(0); pq?.fill(0) })
   }
   /** Revoke this adapter without closing the browser owner shared by rooms. */
   async close(): Promise<void> { this.#closed = true; await Promise.allSettled([...this.#work]) }

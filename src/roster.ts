@@ -4,9 +4,11 @@ import { nip44 } from 'nostr-tools'
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 import { sha256 } from '@noble/hashes/sha2'
 import { schnorr } from '@noble/curves/secp256k1.js'
+import { base64urlnopad } from '@scure/base'
 import { KINDS } from './kinds.js'
 import { withExpiration } from './expiration.js'
 import { verifyDeviceCredential } from './credential.js'
+import { parsePqSealEk, verifiedPqSealEk } from './seal.js'
 import { verifyEventUncached } from './verify.js'
 import { hexEquals, normaliseHex } from './hex.js'
 import { sanitiseAgentFileCapabilities } from './agent-file-capabilities.js'
@@ -120,8 +122,13 @@ export function encodeRosterEvent(entry: RosterEntry, opts: EncodeRosterOptions)
   const historical = !owner && supplied && inspectAgentOwnershipSignature(supplied, { agent: entry.participant, now: entry.updatedAt }).ok ? supplied : undefined
   const claimed = entry.agent === true && !owner && entry.ownerClaim ? normaliseAgentOwnership(entry.ownerClaim) ?? undefined : undefined
   const ownerClaim = historical ?? (claimed && inspectAgentOwnershipSignature(claimed, { agent: entry.participant, now: entry.updatedAt }).ok ? claimed : undefined)
+  const pqEk = entry.pqSeal !== undefined
+    ? verifiedPqSealEk(entry.pqSeal, entry.credential) ?? (entry.credential.tags.some((t) => t[0] === 'pqseal') ? undefined : parsePqSealEk(entry.pqSeal))
+    : undefined
+  const pqSeal = pqEk ? base64urlnopad.encode(pqEk) : undefined
   const plaintext = JSON.stringify({
     ...entry,
+    pqSeal,
     name: sanitiseDisplayName(entry.name),
     nameAt: assertionTime(entry.nameAt, entry.updatedAt),
     profileAt: assertionTime(entry.profileAt, entry.updatedAt),
@@ -371,6 +378,9 @@ export function decodeRosterEvent(event: Event, opts: DecodeRosterOptions): Rost
     if (!verdict.ok) return null
     if (!hexEquals(verdict.device, entry.device)) return null
     if (!hexEquals(verdict.participant, entry.participant)) return null
+    const validPqEk = entry.pqSeal !== undefined ? verifiedPqSealEk(entry.pqSeal, entry.credential) : undefined
+    if (validPqEk) entry.pqSeal = base64urlnopad.encode(validPqEk)
+    else delete entry.pqSeal
     entry.profileAt = assertionTime(entry.profileAt, Math.min(entry.updatedAt, opts.now))
     entry.profile = entry.profileAt === undefined ? undefined : readRoomProfile(entry.profile, entry.participant, opts.now)
     entry.nameAt = assertionTime(entry.nameAt, opts.now)

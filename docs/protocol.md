@@ -90,6 +90,7 @@ submission to the upstream registry is separate. Existing numbers do not change.
 | 1463 | Group invitation | Creator-signed, bearer-derived ciphertext; regular |
 | 1464 | Call bell | Throwaway-signed, daily room-derived tag, room/epoch ciphertext; regular with NIP-40 expiration |
 | 1465 | Delivery receipt | Signed by a one-time key derived from the device key, chat stream `d`, stream-derived ciphertext; regular with NIP-40 expiration of at most seven days |
+| 1466 | Room rekey shard | Authority-signed overflow recipient seal copies linked by `e` to primary kind-1462 rekey, prior-epoch ciphertext; regular |
 | 20460 | Device credential | Participant-signed inner event; never published bare |
 | 20461 | Roster | Device-signed room ciphertext; ephemeral |
 | 20462 | KithMoot signal | Signed inner event or sealed rumor; never published bare |
@@ -296,18 +297,23 @@ mapping. Check signature, room, device and expiry before attributing any track,
 message or action to that participant. Pairing grants only a room-scoped,
 expiring credential; it must not copy the participant secret to the new device.
 
-A credential may end with `["seal", <x-only pubkey>]`: the device's seal key,
-minted fresh at each renewal. The authority's rekey copy (1462 `keys`), its
-grant (20469) and a member's grant (20472) are NIP-44-sealed to the seal key of
-the newest credential the sender has seen for the device, not to the device
-key; with no seal tag, to the device key as before. Senders keep that newest
-credential per device and never move it back to an older one a roster entry
-carries, and a desk seals to the newer of it and the credential a request
-presents. Readers try every seal key they hold, then the device key, and keep
-their seal secrets as they keep the device key. Because the participant, not
-the device, signs the seal key, a copied device stops reading new epochs once
-the credential it caught has lapsed and the room has rekeyed. See fold-kit's
-`docs/seal-key.md` and `vectors/seal-vectors.json`.
+A credential may end with `["seal", <x-only pubkey>]` and `["pqseal", <commitment>]`:
+the device's classical and post-quantum (FIPS 203 ML-KEM-768) seal keys,
+minted fresh at each renewal. `pqseal` is the lowercase hex SHA-256 commitment
+to the canonical 1,184-byte ML-KEM-768 encapsulation key advertised inside the
+encrypted roster (or inside an epoch / member-epoch / 0-RTT invitation request).
+When a sender holds a verified `pqseal`-bound ML-KEM-768 key for the target
+device, rekey copies (`1462`/`1466`), epoch grants (`20469`), member grants
+(`20472`), and 0-RTT invitation grants (`20467`) are hybrid-sealed as
+`pq1.<b64u(ct)>.<nip44>` (combining secp256k1 ECDH and the ML-KEM-768 shared
+secret via HKDF-SHA256 under `kithmoot/v1/hybrid-seal-mlkem768`). When `1462`
+exceeds 64 KiB with PQ seals, overflow recipient maps split into `1466` shard
+events linked via `["e", <primaryId>]` and verified against the authority's
+epoch `commit` in the primary body. Legacy credentials without `pqseal` continue
+with classical NIP-44 sealing. Direct message invites encrypted to a PQ-capable
+recipient use `pqdm1.<b64u(ct)>.<outerNip44>` over the inner `PeerCrypt`
+payload (`kithmoot/v1/pq-dm-invite-mlkem768`). See fold-kit's `docs/seal-key.md`,
+`vectors/seal-vectors.json`, and `vectors/pq-seal-vectors.json`.
 
 The roster is kind 20461, signed by the device, tagged `d` with the current
 room/epoch selector, and NIP-44-encrypted with the current room/epoch key. Its

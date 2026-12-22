@@ -476,7 +476,7 @@ describe('RoomWatch', () => {
       expect(reqs.filter((filters) => kindsOf(filters).includes(KINDS.ROOM_REKEY))).toEqual(roomReqs())
       expect(roomReqs()).toEqual([[
         { kinds: [KINDS.ROSTER], '#d': [roomId] },
-        { kinds: [KINDS.ROOM_REKEY], '#d': [roomId], authors: [authority] },
+        { kinds: [KINDS.ROOM_REKEY, KINDS.ROOM_REKEY_SHARD], '#d': [roomId], authors: [authority] },
       ]])
 
       const one = { epoch: 1, secret: generateEpochSecret() }
@@ -486,7 +486,7 @@ describe('RoomWatch', () => {
       expect(roomReqs()).toHaveLength(2)
       expect(roomReqs()[1]).toEqual([
         { kinds: [KINDS.ROSTER], '#d': [keysOf(one).id] },
-        { kinds: [KINDS.ROOM_REKEY], '#d': [roomId], authors: [authority] },
+        { kinds: [KINDS.ROOM_REKEY, KINDS.ROOM_REKEY_SHARD], '#d': [roomId], authors: [authority] },
       ])
       watch.close()
 

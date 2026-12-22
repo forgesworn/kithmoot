@@ -1,5 +1,6 @@
 import { getPublicKey } from 'nostr-tools/pure'
 import { encodeEpochRequest, decodeEpochGrant, EpochRefusedError, type EncodeEpochRequestOptions, type EpochGrant } from './epoch.js'
+import type { PqSealDecryptKey } from './seal.js'
 import type { RelayTransport } from './relay-pool.js'
 import { protocolTask, type ProtocolExecution } from './protocol-execution.js'
 
@@ -11,6 +12,7 @@ export interface FreshEpochOptions extends Omit<EncodeEpochRequestOptions, 'now'
   timeoutMs: number
   signals?: readonly AbortSignal[]
   sealSks?: () => readonly Uint8Array[]
+  pqSealKeys?: () => readonly PqSealDecryptKey[]
   protocol?: ProtocolExecution
 }
 
@@ -95,7 +97,7 @@ export function requestFreshRootEpoch(opts: FreshEpochOptions): Promise<Grant> {
           opts.protocol?.check('epoch-grant-ingress')
           if (JSON.stringify(event).length > 263_168) return
           const grant = decodeEpochGrant(event, { roomId: opts.roomId, authority: opts.authority, deviceSk: opts.deviceSk,
-            request: request.id, now: wall, sealSks: opts.sealSks?.() })
+            request: request.id, now: wall, sealSks: opts.sealSks?.(), pqSealKeys: opts.pqSealKeys?.() })
           if (!grant) return
           if (grant.refused === 'unknown') { unknown = true; return }
           if (grant.refused) { finish(new EpochRefusedError(grant.refused)); return }

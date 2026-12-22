@@ -197,6 +197,8 @@ export interface RosterEntry {
   sid?: string
   /** Proof that `device` speaks for `participant` in this room. */
   credential: DeviceCredential
+  /** Canonical base64url ML-KEM-768 encapsulation key bound by `credential`'s `pqseal` tag. */
+  pqSeal?: string
   /** This participant's kindred proof, so every other member can evaluate
    *  their tier for itself rather than trusting them to have self-checked.
    *  Inside the room-key ciphertext, so relays never see it. Absent in an
@@ -390,4 +392,12 @@ export interface RoomDescriptor {
   spry?: SpryOffer
   /** Unix seconds. */
   updatedAt: number
+}
+
+/** Post-quantum hybrid encryption status for an ordinary room session. */
+export interface PqProtectionStatus {
+  active: boolean
+  pqDevices: number
+  totalDevices: number
+  backend: 'wasm' | 'pure-ts'
 }

@@ -62,6 +62,22 @@ of the newest credential it has seen for a device. Compatibility:
 - The seal vectors (`vectors/seal-vectors.json`) are copied from fold-kit and
   checked by `vectors/verify-seal.test.ts`.
 
+### Post-quantum hybrid ordinary rooms (ML-KEM-768 + secp256k1)
+
+- PQ-capable clients mint paired `(sealSk, pqSeed)` secrets on each join and
+  credential renewal, committing `["pqseal", sha256(info || ek)]` in kind-20460
+  credentials and advertising the canonical base64url `ek` in encrypted rosters,
+  epoch requests (`20468`/`20471`), and 0-RTT invitation requests (`20466`).
+- Rekeys and grants seal as `pq1.<b64u(ct)>.<nip44>` ONLY to devices advertising
+  a verified ML-KEM-768 key; legacy classical devices in mixed rooms continue
+  to receive classical NIP-44 copies in the same rekey event or kind-1466 shard.
+- Overflow rekeys above 64 KiB emit primary kind-1462 (`commit: true`) plus
+  kind-1466 shard events linked by `e` tag. Legacy readers ignoring `1466` fall
+  back cleanly to authority/member epoch catch-up desks.
+- Hybrid DM invitations (`pqdm1.<b64u(ct)>.<nip44>`) wrap the inner NIP-44
+  `PeerCrypt` envelope; `openInvite` fails closed unless a matching `pqSeed` is
+  supplied and never passes `pqdm1.` payloads directly to `PeerCrypt.decrypt`.
+
 ### Scheduled rekeys and the history window (fold-kit 0.8.0, key schedule parity phase 2a)
 
 These are the readers. No release rekeys on a schedule yet: the keeper's

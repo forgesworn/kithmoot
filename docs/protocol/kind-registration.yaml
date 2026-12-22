@@ -32,6 +32,11 @@
     content:
       type: free
 
+  1466:
+    description: KithMoot Room rekey shard
+    content:
+      type: free
+
   20460:
     description: KithMoot Device credential, inner only
     content:

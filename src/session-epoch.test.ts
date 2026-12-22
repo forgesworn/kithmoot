@@ -406,11 +406,15 @@ describe('room epochs', () => {
     const away = new LaggyTransport(relay)
     // Kept as the device key is kept: her copies of the rekeys are sealed to them.
     const sealKeys: Uint8Array[] = []
+    const pqSealKeys: { pqSeed: Uint8Array; sealSk?: Uint8Array }[] = []
     const carol = member(relay, 'Carol', authority, {
       identity: carolIdentity,
       deviceSk: carolDevice,
       transport: away,
-      onCredential: (_credential, sealSk) => { if (sealSk) sealKeys.push(sealSk) },
+      onCredential: (_credential, sealSk, pqSeed) => {
+        if (sealSk) sealKeys.push(sealSk)
+        if (pqSeed) pqSealKeys.push({ pqSeed, ...(sealSk ? { sealSk } : {}) })
+      },
     })
     await keeper.join([], {})
     await alice.join([], {})
@@ -435,7 +439,7 @@ describe('room epochs', () => {
     // She opens the room again: the relay replays three rekeys, she
     // applies them in a row, and the epochs she passed through are read.
     const gaps: EpochGap[] = []
-    const back = member(relay, 'Carol', authority, { identity: carolIdentity, deviceSk: carolDevice, sealKeys, onEpochGap: (gap) => gaps.push(gap) })
+    const back = member(relay, 'Carol', authority, { identity: carolIdentity, deviceSk: carolDevice, sealKeys, pqSealKeys, onEpochGap: (gap) => gaps.push(gap) })
     await back.join([], {})
     await settle()
     expect(back.epoch).toBe(3)
@@ -454,11 +458,15 @@ describe('room epochs', () => {
     const away = new LaggyTransport(relay)
     // Kept as the device key is kept: her copies of the rekeys are sealed to them.
     const sealKeys: Uint8Array[] = []
+    const pqSealKeys: { pqSeed: Uint8Array; sealSk?: Uint8Array }[] = []
     const carol = member(relay, 'Carol', authority, {
       identity: carolIdentity,
       deviceSk: carolDevice,
       transport: away,
-      onCredential: (_credential, sealSk) => { if (sealSk) sealKeys.push(sealSk) },
+      onCredential: (_credential, sealSk, pqSeed) => {
+        if (sealSk) sealKeys.push(sealSk)
+        if (pqSeed) pqSealKeys.push({ pqSeed, ...(sealSk ? { sealSk } : {}) })
+      },
     })
     await keeper.join([], {})
     await carol.join([], {})
@@ -487,7 +495,7 @@ describe('room epochs', () => {
       now,
     })
 
-    const back = member(relay, 'Carol', authority, { identity: carolIdentity, deviceSk: carolDevice, sealKeys })
+    const back = member(relay, 'Carol', authority, { identity: carolIdentity, deviceSk: carolDevice, sealKeys, pqSealKeys })
     await back.join([], {})
     await settle()
     expect(back.epoch).toBe(3)

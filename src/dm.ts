@@ -1,8 +1,34 @@
 import { nip44 } from 'nostr-tools'
 import { getPublicKey } from 'nostr-tools/pure'
+import { hkdf } from '@noble/hashes/hkdf'
+import { sha256 } from '@noble/hashes/sha2'
+import { base64urlnopad } from '@scure/base'
 import { hexEquals, normaliseHex } from './hex.js'
+import {
+  ML_KEM_768_CT_BYTES,
+  mlKem768DecapsFromSeed,
+  mlKem768Encaps,
+  parsePqSealEk,
+  pqSealFromSeed,
+} from './seal.js'
 import type { RoomPolicy } from './types.js'
 import type { ChatInvite } from './messages.js'
+
+export const PQ_DM_PREFIX = 'pqdm1.'
+export const DM_HYBRID_INFO = 'kithmoot/v1/pq-dm-invite-mlkem768'
+export const DM_LABELS = [DM_HYBRID_INFO] as const
+
+const dmUtf8 = new TextEncoder()
+
+function deriveDmPqKey(ss: Uint8Array, ct: Uint8Array, ek: Uint8Array): Uint8Array {
+  const prefix = dmUtf8.encode(`${DM_HYBRID_INFO}:`)
+  const saltInput = new Uint8Array(prefix.length + ct.length + ek.length)
+  saltInput.set(prefix, 0)
+  saltInput.set(ct, prefix.length)
+  saltInput.set(ek, prefix.length + ct.length)
+  const salt = sha256(saltInput)
+  return hkdf(sha256, ss, salt, dmUtf8.encode(DM_HYBRID_INFO), 32)
+}
 
 /**
  * Direct messages. A DM is a room: a persistent group whose link admits
@@ -57,12 +83,29 @@ export interface SealInviteOptions {
   to: string
   room: string
   crypt: PeerCrypt
+  /** Recipient ML-KEM-768 encapsulation key for hybrid PQ wrapping (`pqdm1.`). */
+  toPqEk?: Uint8Array | string
 }
 
 /** Seal a DM room's link to one participant. */
 export async function sealInvite(link: string, opts: SealInviteOptions): Promise<ChatInvite> {
   if (!link) throw new Error('an invitation needs a link')
-  return { to: normaliseHex(opts.to), room: normaliseHex(opts.room), link: await opts.crypt.encrypt(opts.to, link) }
+  const inner = await opts.crypt.encrypt(opts.to, link)
+  let sealedLink = inner
+  if (opts.toPqEk !== undefined) {
+    const ek = parsePqSealEk(opts.toPqEk)
+    if (!ek) throw new Error('invalid recipient ML-KEM-768 encapsulation key')
+    const { ct, ss } = mlKem768Encaps(ek)
+    let pqKey: Uint8Array | undefined
+    try {
+      pqKey = deriveDmPqKey(ss, ct, ek)
+      sealedLink = `${PQ_DM_PREFIX}${base64urlnopad.encode(ct)}.${nip44.v2.encrypt(inner, pqKey)}`
+    } finally {
+      ss.fill(0)
+      pqKey?.fill(0)
+    }
+  }
+  return { to: normaliseHex(opts.to), room: normaliseHex(opts.room), link: sealedLink }
 }
 
 export interface OpenInviteOptions {
@@ -71,6 +114,8 @@ export interface OpenInviteOptions {
   /** The message's author. */
   sender: string
   crypt: PeerCrypt
+  /** Local ML-KEM-768 64-byte `(d || z)` seeds for opening `pqdm1.` invites. */
+  pqSeeds?: readonly Uint8Array[]
 }
 
 /**
@@ -82,6 +127,40 @@ export interface OpenInviteOptions {
 export async function openInvite(invite: ChatInvite, opts: OpenInviteOptions): Promise<string | null> {
   const peer = hexEquals(invite.to, opts.self) ? opts.sender : hexEquals(opts.sender, opts.self) ? invite.to : undefined
   if (peer === undefined) return null
+  if (invite.link.startsWith(PQ_DM_PREFIX)) {
+    const rest = invite.link.slice(PQ_DM_PREFIX.length)
+    const dot = rest.indexOf('.')
+    if (dot <= 0 || rest.indexOf('.', dot + 1) !== -1) return null
+    const ctB64 = rest.slice(0, dot)
+    const outer = rest.slice(dot + 1)
+    if (!outer) return null
+    let ct: Uint8Array
+    try {
+      ct = base64urlnopad.decode(ctB64)
+      if (ct.length !== ML_KEM_768_CT_BYTES || base64urlnopad.encode(ct) !== ctB64) return null
+    } catch {
+      return null
+    }
+    for (const seed of opts.pqSeeds ?? []) {
+      if (seed.length !== 64) continue
+      let ss: Uint8Array | undefined
+      let pqKey: Uint8Array | undefined
+      try {
+        const { ek } = pqSealFromSeed(seed)
+        ss = mlKem768DecapsFromSeed(seed, ct)
+        pqKey = deriveDmPqKey(ss, ct, ek)
+        const inner = nip44.v2.decrypt(outer, pqKey)
+        const link = await opts.crypt.decrypt(peer, inner)
+        if (link.length > 0) return link
+      } catch {
+        // Try next PQ seed.
+      } finally {
+        ss?.fill(0)
+        pqKey?.fill(0)
+      }
+    }
+    return null
+  }
   try {
     const link = await opts.crypt.decrypt(peer, invite.link)
     return link.length > 0 ? link : null

@@ -9,10 +9,12 @@
  * remaining kind entries. The kit's `KINDS.CHAT` is byte-identical to what
  * this file used to declare, so the spread order changes nothing about the
  * value - only which module's object literal defines it. */
-import { KINDS as CIRCLE_KINDS, MEMBER_EPOCH_KINDS } from '@forgesworn/fold-kit'
+import { KINDS as CIRCLE_KINDS, MEMBER_EPOCH_KINDS, REKEY_SHARD_KIND } from '@forgesworn/fold-kit'
 
 export const KINDS = {
   ...CIRCLE_KINDS,
+  /** Overflow recipient seal copies when a PQ hybrid rekey exceeds 64 KiB. */
+  ROOM_REKEY_SHARD: REKEY_SHARD_KIND,
   /** A device that missed a rekey asking the room's current members, not
    *  just the authority, for the epochs it missed: encrypted under a key
    *  derived from the epoch-0 room key, carrying the same admission proof
