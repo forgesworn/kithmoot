@@ -247,6 +247,15 @@ import {
   type RoomAgentCapabilitySubject,
   type StagedFileInfo,
 } from '../../src/agent-file-capabilities.js'
+import {
+  OfflineSpeechManager,
+} from './offline-speech.js'
+import {
+  buildOfflineSpeechEngine,
+  loadOfflineSpeechSettings,
+  saveOfflineSpeechSettings,
+  type OfflineSpeechSettings,
+} from './offline-speech-ui.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
 import { RoomMessageTimers, signRoomMessageTimer, type MessageTimerSeconds } from '../../src/room-message-timer.js'
 import { DISAPPEARING_LIMITS_NOTE, runExpiryPurge, type ExpiryPurgeReport } from '../../src/expiry-purge.js'
@@ -9430,7 +9439,7 @@ function renderCallChips(views: ParticipantView[], callId: string | undefined): 
  */
 function renderCallState(views: ParticipantView[]): void {
   const calls = mediaSession()?.calls() ?? []
-  if (calls.length) pauseVoicePlayers()
+  if (calls.length) { pauseVoicePlayers(); offlineSpeech.cancelAll() }
   if (calls.length && !voiceNoteDialog.hidden && voiceNoteDraft?.state.status !== 'idle') closeVoiceNote()
   const state = callStanceNow(views)
   const stance = callStance(state)
@@ -13303,11 +13312,48 @@ function stopStorageIssuer(): void {
 
 let roomMessageTimers: RoomMessageTimers | undefined
 const expiryPurgeReports: ExpiryPurgeReport[] = []
+let offlineSpeechSettings: OfflineSpeechSettings = loadOfflineSpeechSettings(localStorage)
+const offlineSpeech = new OfflineSpeechManager({
+  now: nowSeconds,
+  inCall: () => onCall() || callIsLive(),
+  engine: buildOfflineSpeechEngine(offlineSpeechSettings),
+})
+
+function renderOfflineSpeechSettings(): void {
+  const enabled = $('offlineSpeechEnabled') as HTMLInputElement
+  const endpoint = $('offlineSpeechEndpoint') as HTMLInputElement
+  const language = $('offlineSpeechLanguage') as HTMLInputElement
+  enabled.checked = offlineSpeechSettings.enabled
+  endpoint.value = offlineSpeechSettings.endpoint
+  language.value = offlineSpeechSettings.language
+}
+
+$('offlineSpeechSave').addEventListener('click', () => {
+  const enabled = ($('offlineSpeechEnabled') as HTMLInputElement).checked
+  const endpoint = ($('offlineSpeechEndpoint') as HTMLInputElement).value
+  const language = ($('offlineSpeechLanguage') as HTMLInputElement).value
+  const status = $('offlineSpeechStatus')
+  const saved = saveOfflineSpeechSettings(localStorage, { enabled, endpoint, language })
+  if (!saved.ok) {
+    status.textContent = saved.message
+    return
+  }
+  offlineSpeechSettings = saved.settings
+  offlineSpeech.setEngine(saved.engine)
+  status.textContent = !saved.settings.enabled
+    ? 'Offline speech and translation turned off.'
+    : saved.engine
+      ? `Local engine saved (${saved.settings.endpoint}, language: ${saved.settings.language}). Nothing leaves this device.`
+      : 'Enabled without a local engine address. Actions will report unavailable and never contact a remote service.'
+  repaintActiveChat()
+})
+renderOfflineSpeechSettings()
 
 function handleExpiredMessages(expired: ChatMessage[]): void {
   if (!expired.length) return
   const blobHashes: string[] = []
   for (const message of expired) {
+    offlineSpeech.forgetSource(message.id)
     const attachments = message.attachments ?? []
     for (let i = 0; i < attachments.length; i++) {
       const hash = attachments[i]?.sha256
@@ -13631,6 +13677,7 @@ function startRoomGroup(s: RoomSession): void {
 /** Let go of the room's storage: nothing more is asked of its nodes. The grants are kept for the next visit unless the room is being forgotten. */
 function stopRoomGroup(keep = true): void {
   pauseVoicePlayers()
+  offlineSpeech.clearAll()
   stopStorageIssuer()
   roomMessageTimers = undefined
   $('roomMessageTimerSettings').removeAttribute('open')
@@ -17618,6 +17665,37 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
       show: button => { void openAttachment(button) },
     })
     // Under the file, visible without opening it. Only files that were on ForgeSworn's server, never one on the room's own node.
+    const isVoiceAttachment = /^Voice note\.(webm|ogg|m4a)$/.test(closed.name) && a.type?.startsWith('audio/')
+    const openedNow = openedAttachments.get(key)
+    if (isVoiceAttachment && openedNow && 'blob' in openedNow && offlineSpeechSettings.enabled) {
+      const existingTranscript = offlineSpeech.getDerived(m.id, 'transcript', nowSeconds())
+      if (existingTranscript) {
+        const transcriptEl = document.createElement('p')
+        transcriptEl.className = 'attWhy localTranscript'
+        transcriptEl.dataset.localTranscript = m.id
+        transcriptEl.textContent = `Local transcript${existingTranscript.language ? ` (${existingTranscript.language})` : ''}: ${existingTranscript.text}`
+        card.append(transcriptEl)
+      } else {
+        const transcribeBtn = document.createElement('button')
+        transcribeBtn.type = 'button'
+        transcribeBtn.className = 'quiet'
+        transcribeBtn.dataset.localTranscribe = m.id
+        transcribeBtn.textContent = 'Transcribe locally'
+        transcribeBtn.addEventListener('click', () => {
+          transcribeBtn.disabled = true
+          void offlineSpeech.transcribeVoiceNote({
+            sourceId: m.id,
+            audio: openedNow.blob,
+            language: offlineSpeechSettings.language,
+            ...(m.disappearsAt !== undefined ? { expiresAt: m.disappearsAt } : {}),
+          }).then(result => {
+            if (!result.ok) setStatus(result.message)
+            render()
+          })
+        })
+        card.append(transcribeBtn)
+      }
+    }
     const gone = forgeSwornStorageNotice(a.url, listedBaseOf(roomStorageRecord()?.nodes ?? [], a.url, a.sha256) !== undefined)
     if (gone) {
       const notice = document.createElement('p')
@@ -19656,6 +19734,15 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
         return true
       } catch (error) { setStatus(describeError(error)); return false }
     }
+    if (r.retracted) offlineSpeech.forgetSource(original.id)
+    const existingTranslation = !r.retracted && offlineSpeechSettings.enabled ? offlineSpeech.getDerived(original.id, 'translation', nowSeconds()) : undefined
+    if (existingTranslation) {
+      const translatedEl = document.createElement('p')
+      translatedEl.className = 'note localTranslation'
+      translatedEl.dataset.localTranslation = original.id
+      translatedEl.textContent = `Local translation${existingTranslation.language ? ` (${existingTranslation.language})` : ''}: ${existingTranslation.text}`
+      bubble.append(translatedEl)
+    }
     if (writable) {
       bubble.classList.add('reactableBubble')
       const more = document.createElement('button')
@@ -19679,6 +19766,21 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
         const actions: MessageAction[] = [
           { label: `Reply to ${senderLabel(original)}`, text: 'Reply', run: () => setComposing({ replyTo: original }) },
           { label: 'Copy text', text: 'Copy text', run: () => { void copyMessage(logId, m) } },
+          ...(offlineSpeechSettings.enabled ? [{
+            label: 'Translate locally',
+            text: 'Translate locally',
+            run: () => {
+              void offlineSpeech.translateMessage({
+                sourceId: original.id,
+                text: m.text,
+                to: offlineSpeechSettings.language,
+                ...(original.disappearsAt !== undefined ? { expiresAt: original.disappearsAt } : {}),
+              }).then(result => {
+                if (!result.ok) setStatus(result.message)
+                repaintActiveChat()
+              })
+            },
+          }] : []),
           { label: 'Send as task', text: 'Send as task', run: () => offer(false) },
           { label: 'Summarise this', text: 'Summarise this', run: () => offer(true) },
         ]
@@ -31593,6 +31695,7 @@ async function retractMessage(original: ChatMessage): Promise<void> {
   if (!chat) return
   if (!await confirmRoomAction({ title: 'Retract this message?', message: 'It will be marked retracted. People who already received it may still have a copy.', confirmLabel: 'Retract message', danger: true })) return
   try {
+    offlineSpeech.forgetSource(original.id)
     const text = retractionText()
     const s = session
     await queueSend(s ? await prepareFresh(s, () => chat.prepare(text, { retracts: original.id })) : chat.prepare(text, { retracts: original.id }), channel ?? 'Chat')
@@ -33008,6 +33111,9 @@ function renderVoiceNote(state: import('./voice-note.js').VoiceNoteState): void 
   action.hidden = !!restriction
   action.disabled = state.status === 'requesting' || state.status === 'stopping'
   action.textContent = recording ? 'Stop' : state.status === 'ready' ? 'Add to message' : 'Record'
+  const dictateBtn = $('voiceNoteDictate') as HTMLButtonElement
+  dictateBtn.hidden = !offlineSpeechSettings.enabled || state.status !== 'ready'
+  dictateBtn.disabled = state.status !== 'ready'
   $('voiceNoteCancel').textContent = recording || state.status === 'ready' ? 'Discard' : 'Cancel'
   $('voiceNoteStatus').textContent = restriction ?? (state.status === 'error' ? state.message : {
     idle: 'Record up to two minutes. Listen back before you send.',
@@ -33033,6 +33139,28 @@ $('voiceNoteOpen').addEventListener('click', async () => {
   } catch (error) { setStatus(describeError(error)) }
 })
 $('voiceNoteCancel').addEventListener('click', closeVoiceNote)
+$('voiceNoteDictate').addEventListener('click', () => {
+  const note = voiceNoteDraft
+  if (!note || note.state.status !== 'ready') return
+  const button = $('voiceNoteDictate') as HTMLButtonElement
+  button.disabled = true
+  void offlineSpeech.dictateDraft({
+    audio: note.state.file,
+    language: offlineSpeechSettings.language,
+  }).then(result => {
+    if (!result.ok) {
+      $('voiceNoteStatus').textContent = result.message
+      button.disabled = false
+      return
+    }
+    // Always place into the editable composer draft for review before Send — never auto-send.
+    const input = $('chatInput') as HTMLTextAreaElement
+    input.value = input.value ? `${input.value.trimEnd()} ${result.draftText}` : result.draftText
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    closeVoiceNote()
+    input.focus()
+  })
+})
 voiceNoteDialog.addEventListener('keydown', event => {
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeVoiceNote(); $('voiceNoteOpen').focus() }
 })

@@ -294,6 +294,17 @@
               <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
             </button>
           </div>
+          <details id="offlineSpeechSettings" class="privacyScoreHelp">
+            <summary>Offline speech and translation (local only)</summary>
+            <p class="note">Optional on-device / loopback processing. Never contacts any remote cloud service. Derived transcripts and translations follow disappearing-message expiry.</p>
+            <label class="opt"><input id="offlineSpeechEnabled" type="checkbox" /><span class="t">Enable local speech and translation</span></label>
+            <label for="offlineSpeechEndpoint" class="d">Local loopback engine URL (127.0.0.1 or [::1])</label>
+            <input id="offlineSpeechEndpoint" type="url" placeholder="http://127.0.0.1:8080" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <label for="offlineSpeechLanguage" class="d">Target language code</label>
+            <input id="offlineSpeechLanguage" type="text" value="en" placeholder="fr" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <div class="attachRow"><button type="button" id="offlineSpeechSave" class="primary">Save local speech settings</button></div>
+            <p id="offlineSpeechStatus" class="note" role="status" aria-live="polite"></p>
+          </details>
           <section id="blockedSection" class="blockedSection" aria-labelledby="blockedHeading" hidden>
             <h3 id="blockedHeading">Blocked on this device</h3>
             <p class="note">They can’t invite you or ask to join your rooms on this device. They aren’t told, and nothing is published. A private chat already open with them stays until you leave it.</p>
@@ -1174,6 +1185,7 @@
           <audio id="voiceNoteAudio" controls hidden aria-label="Listen to your voice note"></audio>
           <div class="voiceNoteActions">
             <button id="voiceNoteCancel" type="button">Cancel</button>
+            <button id="voiceNoteDictate" type="button" hidden>Dictate into draft</button>
             <button id="voiceNoteAction" type="button" class="primary">Record</button>
           </div>
         </section>
