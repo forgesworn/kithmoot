@@ -45,7 +45,8 @@ import type { PeerRelay, RelayPair } from './peer-relay.js'
 import { encodeDescriptorEvent, decodeDescriptorEvent } from './descriptor.js'
 import { CALL_BELL_TTL_SECONDS, callBellListenTags, decodeCallBellEvent, encodeCallBellEvent, type CallBellState } from './call-bell.js'
 import { sanitiseAgentFileCapabilities, type AgentFileCapabilities } from './agent-file-capabilities.js'
-import { ChatLog, MAX_PAST_EPOCHS, chatStreamsOf, deriveChannel, mayDisappear } from './chat.js'
+import { ChatLog, MAX_PAST_EPOCHS, chatStreamsOf, deriveChannel } from './chat.js'
+import { RESERVED_CHANNELS } from './epoch.js'
 import type { RoomMessageTimers } from './room-message-timer.js'
 import { ROOM_BOARD_CHANNEL } from './room-board-wire.js'
 import { verifyEventUncached } from './verify.js'
@@ -3890,12 +3891,17 @@ export class RoomSession {
     return () => this.#relayTestListeners.delete(cb)
   }
 
+  #canUseMessageTimers(channel: string): boolean {
+    const clean = channel.trim().toLowerCase()
+    return !clean.startsWith('kithmoot.') && !RESERVED_CHANNELS.includes(clean)
+  }
+
   /** Attach verified room message timers to this live session and its conversation logs. */
   setMessageTimers(timers: RoomMessageTimers): void {
     this.#opts.messageTimers = timers
     this.#chat?.setMessageTimers(timers)
     for (const [name, log] of this.#channels) {
-      if (mayDisappear(name)) log.setMessageTimers(timers)
+      if (this.#canUseMessageTimers(name)) log.setMessageTimers(timers)
     }
   }
 
@@ -3903,7 +3909,7 @@ export class RoomSession {
   purgeExpiredMessages(): boolean {
     let purged = this.#chat?.purgeExpired() ?? false
     for (const [name, log] of this.#channels) {
-      if (mayDisappear(name) && log.purgeExpired()) purged = true
+      if (this.#canUseMessageTimers(name) && log.purgeExpired()) purged = true
     }
     return purged
   }
@@ -4032,7 +4038,7 @@ export class RoomSession {
     const expiresAt = broadcastLifetime !== undefined
       ? () => Math.min(this.#now() + broadcastLifetime, this.endsAt ?? Infinity)
       : this.#eventExpiration()
-    const conversationChannel = mayDisappear(name)
+    const conversationChannel = this.#canUseMessageTimers(name)
     const log = new ChatLog({
       isBlocked: participant => this.#blocked(participant),
       transport: this.#opts.transport,

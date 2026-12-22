@@ -434,7 +434,7 @@ function rootOf(opts: { roomId: string; roomKey: Uint8Array; epoch?: EpochRoot }
   return opts.epoch ?? { id: opts.roomId, key: opts.roomKey }
 }
 
-export function mayDisappear(channel?: string): boolean {
+function mayDisappear(channel?: string): boolean {
   return channel === undefined || (!roomStreamName(channel) && !RESERVED_CHANNELS.includes(channel.trim().toLowerCase()))
 }
 
