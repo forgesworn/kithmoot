@@ -256,6 +256,7 @@ import {
   saveOfflineSpeechSettings,
   type OfflineSpeechSettings,
 } from './offline-speech-ui.js'
+import { describeDelegatedKeeperStatus } from '../../src/delegated-storage-grants.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
 import { RoomMessageTimers, signRoomMessageTimer, type MessageTimerSeconds } from '../../src/room-message-timer.js'
 import { DISAPPEARING_LIMITS_NOTE, runExpiryPurge, type ExpiryPurgeReport } from '../../src/expiry-purge.js'
@@ -13491,8 +13492,14 @@ function renderStorageSettings(): void {
   const nodes = roomStorageRecord()?.nodes ?? []
   const access = $('roomStorageAccess')
   access.hidden = !nodes.length
-  access.textContent = !nodes.length ? '' : storageHostNames() + (roomGroup && holdsAnyGrant(roomGroup.receiver, nodes, nowSeconds())
-    ? ' · This device has a grant.' : ' · Waiting for access. Ask the owner to open this room on the device that manages storage.')
+  const hasGrant = Boolean(roomGroup && holdsAnyGrant(roomGroup.receiver, nodes, nowSeconds()))
+  const keeperStatus = describeDelegatedKeeperStatus({
+    keeperReachable: Boolean(storageIssuer?.keeper),
+    hasValidExistingGrant: hasGrant,
+    delegationActive: nodes.length > 0,
+    revoked: false,
+  })
+  access.textContent = !nodes.length ? '' : `${storageHostNames()} · ${hasGrant ? 'This device has a grant. Files will not fall back to a public server.' : keeperStatus.message}`
   const panel = $('roomStorageSettings')
   panel.hidden = true
   if (!session || !room || !authority || !storageAuthority()) return
