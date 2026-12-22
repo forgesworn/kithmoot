@@ -441,7 +441,7 @@ function mayDisappear(channel?: string): boolean {
 function validDisappearance(msg: ChatMessage, channel?: string): boolean {
   return msg.disappearsAt !== undefined && Number.isSafeInteger(msg.disappearsAt)
     && msg.disappearsAt > msg.sentAt && msg.disappearsAt - msg.sentAt <= 2592000
-    && mayDisappear(channel) && msg.attachments === undefined && msg.artwork === undefined
+    && mayDisappear(channel) && msg.artwork === undefined
     && msg.roomLogo === undefined && msg.invite === undefined && msg.poll === undefined
 }
 
@@ -607,6 +607,8 @@ export interface DecodeChatOptions {
   roomKey: Uint8Array
   /** Readers without synchronised controls must never import a timed body as ordinary chat. */
   messageTimers?: RoomMessageTimers
+  /** Called immediately when disappearing messages expire and are purged from this log. */
+  onExpired?: (messages: ChatMessage[]) => void
   /** Unix seconds. Bounds how far into the future a message may claim to
    *  have been sent - see `MAX_CLOCK_SKEW_SECONDS`. */
   now: number
@@ -932,6 +934,8 @@ export interface ChatLogOptions {
   archive?: EventArchive
   /** Only for conversations whose owner-signed timer state has been synchronised. */
   messageTimers?: RoomMessageTimers
+  /** Called immediately when disappearing messages expire and are purged from this log. */
+  onExpired?: (messages: ChatMessage[]) => void
   /** A conference room's end: every message, reaction, edit and retraction
    *  this log sends carries it as an expiration. See `withExpiration`. */
   expiresAt?: ExpirationDeadline
@@ -1041,7 +1045,7 @@ export interface SendOptions {
  * transport and appended to by `send()`.
  */
 export class ChatLog {
-  readonly #opts: ChatLogOptions
+  #opts: ChatLogOptions
   readonly #now: () => number
   readonly #nowMs: (() => number) | undefined
   #displayName?: string
@@ -1875,12 +1879,13 @@ export class ChatLog {
   #expireMessages(now: number): boolean {
     clearTimeout(this.#expiryTimer)
     this.#nextDeadline = Infinity
-    const before = this.#messages.length
+    const expired: ChatMessage[] = []
     let next = Infinity
     this.#messages = this.#messages.filter(message => {
       const until = this.#deadlines.get(message) ?? Infinity
       if (until <= now) {
         this.#seen.delete(message.id)
+        expired.push(message)
         return false
       }
       next = Math.min(next, until)
@@ -1892,7 +1897,24 @@ export class ChatLog {
       else next = Math.min(next, until)
     }
     this.#scheduleExpiry(next)
-    return before !== this.#messages.length
+    if (expired.length > 0) {
+      try { this.#opts.onExpired?.(expired) } catch { /* A consumer cannot block expiry cleanup. */ }
+    }
+    return expired.length > 0
+  }
+
+  /** Attach or update the room's verified disappearing-message timers on a live conversation log. */
+  setMessageTimers(timers: RoomMessageTimers): void {
+    if (!mayDisappear(this.#opts.channel)) throw Error('The room timer applies only to conversation')
+    this.#opts = { ...this.#opts, messageTimers: timers }
+  }
+
+  /** Eagerly purge expired messages (e.g. on offline resume or page wake before display/search). */
+  purgeExpired(now = this.#now()): boolean {
+    if (this.#closed || this.#nextDeadline === Infinity || now < this.#nextDeadline) return false
+    const changed = this.#expireMessages(now)
+    if (changed) this.#notify()
+    return changed
   }
 
   messages(): ChatMessage[] {

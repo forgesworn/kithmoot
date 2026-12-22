@@ -145,6 +145,11 @@ export interface PendingSendsOptions {
   onChange?: () => void
   /** A relay acknowledged this message. Not that it was kept: see `delivery-state.ts`. */
   onAcknowledged?: (item: PendingSend) => void
+  /** Local-only send-stage observers for latency tracing (`send-trace.ts`). */
+  onEnqueued?: (item: PendingSend) => void
+  onPublishStart?: (item: PendingSend) => void
+  onArrived?: (ids: readonly string[]) => void
+  onFailed?: (item: PendingSend) => void
   /** The room open now. A message is only offered from its own room: one
    *  left behind in another waits, kept, until that room is open again. */
   active?: () => string | undefined
@@ -315,6 +320,7 @@ export class PendingSends {
     if (holdMs > 0) item.holdUntil = this.#opts.now() + holdMs
     await this.#change(item.roomId, items => { if (this.#items.has(item.id)) throw new Error('pending message already exists'); items.set(item.id, item); return true })
     const installed = this.#items.get(item.id)!
+    try { this.#opts.onEnqueued?.(this.#snapshot(installed)) } catch { /* Tracing never blocks send. */ }
     try {
       if (holdMs > 0) this.#schedule(() => { void this.#release(installed).catch(error => this.#hold(error)) }, Math.max(0, installed.holdUntil! - this.#opts.now()))
       else void this.#attempt(installed)
@@ -330,6 +336,7 @@ export class PendingSends {
   }
   async arrived(ids: Iterable<string>): Promise<void> {
     const selected = new Set(ids), rooms = new Set(this.items().filter(item => selected.has(item.id)).map(item => item.roomId))
+    if (selected.size) { try { this.#opts.onArrived?.([...selected]) } catch { /* Tracing never blocks arrival. */ } }
     // Separate custody owners cannot atomically change both partitions.
     // Independent arrivals can acknowledge one class before the other holds.
     for (const room of rooms) for (const durable of [true, false]) await this.#change(room, items => {
@@ -508,6 +515,7 @@ export class PendingSends {
     this.#check(item.roomId, version)
     if (this.#items.get(item.id) !== item || !this.#here(item)) return
     if (!going) { if (this.#past(item)) this.#expire(item); return }
+    try { this.#opts.onPublishStart?.(this.#snapshot(item)) } catch { /* Tracing never blocks send. */ }
     let error: unknown, failed = false
     try { await item.publish!(structuredClone(item.event)) } catch (caught) { failed = true; error = caught }
     this.#check(item.roomId, version)
@@ -522,6 +530,7 @@ export class PendingSends {
       return true
     }, version)
     if (!failed && this.#items.get(item.id) === item) { try { this.#opts.onAcknowledged?.(this.#snapshot(item)) } catch { /* Rendering is not a custody receipt. */ } }
+    if (failed && this.#items.get(item.id) === item) { try { this.#opts.onFailed?.(this.#snapshot(item)) } catch { /* Tracing never blocks retry. */ } }
     // A problem that waiting will not mend is not tried again on a timer.
     if (failed && this.#items.get(item.id) === item && item.state !== 'moved' && item.stuck === undefined) this.#later(item)
   }

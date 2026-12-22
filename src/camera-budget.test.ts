@@ -293,10 +293,12 @@ describe('SlotPeer.setCameraRung (call profile 2)', () => {
     const pc = pair.live('polite')
     const senderOf = (track: MediaStreamTrack) => pc.getTransceivers().map((t) => t.sender as unknown as FakeRtpSender).find((s) => s.track === track)!
     const mark = pair.sent.length
+    const micCallsBefore = senderOf(mic).parameterCalls.length
     pair.polite.setCameraRung(CAMERA_RUNG_SMALL)
     expect(senderOf(camera).parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
     expect(senderOf(screen).parameterCalls).toEqual([])
-    expect(senderOf(mic).parameterCalls).toEqual([])
+    expect(senderOf(mic).parameterCalls.slice(micCallsBefore)).toEqual([])
+    expect(senderOf(mic).parameters.encodings[0]).toMatchObject({ priority: 'high', networkPriority: 'high' })
     pair.polite.setCameraRung(undefined)
     expect(senderOf(camera).parameters.encodings[0]!.maxBitrate).toBeUndefined()
     await settleSlots()

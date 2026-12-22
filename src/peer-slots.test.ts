@@ -513,4 +513,29 @@ describe('a far end reporting one of our slots dead', () => {
     expect(p.polite.generation).toBeGreaterThan(generation)
     p.close()
   })
+
+  it('sets high priority on the microphone sender without disturbing video slots', async () => {
+    const pc = new FakeRTCPeerConnection()
+    const slots = SlotSet.open(pc)
+    const micSender = slots.sender('mic') as unknown as {
+      getParameters?: () => { encodings: Array<Record<string, unknown>> }
+      setParameters?: ReturnType<typeof vi.fn>
+    }
+    const camSender = slots.sender('camera') as unknown as {
+      getParameters?: () => { encodings: Array<Record<string, unknown>> }
+      setParameters?: ReturnType<typeof vi.fn>
+    }
+    const micEncoding: Record<string, unknown> = { active: true }
+    micSender.getParameters = () => ({ encodings: [micEncoding] })
+    micSender.setParameters = vi.fn(async () => {})
+    camSender.getParameters = () => ({ encodings: [{ active: true }] })
+    camSender.setParameters = vi.fn(async () => {})
+    const mic = slotTrack('mic')
+    const cam = slotTrack('camera')
+    await slots.apply([mic, cam], track => (track === mic ? 'mic' : 'camera'))
+    expect(micSender.setParameters).toHaveBeenCalledOnce()
+    expect(micEncoding.priority).toBe('high')
+    expect(micEncoding.networkPriority).toBe('high')
+    expect(camSender.setParameters).not.toHaveBeenCalled()
+  })
 })

@@ -27,6 +27,25 @@
 import type { RtpSenderLike, RtpTransceiverLike, RTCPeerConnectionLike } from './peer.js'
 import type { TrackRole } from './types.js'
 
+/** Give the microphone sender high network priority so video and screen-share
+ *  keyframes do not starve silent or newly unmuted Opus frames over a shared
+ *  TCP/TLS TURN socket. Ignored on browsers or test doubles without `setParameters`. */
+function prioritiseMicSender(sender: RtpSenderLike): void {
+  const full = sender as unknown as {
+    getParameters?: () => { encodings?: Array<Record<string, unknown>> }
+    setParameters?: (params: unknown) => Promise<void>
+  }
+  if (typeof full.getParameters !== 'function' || typeof full.setParameters !== 'function') return
+  try {
+    const params = full.getParameters()
+    const first = params.encodings?.[0]
+    if (!first || (first.priority === 'high' && first.networkPriority === 'high')) return
+    first.priority = 'high'
+    first.networkPriority = 'high'
+    void full.setParameters(params).catch(() => {})
+  } catch { /* Leave browser defaults where encoding priorities are unsupported. */ }
+}
+
 /**
  * The slot order, and it is a wire fact rather than a preference: it is the
  * order the m-lines appear in, and both ends read the same offer's `slots`
@@ -271,6 +290,7 @@ export class SlotSet {
         await transceiver.sender.replaceTrack(next)
         this.#attached.set(role, next)
         this.#broken.delete(role)
+        if (next && role === 'mic') prioritiseMicSender(transceiver.sender)
       } catch {
         // Never swallowed silently: a slot that will not take a track is the
         // one case a rebuild is the answer to, and the caller decides that.

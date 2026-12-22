@@ -28,6 +28,7 @@ import { CALL_BELL_LABELS } from './call-bell.js'
 import { INVITED_STAGE_LABELS } from './invited-stage.js'
 import { CALL_STUDIO_LABELS } from './call-studio.js'
 import { CHAT_LABELS, CHANNEL_ID_INFO, CHANNEL_KEY_INFO } from './chat.js'
+import { DELEGATED_STORAGE_LABELS } from './delegated-storage-grants.js'
 import { DELIVERY_RECEIPT_LABELS } from './delivery-receipt.js'
 import { DEN_CLIENT_LABELS } from './den-client.js'
 import { EPOCH_LABELS, EPOCH_ID_INFO, EPOCH_KEY_INFO } from './epoch.js'
@@ -133,6 +134,9 @@ const FROZEN_LOCAL_LABELS: readonly string[] = [
   'kithmoot/v1/room-link:',
   'kithmoot/v1/roster-envelope-2',
   'kithmoot/v1/stats-sharing:',
+  'kithmoot/v1/storage-delegation-revoke:',
+  'kithmoot/v1/storage-delegation:',
+  'kithmoot/v1/storage-device-proof:',
   'kithmoot/v1/storage:',
   'kithmoot/v1/verify',
   'kithmoot/v2/project-journal-delta',
@@ -233,6 +237,7 @@ const MODULE_LABEL_LISTS: ReadonlyArray<readonly [string, readonly string[]]> = 
   ['call-studio.ts', CALL_STUDIO_LABELS],
   ['invited-stage.ts', INVITED_STAGE_LABELS],
   ['chat.ts', CHAT_LABELS],
+  ['delegated-storage-grants.ts', DELEGATED_STORAGE_LABELS],
   ['delivery-receipt.ts', DELIVERY_RECEIPT_LABELS],
   ['den-client.ts', DEN_CLIENT_LABELS],
   ['forwarder.ts', FORWARDER_LABELS],

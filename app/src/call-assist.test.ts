@@ -501,4 +501,37 @@ describe('while peer assist is paused', () => {
     await assist.toggle()
     expect(assist.offer()).toBeNull()
   })
+
+  it('re-polls only connections whose observer reports a suspected stall, and stops once clear', async () => {
+    vi.useFakeTimers()
+    const suspect = fakeConnection(0, 1_000_000)
+    const healthy = fakeConnection(1000, 1_000_000)
+    connections.set('turn:a:1', suspect)
+    connections.set('turn:b:2', healthy)
+    let suspectCalls = 0
+    const measure = {
+      update: vi.fn((key: string) => {
+        if (key !== 'turn:a:1') return false
+        suspectCalls++
+        return suspectCalls < 3
+      }),
+      forget: vi.fn(),
+    }
+    const assist = installPeerAssist({ ...hooks(), measure })
+    assist.start()
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(suspect.getStats).toHaveBeenCalledTimes(1)
+    expect(healthy.getStats).toHaveBeenCalledTimes(1)
+    // 350 ms later: only the suspected connection is re-probed.
+    await vi.advanceTimersByTimeAsync(350)
+    expect(suspect.getStats).toHaveBeenCalledTimes(2)
+    expect(healthy.getStats).toHaveBeenCalledTimes(1)
+    // Next 350 ms: returns false, so fast re-probing stops before the next 2 s tick.
+    await vi.advanceTimersByTimeAsync(350)
+    expect(suspect.getStats).toHaveBeenCalledTimes(3)
+    await vi.advanceTimersByTimeAsync(700)
+    expect(suspect.getStats).toHaveBeenCalledTimes(3)
+    expect(healthy.getStats).toHaveBeenCalledTimes(1)
+    assist.stop()
+  })
 })

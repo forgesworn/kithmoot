@@ -65,4 +65,30 @@ describe('approved standby route', () => {
     route.update(pc, sample())
     expect(restart).not.toHaveBeenCalled()
   })
+
+  it('flags suspected stalls for fast re-probing and switches once silence reaches 1.95 s with unanswered consents', () => {
+    const { pc, route, restart, sample } = call()
+    // Healthy traffic clears suspect state.
+    expect(route.update(pc, sample({ timestamp: 3500, lastPacketReceivedTimestamp: 3480, bytesReceived: 15000, responsesReceived: 7, requestsReceived: 6, consentRequestsSent: 8, state: 'succeeded' }))).toBe(false)
+    // Traffic stops at t=3480; at t=4500 (1020 ms quiet) it is suspected, not yet switched.
+    expect(route.update(pc, sample({ timestamp: 4500, lastPacketReceivedTimestamp: 3480, bytesReceived: 15000, responsesReceived: 7, requestsReceived: 6, consentRequestsSent: 9, state: 'in-progress' }))).toBe(true)
+    expect(restart).not.toHaveBeenCalled()
+    // Fast re-probe at t=5000 (1520 ms quiet, like a 1.5 s brief pause): still suspected, must not switch yet.
+    expect(route.update(pc, sample({ timestamp: 5000, lastPacketReceivedTimestamp: 3480, bytesReceived: 15000, responsesReceived: 7, requestsReceived: 6, consentRequestsSent: 10, state: 'in-progress' }))).toBe(true)
+    expect(restart).not.toHaveBeenCalled()
+    // Fast re-probe at t=5450 (1970 ms quiet, 3 unanswered consents since baseline at t=3500): switches now.
+    expect(route.update(pc, sample({ timestamp: 5450, lastPacketReceivedTimestamp: 3480, bytesReceived: 15000, responsesReceived: 7, requestsReceived: 6, consentRequestsSent: 11, state: 'in-progress' }))).toBe(false)
+    expect(restart).toHaveBeenCalledTimes(1)
+  })
+
+  it('clears a suspected stall without switching when a 1.5 s pause resumes', () => {
+    const { pc, route, restart, sample } = call()
+    expect(route.update(pc, sample({ timestamp: 3500, lastPacketReceivedTimestamp: 3480, bytesReceived: 15000, responsesReceived: 7, requestsReceived: 6, consentRequestsSent: 8, state: 'succeeded' }))).toBe(false)
+    expect(route.update(pc, sample({ timestamp: 4700, lastPacketReceivedTimestamp: 3480, bytesReceived: 15000, responsesReceived: 7, requestsReceived: 6, consentRequestsSent: 10, state: 'in-progress' }))).toBe(true)
+    expect(route.update(pc, sample({ timestamp: 5150, lastPacketReceivedTimestamp: 3480, bytesReceived: 15000, responsesReceived: 7, requestsReceived: 6, consentRequestsSent: 11, state: 'in-progress' }))).toBe(true)
+    expect(restart).not.toHaveBeenCalled()
+    // Packets resume before the 1.95 s threshold.
+    expect(route.update(pc, sample({ timestamp: 5300, lastPacketReceivedTimestamp: 5280, bytesReceived: 16200, responsesReceived: 8, requestsReceived: 7, consentRequestsSent: 11, state: 'succeeded' }))).toBe(false)
+    expect(restart).not.toHaveBeenCalled()
+  })
 })

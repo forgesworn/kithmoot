@@ -144,6 +144,8 @@ import { chatPollResults, type ChatPoll } from '../../src/chat-polls.js'
 import { refOf } from '../../src/messages.js'
 import { createPoll, pollCard } from './chat-poll-ui.js'
 import { PendingSends, StorageStuckError, NODE_MOVE_WAITING, PENDING_SEND_PREFIX, renewOptions, type PendingSend, type RenewSend } from './pending-sends.js'
+import { SendTracer } from './send-trace.js'
+import { TransferCancelledError, TransferScheduler } from './transfer-scheduler.js'
 import { DeliveryTicks, deliveryWords, isTickMessage, type DeliveryState } from './delivery-state.js'
 import { DeliveredLedger, DELIVERY_RECEIPTS_SETTING, DELIVERED_FOOTNOTE, DELIVERED_LINK_ROOM_NOTE, deliveredView, deliveredWords, deliveryLine, sendsDeliveryReceipts, type DeliveredBy, type DeliveredView } from './delivery-receipts.js'
 import { DeliveryReceiptWriter, type ReceiptPublisher } from '../../src/delivery-receipt-writer.js'
@@ -239,7 +241,31 @@ import { activityAt, formatActivityTime, mutedUntilText, presenceText, previewLi
 import { arrangeRooms, loadPins, setPinned } from './room-pins.js'
 import { roomProject, setRoomProject } from './room-projects.js'
 import { SharedProjectsPanel } from './shared-projects.js'
+import {
+  assessStagedFilesForAgents,
+  type AgentFileCapabilities,
+  type RoomAgentCapabilitySubject,
+  type StagedFileInfo,
+} from '../../src/agent-file-capabilities.js'
+import {
+  OfflineSpeechManager,
+} from './offline-speech.js'
+import {
+  buildOfflineSpeechEngine,
+  loadOfflineSpeechSettings,
+  saveOfflineSpeechSettings,
+  type OfflineSpeechSettings,
+} from './offline-speech-ui.js'
+import { describeDelegatedKeeperStatus } from '../../src/delegated-storage-grants.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
+import { RoomMessageTimers, signRoomMessageTimer, type MessageTimerSeconds } from '../../src/room-message-timer.js'
+import { DISAPPEARING_LIMITS_NOTE, runExpiryPurge, type ExpiryPurgeReport } from '../../src/expiry-purge.js'
+import {
+  describeRoomMessageTimer,
+  loadRoomMessageTimers,
+  parseTimerSeconds,
+  saveRoomMessageTimers,
+} from './room-message-timers-ui.js'
 import { archiveOnlyTransport, renderSavedMessages, savedEpochReadable } from './saved-chat-reader.js'
 import { nearbyChatAvailable, openNearbyChat } from './nearby-chat.js'
 import { ChatLog } from '../../src/chat.js'
@@ -669,6 +695,9 @@ const OPENED_FROM_LINK = location.hash.length > 1 && (() => {
  *  shown at the door before admission says which room it is. */
 let linkArrivalOver = false
 
+const sendTracer = new SendTracer()
+const transferScheduler = new TransferScheduler(2)
+
 /** This device's unsent messages, kept across a reload for ordinary chat,
  *  and sent as soon as a relay will take them. See pending-sends.ts. */
 const pendingSends = new PendingSends({
@@ -688,9 +717,16 @@ const pendingSends = new PendingSends({
     : navigator.onLine !== false,
   onDisconnected: () => sessionTransport?.recoverForSend?.(),
   onChange: () => { outbox.render(); refreshRoomNavigation(); sweepHeldEnvelopes() },
+  onEnqueued: item => sendTracer.enqueue(item.id, item.roomId, { hasFiles: item.files.length > 0 }),
+  onPublishStart: item => sendTracer.publishStart(item.id),
   onAcknowledged: item => {
+    sendTracer.ack(item.id)
     // Only messages that render as a row get a tick; a reaction or an edit is not one.
     if (tickIds.delete(item.id)) delivery.note(item.roomId, item.id, item.event, !!quietTransport)
+  },
+  onArrived: ids => { for (const id of ids) sendTracer.display(id) },
+  onFailed: item => {
+    if (item.state === 'refused' || item.state === 'unknown' || item.state === 'moved') sendTracer.fail(item.id, item.state)
   },
   active: () => session ? currentRoomId() : undefined,
 })
@@ -2703,6 +2739,8 @@ async function signOutOfNostr(): Promise<void> {
       const managed = personaSelection !== undefined
       if (managed) keepPersonaSelection(await personaStore().disconnect(account?.pubkey), null)
       identityGeneration++
+      sendTracer.clear()
+      transferScheduler.cancelAll()
       admissionController?.abort()
       clearImportedHistorySearch()
       relayConnections.clearAuthentication()
@@ -2811,6 +2849,8 @@ async function forgetThisBrowserContents(): Promise<void> {
     // As above, avoid creating a vault on a browser that never held one.
     if (nostrSession && (rendezvousBunker(nostrSession) || barkRendezvousFor(nostrSession.signer))) await rendezvousVault().clear(nostrSession.pubkey)
     identityGeneration++
+    sendTracer.clear()
+    transferScheduler.cancelAll()
     admissionController?.abort()
     clearImportedHistorySearch()
     const s = session
@@ -8048,15 +8088,18 @@ const peerAssist = installPeerAssist({
     update(key, stats, now) {
       callAudioHealth.update(key, stats, now)
       const pc = openConnections.get(key)
+      let fast = false
       if (pc) {
         sampleCallMedia(pc, stats, diagnosticPictures(pc))
         standbyMicrophone.update(pc, micTrack, stats, now)
-        standbyRoute.update(pc, stats)
+        fast = standbyRoute.update(pc, stats)
       }
-      if (!speechSetting.checked) return
-      const sending = pc?.connectionState === 'connected' && cameraTrack?.readyState === 'live' &&
-        micTrack?.readyState === 'live' && micTrack.enabled
-      speechPriority.update(key, pc, stats, sending ? micTrack?.id : undefined, sending ? cameraTrack?.id : undefined)
+      if (speechSetting.checked) {
+        const sending = pc?.connectionState === 'connected' && cameraTrack?.readyState === 'live' &&
+          micTrack?.readyState === 'live' && micTrack.enabled
+        speechPriority.update(key, pc, stats, sending ? micTrack?.id : undefined, sending ? cameraTrack?.id : undefined)
+      }
+      return fast
     },
     forget(key) { callAudioHealth.forget(key); speechPriority.forget(key) },
   },
@@ -9397,7 +9440,7 @@ function renderCallChips(views: ParticipantView[], callId: string | undefined): 
  */
 function renderCallState(views: ParticipantView[]): void {
   const calls = mediaSession()?.calls() ?? []
-  if (calls.length) pauseVoicePlayers()
+  if (calls.length) { pauseVoicePlayers(); offlineSpeech.cancelAll() }
   if (calls.length && !voiceNoteDialog.hidden && voiceNoteDraft?.state.status !== 'idle') closeVoiceNote()
   const state = callStanceNow(views)
   const stance = callStance(state)
@@ -9597,6 +9640,7 @@ function renderRoomInfo(): void {
   setInfoSub('infoSubPrivacy', `Encrypted · ${route}`)
   renderRoomPrivacyScore()
   renderRoomFilesLine()
+  renderRoomMessageTimer()
   setInfoSub('infoSubName', peer ? 'Your name for this chat' : $('roomRename').hidden && $('roomLogoControls').hidden ? '' : 'Anyone here can change them')
   $('infoRowName').hidden = $('roomRename').hidden && $('roomLogoControls').hidden
   setInfoSub('infoSubPhone', '')
@@ -11732,6 +11776,7 @@ function updateUi(): void {
 const agentParticipants = new Set<string>()
 const agentDisplayNames = new Map<string, string>()
 const receiptAgents = new Set<string>()
+const agentFileCapabilities = new Map<string, AgentFileCapabilities>()
 const requestStatusUpdates = new Map<HTMLElement, () => void>()
 setInterval(() => {
   for (const [element, update] of requestStatusUpdates) {
@@ -11754,11 +11799,28 @@ function render(views: ParticipantView[], me: string): void {
   // until the person types again.
   if (document.activeElement === $('chatInput')) renderMentionPicker()
   const knownAgentCount = agentParticipants.size
+  let agentCapabilitiesChanged = false
+  const presentAgents = new Set<string>()
   for (const view of views) if (view.agent) {
+    presentAgents.add(view.participant)
     agentParticipants.add(view.participant)
     if (view.name) agentDisplayNames.set(view.participant, view.name)
     if (view.requestReceipts) receiptAgents.add(view.participant)
     else receiptAgents.delete(view.participant)
+    const prevCaps = agentFileCapabilities.get(view.participant)
+    if (view.fileCapabilities) {
+      if (JSON.stringify(prevCaps) !== JSON.stringify(view.fileCapabilities)) {
+        agentFileCapabilities.set(view.participant, view.fileCapabilities)
+        agentCapabilitiesChanged = true
+      }
+    } else if (prevCaps !== undefined) {
+      agentFileCapabilities.delete(view.participant)
+      agentCapabilitiesChanged = true
+    }
+  }
+  if (agentCapabilitiesChanged || agentParticipants.size !== knownAgentCount) {
+    const activeDraft = drafts.get(currentChannel)
+    if (activeDraft.attachments.length || (activeDraft.pendingFiles?.length ?? 0) > 0) renderStaged()
   }
   checkPassLapse()
   // Beside a docked call the room on screen carries no media, and the tiles,
@@ -13249,6 +13311,158 @@ function stopStorageIssuer(): void {
   storageIssuer = undefined
 }
 
+let roomMessageTimers: RoomMessageTimers | undefined
+const expiryPurgeReports: ExpiryPurgeReport[] = []
+let offlineSpeechSettings: OfflineSpeechSettings = loadOfflineSpeechSettings(localStorage)
+const offlineSpeech = new OfflineSpeechManager({
+  now: nowSeconds,
+  inCall: () => onCall() || callIsLive(),
+  engine: buildOfflineSpeechEngine(offlineSpeechSettings),
+})
+
+function renderOfflineSpeechSettings(): void {
+  const enabled = $('offlineSpeechEnabled') as HTMLInputElement
+  const endpoint = $('offlineSpeechEndpoint') as HTMLInputElement
+  const language = $('offlineSpeechLanguage') as HTMLInputElement
+  enabled.checked = offlineSpeechSettings.enabled
+  endpoint.value = offlineSpeechSettings.endpoint
+  language.value = offlineSpeechSettings.language
+}
+
+$('offlineSpeechSave').addEventListener('click', () => {
+  const enabled = ($('offlineSpeechEnabled') as HTMLInputElement).checked
+  const endpoint = ($('offlineSpeechEndpoint') as HTMLInputElement).value
+  const language = ($('offlineSpeechLanguage') as HTMLInputElement).value
+  const status = $('offlineSpeechStatus')
+  const saved = saveOfflineSpeechSettings(localStorage, { enabled, endpoint, language })
+  if (!saved.ok) {
+    status.textContent = saved.message
+    return
+  }
+  offlineSpeechSettings = saved.settings
+  offlineSpeech.setEngine(saved.engine)
+  status.textContent = !saved.settings.enabled
+    ? 'Offline speech and translation turned off.'
+    : saved.engine
+      ? `Local engine saved (${saved.settings.endpoint}, language: ${saved.settings.language}). Nothing leaves this device.`
+      : 'Enabled without a local engine address. Actions will report unavailable and never contact a remote service.'
+  repaintActiveChat()
+})
+renderOfflineSpeechSettings()
+
+function handleExpiredMessages(expired: ChatMessage[]): void {
+  if (!expired.length) return
+  const blobHashes: string[] = []
+  for (const message of expired) {
+    offlineSpeech.forgetSource(message.id)
+    const attachments = message.attachments ?? []
+    for (let i = 0; i < attachments.length; i++) {
+      const hash = attachments[i]?.sha256
+      if (hash) blobHashes.push(hash)
+      for (const [key, opened] of openedAttachments) {
+        if (key.endsWith(`:${message.id}:${i}`)) {
+          if ('url' in opened) {
+            destroyAttachmentPreviews(opened.url)
+            URL.revokeObjectURL(opened.url)
+          }
+          openedAttachments.delete(key)
+          attachmentEnvelopes.delete(key)
+          attachmentCopies.delete(key)
+        }
+      }
+    }
+  }
+  void runExpiryPurge({
+    eventIds: [],
+    blobHashes,
+    nowSeconds: nowSeconds(),
+    localPurged: true,
+  }).then(report => {
+    expiryPurgeReports.push(report)
+    if (expiryPurgeReports.length > 32) expiryPurgeReports.shift()
+  }).catch(() => {})
+  repaintActiveChat()
+}
+
+function renderRoomMessageTimer(): void {
+  const details = $('roomMessageTimerSettings')
+  const select = $('roomMessageTimerSelect') as HTMLSelectElement
+  const summaryEl = $('roomMessageTimerSummary')
+  const honestEl = $('roomMessageTimerHonest')
+  const statusEl = $('roomMessageTimerStatus')
+  const composerNote = $('composerTimerNote')
+  const authority = roomAuthority()
+  const summary = describeRoomMessageTimer(roomMessageTimers)
+
+  honestEl.textContent = DISAPPEARING_LIMITS_NOTE
+  composerNote.hidden = !summary.active && !summary.conflict
+  composerNote.textContent = summary.conflict
+    ? summary.badge
+    : summary.active ? `${summary.badge} · ${DISAPPEARING_LIMITS_NOTE}` : ''
+
+  const canShow = !!session && !!authority && !roomUsesBothy && !savedReader
+  details.hidden = !canShow
+  if (!canShow) return
+  summaryEl.textContent = summary.detail
+  select.value = String(summary.seconds)
+  const ownerKey = storageAuthority()
+  select.disabled = !ownerKey || session?.closed === true
+  if (!ownerKey && !statusEl.textContent) {
+    statusEl.textContent = 'Only the room owner can change disappearing messages.'
+  }
+}
+
+function ingestRoomMessageTimer(control: Extract<ControlMessage, { op: 'message-timer' }>): void {
+  const roomId = session?.roomId
+  const authority = roomAuthority()
+  if (!session || !roomId || !authority) return
+  if (!roomMessageTimers) roomMessageTimers = new RoomMessageTimers(roomId, authority)
+  const changed = roomMessageTimers.apply(control, nowSeconds())
+  if (changed || roomMessageTimers.hasConflict()) {
+    saveRoomMessageTimers(localStorage, roomId, roomMessageTimers)
+    session.setMessageTimers(roomMessageTimers)
+    renderRoomMessageTimer()
+    renderComposer()
+    repaintActiveChat()
+  }
+}
+
+async function applyOwnerMessageTimer(seconds: MessageTimerSeconds): Promise<void> {
+  const s = session
+  const authoritySk = storageAuthority()
+  const authority = roomAuthority()
+  const statusEl = $('roomMessageTimerStatus')
+  if (!s || !authoritySk || !authority) {
+    statusEl.textContent = 'Only the room owner can change disappearing messages.'
+    return
+  }
+  const version = Math.max(nowSeconds(), (roomMessageTimers?.current()?.version ?? 0) + 1)
+  const signed = signRoomMessageTimer({ roomId: s.roomId, version, seconds, authoritySk })
+  if (!roomMessageTimers) roomMessageTimers = new RoomMessageTimers(s.roomId, authority)
+  roomMessageTimers.apply(signed, version)
+  saveRoomMessageTimers(localStorage, s.roomId, roomMessageTimers)
+  s.setMessageTimers(roomMessageTimers)
+  renderRoomMessageTimer()
+  renderComposer()
+  try {
+    await s.channel(CONTROL_CHANNEL).send(encodeControl(signed))
+    statusEl.textContent = seconds === 0
+      ? 'Disappearing messages turned off for new messages.'
+      : `Disappearing messages set to ${describeRoomMessageTimer(roomMessageTimers).badge.replace(/^Disappearing messages: /, '')}.`
+  } catch (err) {
+    statusEl.textContent = `Saved locally, but could not notify the room yet: ${describeError(err)}`
+  }
+}
+
+$('roomMessageTimerSelect').addEventListener('change', event => {
+  const seconds = parseTimerSeconds((event.target as HTMLSelectElement).value)
+  if (seconds !== undefined) void applyOwnerMessageTimer(seconds)
+})
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) session?.purgeExpiredMessages()
+})
+
 function storageHostNames(): string {
   return roomStorageRecord()?.nodes.map(base => new URL(base).host).join(', ') ?? ''
 }
@@ -13278,8 +13492,14 @@ function renderStorageSettings(): void {
   const nodes = roomStorageRecord()?.nodes ?? []
   const access = $('roomStorageAccess')
   access.hidden = !nodes.length
-  access.textContent = !nodes.length ? '' : storageHostNames() + (roomGroup && holdsAnyGrant(roomGroup.receiver, nodes, nowSeconds())
-    ? ' · This device has a grant.' : ' · Waiting for access. Ask the owner to open this room on the device that manages storage.')
+  const hasGrant = Boolean(roomGroup && holdsAnyGrant(roomGroup.receiver, nodes, nowSeconds()))
+  const keeperStatus = describeDelegatedKeeperStatus({
+    keeperReachable: Boolean(storageIssuer?.keeper),
+    hasValidExistingGrant: hasGrant,
+    delegationActive: nodes.length > 0,
+    revoked: false,
+  })
+  access.textContent = !nodes.length ? '' : `${storageHostNames()} · ${hasGrant ? 'This device has a grant. Files will not fall back to a public server.' : keeperStatus.message}`
   const panel = $('roomStorageSettings')
   panel.hidden = true
   if (!session || !room || !authority || !storageAuthority()) return
@@ -13464,7 +13684,13 @@ function startRoomGroup(s: RoomSession): void {
 /** Let go of the room's storage: nothing more is asked of its nodes. The grants are kept for the next visit unless the room is being forgotten. */
 function stopRoomGroup(keep = true): void {
   pauseVoicePlayers()
+  offlineSpeech.clearAll()
   stopStorageIssuer()
+  roomMessageTimers = undefined
+  $('roomMessageTimerSettings').removeAttribute('open')
+  $('roomMessageTimerStatus').textContent = ''
+  $('composerTimerNote').hidden = true
+  $('composerTimerNote').textContent = ''
   $('roomStorageSettings').removeAttribute('open')
   $('roomStorageAudience').replaceChildren()
   for (const id of ['roomStorageAddress', 'roomStorageLimit']) ($(id) as HTMLInputElement).value = ''
@@ -16996,6 +17222,9 @@ function ingestControl(messages: ChatMessage[]): void {
       case 'storage-grant':
         ingestStorageGrant(control)
         break
+      case 'message-timer':
+        ingestRoomMessageTimer(control)
+        break
       case 'channels': {
         // Only a list the room's authority signed, and only the newest. An
         // unsigned one is exactly what a member holding the room key would
@@ -17304,10 +17533,10 @@ function pruneOpenedAttachments(logId: string, conversation: { byKey: Map<string
  * before the key touches it, then opened. The result is the same decrypted file
  * a plain fetch gives, so the one safety decision runs on it unchanged.
  */
-async function openGroupAttachment(a: ChatAttachment, base: string): Promise<DecryptedEnvelopeBlob> {
+async function openGroupAttachment(a: ChatAttachment, base: string, signal?: AbortSignal): Promise<DecryptedEnvelopeBlob> {
   const group = roomGroup
   if (!group || group.roomId !== currentRoomId()) throw new Error('Join the room first.')
-  const envelope = await group.storage.get(a.sha256, { prefer: base, maxBytes: DEFAULT_MAX_BLOB_ATTACHMENT_BYTES })
+  const envelope = await group.storage.get(a.sha256, { prefer: base, maxBytes: DEFAULT_MAX_BLOB_ATTACHMENT_BYTES, signal })
   if (await sha256BlobHex(envelope) !== a.sha256.toLowerCase()) throw new Error('The download is not the file the message named.')
   return decryptEnvelopeBlob(envelope, a.key)
 }
@@ -17340,10 +17569,15 @@ function openAttachmentFile(logId: string, m: ChatMessage, index: number, a: Cha
       // node never answers an unauthenticated read.
       const groupBase = location ? undefined : listedBaseOf(roomStorageRecord()?.nodes ?? [], a.url, a.sha256)
       if (!location && !groupBase && bothyFiles()) throw new Error('This file uses a public store. Public downloads are held on this Bothy route.')
-      const file = location
-        ? await privateFiles.download(a, new AbortController().signal)
-        : groupBase ? await openGroupAttachment(a, groupBase)
-        : await fetchAttachmentBlob(a)
+      const file = await transferScheduler.schedule({
+        id: `download:${key}`,
+        roomId: currentRoomId(),
+        kind: 'download',
+        run: signal => location
+          ? privateFiles.download(a, signal)
+          : groupBase ? openGroupAttachment(a, groupBase, signal)
+          : fetchAttachmentBlob(a, { signal }),
+      }).promise
       if (generation !== roomGeneration) return undefined
       // One decision, on the decrypted file, whichever fetch produced it.
       const head = new Uint8Array(await file.source.slice(0, SNIFF_BYTES).arrayBuffer())
@@ -17370,6 +17604,7 @@ function openAttachmentFile(logId: string, m: ChatMessage, index: number, a: Cha
       openedAttachments.set(key, opened)
       return opened
     } catch (err) {
+      if (err instanceof TransferCancelledError) return undefined
       // The reason and nothing else: an error here never carries the key.
       if (generation !== roomGeneration || !liveAttachmentKeys.get(logId)?.has(key)) return undefined
       const why = openingErrorText(err, host)
@@ -17437,6 +17672,37 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
       show: button => { void openAttachment(button) },
     })
     // Under the file, visible without opening it. Only files that were on ForgeSworn's server, never one on the room's own node.
+    const isVoiceAttachment = /^Voice note\.(webm|ogg|m4a)$/.test(closed.name) && a.type?.startsWith('audio/')
+    const openedNow = openedAttachments.get(key)
+    if (isVoiceAttachment && openedNow && 'blob' in openedNow && offlineSpeechSettings.enabled) {
+      const existingTranscript = offlineSpeech.getDerived(m.id, 'transcript', nowSeconds())
+      if (existingTranscript) {
+        const transcriptEl = document.createElement('p')
+        transcriptEl.className = 'attWhy localTranscript'
+        transcriptEl.dataset.localTranscript = m.id
+        transcriptEl.textContent = `Local transcript${existingTranscript.language ? ` (${existingTranscript.language})` : ''}: ${existingTranscript.text}`
+        card.append(transcriptEl)
+      } else {
+        const transcribeBtn = document.createElement('button')
+        transcribeBtn.type = 'button'
+        transcribeBtn.className = 'quiet'
+        transcribeBtn.dataset.localTranscribe = m.id
+        transcribeBtn.textContent = 'Transcribe locally'
+        transcribeBtn.addEventListener('click', () => {
+          transcribeBtn.disabled = true
+          void offlineSpeech.transcribeVoiceNote({
+            sourceId: m.id,
+            audio: openedNow.blob,
+            language: offlineSpeechSettings.language,
+            ...(m.disappearsAt !== undefined ? { expiresAt: m.disappearsAt } : {}),
+          }).then(result => {
+            if (!result.ok) setStatus(result.message)
+            render()
+          })
+        })
+        card.append(transcribeBtn)
+      }
+    }
     const gone = forgeSwornStorageNotice(a.url, listedBaseOf(roomStorageRecord()?.nodes ?? [], a.url, a.sha256) !== undefined)
     if (gone) {
       const notice = document.createElement('p')
@@ -18450,7 +18716,9 @@ function renderComposer(): void {
   const destination = fileDestination()
   const holding = (draft.pendingFiles ?? []).length > 0
   const blocked = holding && (heldFiles(draft).length < (draft.pendingFiles ?? []).length || (destination.kind !== 'default' && destination.kind !== 'server' && destination.kind !== 'group'))
-  ;($('chatForm').querySelector('button[type=submit]') as HTMLButtonElement).disabled = !!savedReader || readOnly || closed || Boolean(draft.job) || blocked
+  const timerConflict = roomMessageTimers?.hasConflict() === true
+  ;($('chatForm').querySelector('button[type=submit]') as HTMLButtonElement).disabled = !!savedReader || readOnly || closed || Boolean(draft.job) || blocked || timerConflict
+  renderRoomMessageTimer()
   if (readOnly) $('fileTray').hidden = true
   $('attachPanel').hidden = readOnly || !draft.panelOpen
   const waiting = draft.pendingFiles ?? []
@@ -19473,6 +19741,15 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
         return true
       } catch (error) { setStatus(describeError(error)); return false }
     }
+    if (r.retracted) offlineSpeech.forgetSource(original.id)
+    const existingTranslation = !r.retracted && offlineSpeechSettings.enabled ? offlineSpeech.getDerived(original.id, 'translation', nowSeconds()) : undefined
+    if (existingTranslation) {
+      const translatedEl = document.createElement('p')
+      translatedEl.className = 'note localTranslation'
+      translatedEl.dataset.localTranslation = original.id
+      translatedEl.textContent = `Local translation${existingTranslation.language ? ` (${existingTranslation.language})` : ''}: ${existingTranslation.text}`
+      bubble.append(translatedEl)
+    }
     if (writable) {
       bubble.classList.add('reactableBubble')
       const more = document.createElement('button')
@@ -19496,6 +19773,21 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
         const actions: MessageAction[] = [
           { label: `Reply to ${senderLabel(original)}`, text: 'Reply', run: () => setComposing({ replyTo: original }) },
           { label: 'Copy text', text: 'Copy text', run: () => { void copyMessage(logId, m) } },
+          ...(offlineSpeechSettings.enabled ? [{
+            label: 'Translate locally',
+            text: 'Translate locally',
+            run: () => {
+              void offlineSpeech.translateMessage({
+                sourceId: original.id,
+                text: m.text,
+                to: offlineSpeechSettings.language,
+                ...(original.disappearsAt !== undefined ? { expiresAt: original.disappearsAt } : {}),
+              }).then(result => {
+                if (!result.ok) setStatus(result.message)
+                repaintActiveChat()
+              })
+            },
+          }] : []),
           { label: 'Send as task', text: 'Send as task', run: () => offer(false) },
           { label: 'Summarise this', text: 'Summarise this', run: () => offer(true) },
         ]
@@ -21795,9 +22087,13 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       },
     } : {}
     const roomCallProfile = roomNode ? readCallProfile(location.search, localStorage, sessionStorage, 2) : callProfile
+    const pinnedAuthority = roomAuthority()
+    roomMessageTimers = pinnedAuthority ? loadRoomMessageTimers(localStorage, sessionRoomId, pinnedAuthority, nowSeconds()) : undefined
     const s = credential
       ? new RoomSession({
           ...nodeOptions,
+          ...(roomMessageTimers ? { messageTimers: roomMessageTimers } : {}),
+          onChatExpired: handleExpiredMessages,
           isBlocked: contactIsBlocked,
           transport,
           secret: roomSecret,
@@ -21856,6 +22152,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         })
       : new RoomSession({
           ...nodeOptions,
+          ...(roomMessageTimers ? { messageTimers: roomMessageTimers } : {}),
+          onChatExpired: handleExpiredMessages,
           isBlocked: contactIsBlocked,
           transport,
           secret: roomSecret,
@@ -24445,6 +24743,7 @@ function resetRoomState(): void {
   admissionController = undefined
   guestAdmissionPreview?.close()
   guestAdmissionPreview = undefined
+  transferScheduler.cancelAll('download')
   for (const key of openedAttachments.keys()) disposeOpenedAttachment(key)
   attachmentViewer.close()
   nativeAttachmentViewer.close()
@@ -24480,6 +24779,7 @@ function resetRoomState(): void {
   agentParticipants.clear()
   agentDisplayNames.clear()
   receiptAgents.clear()
+  agentFileCapabilities.clear()
   requestStatusUpdates.clear()
   handledInvites.clear()
   approvals.clear()
@@ -31402,6 +31702,7 @@ async function retractMessage(original: ChatMessage): Promise<void> {
   if (!chat) return
   if (!await confirmRoomAction({ title: 'Retract this message?', message: 'It will be marked retracted. People who already received it may still have a copy.', confirmLabel: 'Retract message', danger: true })) return
   try {
+    offlineSpeech.forgetSource(original.id)
     const text = retractionText()
     const s = session
     await queueSend(s ? await prepareFresh(s, () => chat.prepare(text, { retracts: original.id })) : chat.prepare(text, { retracts: original.id }), channel ?? 'Chat')
@@ -31831,6 +32132,54 @@ function renderStaged(): void {
     action.hidden = !state.action
     action.textContent = state.action?.label ?? ''
     action.onclick = state.action?.run ?? null
+  }
+  // Pre-Send agent file-processing guidance (G9): computed locally from
+  // declared capabilities and staged file metadata, never fetching files.
+  const guidanceBox = $('agentFileGuidance')
+  const stagedFiles: StagedFileInfo[] = [
+    ...draft.attachments.map(a => ({ name: a.name ?? 'Encrypted file', type: a.type, size: a.size })),
+    ...(bothyFiles() ? [] : draft.pendingFiles ?? []).map(file => ({ name: file.name, type: file.type, size: file.size })),
+  ]
+  const views = session?.participants() ?? []
+  const meKey = meParticipant || currentParticipant()
+  const inputText = (($('chatInput') as HTMLTextAreaElement).value || draft.text || '').toLowerCase()
+  const agentSubjects: RoomAgentCapabilitySubject[] = []
+  const seenAgents = new Set<string>()
+  for (const view of views) {
+    if (!view.agent) continue
+    seenAgents.add(view.participant)
+    const label = view.name ?? agentDisplayNames.get(view.participant)
+    const targeted = !!label && inputText.includes(`@${label.toLowerCase()}`)
+    agentSubjects.push({
+      participant: view.participant,
+      ...(label ? { name: label } : {}),
+      present: true,
+      targeted,
+      ...(view.fileCapabilities ? { capabilities: view.fileCapabilities } : {}),
+    })
+  }
+  for (const participant of agentParticipants) {
+    if (seenAgents.has(participant)) continue
+    const label = agentDisplayNames.get(participant)
+    if (!label || !inputText.includes(`@${label.toLowerCase()}`)) continue
+    agentSubjects.push({
+      participant,
+      name: label,
+      present: false,
+      targeted: true,
+      ...(agentFileCapabilities.get(participant) ? { capabilities: agentFileCapabilities.get(participant) } : {}),
+    })
+  }
+  const humanRecipients = views.filter(v => !v.agent && v.participant !== meKey).length
+  const guidance = assessStagedFilesForAgents(stagedFiles, agentSubjects, nowSeconds(), {
+    humanRecipientCount: humanRecipients,
+  })
+  guidanceBox.hidden = readOnly || guidance.lines.length === 0
+  if (!guidanceBox.hidden) {
+    const parts = [...guidance.lines, ...(guidance.memberNotice ? [guidance.memberNotice] : [])]
+    guidanceBox.replaceChildren(...parts.map(text => { const p = document.createElement('p'); p.textContent = text; return p }))
+  } else {
+    guidanceBox.replaceChildren()
   }
   // What went wrong: refused files, then the last upload's failure.
   const lines = [...(draft.refusedFiles?.entries() ?? [])].filter(([file]) => draft.pendingFiles?.includes(file)).map(([, text]) => text)
@@ -32769,6 +33118,9 @@ function renderVoiceNote(state: import('./voice-note.js').VoiceNoteState): void 
   action.hidden = !!restriction
   action.disabled = state.status === 'requesting' || state.status === 'stopping'
   action.textContent = recording ? 'Stop' : state.status === 'ready' ? 'Add to message' : 'Record'
+  const dictateBtn = $('voiceNoteDictate') as HTMLButtonElement
+  dictateBtn.hidden = !offlineSpeechSettings.enabled || state.status !== 'ready'
+  dictateBtn.disabled = state.status !== 'ready'
   $('voiceNoteCancel').textContent = recording || state.status === 'ready' ? 'Discard' : 'Cancel'
   $('voiceNoteStatus').textContent = restriction ?? (state.status === 'error' ? state.message : {
     idle: 'Record up to two minutes. Listen back before you send.',
@@ -32794,6 +33146,28 @@ $('voiceNoteOpen').addEventListener('click', async () => {
   } catch (error) { setStatus(describeError(error)) }
 })
 $('voiceNoteCancel').addEventListener('click', closeVoiceNote)
+$('voiceNoteDictate').addEventListener('click', () => {
+  const note = voiceNoteDraft
+  if (!note || note.state.status !== 'ready') return
+  const button = $('voiceNoteDictate') as HTMLButtonElement
+  button.disabled = true
+  void offlineSpeech.dictateDraft({
+    audio: note.state.file,
+    language: offlineSpeechSettings.language,
+  }).then(result => {
+    if (!result.ok) {
+      $('voiceNoteStatus').textContent = result.message
+      button.disabled = false
+      return
+    }
+    // Always place into the editable composer draft for review before Send — never auto-send.
+    const input = $('chatInput') as HTMLTextAreaElement
+    input.value = input.value ? `${input.value.trimEnd()} ${result.draftText}` : result.draftText
+    input.dispatchEvent(new Event('input', { bubbles: true }))
+    closeVoiceNote()
+    input.focus()
+  })
+})
 voiceNoteDialog.addEventListener('keydown', event => {
   if (event.key === 'Escape') { event.preventDefault(); event.stopPropagation(); closeVoiceNote(); $('voiceNoteOpen').focus() }
 })
@@ -33005,6 +33379,10 @@ function showPasteSize(): void {
   input.removeAttribute('aria-invalid')
 }
 $('chatInput').addEventListener('input', showPasteSize)
+$('chatInput').addEventListener('input', () => {
+  const activeDraft = drafts.get(currentChannel)
+  if (activeDraft.attachments.length || (activeDraft.pendingFiles?.length ?? 0) > 0) renderStaged()
+})
 
 // The effect controls start where a remembered choice from this browser's
 // last call says they start (`call-prefs.ts`), or otherwise where the
@@ -33709,6 +34087,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
     // name, so every one this device knows goes before the text is copied.
     recentProblems: knownNames ? recentProblems.map(problem => ({ at: problem.at, message: redactNames(problem.message, knownNames) })) : [],
     checks: diagnostics.lastResults.map(result => ({ stage: result.stage, outcome: result.outcome, code: result.code })),
+    sendTrace: sendTracer.summary(),
     unavailable,
   }
   try {

@@ -44,7 +44,10 @@ import type { ScreenAnnotation } from './signal.js'
 import type { PeerRelay, RelayPair } from './peer-relay.js'
 import { encodeDescriptorEvent, decodeDescriptorEvent } from './descriptor.js'
 import { CALL_BELL_TTL_SECONDS, callBellListenTags, decodeCallBellEvent, encodeCallBellEvent, type CallBellState } from './call-bell.js'
+import { sanitiseAgentFileCapabilities, type AgentFileCapabilities } from './agent-file-capabilities.js'
 import { ChatLog, MAX_PAST_EPOCHS, chatStreamsOf, deriveChannel } from './chat.js'
+import { RESERVED_CHANNELS } from './epoch.js'
+import type { RoomMessageTimers } from './room-message-timer.js'
 import { ROOM_BOARD_CHANNEL } from './room-board-wire.js'
 import { verifyEventUncached } from './verify.js'
 import type { ChatAttachment, ChatMessage, ChatStream, DeliveryReceiptHooks, EpochRoot, PastEpoch } from './chat.js'
@@ -152,6 +155,8 @@ export interface ParticipantView {
   agent?: boolean
   /** At least one current agent device supports request-received markers. */
   requestReceipts?: boolean
+  /** Self-declared file types and byte ceiling this agent can process (G9). */
+  fileCapabilities?: AgentFileCapabilities
   /** The Lightning address whoever runs this agent declared on its roster
    *  entry. Self-asserted and unverified, like `name`: show it in full. */
   zap?: string
@@ -295,8 +300,14 @@ export interface RoomSessionBaseOptions {
   /** Declare this device an automated participant on every entry it
    *  publishes. See `RosterEntry.agent`. */
   agent?: boolean
+  /** Optional owner-signed disappearing-message timer state shared across conversation logs. */
+  messageTimers?: RoomMessageTimers
+  /** Called immediately when disappearing messages expire in any conversation log. */
+  onChatExpired?: (messages: ChatMessage[]) => void
   /** Advertise only while a driver that issues request receipts is attached. */
   requestReceipts?: boolean
+  /** Optional file-processing capabilities declared by this agent on presence. */
+  fileCapabilities?: AgentFileCapabilities
   /** A Lightning address (`name@host`) for whoever runs this agent, published
    *  on its roster entry like the name. Self-declared, not verified. */
   zap?: string
@@ -1716,6 +1727,8 @@ export class RoomSession {
       ...(this.#opts.archive ? { archive: this.#opts.archive } : {}),
       ...(this.#opts.receipts ? { receipts: this.#opts.receipts } : {}),
       ...(this.#opts.onChatAccepted ? { onAccepted: this.#opts.onChatAccepted } : {}),
+      ...(this.#opts.messageTimers ? { messageTimers: this.#opts.messageTimers } : {}),
+      ...(this.#opts.onChatExpired ? { onExpired: this.#opts.onChatExpired } : {}),
       expiresAt: this.#eventExpiration(),
       ...(this.#opts.node && !this.#opts.node.existing ? { files: this.#opts.allowNodeAttachment ?? 'off' as const } : {}),
       protocol: this.#opts.protocol,
@@ -3271,6 +3284,7 @@ export class RoomSession {
       ...(!left && live && (!live.recording.on || self.call?.id === live.call) ? { liveRecording: live } : {}),
       ...(this.#opts.agent === true ? { agent: true } : {}),
       ...(this.#opts.agent === true && this.#opts.requestReceipts === true ? { requestReceipts: true } : {}),
+      ...(this.#opts.agent === true && this.#opts.fileCapabilities ? { fileCapabilities: sanitiseAgentFileCapabilities(this.#opts.fileCapabilities) } : {}),
       ...(zap ? { zap } : {}),
       ...(this.#ownerToCarry() ? { owner: this.#ownerToCarry() } : {}),
       ...(this.#ownerClaimToCarry() ? { ownerClaim: this.#ownerClaimToCarry() } : {}),
@@ -3490,6 +3504,17 @@ export class RoomSession {
   async setRequestReceipts(enabled: boolean): Promise<void> {
     if (this.#opts.requestReceipts === enabled) return
     this.#opts.requestReceipts = enabled
+    if (this.#self && !this.#left) await this.#publishEntry(true)
+  }
+
+  get fileCapabilities(): AgentFileCapabilities | undefined {
+    return this.#opts.agent === true ? sanitiseAgentFileCapabilities(this.#opts.fileCapabilities) : undefined
+  }
+
+  /** Restate an agent's declared file capabilities when its runtime or model changes. */
+  async setFileCapabilities(capabilities: AgentFileCapabilities | undefined): Promise<void> {
+    const clean = capabilities ? sanitiseAgentFileCapabilities(capabilities) : undefined
+    this.#opts.fileCapabilities = clean
     if (this.#self && !this.#left) await this.#publishEntry(true)
   }
 
@@ -3866,6 +3891,29 @@ export class RoomSession {
     return () => this.#relayTestListeners.delete(cb)
   }
 
+  #canUseMessageTimers(channel: string): boolean {
+    const clean = channel.trim().toLowerCase()
+    return !clean.startsWith('kithmoot.') && !RESERVED_CHANNELS.includes(clean)
+  }
+
+  /** Attach verified room message timers to this live session and its conversation logs. */
+  setMessageTimers(timers: RoomMessageTimers): void {
+    this.#opts.messageTimers = timers
+    this.#chat?.setMessageTimers(timers)
+    for (const [name, log] of this.#channels) {
+      if (this.#canUseMessageTimers(name)) log.setMessageTimers(timers)
+    }
+  }
+
+  /** Purge expired disappearing messages across every conversation log in this session. */
+  purgeExpiredMessages(): boolean {
+    let purged = this.#chat?.purgeExpired() ?? false
+    for (const [name, log] of this.#channels) {
+      if (this.#canUseMessageTimers(name) && log.purgeExpired()) purged = true
+    }
+    return purged
+  }
+
   /** The room's chat log. Only available after a successful `join()` - chat
    *  is a room capability, gated by the same access check as everything
    *  else. */
@@ -3990,6 +4038,7 @@ export class RoomSession {
     const expiresAt = broadcastLifetime !== undefined
       ? () => Math.min(this.#now() + broadcastLifetime, this.endsAt ?? Infinity)
       : this.#eventExpiration()
+    const conversationChannel = this.#canUseMessageTimers(name)
     const log = new ChatLog({
       isBlocked: participant => this.#blocked(participant),
       transport: this.#opts.transport,
@@ -4012,6 +4061,8 @@ export class RoomSession {
       ...(broadcastLifetime === undefined && this.#opts.archive ? { archive: this.#opts.archive } : {}),
       ...(broadcastLifetime === undefined && this.#opts.receipts ? { receipts: this.#opts.receipts } : {}),
       ...(broadcastLifetime === undefined && this.#opts.onChatAccepted ? { onAccepted: this.#opts.onChatAccepted } : {}),
+      ...(conversationChannel && this.#opts.messageTimers ? { messageTimers: this.#opts.messageTimers } : {}),
+      ...(conversationChannel && this.#opts.onChatExpired ? { onExpired: this.#opts.onChatExpired } : {}),
       expiresAt,
       ...(this.#opts.node && !this.#opts.node.existing ? { files: this.#opts.allowNodeAttachment ?? 'off' as const } : {}),
       protocol: this.#opts.protocol,
@@ -4351,6 +4402,10 @@ export class RoomSession {
           (recordingRank === previousRecordingRank && entry.updatedAt >= previousRecordingPresence.updatedAt)) recordingPresence.set(entry.device, entry)
       if (entry.agent === true) view.agent = true
       if (entry.agent === true && entry.requestReceipts === true) view.requestReceipts = true
+      if (entry.agent === true && entry.fileCapabilities !== undefined &&
+          (view.fileCapabilities === undefined || entry.fileCapabilities.updatedAt >= view.fileCapabilities.updatedAt)) {
+        view.fileCapabilities = entry.fileCapabilities
+      }
       // The address follows the name's rule: the most recently restated one
       // wins, so an agent restarted with a new address is not shown the old
       // one off a device entry that has yet to lapse.

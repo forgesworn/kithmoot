@@ -9,6 +9,7 @@ import { withExpiration } from './expiration.js'
 import { verifyDeviceCredential } from './credential.js'
 import { verifyEventUncached } from './verify.js'
 import { hexEquals, normaliseHex } from './hex.js'
+import { sanitiseAgentFileCapabilities } from './agent-file-capabilities.js'
 import { sanitiseDisplayName } from './display-name.js'
 import { sanitiseLightningAddress } from './donations.js'
 import { sanitiseAssistOffer } from './peer-assist.js'
@@ -141,6 +142,7 @@ export function encodeRosterEvent(entry: RosterEntry, opts: EncodeRosterOptions)
     left: entry.left === true ? true : undefined,
     agent: entry.agent === true ? true : undefined,
     requestReceipts: entry.agent === true && entry.requestReceipts === true ? true : undefined,
+    fileCapabilities: entry.agent === true ? sanitiseAgentFileCapabilities(entry.fileCapabilities) : undefined,
     // Same rule as the name: never publish an address another client has to
     // defuse, and only an agent carries one. `undefined` is dropped, so an
     // entry without it is byte-identical to one written before the field.
@@ -302,6 +304,11 @@ export function decodeRosterEvent(event: Event, opts: DecodeRosterOptions): Rost
     // member sends this device, so only an honest `true` is one.
     if (entry.agent !== true) delete entry.agent
     if (entry.agent !== true || entry.requestReceipts !== true) delete entry.requestReceipts
+    const fileCapabilities = entry.agent === true
+      ? sanitiseAgentFileCapabilities(entry.fileCapabilities, { maxUpdatedAt: opts.now + MAX_FUTURE_SKEW_SECONDS })
+      : undefined
+    if (fileCapabilities === undefined) delete entry.fileCapabilities
+    else entry.fileCapabilities = fileCapabilities
     // A maker's Lightning address is a claim like the name: sanitised, or
     // gone. A malformed one costs the claim and never the entry, and a
     // device that does not say it is an agent has no maker to zap.

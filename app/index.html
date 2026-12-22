@@ -294,6 +294,17 @@
               <svg class="i infoChevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>
             </button>
           </div>
+          <details id="offlineSpeechSettings" class="privacyScoreHelp">
+            <summary>Offline speech and translation (local only)</summary>
+            <p class="note">Optional on-device / loopback processing. Never contacts any remote cloud service. Derived transcripts and translations follow disappearing-message expiry.</p>
+            <label class="opt"><input id="offlineSpeechEnabled" type="checkbox" /><span class="t">Enable local speech and translation</span></label>
+            <label for="offlineSpeechEndpoint" class="d">Local loopback engine URL (127.0.0.1 or [::1])</label>
+            <input id="offlineSpeechEndpoint" type="url" placeholder="http://127.0.0.1:8080" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <label for="offlineSpeechLanguage" class="d">Target language code</label>
+            <input id="offlineSpeechLanguage" type="text" value="en" placeholder="fr" autocomplete="off" autocapitalize="off" spellcheck="false" />
+            <div class="attachRow"><button type="button" id="offlineSpeechSave" class="primary">Save local speech settings</button></div>
+            <p id="offlineSpeechStatus" class="note" role="status" aria-live="polite"></p>
+          </details>
           <section id="blockedSection" class="blockedSection" aria-labelledby="blockedHeading" hidden>
             <h3 id="blockedHeading">Blocked on this device</h3>
             <p class="note">They can’t invite you or ask to join your rooms on this device. They aren’t told, and nothing is published. A private chat already open with them stays until you leave it.</p>
@@ -1174,6 +1185,7 @@
           <audio id="voiceNoteAudio" controls hidden aria-label="Listen to your voice note"></audio>
           <div class="voiceNoteActions">
             <button id="voiceNoteCancel" type="button">Cancel</button>
+            <button id="voiceNoteDictate" type="button" hidden>Dictate into draft</button>
             <button id="voiceNoteAction" type="button" class="primary">Record</button>
           </div>
         </section>
@@ -1189,6 +1201,7 @@
             <p id="fileTrayStateText"></p>
             <button type="button" id="fileTrayStateAction" class="quiet"></button>
           </div>
+          <div id="agentFileGuidance" class="trayState" role="status" aria-live="polite" hidden></div>
           <div id="fileTrayError" class="trayState" hidden>
             <div id="fileTrayErrorText" class="trayErrorText"></div>
             <div class="trayActions">
@@ -1206,6 +1219,7 @@
           <!-- What the box is doing besides saying something new: answering
                a message, or replacing one of yours. Filled in by
                `renderComposerContext` in app/src/main.ts. -->
+          <p id="composerTimerNote" class="note" role="status" hidden></p>
           <div id="composerContext" class="composerContext" hidden></div>
           <!-- Up in an empty composer loads your latest message without moving
                the focus, so a screen reader is told here. -->
@@ -2668,6 +2682,21 @@
         <!-- Where files sent in this room go. Filled in by `renderRoomFilesLine` in app/src/main.ts. -->
         <p id="roomFilesLine" class="note"></p>
         <p id="roomStorageAccess" class="note" hidden></p>
+        <details id="roomMessageTimerSettings" hidden>
+          <summary>Disappearing messages</summary>
+          <p id="roomMessageTimerSummary" class="note"></p>
+          <label for="roomMessageTimerSelect">Delete new messages after</label>
+          <select id="roomMessageTimerSelect" aria-describedby="roomMessageTimerHonest">
+            <option value="0">Off</option>
+            <option value="300">5 minutes</option>
+            <option value="3600">1 hour</option>
+            <option value="86400">1 day</option>
+            <option value="604800">7 days</option>
+            <option value="2592000">30 days</option>
+          </select>
+          <p id="roomMessageTimerHonest" class="note">Best effort on relays and other people’s devices. Anyone here can still copy, save or screenshot a message before it expires.</p>
+          <p id="roomMessageTimerStatus" class="note" role="status" aria-live="polite"></p>
+        </details>
         <details id="roomStorageSettings" hidden>
           <summary>Files and voice notes</summary>
           <p class="note">This server will store new files for this room. Older files stay where they are. Open this room on this device to grant access to new devices.</p>
