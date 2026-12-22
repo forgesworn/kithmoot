@@ -50,8 +50,9 @@ export interface PeerAssistHooks {
    *  control itself pass `() => false`. */
   paused?: () => boolean
   /** Other measurements that share this poll's one `getStats()` per
-   *  connection per tick, such as call audio health. */
-  measure?: { update(key: string, stats: readonly StatLike[], now: number): void; forget(key: string): void }
+   *  connection per tick, such as call audio health. Returning true from
+   *  `update` requests a short follow-up sample for that connection only. */
+  measure?: { update(key: string, stats: readonly StatLike[], now: number): boolean | void; forget(key: string): void }
 }
 
 export interface PeerAssist {
@@ -206,6 +207,8 @@ export function installPeerAssist(hooks: PeerAssistHooks): PeerAssist {
 
   let lastOffering = false
   let assistTimer: ReturnType<typeof setInterval> | undefined
+  let fastTimer: ReturnType<typeof setTimeout> | undefined
+  const fastKeys = new Set<string>()
 
   /** Set from the Battery Status API where it exists. Left undefined where it
    *  does not, which several browsers have removed on privacy grounds. */
@@ -352,9 +355,39 @@ export function installPeerAssist(hooks: PeerAssistHooks): PeerAssist {
    * traffic, no extra sockets. Two seconds is fast enough that the indicator
    * tracks a call somebody is watching, and slow enough to be free.
    */
+  function scheduleFastPoll(): void {
+    if (fastTimer !== undefined || !fastKeys.size || assistTimer === undefined) return
+    fastTimer = setTimeout(() => {
+      fastTimer = undefined
+      void pollFast()
+    }, 350)
+  }
+
+  async function pollFast(): Promise<void> {
+    if (!fastKeys.size || assistTimer === undefined) return
+    const generation = hooks.roomGeneration()
+    const now = Date.now()
+    const targets = [...fastKeys]
+    fastKeys.clear()
+    for (const key of targets) {
+      const pc = hooks.connections.get(key)
+      if (!pc || pc.connectionState === 'closed') continue
+      try {
+        const stats: StatLike[] = []
+        ;(await pc.getStats()).forEach((stat) => stats.push(stat as StatLike))
+        if (generation !== hooks.roomGeneration() || hooks.connections.get(key) !== pc) return
+        if (hooks.measure?.update(key, stats, now) === true) fastKeys.add(key)
+      } catch {
+        // Leave recovery to the regular poll or browser state events.
+      }
+    }
+    scheduleFastPoll()
+  }
+
   async function pollAssist(): Promise<void> {
     const generation = hooks.roomGeneration()
     const now = Date.now()
+    fastKeys.clear()
     for (const [key, pc] of [...hooks.connections]) {
       if (pc.connectionState === 'closed') {
         hooks.connections.delete(key)
@@ -368,12 +401,13 @@ export function installPeerAssist(hooks: PeerAssistHooks): PeerAssist {
         if (generation !== hooks.roomGeneration()) return
         if (hooks.connections.get(key) !== pc) continue
         uplink.update(key, stats, now)
-        hooks.measure?.update(key, stats, now)
+        if (hooks.measure?.update(key, stats, now) === true) fastKeys.add(key)
       } catch {
         // A connection that will not answer for its own statistics tells us
         // nothing, which is exactly what it contributes until it does.
       }
     }
+    scheduleFastPoll()
 
     // An offer that has gone stale in either direction is the failure this
     // whole module argues against: advertising a capability that is no longer
@@ -427,6 +461,9 @@ export function installPeerAssist(hooks: PeerAssistHooks): PeerAssist {
   function stop(): void {
     if (assistTimer !== undefined) clearInterval(assistTimer)
     assistTimer = undefined
+    if (fastTimer !== undefined) clearTimeout(fastTimer)
+    fastTimer = undefined
+    fastKeys.clear()
   }
 
   return {

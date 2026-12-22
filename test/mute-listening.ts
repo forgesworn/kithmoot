@@ -8,8 +8,8 @@ type Receiver = Window & {
   __muteProbe: { context: AudioContext; readings: Reading[] }
 }
 
-// The protected share has no audio. Listen to every decoded remote audio
-// track, including any replacement, on one clock through the outage.
+// Isolate the primary microphone audio transceiver (slot 0) from any
+// screen-audio transceiver on every remote peer, including replacements.
 export async function listenForMute(page: Page) {
   await page.evaluate(async worklet => {
     const receiver = window as unknown as Receiver
@@ -30,8 +30,10 @@ export async function listenForMute(page: Page) {
       context.createMediaStreamSource(new MediaStream([track])).connect(detector)
     }
     receiver.__observePeer = pc => {
-      pc.addEventListener('track', event => watch(event.track))
-      for (const { track } of pc.getReceivers()) watch(track)
+      const primary = () => pc.getTransceivers().find(t => t.receiver.track.kind === 'audio')?.receiver
+      pc.addEventListener('track', event => { if (!primary() || event.receiver === primary()) watch(event.track) })
+      const mic = primary()
+      if (mic) watch(mic.track)
     }
     receiver.__pcs.forEach(receiver.__observePeer)
     receiver.__muteProbe = { context, readings }

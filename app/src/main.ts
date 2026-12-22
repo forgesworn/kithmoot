@@ -8048,15 +8048,18 @@ const peerAssist = installPeerAssist({
     update(key, stats, now) {
       callAudioHealth.update(key, stats, now)
       const pc = openConnections.get(key)
+      let fast = false
       if (pc) {
         sampleCallMedia(pc, stats, diagnosticPictures(pc))
         standbyMicrophone.update(pc, micTrack, stats, now)
-        standbyRoute.update(pc, stats)
+        fast = standbyRoute.update(pc, stats)
       }
-      if (!speechSetting.checked) return
-      const sending = pc?.connectionState === 'connected' && cameraTrack?.readyState === 'live' &&
-        micTrack?.readyState === 'live' && micTrack.enabled
-      speechPriority.update(key, pc, stats, sending ? micTrack?.id : undefined, sending ? cameraTrack?.id : undefined)
+      if (speechSetting.checked) {
+        const sending = pc?.connectionState === 'connected' && cameraTrack?.readyState === 'live' &&
+          micTrack?.readyState === 'live' && micTrack.enabled
+        speechPriority.update(key, pc, stats, sending ? micTrack?.id : undefined, sending ? cameraTrack?.id : undefined)
+      }
+      return fast
     },
     forget(key) { callAudioHealth.forget(key); speechPriority.forget(key) },
   },

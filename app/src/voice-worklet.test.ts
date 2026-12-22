@@ -117,7 +117,7 @@ it.each([true, false])('keeps the input meter working with both outputs silent (
   expect(processor.port.postMessage).toHaveBeenCalledWith(expect.objectContaining({ type: 'input-meter', db: expect.closeTo(-12.04, 1) }))
 })
 
-it.each([44100, 48000])('discards the first input frame on unmute at %i Hz, even after empty renders', rate => {
+it.each([44100, 48000, 96000])('discards the first input frame on unmute at %i Hz, even after empty renders', rate => {
   vi.stubGlobal('sampleRate', rate)
   const processor = new Processor({ processorOptions: { settings: VOICE_PRESETS.off, unmuting: true } })
   const output = [new Float32Array(128), new Float32Array(128)]
@@ -130,4 +130,26 @@ it.each([44100, 48000])('discards the first input frame on unmute at %i Hz, even
   for (let i = 0; i < rate / 50; i += 128) expect(render(0.25)).toBe(true)
   expect(render(0.5)).toBe(false)
   expect(output.every(channel => channel.every(sample => sample === 0.5))).toBe(true)
+})
+
+it('preserves the first fresh syllable after a short mute across sample-rate changes without leaking muted blocks', () => {
+  for (const rate of [44100, 48000, 96000]) {
+    vi.stubGlobal('sampleRate', rate)
+    const muted = new Processor({ processorOptions: { settings: VOICE_PRESETS.off } })
+    muted.port.onmessage({ data: { type: 'mute' } })
+    const out = [new Float32Array(128)]
+    for (let i = 0; i < 4; i++) {
+      muted.process([[new Float32Array(128).fill(0.9)]], [out])
+      expect(out[0]!.every(v => v === 0)).toBe(true)
+    }
+    const unmuted = new Processor({ processorOptions: { settings: VOICE_PRESETS.off, unmuting: true } })
+    const guardBlocks = Math.ceil(Math.ceil(rate / 50) / 128)
+    for (let i = 0; i < guardBlocks; i++) {
+      unmuted.process([[new Float32Array(128).fill(0.9)]], [out])
+      expect(out[0]!.every(v => v === 0)).toBe(true)
+    }
+    // The very next block carries the first fresh syllable untouched.
+    unmuted.process([[new Float32Array(128).fill(0.35)]], [out])
+    expect(out[0]!.every(v => Math.abs(v - 0.35) < 1e-6)).toBe(true)
+  }
 })

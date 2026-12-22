@@ -20,19 +20,22 @@ function reading(stats: readonly StatLike[]) {
   return { id: pair.id, state: pair.state, timestamp, lastPacketReceivedTimestamp, consentRequestsSent, responsesReceived, requestsReceived, bytesReceived }
 }
 
-/** Reuse the two-second call assist poll. A silent microphone or frozen
- * picture alone says nothing about reachability. Wait for a burst of
- * unanswered ICE consent checks on an established, stalled relay pair. */
+/** Reuse the two-second call assist poll, and request fast re-checks only
+ * while a watched relay pair looks stalled. A silent microphone or frozen
+ * picture alone says nothing about reachability. Wait for unanswered ICE
+ * consent checks on an established, stalled relay pair. */
 export class StandbyRoute {
   readonly #routes = new WeakMap<RTCPeerConnection, {
     switchRoute: () => void
     settled: () => void
     before?: ReturnType<typeof reading>
+    anchor?: ReturnType<typeof reading>
+    stalledSamples: number
     switching?: string
   }>()
 
   watch(pc: RTCPeerConnection, switchRoute: () => void, settled: () => void) {
-    this.#routes.set(pc, { switchRoute, settled })
+    this.#routes.set(pc, { switchRoute, settled, stalledSamples: 0 })
   }
 
   // Native recovery can win the race. Only an early restart needs
@@ -41,29 +44,67 @@ export class StandbyRoute {
     if (!this.#routes.get(pc)?.switching) this.#routes.delete(pc)
   }
 
-  update(pc: RTCPeerConnection, stats: readonly StatLike[]) {
+  /** Returns true while this connection looks stalled and warrants a short
+   * follow-up poll so failover need not wait a full two-second tick. */
+  update(pc: RTCPeerConnection, stats: readonly StatLike[]): boolean {
     const route = this.#routes.get(pc)
-    if (!route) return
+    if (!route) return false
     const previous = route.before
     const next = pc.signalingState === 'stable' ? reading(stats) : undefined
     route.before = next
-    if (!next) return
+    if (!next) {
+      route.anchor = undefined
+      route.stalledSamples = 0
+      return false
+    }
     if (route.switching) {
+      route.anchor = undefined
+      route.stalledSamples = 0
       if (next.state === 'succeeded' && next.id !== route.switching && pc.connectionState === 'connected') {
         this.#routes.delete(pc)
         route.settled()
       }
-      return
+      return false
     }
-    if (!previous || previous.id !== next.id || next.state !== 'in-progress') return
-    const interval = next.timestamp - previous.timestamp
-    if (interval >= 1500 && interval <= 3000 && next.timestamp - next.lastPacketReceivedTimestamp >= 2500 &&
-        next.lastPacketReceivedTimestamp === previous.lastPacketReceivedTimestamp &&
-        next.bytesReceived === previous.bytesReceived && next.responsesReceived === previous.responsesReceived &&
-        next.requestsReceived === previous.requestsReceived && next.consentRequestsSent >= previous.consentRequestsSent + 4 &&
-        (pc.connectionState === 'connected' || pc.connectionState === 'disconnected')) {
+    const connected = pc.connectionState === 'connected' || pc.connectionState === 'disconnected'
+    const unchanged = !!previous && previous.id === next.id &&
+      next.lastPacketReceivedTimestamp === previous.lastPacketReceivedTimestamp &&
+      next.bytesReceived === previous.bytesReceived &&
+      next.responsesReceived === previous.responsesReceived &&
+      next.requestsReceived === previous.requestsReceived
+    const step = previous ? next.timestamp - previous.timestamp : -1
+    if (!unchanged || step <= 0 || step > 3000 || !connected) {
+      route.anchor = undefined
+      route.stalledSamples = 0
+      return false
+    }
+    const silence = next.timestamp - next.lastPacketReceivedTimestamp
+    const suspect = next.state === 'in-progress' || silence >= 1000 || next.consentRequestsSent > previous.consentRequestsSent
+    if (!suspect) {
+      route.anchor = undefined
+      route.stalledSamples = 0
+      return false
+    }
+    if (!route.anchor) {
+      route.anchor = previous
+      route.stalledSamples = 1
+    } else {
+      route.stalledSamples++
+    }
+    const anchor = route.anchor
+    const elapsed = next.timestamp - anchor.timestamp
+    const unanswered = next.consentRequestsSent - anchor.consentRequestsSent
+    const singleJumpSwitch = next.state === 'in-progress' && step >= 1500 && step <= 3000 &&
+      silence >= 2500 && next.consentRequestsSent >= previous.consentRequestsSent + 4
+    const confirmedStallSwitch = next.state === 'in-progress' && route.stalledSamples >= 2 &&
+      elapsed >= 800 && elapsed <= 5000 && silence >= 1950 && unanswered >= 3
+    if (singleJumpSwitch || confirmedStallSwitch) {
       route.switching = next.id
+      route.anchor = undefined
+      route.stalledSamples = 0
       route.switchRoute()
+      return false
     }
+    return true
   }
 }
