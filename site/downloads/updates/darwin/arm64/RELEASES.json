@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.289",
+  "currentRelease": "0.1.291",
   "releases": [
     {
-      "version": "0.1.289",
+      "version": "0.1.291",
       "updateTo": {
-        "version": "0.1.289",
-        "name": "0.1.289",
-        "pub_date": "2026-12-22T00:17:53Z",
-        "notes": "Turn on Private groups (MLS) in Settings → Relays. The setting starts off. Each device needs its own pairing with a home and restore witness. For a private Link relay, save the grant issued for this device. This restricts new Link connections to that relay on any network. Other homes may stop working. Move chat to MLS in Room details opens a verified private group for new text on this device. Check the group and the keeper code first. Earlier messages, files and calls stay in the original room. Other devices can still post there until they move.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.289/KithMoot-0.1.289-mac-arm64.zip",
-        "sha256": "9482df39c685c8a54f9fa2a4f03f9b0ddbece225d16f2b7d018044e75880f54a",
-        "size": 212959479
+        "version": "0.1.291",
+        "name": "0.1.291",
+        "pub_date": "2026-12-22T08:32:28Z",
+        "notes": "Call standby failover now starts probing sooner after media stalls, microphone audio takes priority over screen audio, and mic and screen-share mutes stay isolated. Plain-text messages and room switches stay responsive while downloads or uploads run, with concurrent file transfers bounded to two active jobs and redacted send-stage diagnostics. Disappearing messages now support attachments and voice notes, with an owner timer selector in Room info, a composer countdown badge, redacted disappearing notifications, honest best-effort expiry tracking, and internal room streams excluded when applying live room timers. Agents can advertise what attachment types they can read so KithMoot warns locally before sending incompatible files, while opt-in local-only transcription, dictation and translation run exclusively against a local or loopback model with zero cloud requests. Room owners can issue signed, revocable delegated storage grants for a standalone room storage keeper holding zero room authority, personal keys or file keys, with clear offline status and no fallback to public Blossom servers.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.291/KithMoot-0.1.291-mac-arm64.zip",
+        "sha256": "687d1f64237e954fb0bd304847ff5aafe3afcf56727813fb02a3ab7ca8ea1b83",
+        "size": 211588584
       }
     }
   ]

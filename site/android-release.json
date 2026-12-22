@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.264",
-  "versionCode": 287,
+  "versionName": "0.6.265",
+  "versionCode": 288,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 88163765,
-  "apkSha256": "499ac317d3907bc1a7c07ecbcfec2e8ca8926ba502d93b8ad3cb7232e201e6fe",
+  "apkBytes": 88204781,
+  "apkSha256": "c4197ba9333bd7d8f6f5c293c323ed6e6dd57d5b62fe75f3195246e7f6982696",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.264-production.apk",
+  "downloadFilename": "kithmoot-0.6.265-production.apk",
   "releaseNotes": [
-    "Turn on Private groups (MLS) in Settings. Pair each device with your home and restore witness.",
-    "Save a grant for this device to reach a private Link relay from any network. Restart KithMoot to reconnect.",
-    "Move new chat to a verified MLS group with a keeper code. Earlier messages, files and calls stay in the original room."
+    "Unmuting during calls drains pre-mute playback buffers so queued audio does not leak across the mute boundary.",
+    "Plain-text sending and edits stay responsive while media transfers run, with bounded queues and send-stage timings.",
+    "Disappearing messages (including voice notes) stay off disk, plus agent file checks, offline speech hooks and storage grants."
   ],
   "applyWhenIdle": false,
-  "published": "2026-12-22T00:17:53Z"
+  "published": "2026-12-22T08:32:28Z"
 }
