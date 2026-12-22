@@ -1,5 +1,17 @@
 [
   {
+    "desktopVersion": "0.1.291",
+    "date": "22 December 2026",
+    "title": "Faster call recovery, disappearing messages and local speech tools",
+    "changes": [
+      "Call standby failover now starts probing sooner after media stalls, microphone audio takes priority over screen audio, and mic and screen-share mutes stay isolated.",
+      "Plain-text messages and room switches stay responsive while downloads or uploads run, with concurrent file transfers bounded to two active jobs and redacted send-stage diagnostics.",
+      "Disappearing messages now support attachments and voice notes, with an owner timer selector in Room info, a composer countdown badge, redacted disappearing notifications, honest best-effort expiry tracking, and internal room streams excluded when applying live room timers.",
+      "Agents can advertise what attachment types they can read so KithMoot warns locally before sending incompatible files, while opt-in local-only transcription, dictation and translation run exclusively against a local or loopback model with zero cloud requests.",
+      "Room owners can issue signed, revocable delegated storage grants for a standalone room storage keeper holding zero room authority, personal keys or file keys, with clear offline status and no fallback to public Blossom servers."
+    ]
+  },
+  {
     "desktopVersion": "0.1.290",
     "date": "22 December 2026",
     "title": "Faster call recovery, disappearing messages and local speech tools",

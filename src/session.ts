@@ -30,6 +30,8 @@ import { recordingProfile, readLiveRecordingState, verifyLiveRecordingState, typ
 import { BROADCAST_CHANNEL, BROADCAST_PREPARATION_SECONDS } from './broadcast-consent.js'
 import { BROADCAST_LEASE_SECONDS, BROADCAST_LIVE_CHANNEL } from './broadcast-live.js'
 import { STATS_CHANNEL, STATS_CHANNEL_SECONDS } from './stats-sharing.js'
+import { CALL_STUDIO_CHANNEL } from './call-studio.js'
+import { roomStreamName } from './channel-names.js'
 import { evaluateAccess, evaluateAgentAccess } from './access.js'
 import { inspectAgentOwnershipSignature, normaliseAgentOwnership, verifyAgentOwnership } from './ownership.js'
 import { Mesh } from './mesh.js'
@@ -3893,7 +3895,14 @@ export class RoomSession {
 
   #canUseMessageTimers(channel: string): boolean {
     const clean = channel.trim().toLowerCase()
-    return !clean.startsWith('kithmoot.') && !RESERVED_CHANNELS.includes(clean)
+    return !roomStreamName(clean)
+      && !RESERVED_CHANNELS.includes(clean)
+      && !clean.startsWith('kithmoot.')
+      && clean !== STATS_CHANNEL
+      && clean !== BROADCAST_CHANNEL
+      && clean !== BROADCAST_LIVE_CHANNEL
+      && clean !== CALL_STUDIO_CHANNEL
+      && clean !== 'signet-checks-v1'
   }
 
   /** Attach verified room message timers to this live session and its conversation logs. */
