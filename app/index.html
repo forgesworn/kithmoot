@@ -1206,6 +1206,7 @@
           <!-- What the box is doing besides saying something new: answering
                a message, or replacing one of yours. Filled in by
                `renderComposerContext` in app/src/main.ts. -->
+          <p id="composerTimerNote" class="note" role="status" hidden></p>
           <div id="composerContext" class="composerContext" hidden></div>
           <!-- Up in an empty composer loads your latest message without moving
                the focus, so a screen reader is told here. -->
@@ -2668,6 +2669,21 @@
         <!-- Where files sent in this room go. Filled in by `renderRoomFilesLine` in app/src/main.ts. -->
         <p id="roomFilesLine" class="note"></p>
         <p id="roomStorageAccess" class="note" hidden></p>
+        <details id="roomMessageTimerSettings" hidden>
+          <summary>Disappearing messages</summary>
+          <p id="roomMessageTimerSummary" class="note"></p>
+          <label for="roomMessageTimerSelect">Delete new messages after</label>
+          <select id="roomMessageTimerSelect" aria-describedby="roomMessageTimerHonest">
+            <option value="0">Off</option>
+            <option value="300">5 minutes</option>
+            <option value="3600">1 hour</option>
+            <option value="86400">1 day</option>
+            <option value="604800">7 days</option>
+            <option value="2592000">30 days</option>
+          </select>
+          <p id="roomMessageTimerHonest" class="note">Best effort on relays and other people’s devices. Anyone here can still copy, save or screenshot a message before it expires.</p>
+          <p id="roomMessageTimerStatus" class="note" role="status" aria-live="polite"></p>
+        </details>
         <details id="roomStorageSettings" hidden>
           <summary>Files and voice notes</summary>
           <p class="note">This server will store new files for this room. Older files stay where they are. Open this room on this device to grant access to new devices.</p>

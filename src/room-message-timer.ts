@@ -82,6 +82,18 @@ export class RoomMessageTimers {
     return true
   }
 
+  current(): Readonly<RoomMessageTimer> | undefined {
+    return this.#latest
+  }
+
+  hasConflict(): boolean {
+    return this.#conflict
+  }
+
+  records(): readonly Readonly<RoomMessageTimer>[] {
+    return this.#history.map(entry => entry.timer)
+  }
+
   forSend(roomId: string, now: number): Readonly<RoomMessageTimer> {
     if (this.#roomId !== roomId.toLowerCase() || this.#conflict || !Number.isSafeInteger(now)
       || !this.#latest || this.#latest.version > now) throw Error('Check the room message timer before sending')

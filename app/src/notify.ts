@@ -129,8 +129,10 @@ export function notificationContent(opts: {
    *  somebody's own - said in the body, the same way the agents channel
    *  already says itself, so a tag never reads as a person talking. */
   agent?: boolean
+  /** Disappearing messages never reveal body text in system or lock-screen notifications. */
+  disappearing?: boolean
 }): NotificationContent {
-  const preview = opts.showText ? clip(plainMessageText(opts.text)) : undefined
+  const preview = opts.showText && !opts.disappearing ? clip(plainMessageText(opts.text)) : undefined
   const sender = opts.agent ? `${opts.sender} (agent)` : opts.sender
   let body: string
   switch (opts.channel) {
@@ -141,7 +143,9 @@ export function notificationContent(opts: {
       body = preview !== undefined ? `Minutes from ${opts.sender}: ${preview}` : `${opts.sender} wrote minutes`
       break
     default:
-      body = preview !== undefined ? `${sender}: ${preview}` : `${sender} said something`
+      body = opts.disappearing
+        ? `${sender} sent a disappearing message`
+        : preview !== undefined ? `${sender}: ${preview}` : `${sender} said something`
   }
   return { title: opts.room, body, tag: `kithmoot:${opts.roomId}:${opts.channel}` }
 }
@@ -265,6 +269,7 @@ export class Notifier {
           sender: follow.sender(message),
           channel: follow.channel,
           agent: cls === 'agent',
+          disappearing: message.disappearsAt !== undefined,
           text: message.text,
           showText: settings.showText,
         })

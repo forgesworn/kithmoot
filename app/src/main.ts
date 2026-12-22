@@ -242,6 +242,14 @@ import { arrangeRooms, loadPins, setPinned } from './room-pins.js'
 import { roomProject, setRoomProject } from './room-projects.js'
 import { SharedProjectsPanel } from './shared-projects.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
+import { RoomMessageTimers, signRoomMessageTimer, type MessageTimerSeconds } from '../../src/room-message-timer.js'
+import { DISAPPEARING_LIMITS_NOTE, runExpiryPurge, type ExpiryPurgeReport } from '../../src/expiry-purge.js'
+import {
+  describeRoomMessageTimer,
+  loadRoomMessageTimers,
+  parseTimerSeconds,
+  saveRoomMessageTimers,
+} from './room-message-timers-ui.js'
 import { archiveOnlyTransport, renderSavedMessages, savedEpochReadable } from './saved-chat-reader.js'
 import { nearbyChatAvailable, openNearbyChat } from './nearby-chat.js'
 import { ChatLog } from '../../src/chat.js'
@@ -9616,6 +9624,7 @@ function renderRoomInfo(): void {
   setInfoSub('infoSubPrivacy', `Encrypted · ${route}`)
   renderRoomPrivacyScore()
   renderRoomFilesLine()
+  renderRoomMessageTimer()
   setInfoSub('infoSubName', peer ? 'Your name for this chat' : $('roomRename').hidden && $('roomLogoControls').hidden ? '' : 'Anyone here can change them')
   $('infoRowName').hidden = $('roomRename').hidden && $('roomLogoControls').hidden
   setInfoSub('infoSubPhone', '')
@@ -13268,6 +13277,121 @@ function stopStorageIssuer(): void {
   storageIssuer = undefined
 }
 
+let roomMessageTimers: RoomMessageTimers | undefined
+const expiryPurgeReports: ExpiryPurgeReport[] = []
+
+function handleExpiredMessages(expired: ChatMessage[]): void {
+  if (!expired.length) return
+  const blobHashes: string[] = []
+  for (const message of expired) {
+    const attachments = message.attachments ?? []
+    for (let i = 0; i < attachments.length; i++) {
+      const hash = attachments[i]?.sha256
+      if (hash) blobHashes.push(hash)
+      for (const [key, opened] of openedAttachments) {
+        if (key.endsWith(`:${message.id}:${i}`)) {
+          if ('url' in opened) {
+            destroyAttachmentPreviews(opened.url)
+            URL.revokeObjectURL(opened.url)
+          }
+          openedAttachments.delete(key)
+          attachmentEnvelopes.delete(key)
+          attachmentCopies.delete(key)
+        }
+      }
+    }
+  }
+  void runExpiryPurge({
+    eventIds: [],
+    blobHashes,
+    nowSeconds: nowSeconds(),
+    localPurged: true,
+  }).then(report => {
+    expiryPurgeReports.push(report)
+    if (expiryPurgeReports.length > 32) expiryPurgeReports.shift()
+  }).catch(() => {})
+  repaintActiveChat()
+}
+
+function renderRoomMessageTimer(): void {
+  const details = $('roomMessageTimerSettings')
+  const select = $('roomMessageTimerSelect') as HTMLSelectElement
+  const summaryEl = $('roomMessageTimerSummary')
+  const honestEl = $('roomMessageTimerHonest')
+  const statusEl = $('roomMessageTimerStatus')
+  const composerNote = $('composerTimerNote')
+  const authority = roomAuthority()
+  const summary = describeRoomMessageTimer(roomMessageTimers)
+
+  honestEl.textContent = DISAPPEARING_LIMITS_NOTE
+  composerNote.hidden = !summary.active && !summary.conflict
+  composerNote.textContent = summary.conflict
+    ? summary.badge
+    : summary.active ? `${summary.badge} · ${DISAPPEARING_LIMITS_NOTE}` : ''
+
+  const canShow = !!session && !!authority && !roomUsesBothy && !savedReader
+  details.hidden = !canShow
+  if (!canShow) return
+  summaryEl.textContent = summary.detail
+  select.value = String(summary.seconds)
+  const ownerKey = storageAuthority()
+  select.disabled = !ownerKey || session?.closed === true
+  if (!ownerKey && !statusEl.textContent) {
+    statusEl.textContent = 'Only the room owner can change disappearing messages.'
+  }
+}
+
+function ingestRoomMessageTimer(control: Extract<ControlMessage, { op: 'message-timer' }>): void {
+  const roomId = session?.roomId
+  const authority = roomAuthority()
+  if (!session || !roomId || !authority) return
+  if (!roomMessageTimers) roomMessageTimers = new RoomMessageTimers(roomId, authority)
+  const changed = roomMessageTimers.apply(control, nowSeconds())
+  if (changed || roomMessageTimers.hasConflict()) {
+    saveRoomMessageTimers(localStorage, roomId, roomMessageTimers)
+    session.setMessageTimers(roomMessageTimers)
+    renderRoomMessageTimer()
+    renderComposer()
+    repaintActiveChat()
+  }
+}
+
+async function applyOwnerMessageTimer(seconds: MessageTimerSeconds): Promise<void> {
+  const s = session
+  const authoritySk = storageAuthority()
+  const authority = roomAuthority()
+  const statusEl = $('roomMessageTimerStatus')
+  if (!s || !authoritySk || !authority) {
+    statusEl.textContent = 'Only the room owner can change disappearing messages.'
+    return
+  }
+  const version = Math.max(nowSeconds(), (roomMessageTimers?.current()?.version ?? 0) + 1)
+  const signed = signRoomMessageTimer({ roomId: s.roomId, version, seconds, authoritySk })
+  if (!roomMessageTimers) roomMessageTimers = new RoomMessageTimers(s.roomId, authority)
+  roomMessageTimers.apply(signed, version)
+  saveRoomMessageTimers(localStorage, s.roomId, roomMessageTimers)
+  s.setMessageTimers(roomMessageTimers)
+  renderRoomMessageTimer()
+  renderComposer()
+  try {
+    await s.channel(CONTROL_CHANNEL).send(encodeControl(signed))
+    statusEl.textContent = seconds === 0
+      ? 'Disappearing messages turned off for new messages.'
+      : `Disappearing messages set to ${describeRoomMessageTimer(roomMessageTimers).badge.replace(/^Disappearing messages: /, '')}.`
+  } catch (err) {
+    statusEl.textContent = `Saved locally, but could not notify the room yet: ${describeError(err)}`
+  }
+}
+
+$('roomMessageTimerSelect').addEventListener('change', event => {
+  const seconds = parseTimerSeconds((event.target as HTMLSelectElement).value)
+  if (seconds !== undefined) void applyOwnerMessageTimer(seconds)
+})
+
+document.addEventListener('visibilitychange', () => {
+  if (!document.hidden) session?.purgeExpiredMessages()
+})
+
 function storageHostNames(): string {
   return roomStorageRecord()?.nodes.map(base => new URL(base).host).join(', ') ?? ''
 }
@@ -13484,6 +13608,11 @@ function startRoomGroup(s: RoomSession): void {
 function stopRoomGroup(keep = true): void {
   pauseVoicePlayers()
   stopStorageIssuer()
+  roomMessageTimers = undefined
+  $('roomMessageTimerSettings').removeAttribute('open')
+  $('roomMessageTimerStatus').textContent = ''
+  $('composerTimerNote').hidden = true
+  $('composerTimerNote').textContent = ''
   $('roomStorageSettings').removeAttribute('open')
   $('roomStorageAudience').replaceChildren()
   for (const id of ['roomStorageAddress', 'roomStorageLimit']) ($(id) as HTMLInputElement).value = ''
@@ -17015,6 +17144,9 @@ function ingestControl(messages: ChatMessage[]): void {
       case 'storage-grant':
         ingestStorageGrant(control)
         break
+      case 'message-timer':
+        ingestRoomMessageTimer(control)
+        break
       case 'channels': {
         // Only a list the room's authority signed, and only the newest. An
         // unsigned one is exactly what a member holding the room key would
@@ -18475,7 +18607,9 @@ function renderComposer(): void {
   const destination = fileDestination()
   const holding = (draft.pendingFiles ?? []).length > 0
   const blocked = holding && (heldFiles(draft).length < (draft.pendingFiles ?? []).length || (destination.kind !== 'default' && destination.kind !== 'server' && destination.kind !== 'group'))
-  ;($('chatForm').querySelector('button[type=submit]') as HTMLButtonElement).disabled = !!savedReader || readOnly || closed || Boolean(draft.job) || blocked
+  const timerConflict = roomMessageTimers?.hasConflict() === true
+  ;($('chatForm').querySelector('button[type=submit]') as HTMLButtonElement).disabled = !!savedReader || readOnly || closed || Boolean(draft.job) || blocked || timerConflict
+  renderRoomMessageTimer()
   if (readOnly) $('fileTray').hidden = true
   $('attachPanel').hidden = readOnly || !draft.panelOpen
   const waiting = draft.pendingFiles ?? []
@@ -21820,9 +21954,13 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       },
     } : {}
     const roomCallProfile = roomNode ? readCallProfile(location.search, localStorage, sessionStorage, 2) : callProfile
+    const pinnedAuthority = roomAuthority()
+    roomMessageTimers = pinnedAuthority ? loadRoomMessageTimers(localStorage, sessionRoomId, pinnedAuthority, nowSeconds()) : undefined
     const s = credential
       ? new RoomSession({
           ...nodeOptions,
+          ...(roomMessageTimers ? { messageTimers: roomMessageTimers } : {}),
+          onChatExpired: handleExpiredMessages,
           isBlocked: contactIsBlocked,
           transport,
           secret: roomSecret,
@@ -21881,6 +22019,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         })
       : new RoomSession({
           ...nodeOptions,
+          ...(roomMessageTimers ? { messageTimers: roomMessageTimers } : {}),
+          onChatExpired: handleExpiredMessages,
           isBlocked: contactIsBlocked,
           transport,
           secret: roomSecret,

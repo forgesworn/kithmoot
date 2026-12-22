@@ -44,7 +44,8 @@ import type { ScreenAnnotation } from './signal.js'
 import type { PeerRelay, RelayPair } from './peer-relay.js'
 import { encodeDescriptorEvent, decodeDescriptorEvent } from './descriptor.js'
 import { CALL_BELL_TTL_SECONDS, callBellListenTags, decodeCallBellEvent, encodeCallBellEvent, type CallBellState } from './call-bell.js'
-import { ChatLog, MAX_PAST_EPOCHS, chatStreamsOf, deriveChannel } from './chat.js'
+import { ChatLog, MAX_PAST_EPOCHS, chatStreamsOf, deriveChannel, mayDisappear } from './chat.js'
+import type { RoomMessageTimers } from './room-message-timer.js'
 import { ROOM_BOARD_CHANNEL } from './room-board-wire.js'
 import { verifyEventUncached } from './verify.js'
 import type { ChatAttachment, ChatMessage, ChatStream, DeliveryReceiptHooks, EpochRoot, PastEpoch } from './chat.js'
@@ -295,6 +296,10 @@ export interface RoomSessionBaseOptions {
   /** Declare this device an automated participant on every entry it
    *  publishes. See `RosterEntry.agent`. */
   agent?: boolean
+  /** Optional owner-signed disappearing-message timer state shared across conversation logs. */
+  messageTimers?: RoomMessageTimers
+  /** Called immediately when disappearing messages expire in any conversation log. */
+  onChatExpired?: (messages: ChatMessage[]) => void
   /** Advertise only while a driver that issues request receipts is attached. */
   requestReceipts?: boolean
   /** A Lightning address (`name@host`) for whoever runs this agent, published
@@ -1716,6 +1721,8 @@ export class RoomSession {
       ...(this.#opts.archive ? { archive: this.#opts.archive } : {}),
       ...(this.#opts.receipts ? { receipts: this.#opts.receipts } : {}),
       ...(this.#opts.onChatAccepted ? { onAccepted: this.#opts.onChatAccepted } : {}),
+      ...(this.#opts.messageTimers ? { messageTimers: this.#opts.messageTimers } : {}),
+      ...(this.#opts.onChatExpired ? { onExpired: this.#opts.onChatExpired } : {}),
       expiresAt: this.#eventExpiration(),
       ...(this.#opts.node && !this.#opts.node.existing ? { files: this.#opts.allowNodeAttachment ?? 'off' as const } : {}),
       protocol: this.#opts.protocol,
@@ -3866,6 +3873,24 @@ export class RoomSession {
     return () => this.#relayTestListeners.delete(cb)
   }
 
+  /** Attach verified room message timers to this live session and its conversation logs. */
+  setMessageTimers(timers: RoomMessageTimers): void {
+    this.#opts.messageTimers = timers
+    this.#chat?.setMessageTimers(timers)
+    for (const [name, log] of this.#channels) {
+      if (mayDisappear(name)) log.setMessageTimers(timers)
+    }
+  }
+
+  /** Purge expired disappearing messages across every conversation log in this session. */
+  purgeExpiredMessages(): boolean {
+    let purged = this.#chat?.purgeExpired() ?? false
+    for (const [name, log] of this.#channels) {
+      if (mayDisappear(name) && log.purgeExpired()) purged = true
+    }
+    return purged
+  }
+
   /** The room's chat log. Only available after a successful `join()` - chat
    *  is a room capability, gated by the same access check as everything
    *  else. */
@@ -3990,6 +4015,7 @@ export class RoomSession {
     const expiresAt = broadcastLifetime !== undefined
       ? () => Math.min(this.#now() + broadcastLifetime, this.endsAt ?? Infinity)
       : this.#eventExpiration()
+    const conversationChannel = mayDisappear(name)
     const log = new ChatLog({
       isBlocked: participant => this.#blocked(participant),
       transport: this.#opts.transport,
@@ -4012,6 +4038,8 @@ export class RoomSession {
       ...(broadcastLifetime === undefined && this.#opts.archive ? { archive: this.#opts.archive } : {}),
       ...(broadcastLifetime === undefined && this.#opts.receipts ? { receipts: this.#opts.receipts } : {}),
       ...(broadcastLifetime === undefined && this.#opts.onChatAccepted ? { onAccepted: this.#opts.onChatAccepted } : {}),
+      ...(conversationChannel && this.#opts.messageTimers ? { messageTimers: this.#opts.messageTimers } : {}),
+      ...(conversationChannel && this.#opts.onChatExpired ? { onExpired: this.#opts.onChatExpired } : {}),
       expiresAt,
       ...(this.#opts.node && !this.#opts.node.existing ? { files: this.#opts.allowNodeAttachment ?? 'off' as const } : {}),
       protocol: this.#opts.protocol,

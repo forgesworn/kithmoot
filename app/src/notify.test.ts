@@ -64,6 +64,13 @@ describe('what the notification says', () => {
     expect(closed.body).not.toContain('secret')
     const open = notificationContent({ roomId: ROOM_A, room: 'Town hall', sender: 'Ada (adadadadadad…)', channel: 'chat', text: 'the secret plan', showText: true })
     expect(open.body).toBe('Ada (adadadadadad…): the secret plan')
+
+    const disappearing = notificationContent({
+      roomId: ROOM_A, room: 'Town hall', sender: 'Ada (adadadadadad…)', channel: 'chat',
+      text: 'the secret plan', showText: true, disappearing: true,
+    })
+    expect(disappearing.body).toBe('Ada (adadadadadad…) sent a disappearing message')
+    expect(disappearing.body).not.toContain('secret plan')
   })
 
   it('says which conversation, and replaces itself per room and conversation', () => {
