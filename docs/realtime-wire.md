@@ -106,8 +106,12 @@ transport implementation and offerer role, not the participant media format.
    subscription, owner and connection generation. Requests and received
    callbacks are limited before invoking encoders/signalling.
 
-An attachment permits at most four publications and 64 subscriptions;
-operator capacity is separately bounded. Retired bind IDs are remembered in
+An attachment permits at most four publications. The combined initial
+subscriptions and camera pool can contain up to 66 distinct IDs, also
+bounded by four times the configured peer capacity. The default capacity
+of 16 peers therefore still permits at most 64. Older operators limited
+to 64 can refuse a larger binding even with a smaller first page.
+Retired bind IDs are remembered in
 a bounded, expiring map to reject replay during the signalling replay window.
 Subscribing does not confer decryption or room membership. Clients reject
 unbound publications irrespective of what the operator forwards.
@@ -147,7 +151,7 @@ echoes that value in `live-bound`. After readiness, an authenticated
 `live-video-pause` for this link carries a positive, strictly increasing
 safe integer `sequence` and a `paused` array. Each array replaces the
 previous one. Accept only distinct IDs from the bound subscription set
-(including any camera pool, up to 64). Reject an invalid update as a whole, without consuming its
+(including any camera pool, up to 66). Reject an invalid update as a whole, without consuming its
 sequence. Suppress only video to the requesting link. An empty array
 removes the temporary omissions on its current page. Ignore earlier sequences even after
 expiry. Discard the state and timer on replacement or closure.

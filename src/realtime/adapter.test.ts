@@ -241,6 +241,20 @@ describe('realtime adapter publication and transport lifetime', () => {
 })
 
 describe('realtime adapter authenticated reception', () => {
+  it('accepts 31 remote cameras and two presentations while keeping a bounded camera pool', async () => {
+    const { options, decoders } = fixture()
+    const remote = Array.from({ length: 33 }, (_, i) => {
+      const sender = (i % 31 + 1).toString(16).padStart(64, '0')
+      return { sender, role: i < 31 ? 'camera' as const : 'screen' as const,
+        audio: { sender, id: (2 * i).toString(16).padStart(32, '0') },
+        video: { sender, id: (2 * i + 1).toString(16).padStart(32, '0') } }
+    })
+    await create({ ...options, remote })
+    expect(decoders).toHaveLength(33)
+    await expect(create({ ...options, remote: [...remote, remote[0]] })).rejects.toThrow(/Invalid realtime call/)
+    await expect(create({ ...options, remote: remote.map(s => ({ ...s, role: 'camera' })) })).rejects.toThrow(/Invalid realtime call/)
+  })
+
   it('does not request a video keyframe when an authenticated audio frame is rejected by the decoder', async () => {
     const f = fixture(), adapter = await create(f.options), sealer = new FrameSealer(remoteAudio, ROOM_KEY)
     f.decoders[0].push.mockReturnValue(false)

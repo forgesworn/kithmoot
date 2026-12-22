@@ -1,3 +1,4 @@
+import { fitsRemoteCapacity } from './capacity.js'
 import type { SourceBinding } from './adapter.js'
 
 /**
@@ -10,7 +11,7 @@ export function planRealtimeSubscriptions(
   sources: readonly SourceBinding[],
   visibleCameraIds: ReadonlySet<string>,
 ): { remote: SourceBinding[]; subscriptions: string[] } {
-  if (sources.length > 32) throw new Error('Too many realtime sources')
+  if (!fitsRemoteCapacity(sources)) throw new Error('Too many realtime sources')
   const remote: SourceBinding[] = []
   const subscriptions: string[] = []
   const seen = new Set<string>()

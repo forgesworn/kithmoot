@@ -2,6 +2,7 @@ import { createRealtimeEncoder, createRealtimeDecoder, DEFAULT_REALTIME_CODEC_CO
 import { FrameSealer, FrameOpener, fragmentPacket, datagramPublication, type Publication, type CompressedFrame } from './wire.js'
 import type { DatagramSender } from './forwarder.js'
 import type { CiphertextQueue, QueueFactory } from './runtime.js'
+import { fitsRemoteCapacity } from './capacity.js'
 import { VideoFrameOrder } from './video-order.js'
 import { createRealtimeProcessingAudioContext } from './audio-context.js'
 import type { RealtimePcmAudioMixer } from './playback.js'
@@ -48,7 +49,7 @@ export class RealtimeCallAdapter {
   #counters = { encodedFrames: 0, sentFrames: 0, sentDatagrams: 0, receivedFrames: 0, droppedFrames: 0, keyFrameRequests: 0 }
   private constructor(readonly options: RealtimeCallOptions, queue: CiphertextQueue) { this.#queue = queue }
   static async create(options: RealtimeCallOptions): Promise<RealtimeCallAdapter> {
-    if (options.roomKey.length !== 32 || options.local.length > 2 || options.remote.length > 32) throw new Error('Invalid realtime call')
+    if (options.roomKey.length !== 32 || options.local.length > 2 || !fitsRemoteCapacity(options.remote)) throw new Error('Invalid realtime call')
     const all = [...options.local, ...options.remote].flatMap(v => [v.video, v.audio].filter((p): p is Publication => !!p))
     if (new Set(all.map(p => p.id)).size !== all.length) throw new Error('Duplicate realtime publication')
     for (const source of [...options.local, ...options.remote]) {

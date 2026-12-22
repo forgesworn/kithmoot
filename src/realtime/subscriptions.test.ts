@@ -30,5 +30,6 @@ describe('gallery subscriptions at call entry', () => {
     expect(() => plan({ ...camera, video: { sender, id: 'invalid' } })).toThrow(/publication/)
     expect(() => plan({ sender, role: 'camera' })).toThrow(/binding/)
     expect(() => plan(...Array(33).fill(camera))).toThrow(/sources/)
+    expect(() => plan(...Array(34).fill(screen))).toThrow(/sources/)
   })
 })

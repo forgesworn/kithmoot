@@ -18,7 +18,7 @@ export function stageProfile(env, counts, forwardedVideo) {
     assert(!endpoint && second === 0 && port === 0 && !env.REALTIME_STAGE_SECONDS, 'Choose REALTIME_STAGE_CAMERAS first');
     return;
   }
-  assert(forwardedVideo && counts.every(n => [4, 8, 12, 16].includes(n)), 'Select forwarded audio-video at 4, 8, 12 or 16 clients');
+  assert(forwardedVideo && counts.every(n => [4, 6, 8, 12, 16, 24, 32].includes(n)), 'Select forwarded audio-video at 4, 6, 8, 12, 16, 24 or 32 clients');
   assert(limit === 'all' || (Number.isInteger(+limit) && +limit >= 1 && counts.every(n => +limit < n)), 'Invalid remote camera count');
   assert(Number.isInteger(seconds) && seconds >= 4 && seconds <= 120, 'Choose 4 to 120 stage seconds');
   assert(Number.isInteger(port) && Number.isInteger(second) && second >= 0 && counts.every(n => second <= n)

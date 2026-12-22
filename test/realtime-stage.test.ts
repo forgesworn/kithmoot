@@ -15,6 +15,13 @@ describe('forwarded stage measurements', () => {
     expect(stageProfile({ ...split, REALTIME_SECOND_BROWSER_WS: 'ws://127.0.0.1:62363/test' }, [16], true)).toMatchObject({ second: 2, cameras: 4 })
   })
 
+  it('supports the six-person baseline through the 32-person presentation trial', () => {
+    const env = { REALTIME_STAGE_CAMERAS: '4' }
+    expect(stageProfile(env, [6, 12, 16, 24, 32], true).cameras).toBe(4)
+    expect(() => stageProfile(env, [33], true)).toThrow()
+    expect(() => stageProfile(env, [32], false)).toThrow()
+  })
+
   it('only enables a longer batch comparison on the full negotiated stage', () => {
     const env = { REALTIME_STAGE_CAMERAS: '4', REALTIME_STAGE_AUDIO_BATCH_MS: '8' }
     expect(stageProfile({ REALTIME_STAGE_CAMERAS: '4' }, [16], true).stageAudioBatchMs).toBe('adaptive')

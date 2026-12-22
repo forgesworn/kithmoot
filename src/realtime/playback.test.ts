@@ -185,9 +185,19 @@ describe('conference audio mixer', () => {
     mixer.close()
   })
 
+  it('can opt into 31 microphones and two presentation audio inputs', async () => {
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 33 })
+    try {
+      for (let i = 0; i < 33; i++) await mixer.attachPcm(String(i), 1, i < 31 ? 'speech' : 'unchanged')
+      expect(mixer.stats().sources).toBe(33)
+      expect(b.worklets[0].options.outputChannelCount).toHaveLength(33)
+      await expect(mixer.attachPcm('extra')).rejects.toThrow(REALTIME_AUDIO_SOURCE_INVALID)
+    } finally { mixer.close() }
+  })
+
   it('rejects invalid capacity before allocating a context and closes failed startup resources', async () => {
     const b = setup()
-    for (const maxSources of [0, 33, 1.5, NaN]) await expect(createRealtimeAudioMixer({ maxSources })).rejects.toThrow(REALTIME_AUDIO_SOURCE_INVALID)
+    for (const maxSources of [0, 34, 1.5, NaN]) await expect(createRealtimeAudioMixer({ maxSources })).rejects.toThrow(REALTIME_AUDIO_SOURCE_INVALID)
     expect(b.contexts).toHaveLength(0)
     b.failResume()
     await expect(createRealtimeAudioMixer()).rejects.toThrow(REALTIME_AUDIO_MIXER_UNAVAILABLE)

@@ -129,7 +129,7 @@ async function exerciseGallery(pages, expected, target) {
   const other = pages.findIndex((_, i) => i !== target && expected[i].some(s => s.video?.id === sources[first[0]].video.id));
   const shared = expected[other].findIndex(s => s.video?.id === sources[first[0]].video.id);
   const read = () => call(listener, 'stageProgress');
-  const check = async visible => {
+  const check = async (step, visible) => {
     const before = await read();
     const witness = (await call(pages[other], 'stageProgress'))[shared];
     const started = performance.now();
@@ -149,7 +149,13 @@ async function exerciseGallery(pages, expected, target) {
     for (const [i, row] of end.entries()) {
       assert(row.audio > settled[i].audio, 'Audio stopped during a page change');
       if (audioPlayout === 'pcm') {
-        assert(row.rendered > settled[i].rendered && row.longGaps === before[i].longGaps, 'Audio gap during a page change');
+        const progress = row.rendered - settled[i].rendered;
+        const gaps = row.longGaps - before[i].longGaps;
+        assert(progress > 0 && gaps === 0, 'Audio gap during a page change ' + JSON.stringify({
+          step, source: i + 1, role: sources[i].role, confirmedMs, freshMs, renderedSamplesAfterSettling: progress,
+          gapsOver150ms: gaps, late: row.late - before[i].late, refused: row.refused - before[i].refused,
+          affectedSources: end.filter((s, j) => s.longGaps > before[j].longGaps || s.rendered <= settled[j].rendered).length,
+        }));
       }
       assert.equal(row.decodingVideo, wanted.includes(i), 'Video decoder allocation disagrees with the gallery');
       if (wanted.includes(i)) assert(row.video > settled[i].video && row.video > ready[i].video, 'A selected picture stopped');
@@ -162,7 +168,7 @@ async function exerciseGallery(pages, expected, target) {
     return { visible: visible.length, offPageCameras: end.length - wanted.length, audioPaths: end.length,
       protectedShares: screens.length, confirmedMs, freshMs };
   };
-  return { next: await check(next), audioAndShares: await check([]), restored: await check(first) };
+  return { next: await check('next', next), audioAndShares: await check('audioAndShares', []), restored: await check('restored', first) };
 }
 
 async function exerciseAudioPriority(pages, expected, target, playout = false) {

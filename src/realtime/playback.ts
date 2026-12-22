@@ -1,10 +1,12 @@
 import { createRealtimeProcessingAudioContext } from './audio-context.js'
+import { MAX_REMOTE_SOURCES } from './capacity.js'
 import { createPcmPlayout, type RealtimePcmInput } from './pcm-playout.js'
 
 export const REALTIME_AUDIO_MIXER_UNAVAILABLE = 'Conference audio playback is unavailable'
 export const REALTIME_AUDIO_SOURCE_INVALID = 'Invalid conference audio source'
 
 export interface RealtimeAudioMixerOptions {
+  /** Defaults to 32. Use 33 for 31 remote microphones and two shared audio tracks. */
   maxSources?: number
   /** Reserve three more 20 ms frames at PCM startup on a programme producer.
    * Also delays its local monitor. Does not authorise any output. */
@@ -55,7 +57,7 @@ function validId(id: string): boolean {
  * The mixer neither captures media nor stops caller-owned input tracks. */
 export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOptions = {}): Promise<RealtimeProgrammeMixer> {
   const maxSources = options.maxSources ?? 32
-  if (!Number.isSafeInteger(maxSources) || maxSources < 1 || maxSources > 32) throw new Error(REALTIME_AUDIO_SOURCE_INVALID)
+  if (!Number.isSafeInteger(maxSources) || maxSources < 1 || maxSources > MAX_REMOTE_SOURCES) throw new Error(REALTIME_AUDIO_SOURCE_INVALID)
   if (typeof AudioContext === 'undefined' || typeof MediaStream === 'undefined') throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE)
   const inputs = new Map<string, Input>()
   let context: AudioContext | undefined, destination: MediaStreamAudioDestinationNode | undefined

@@ -167,6 +167,15 @@ const connection = await connectRealtimeService({
 
 ### Live camera pages
 
+A viewer in a 32-device trial can have 31 remote microphone/camera
+bindings and two remote presentations, each with sound. Allow up to 33
+remote bindings with at most 32 camera bindings. For this trial create
+the listener mixer with `createRealtimeAudioMixer({ maxSources: 33 })`
+and pass it as `audioMixer` to the adapter. The default stays at 32
+inputs. Provision the operator for 32 peers and up to 66 subscription
+IDs per viewer, including the off-page camera pool. Paging reduces
+delivered video while reserving the routes needed for later pages.
+
 The fixed plan above caps the gallery for this connection. For live
 paging, build the adapter with **all approved remote bindings** and pass
 its gallery controls to the service. Keep the initial subscriptions small.
@@ -444,12 +453,33 @@ lower end-to-end latency. See the [combined stage results](programme-listening.m
 
 ### Forwarded cameras and two protected presentations
 
+For a quick receiver check run `node test/realtime-gallery-check.mjs`.
+One Chromium page receives generated Opus and VP8 on 31 camera/microphone
+bindings and two 720p presentations with audio. It checks PCM output,
+selected camera playback, hidden decoder suspension, both presentation
+colours and a return to page one. Samples are reused across publications.
+This checks one receiver with in-memory forwarding and the SDK wire format.
+It leaves capture, physical listening, membership, Fleetwing integration,
+network behaviour and simultaneous playback on all devices untested.
+
+A separate `npx vitest run test/fleetwing-forwarding.test.ts` check
+carries one Fleetwing-signed sample for each media role inside the SDK
+envelope. It supplies the grants in memory. All 31 receivers must open
+the same sample and an endpoint in a different epoch must reject it.
+This leaves grant distribution, timing authentication, revocation and
+the cross-client group protocol open.
+
+The following full-browser trials require the prepared native backend.
+These are selectable workloads. See the measured results below before
+choosing a supported configuration.
+
 ```sh
+REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=6 REALTIME_STAGE_CAMERAS=4 REALTIME_STAGE_SECONDS=45 npm run test:realtime
 REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 REALTIME_STAGE_CAMERAS=all REALTIME_STAGE_SECONDS=45 npm run test:realtime
 REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 REALTIME_STAGE_CAMERAS=4 REALTIME_STAGE_SECONDS=45 npm run test:realtime
 ```
 
-Choose 4, 8, 12 or 16 participants, 4–120 seconds and either `all` or a
+Choose 4, 6, 8, 12, 16, 24 or 32 participants, 4–120 seconds and either `all` or a
 positive number of remote cameras below the participant count. Each listener
 sees the next cameras in a circular order. With an audience, the
 programme producer always receives the full approved gallery so that
@@ -504,6 +534,26 @@ only cameras in the same browser process as the listener. The audio report
 groups stalls and decoder drops by sender and receiver process. A path
 between two participants on the second browser still visits the first
 machine's operator.
+
+#### Local gallery trials on 22 December 2026
+
+The [trial measurements](evidence/realtime-gallery-20261222.json) cover
+one Mac running Chromium, the native operator and generated media over
+loopback. Each publisher sent one copy. Every trial included two protected
+presentations with audio. All used PCM and four cameras per viewer except
+the two-camera comparison.
+
+| Browsers | Requested measurement | Result |
+| ---: | ---: | --- |
+| 6 | 45 s | All 30 mic and 10 presentation audio paths advanced. No gap over 150 ms in steady playback. Hiding a share and paging passed. |
+| 8 | 12 s | All 56 mic and 14 presentation audio paths advanced. No gap over 150 ms in steady playback. Hiding a share and paging passed. |
+| 12 | 12 s | One trial failed audio during paging and a repeat closed a peer during setup. Trials with two cameras and with normal process priority both had gaps over 150 ms during steady playback. |
+
+Shorter gaps occurred even in the successful runs. Across the measured
+12-browser runs the largest operator timer delay was 476 ms. To separate
+host contention from operator and endpoint costs, repeat with the operator
+and browsers on separate machines before increasing the load. These trials
+establish neither real-network performance nor capacity in an ordinary room.
 
 #### Finding pauses in generated stage audio
 

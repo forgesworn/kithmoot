@@ -1,3 +1,4 @@
+import { MAX_CAMERAS, MAX_SUBSCRIPTIONS } from './capacity.js'
 import { cameraPool, GallerySelection, GALLERY_VERSION } from './gallery.js'
 import type { RealtimeCallAdapter } from './adapter.js'
 import { datagramPublication } from './wire.js'
@@ -65,7 +66,7 @@ export class RealtimeServiceHost {
     }
     if (type === 'live-gallery') {
       const link = this.#links.get(event.from), gallery = link?.gallery
-      const sequence = payload.sequence, visible = routes(payload.visible, 32)
+      const sequence = payload.sequence, visible = routes(payload.visible, MAX_CAMERAS)
       if (!link?.started || link.id !== id || !gallery || typeof sequence !== 'number' || !Number.isSafeInteger(sequence)
         || sequence < 1 || sequence < gallery.sequence || !visible || visible.some(key => !gallery.cameras.includes(key))) return
       if (sequence === gallery.sequence) {
@@ -81,7 +82,7 @@ export class RealtimeServiceHost {
     }
     if (type === 'live-video-pause') {
       const link = this.#links.get(event.from), pause = link?.pause
-      const sequence = payload.sequence, ids = routes(payload.paused, 64)
+      const sequence = payload.sequence, ids = routes(payload.paused, MAX_SUBSCRIPTIONS)
       if (!link?.started || link.id !== id || !pause || typeof sequence !== 'number' || !Number.isSafeInteger(sequence)
         || sequence <= pause.sequence || !ids || !this.router.pauseVideo(event.from, ids)) return
       clearTimeout(pause.timer)
@@ -93,12 +94,12 @@ export class RealtimeServiceHost {
       return
     }
     if (type !== 'live-bind') return
-    const publications = routes(payload.publications, 4), initial = routes(payload.subscriptions, 64)
+    const publications = routes(payload.publications, 4), initial = routes(payload.subscriptions, MAX_SUBSCRIPTIONS)
     if (!publications || !initial) return
-    const pool = payload.gallery === GALLERY_VERSION ? routes(payload.cameraPool, 32) : []
+    const pool = payload.gallery === GALLERY_VERSION ? routes(payload.cameraPool, MAX_CAMERAS) : []
     if (!pool || (payload.gallery === GALLERY_VERSION && !pool.length)) return
     const subscriptions = [...new Set([...initial, ...pool])]
-    if (subscriptions.length > Math.min(64, this.router.maxPeers * 4)) return
+    if (subscriptions.length > Math.min(MAX_SUBSCRIPTIONS, this.router.maxPeers * 4)) return
     const gallery = pool.length ? { cameras: pool.slice(), visible: initial.filter(key => pool.includes(key)), sequence: 0 } : undefined
     const batchAudio = payload.audioBatch === AUDIO_BATCH_VERSION
     const existing = this.#links.get(event.from)
@@ -170,7 +171,7 @@ export async function connectRealtimeService(options: {
   /** All approved remote bindings supplied to the adapter. Subscriptions set the initial page. */
   gallery?: RealtimeCallAdapter['gallery']
 }): Promise<ForwarderConnection> {
-  if (!HEX64.test(options.operator) || !routes(options.publications, 4) || !routes(options.subscriptions, 64)) throw new Error('Invalid selected call service')
+  if (!HEX64.test(options.operator) || !routes(options.publications, 4) || !routes(options.subscriptions, MAX_SUBSCRIPTIONS)) throw new Error('Invalid selected call service')
   const id = requestId(), timeoutMs = options.timeoutMs ?? 15_000
   if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 1 || timeoutMs > 60_000) throw new Error('Invalid call service timeout')
   const offeredBatching = options.receiveAudioBatches !== false
