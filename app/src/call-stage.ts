@@ -61,7 +61,8 @@ export interface CallStage {
   dispose(): void
 }
 
-export function installCallStage(room: HTMLElement, host: HTMLElement, storage: Storage = localStorage): CallStage {
+export function installCallStage(room: HTMLElement, host: HTMLElement, storage: Storage = localStorage,
+  onOffPage?: (participants: string[]) => void): CallStage {
   const prefs: LayoutPrefs = loadPrefs(storage)
   const media = matchMedia(DESKTOP_STAGE)
   const compactStage = matchMedia(COMPACT_STAGE)
@@ -129,8 +130,12 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     const talking = everyone.filter(person => !person.self && person.box.classList.contains('speaking'))
     renderSpeaking(talking)
     const anyPicture = everyone.some(person => person.cameras.length > 0 || person.shares.length > 0)
-    if ((!anyPicture && !everyone.some(person => person.onCall)) || !room.isConnected) return clear(everyone)
+    if ((!anyPicture && !everyone.some(person => person.onCall)) || !room.isConnected) {
+      onOffPage?.([])
+      return clear(everyone)
+    }
     if (room.closest('[data-gallery-collapsed]')) {
+      onOffPage?.(everyone.filter(person => !person.self).map(person => person.id))
       for (const person of everyone) for (const video of [...person.cameras, ...person.shares]) pageVideo(video, true)
       return
     }
@@ -156,6 +161,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       if (lead.recheckIn !== undefined) recheck = setTimeout(schedule, lead.recheckIn + 20)
       pages.update(shown.map(person => `p:${person.id}`), window.innerWidth < 600 ? 2 : 4, galleryPriority, focusedPersonKey)
       const visible = new Set(pages.visible)
+      onOffPage?.(shown.filter(p => !visible.has(`p:${p.id}`)).map(p => p.id))
       for (const person of everyone) {
         const hidden = !visible.has(`p:${person.id}`)
         setAttr(person.box, 'data-gallery-off-page', hidden ? '' : null)
@@ -296,6 +302,16 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
       stripFirst: lead.first,
       scroll: { x: room.scrollLeft, y: room.scrollTop },
     })
+    // A person can own several cameras. Use layout membership, even
+    // before the first frame, so paging back can always restore them.
+    const hiddenCameras = new Set(shown.filter(person => {
+      const rect = out.people.get(person.id)
+      if (!rect) return true
+      if (out.mode === 'gallery' || shown.length <= 2) return false
+      return rect.x + rect.width <= room.scrollLeft || rect.y + rect.height <= room.scrollTop ||
+        rect.x >= room.scrollLeft + width || rect.y >= room.scrollTop + height
+    }).map(p => p.id))
+    onOffPage?.([...hiddenCameras])
     last = out
     room.setAttribute('data-layout', out.mode)
     setAttr(room, 'data-slot-shape', out.mode === 'gallery' ? shape : null)
@@ -367,7 +383,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
         setAttr(video, 'data-camera-index', String(index))
         setAttr(video, 'data-camera-orientation', portrait ? 'portrait' : null)
         setAttr(video, 'data-camera-fill', group || fillSplit ? '' : null)
-        pageVideo(video, !rect)
+        pageVideo(video, !rect || hiddenCameras.has(person.id))
         setAttr(video, 'data-picture', picture ? '' : null)
         const cropVertically = picture ? sourceAspect > 0 && sourceAspect < picture.width / picture.height
           : fillSplit && sourceAspect < splitAspect
@@ -832,6 +848,7 @@ export function installCallStage(room: HTMLElement, host: HTMLElement, storage: 
     setScope(next) {
       if (scope === next) return
       scope = next
+      onOffPage?.([])
       pages.clear(); knownShares.clear(); pinned = undefined
       galleryShape = new GalleryShape(); shapeSignature = undefined; shownBefore = undefined
       speaker = new ActiveSpeaker(); stripOrder = new StripOrder(); view = prefs.view

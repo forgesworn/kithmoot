@@ -80,6 +80,7 @@ interface Viewer {
   returnFocus?: HTMLElement
   dialog?: HTMLDialogElement
   popup?: Window
+  cameraDevice?: string
   dispose?: () => void
 }
 
@@ -205,6 +206,12 @@ export class ShareViewer {
     const content = document.createElement('div'); content.className = 'shareViewerContent'; dialog.append(content)
     view.dispose = this.#mount(content, false, view)
     dialog.showModal()
+  }
+
+  /** The sharer's camera can be visible independently of the gallery. */
+  showsCamera(device: string): boolean {
+    for (const view of this.#viewers) if (view.cameraDevice === device) return true
+    return false
   }
 
   close(): void {
@@ -509,6 +516,7 @@ export class ShareViewer {
         host.dataset.shareOwner = current.owner?.participant ?? ''
         host.dataset.shareDevice = current.owner?.device ?? ''
       }
+      view.cameraDevice = next && showCamera ? current?.owner?.device : undefined
       const nextCamera = next && showCamera && current?.camera?.readyState === 'live' ? current.camera : undefined
       if (nextCamera !== camera) {
         camera = nextCamera

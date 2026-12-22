@@ -22,7 +22,7 @@
 import { MAX_BATCHED_CANDIDATES } from './signal.js'
 
 /** Signal types this channel understands. `health` rides `sendUnreliable`. */
-export type ChannelSignalType = 'offer' | 'answer' | 'ice' | 'ack' | 'sync' | 'health'
+export type ChannelSignalType = 'offer' | 'answer' | 'ice' | 'ack' | 'sync' | 'health' | 'camera-view'
 
 /**
  * The profile-2 fields of a signal body, as §2.2 defines them.
@@ -40,7 +40,7 @@ export interface ChannelSignal {
   conn?: string
   /** The connection the sender believes it is addressing. */
   peerConn?: string
-  /** Per `conn`, from 1, gapless. On offer, answer and ice. */
+  /** Per `conn`, from 1, gapless. On offer, answer, ice and camera-view. */
   seq?: number
   /** First seq covered by a batched `ice`. */
   first?: number

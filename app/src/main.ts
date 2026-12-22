@@ -922,7 +922,7 @@ const messageActions = new MessageActions()
 installReactionHold($('chatLog'))
 watchScrollingTables($('chatLog'))
 // Where every tile goes on a desktop-sized call. See app/src/call-stage.ts.
-const callStage = installCallStage($('room'), $('whoIsHere'))
+const callStage = installCallStage($('room'), $('whoIsHere'), localStorage, galleryChanged)
 const callFocus = installCallFocus(callStage.refresh)
 for (const target of [$('chatLog'), window]) target.addEventListener('scroll', () => {
   document.querySelectorAll<HTMLElement>('.reactionDetails:popover-open').forEach(positionReactionDetails)
@@ -15130,6 +15130,7 @@ async function startLiveBroadcast(offer: string, output: BroadcastOutput): Promi
   const programme = new LiveProgramme(reason => abort.abort(new Error(reason)), audioOnly)
   const run: LiveCallBroadcast = { held, expected, producer: me, admitted, abort, programme, picture, phase: 'connecting', lastAnnouncement: Infinity }
   liveCallBroadcast = run
+  syncGalleryCameras()
   let video: RecordingVideo | undefined
   try {
     let playback: Promise<void> | undefined
@@ -16146,6 +16147,7 @@ let recordingStartPending = false
 async function startRecording(production = false, previewShare?: string): Promise<void> {
   if (recordingStartPending) return
   recordingStartPending = true
+  syncGalleryCameras()
   try { await beginRecording(production, previewShare) }
   finally { recordingStartPending = false }
 }
@@ -20910,7 +20912,33 @@ function tileKeyFor(device: string, track: MediaStreamTrack): string | undefined
   return undefined
 }
 
+// Apply the final page after a swipe or resize. No room-wide record of
+// the page is published. The mesh addresses only the affected devices.
+let offPagePeople = new Set<string>()
+let galleryChange: ReturnType<typeof setTimeout> | undefined
+function galleryChanged(people: string[]): void {
+  if (people.length === offPagePeople.size && people.every(id => offPagePeople.has(id))) return
+  offPagePeople = new Set(people)
+  clearTimeout(galleryChange)
+  galleryChange = setTimeout(() => {
+    galleryChange = undefined
+    syncGalleryCameras()
+  }, 150)
+}
+
+function syncGalleryCameras(): void {
+  const owner = mediaSession()
+  if (!owner || galleryChange !== undefined) return
+  const all = recordingStartPending || activeRecording?.session === owner || liveCallBroadcast !== undefined
+  const hidden = !owner.call || all || !offPagePeople.size ? [] : owner.participants()
+    .filter(person => offPagePeople.has(person.participant))
+    .flatMap(person => person.devices).filter(device => !shareViewer.showsCamera(device))
+  owner.setOffPageCameras(hidden)
+}
+
 function syncRemoteVideos(): void {
+  // Also catch a new device on the same tile, a recording or a handover.
+  syncGalleryCameras()
   const devices = new Set([...remoteVideos.keys(), ...remoteAudios.keys()].map(tileDevice))
   if (devices.size === 0) {
     tileLiveness.retain([])
@@ -20962,9 +20990,8 @@ function syncRemoteVideos(): void {
       callTimeline.record('tile-orphaned', short(key.split('|')[0]), 'video')
       continue
     }
-    // A manual gallery page hides only its video sink. Incoming packets,
-    // call audio and independent popouts remain live; a paused off-page
-    // clock must not be diagnosed as a broken decoder or rebound by recovery.
+    // A paged camera may be paused at the sender. An idle clock here
+    // must never trigger a decoder repair. Audio and shares stay live.
     if (entry.el.hasAttribute('data-gallery-off-page')) {
       entry.el.pause(); entry.stalled = 0; entry.frozenSince = undefined
       continue

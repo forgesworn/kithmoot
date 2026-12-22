@@ -523,18 +523,15 @@ export const MAX_EXHAUSTED_RETRY_MS = 10 * 60_000
  * How many signals may wait for a peer that does not exist yet, per device
  * and across all of them. See `#holdSignal`.
  *
- * Generous per device, because what waits is an offer and the candidates
- * trickling behind it, and mean across them: the devices this ever holds
- * anything for are the ones the roster is about to name, and a room with
- * more than a few of those at once is a room being flooded rather than
- * joined.
+ * Leave room for an offer and trickled candidates per device, including
+ * a simultaneous join when the other 31 devices signal before the roster.
  */
 export const MAX_HELD_SIGNALS_PER_DEVICE = 32
 
 /** How many replaced far-end sessions are remembered per endpoint. A far end
  *  rebuilds its connection a handful of times in a bad call, not hundreds. */
 export const MAX_RETIRED_REMOTE_SESSIONS = 8
-export const MAX_HELD_SIGNAL_DEVICES = 16
+export const MAX_HELD_SIGNAL_DEVICES = 32
 
 /**
  * One `Peer` per remote device, kept in step with the roster.
@@ -551,6 +548,16 @@ export const MAX_HELD_SIGNAL_DEVICES = 16
 export class Mesh {
   readonly #opts: MeshOptions
   readonly #peers = new Map<string, NegotiatingPeer>()
+  #offPage = new Set<string>()
+
+  /** Only a receiver preference. Never grants a track or changes the audience. */
+  setOffPageCameras(devices: readonly string[]): void {
+    if (devices.length === this.#offPage.size && devices.every(id => this.#offPage.has(id))) return
+    this.#offPage = new Set(devices)
+    for (const [id, peer] of this.#peers) {
+      if (peer instanceof SlotPeer) peer.setCameraVisible(!this.#offPage.has(id))
+    }
+  }
   /** A camera rung pass is already waiting. See `#rebalanceCamera`. */
   #rebalanceQueued = false
   /**
@@ -2094,6 +2101,7 @@ export class Mesh {
         advert.device === endpoint && !advert.muted,
       )),
     })
+    peer.setCameraVisible(!this.#offPage.has(endpoint))
     controller.attach(peer)
     return peer
   }

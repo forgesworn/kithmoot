@@ -24,8 +24,8 @@ export interface ScreenAnnotation {
   points?: AnnotationPoint[]
 }
 
-export type SignalType = 'offer' | 'answer' | 'ice' | 'assist' | 'annotation' | 'ack' | 'health' | 'sync' | 'relay-test' | 'relay-test-result'
-const SIGNAL_TYPES: readonly SignalType[] = ['offer', 'answer', 'ice', 'assist', 'annotation', 'ack', 'health', 'sync', 'relay-test', 'relay-test-result']
+export type SignalType = 'offer' | 'answer' | 'ice' | 'assist' | 'annotation' | 'ack' | 'health' | 'camera-view' | 'sync' | 'relay-test' | 'relay-test-result'
+const SIGNAL_TYPES: readonly SignalType[] = ['offer', 'answer', 'ice', 'assist', 'annotation', 'ack', 'health', 'camera-view', 'sync', 'relay-test', 'relay-test-result']
 
 export interface SignalBody {
   /**
@@ -120,6 +120,9 @@ export interface SignalBody {
    *  carries. Exactly four entries - mic, camera, screen, screen-audio -
    *  each exactly once. */
   slots?: Record<string, TrackRole>
+  /** Present in profile-2 descriptions from endpoints supporting gallery paging.
+   * Later changes travel reliably on that same connection. */
+  cameraVisible?: boolean
   /** On a `health` signal: what the sender is receiving from the recipient,
    *  per slot. At least one entry, each role at most once. */
   rx?: Partial<Record<TrackRole, 'ok' | 'dead'>>
@@ -275,7 +278,7 @@ function validRx(value: unknown): value is Partial<Record<TrackRole, 'ok' | 'dea
  * plausible - unlike a roster display name or assist offer, there is no
  * "the entry is still genuinely someone in the room" to fall back to.
  *
- * Deliberately NOT checked here: whether a field belongs on the `type` it
+ * Apart from camera paging, we do not check whether a field belongs on the `type` it
  * arrived with (a `slots` map on something other than a generation-opening
  * offer, `re` without an outstanding offer, and so on), and generation/
  * connection bookkeeping such as `gen` ordering or `(conn, seq)` dedup.
@@ -301,6 +304,12 @@ export function validSignalExtensions(body: SignalBody): boolean {
   if (body.re !== undefined && !isPositiveInt(body.re)) return false
   if (body.restart !== undefined && body.restart !== true) return false
   if (body.slots !== undefined && !validSlotMap(body.slots)) return false
+  if (body.type === 'camera-view' || body.cameraVisible !== undefined) {
+    if (!['offer', 'answer', 'camera-view'].includes(body.type) || typeof body.cameraVisible !== 'boolean' ||
+      !isPositiveInt(body.gen) || !Number.isSafeInteger(body.gen) || !isHex16(body.conn) ||
+      !isPositiveInt(body.seq) || !Number.isSafeInteger(body.seq)) return false
+    if (body.type === 'camera-view' && (!isHex16(body.peerConn) || body.first !== undefined)) return false
+  }
   if (body.rx !== undefined && !validRx(body.rx)) return false
   // The two new types that carry no other required field are meaningless
   // without the one field that is their whole point.

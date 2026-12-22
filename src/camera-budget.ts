@@ -12,13 +12,12 @@
  *
  * So the camera steps down as the call grows, on the same rungs the Android
  * app uses (`VideoLadder` there): two or three recipients get 800 kbit/s at
- * up to 24 frames a second and 540 lines; four or more get 500 kbit/s at up
- * to 15 frames a second and 360 lines. One recipient is a one-to-one call
- * and is left exactly as it was: nothing is set, so the browser's own
- * defaults apply. Every value is a ceiling, never a target - a connection
- * that cannot reach it still backs off - and all of it is applied per
- * sender with `setParameters`, which needs no renegotiation, as people join
- * and leave.
+ * up to 24 frames a second and 540 lines; four to seven get 500 kbit/s.
+ * Larger calls step down again to keep the aggregate camera ceiling
+ * under 4 Mbit/s through 31 recipients, even on a common first page.
+ * One recipient keeps the browser's own defaults. A connection can still
+ * back off below these ceilings. Each sender takes the new parameters
+ * without renegotiation as people join and leave.
  *
  * Screen shares are not camera video and keep their own budget (see
  * `tuneShareSender`): a track hinted `detail` is never touched here.
@@ -35,8 +34,7 @@ export interface CameraRung {
 export type SpeechLimit = 'low' | 'medium'
 export type CameraControl = (paused: boolean, limit?: SpeechLimit) => void
 
-// Both are below even the smallest group ceiling. Keep stable identities
-// so deferred sender changes can tell when a newer budget has won.
+// Stable identities let deferred changes detect a newer budget.
 const speechRungs = {
   low: Object.freeze({ maxBitrate: 120_000, maxFramerate: 10, maxHeight: 180 }),
   medium: Object.freeze({ maxBitrate: 300_000, maxFramerate: 15, maxHeight: 270 }),
@@ -52,7 +50,8 @@ export class CameraBudget {
   limit?: SpeechLimit
 
   get current(): Readonly<CameraRung> | undefined {
-    return this.limit ? speechRungs[this.limit] : this.group
+    const speech = this.limit && speechRungs[this.limit]
+    return speech && (!this.group || speech.maxBitrate < this.group.maxBitrate) ? speech : this.group
   }
 
   /** Whether any sender change is needed for a camera that is sent. */
@@ -61,10 +60,12 @@ export class CameraBudget {
   }
 }
 
+const conferenceRung = Object.freeze({ maxBitrate: 240_000, maxFramerate: 12, maxHeight: 270 })
+
 /** Two or three recipients. */
 export const CAMERA_RUNG_MEDIUM: Readonly<CameraRung> = Object.freeze({ maxBitrate: 800_000, maxFramerate: 24, maxHeight: 540 })
 
-/** Four or more recipients. */
+/** Four to seven recipients. */
 export const CAMERA_RUNG_SMALL: Readonly<CameraRung> = Object.freeze({ maxBitrate: 500_000, maxFramerate: 15, maxHeight: 360 })
 
 /**
@@ -75,6 +76,8 @@ export const CAMERA_RUNG_SMALL: Readonly<CameraRung> = Object.freeze({ maxBitrat
  */
 export function cameraRungFor(recipients: number): Readonly<CameraRung> | undefined {
   if (!Number.isFinite(recipients) || recipients < 2) return undefined
+  if (recipients >= 16) return speechRungs.low
+  if (recipients >= 8) return conferenceRung
   return recipients <= 3 ? CAMERA_RUNG_MEDIUM : CAMERA_RUNG_SMALL
 }
 
@@ -90,6 +93,11 @@ interface ParameterisedSender {
 const SIZE_RECHECK_MS = [100, 400, 1_500]
 const pausedHere = new WeakSet<ParameterisedSender>()
 const sizeChecks = new WeakMap<ParameterisedSender, ReturnType<typeof setTimeout>>()
+
+/** A replaceTrack(null) keeps the sender's old encodings. */
+export function hasCameraPause(sender: object | undefined): boolean {
+  return sender !== undefined && pausedHere.has(sender)
+}
 
 /** Undefined means the camera size is still unknown. */
 function scaleFor(track: MediaStreamTrack, maxHeight: number): number | undefined {

@@ -3144,6 +3144,11 @@ export class RoomSession {
     if (this.#self && !this.#left) await this.#publishEntry(true)
   }
 
+  /** Pause only the camera from each off-page device on capable pairs. */
+  setOffPageCameras(devices: readonly string[]): void {
+    this.#mesh?.setOffPageCameras(devices)
+  }
+
   /** How each remote device is currently being reached. Empty when media was
    *  never set up. */
   get routes(): Map<string, RouteView> {
