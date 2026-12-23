@@ -714,3 +714,26 @@ ledger. The two presenters supply the expected text masks through the
 fixture's private control connection. Only generated charts are used.
 The operator receives no chart images, masks, sample reports, stable
 room identifiers or grant material.
+
+### Operator credential replacement
+
+S40 adds `RTP_OPERATOR_ROTATE=1` alongside `RTP_ROTATE=1` and
+`RTP_SECONDS=74`. Each operator connection and client starts with
+a 67-second local login and refreshes to 300 seconds. The test
+operator checks the old client was still authorised, closes its TURN
+socket, gathers a new allocation on the same loopback service and
+requires a different relay port and the newly nominated candidate.
+It continues to require ICE consent before sending. This is specific
+to the test's Werift 0.24.4 implementation and its internal protocol
+list. Closing a local socket does not prove immediate server-side
+allocation release. Replacement is coordinated with client renewal.
+An independently scheduled operator renewal needs its own test.
+
+The three Chromium sessions passed beyond the original login expiry.
+Each operator route was observed without send permission for 131 ms.
+Each of ten incoming audio paths lost seven packets. The longest
+signed audio interval was 162 ms. No continuous quiet was measured
+by the receiver worklets during the steady interval. The longest
+picture interval was 335 ms. The continuing microphones still had
+up to 195 ms of quiet during the later audience change. See S40 in
+the handoff ledger for the per-path concealment counts.
