@@ -1324,3 +1324,27 @@ limit and used nine clients on the M4 and three on the M1.
 
 Keep the twelve-client stage open. The eight-client results do not
 qualify independent machines or establish an ordinary room limit.
+
+### Presentation withdrawal from live room state
+
+[S66 and S67](evidence/realtime-native-rtp-handoff-20261223.json) use the
+same revision. Only the presenting client receives a stop command. Each
+listener must use its own room updates to detach the old tile and silence
+the share. A new room track reference distinguishes a replacement even
+if the receiver misses an intermediate stop. Neither a gallery change
+nor a transfer of audio monitoring withdraws the other presentation.
+
+* S66 on the M1 stopped before this check. All ten sound paths exceeded
+  150 ms of continuous quiet over the 74-second window, with a worst gap
+  of 243 ms. Host timing recorded a 1,038 ms timer stall in that run.
+* S67 on the M4 passed. The two stops took 110 and 56 ms from the
+  command to observing both listeners clear the picture and sound.
+  No presentation packets arrived at the operator in either stopped
+  window. The other share continued. New charts reached at least 90%
+  overlap at both receivers in 310 and 402 ms. Their new sound markers
+  took 89 and 81 ms after separate sound restarts. Longest steady quiet
+  was 3 ms, with zero during paging. The longest interruption across
+  departure and readmission was 195 ms.
+
+These are single-host measurements with generated sources. They do not
+establish native screen capture or a cause for the intermittent gaps.
