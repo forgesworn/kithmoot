@@ -238,19 +238,31 @@ try {
       await call(clients[2], 'answer', extra)
       answers.push(extra)
     }
-    await wait('sample', connected, 'browser relay pairs')
+    // Observe the continuing microphones even while the returning relay
+    // is connecting. The muted render observer spans the whole change.
+    let continuingMicsMs
+    function observeMics(values) {
+      if (continuingMicsMs === undefined && values.slice(0, 2).every((row, client) =>
+        row.media.every((m, i) => slots[i].video || slots[i].screen || slots[i].owner >= 2 ||
+          slots[i].owner === client || m.audible))) continuingMicsMs = elapsed()
+    }
+    await wait('sample', rows => {
+      if (staged) observeMics(rows)
+      return connected(rows)
+    }, 'browser relay pairs')
     const relayPairs = await operator('connected')
     assert.equal(relayPairs, count)
     const connectedMs = elapsed()
-    if (staged) await call(clients[2], 'start')
-    else await all('start')
-    let continuingMicsMs
+    if (staged) {
+      // The two continuing senders may already have emitted the only
+      // keyframe before the late listener was able to receive packets.
+      const running = slots.flatMap((slot, i) => slot.video && slot.owner < 2 ? [i] : [])
+      await Promise.all([operator('keyframes', running), call(clients[2], 'start')])
+    } else await all('start')
     const ready = (state, client) => state.media.every((m, i) => m.frames &&
       (slots[i].owner === client || (slots[i].video ? m.visible > 0 : m.audible)))
     const start = await wait('sample', async values => {
-      if (continuingMicsMs === undefined && values.slice(0, 2).every((row, client) =>
-        row.media.every((m, i) => slots[i].video || slots[i].screen || slots[i].owner >= 2 ||
-          slots[i].owner === client || m.audible))) continuingMicsMs = Math.round(performance.now() - since)
+      observeMics(values)
       const missing = new Set()
       for (const [client, row] of values.entries()) for (const [i, value] of row.media.entries()) {
         if (slots[i].video && slots[i].owner !== client && value.frames > 3 && !value.visible) missing.add(i)
