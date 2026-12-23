@@ -36,11 +36,12 @@ function fixtureRequests(fixture: Awaited<ReturnType<typeof nodeBrowserFixture>>
 
 // Two genuine TURN allocations per room. Only the fixture address is substituted.
 // Send a fresh marker for each check, so a buffered reply cannot count as live.
-async function channel(page: Page, guest: SpryCredential, host: SpryCredential) {
-  return page.evaluateHandle(async logins => {
-    const [a, b] = logins.map(login => {
-      const url = login.urls.find(u => /^turn:node\.example:\d+\?transport=udp$/.test(u))
-      if (!url) throw Error('Missing room UDP relay')
+async function channel(page: Page, guest: SpryCredential, host: SpryCredential, guestRoute: 'udp' | 'tcp' = 'udp') {
+  return page.evaluateHandle(async ({ logins, guestRoute }) => {
+    const protocols = [guestRoute, 'udp']
+    const [a, b] = logins.map((login, i) => {
+      const url = login.urls.find(u => /^turn:node\.example:\d+\?transport=(udp|tcp)$/.exec(u)?.[1] === protocols[i])
+      if (!url) throw Error('Missing approved room relay')
       return new RTCPeerConnection({ iceTransportPolicy: 'relay', iceServers: [{
         urls: url.replace('node.example', '127.0.0.1'), username: login.username, credential: login.credential,
       }] })
@@ -59,6 +60,14 @@ async function channel(page: Page, guest: SpryCredential, host: SpryCredential) 
     await signal(a, b)
     await signal(b, a)
     const receive = await remote
+    for (const [i, peer] of [a, b].entries()) {
+      const stats = await peer.getStats()
+      let pair: { localCandidateId: string } | undefined
+      stats.forEach(row => { if (row.type === 'transport') pair = stats.get(row.selectedCandidatePairId) })
+      const selected = pair && stats.get(pair.localCandidateId)
+      if (!selected || selected.candidateType !== 'relay' || selected.relayProtocol !== protocols[i])
+        throw Error('Unexpected selected relay protocol')
+    }
     let serial = 0
     return {
       marker: async () => {
@@ -72,7 +81,7 @@ async function channel(page: Page, guest: SpryCredential, host: SpryCredential) 
       },
       close: () => { a.close(); b.close() },
     }
-  }, [guest, host])
+  }, { logins: [guest, host], guestRoute })
 }
 
 test('one private node serves the same guest independently in two rooms', async ({ page, baseURL, browserName }) => {
@@ -192,7 +201,7 @@ test('the keeper admits the same guest account separately in two browser rooms',
         const renew = () => nodeTurnCredentials(node, live, device, options)
         return { access, renew, login: await renew() }
       }
-      async function enter() {
+      async function enter(route: 'tcp' | 'udp') {
         expect(keeper.inspect(ask.event)?.known).toBe(false)
         await expect(keeper.admit(ask.event)).rejects.toMatchObject({ reason: 'refused' })
         const event = await keeper.admit(ask.event, true)
@@ -202,7 +211,7 @@ test('the keeper admits the same guest account separately in two browser rooms',
         expect(deriveRoom(answer.secret).roomId === node.room).toBe(true)
         answer.secret.fill(0)
         const visitor = await login(deviceSk, answer.grant), host = await login(state.deviceSk, state.grant!)
-        const path = await channel(page, visitor.login, host.login)
+        const path = await channel(page, visitor.login, host.login, route)
         const check = () => path.evaluate(p => p.marker())
         await expect.poll(check).toBe(true)
         return { ...visitor, check, close: () => path.evaluate(p => p.close()) }
@@ -211,9 +220,9 @@ test('the keeper admits the same guest account separately in two browser rooms',
     }
     const a = await meeting(now() + 600), b = await meeting()
     expect(a.node.authority === b.node.authority).toBe(false)
-    const one = await a.enter()
+    const one = await a.enter('tcp')
     expect(b.keeper.inspect(a.ask.event)).toBeNull()
-    const two = await b.enter()
+    const two = await b.enter('udp')
     expect(one.login.accessExpiresAt).toBe(a.node.endsAt)
     await a.keeper.remove(guest.pubkey)
     expect((await one.access()).state).toBe('removed')
