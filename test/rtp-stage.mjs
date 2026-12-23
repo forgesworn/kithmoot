@@ -439,14 +439,9 @@ try {
   const payload = { ...operatorStats, audioClockSkewMs, controllerPauses, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
     bytesOut: states.reduce((n, s) => n + s.bytesOut, 0), uploads: pages.map((_, i) =>
       states.reduce((n, s, j) => n + (slots[j].owner === i ? s.bytesIn : 0), 0)) }
-  if (automatic && selections.length) {
-    const reports = (await all('continuity', 'report')).flat()
-    assert.fail('Full page reduced in steady interval ' + JSON.stringify({
-      selections, maxQuietMs: Math.max(...reports.map(r => r.longestMs)), paths: reports.length,
-    }))
-  }
-  assert.equal(payload.bytesOut, states.reduce((sum, row, i) =>
-    sum + row.bytesIn * expected[i].filter(Boolean).length, 0), 'Incorrect fan-out on first page')
+  // Keep the same source, operator, receiver and playout measurements
+  // when a listener has already reacted to pressure. A smaller page
+  // cannot qualify the requested full gallery.
   const checks = (await all('continuity', 'report')).flatMap((rows, client) => rows.map(r => ({ ...r, client })))
   const end = await all('sample')
   const timings = checks.map(({ index, client, longestMs, endMs }) => {
@@ -462,11 +457,15 @@ try {
   assert.equal(checks.length, slots.length / 2 * (size - 1))
   const longestQuietMs = Math.max(...checks.map(c => c.longestMs))
   const minRenderMs = Math.round(Math.min(...checks.map(c => c.samples)) / 48)
-  assert(minRenderMs >= seconds * 950 && longestQuietMs <= 150,
-    'Audio discontinuity ' + JSON.stringify({ galleryLimit, minRenderMs, longestQuietMs, gaps,
+  const reduced = automatic && selections.length > 0
+  assert(!reduced && minRenderMs >= seconds * 950 && longestQuietMs <= 150,
+    (reduced ? 'Full page reduced in steady interval ' : 'Audio discontinuity ') +
+    JSON.stringify({ galleryLimit, minRenderMs, longestQuietMs, gaps, ...(reduced && { selections }),
       operator: { elapsedMs: payload.elapsedMs, cpuMs: payload.cpuMs, rssMiB: payload.rssMiB,
         bytesIn: payload.bytesIn, bytesOut: payload.bytesOut },
       timings, timeline, transmit, consent: operatorStats.consent, controllerPauses, operatorPauses: operatorStats.operatorPauses }))
+  assert.equal(payload.bytesOut, states.reduce((sum, row, i) =>
+    sum + row.bytesIn * expected[i].filter(Boolean).length, 0), 'Incorrect fan-out on first page')
   const rotation = rotate ? await all('rotation') : undefined
   if (rotate) {
     assert.deepEqual(restarts, pages.map(() => rotate))
