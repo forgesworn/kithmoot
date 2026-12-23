@@ -166,12 +166,12 @@ try {
       send({ recorded: true })
     }
     progress = 'retirement'
-    const { retired, phases } = JSON.parse(await read())
-    assert(retired === 3 && phases === 5)
+    const { retired, phases, retiredMs } = JSON.parse(await read())
+    assert(retired === 3 && phases === 5 && Number.isSafeInteger(retiredMs) && retiredMs >= 0)
     const cleared = await operator('clear', 0)
     assert.equal(cleared, 30)
     send({ complete: true })
-    return { fixture: 'Android emulator', peers: 3, relayPairs: 3, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered, publications: 8, samples, retired, cleared }
+    return { fixture: 'Android emulator', peers: 3, relayPairs: 3, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered, publications: 8, samples, retired, retiredMs, cleared }
   }
 
   const experiment = control()
