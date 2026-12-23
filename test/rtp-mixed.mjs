@@ -342,6 +342,10 @@ export async function mixedPresenterPair(children) {
       await desk.withdraw(2)
       assert.equal(desk.proof.memberLogins, 2)
       assert.equal(desk.proof.operatorLogins, 3)
+      send({ withdrawn: true })
+      const { refused } = JSON.parse(await read())
+      assert(refused === 401 || refused === 403)
+      desk.proof.nativeRenewalRefused = refused
     }
     const recoveryAndRetirementMs = Math.round(performance.now() - recovered)
     const cleared = await operator('clear', 0)
