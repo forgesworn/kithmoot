@@ -1348,3 +1348,33 @@ nor a transfer of audio monitoring withdraws the other presentation.
 
 These are single-host measurements with generated sources. They do not
 establish native screen capture or a cause for the intermittent gaps.
+
+### Automatic gallery feedback at each listener
+
+Set `RTP_AUTOMATIC=1 RTP_IMPAIR_VIEWER=1` in the native stage to run
+the browser controller on every client. It keeps audio reports local.
+Manual choices and automatic reductions use the same ordered camera
+channel. There is one outstanding write and at most one pending choice.
+The old tiles go away immediately. A rejected or unacknowledged write
+retires the trial after at most two seconds. Missing measurements cannot
+justify increasing the page. Withdrawal discards outstanding stats.
+
+[S68](evidence/realtime-native-rtp-handoff-20261223.json) passed the
+74-second window, with 88 samples per listener across steady playback
+and paging. Omitting 46 packets to one viewer removed its last visible
+camera. It came back six seconds later. No other listener reduced its
+page. Longest steady and paging quiet were both zero. Departure and
+readmission still interrupted the ongoing microphones for up to 259 ms.
+
+[The six-client run](evidence/rtp-automatic-gallery-20261223.json)
+had 40 incoming sound paths, 3 ms worst steady quiet and zero observed
+paging quiet. All 30 remote camera views appeared across the pages. Each
+client collected 50 reports. Only the impaired listener reduced its
+four cameras to one then zero and restored them individually. The
+minimum steady chart overlap was 97.9%. Over 20.109 seconds the operator
+received 3,694,739 and sent 17,275,496 payload bytes, excluding transport
+and TURN overhead. The fan-out cost remains at the operator.
+
+Both runs used generated sources on one M4. This exercises one viewer
+under controlled loss. It does not reproduce six independent devices or
+show that adapting the gallery fixes stalls caused by host contention.
