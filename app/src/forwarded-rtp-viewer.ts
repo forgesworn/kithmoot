@@ -1,0 +1,101 @@
+import { RtpCameraBudget, type AudioProgress } from '../../src/realtime/rtp-gallery.js'
+import type { RtpEndpointSlot } from './forwarded-rtp-layout.js'
+
+export type RtpViewSlot = Pick<RtpEndpointSlot, 'id' | 'local' | 'sibling' | 'screen' | 'video'>
+
+/** Private controls for one approved viewer. Send only the selected
+ * camera publication IDs to the operator. Playback gains, sibling flags,
+ * pins and audio counters remain local. No implicit microphone playback. */
+export class RtpViewer {
+  readonly #audio = new Map<string, string>()
+  readonly #cameras = new Set<string>()
+  readonly #screens = new Set<string>()
+  readonly #budget: RtpCameraBudget
+  readonly #limit: number
+  #gains = new Map<string, number>()
+  #page: string[] = []
+  #selected: string[] = []
+  #sequence = 0
+  #closed = false
+
+  constructor(slots: readonly RtpViewSlot[], links: readonly RTCRtpTransceiver[], limit: number,
+      signal: AbortSignal) {
+    if (signal.aborted || slots.length !== links.length || !slots.length || slots.length > 68 ||
+        !Number.isSafeInteger(limit) || limit < 1 || limit > 9) throw Error('Invalid viewer layout')
+    this.#limit = limit
+    this.#budget = new RtpCameraBudget(limit)
+    const ids = new Set<string>(), mids = new Set<string>()
+    for (const [i, slot] of slots.entries()) {
+      const { id, local, sibling, video, screen } = slot
+      const link = links[i], mid = link.mid
+      if (!mid || mids.has(mid) || ids.has(id) || !/^[0-9a-f]{32}$/.test(id) ||
+          link.receiver.track.kind !== (video ? 'video' : 'audio') ||
+          link.currentDirection !== (local ? 'sendonly' : 'recvonly')) throw Error('Invalid viewer slot')
+      ids.add(id)
+      mids.add(mid)
+      if (local) continue
+      if (!link.receiver.transform) throw Error('Missing receiver transform')
+      if (video) (screen ? this.#screens : this.#cameras).add(id)
+      else if (sibling === false) this.#audio.set(id, mid)
+    }
+    signal.addEventListener('abort', this.#close, { once: true })
+  }
+
+  #close = () => {
+    this.#closed = true
+    this.#gains.clear()
+    this.#cameras.clear()
+    this.#audio.clear()
+    this.#screens.clear()
+    this.#page = this.#selected = []
+  }
+
+  /** Apply before attaching audio and on each change in monitor ownership.
+   * Return the current gains by publication so omitted sinks can be detached. */
+  monitor(owner: boolean, gains: ReadonlyMap<string, number>) {
+    this.#gains.clear()
+    if (this.#closed || !owner) return new Map<string, number>()
+    const next = new Map<string, number>()
+    for (const [id, gain] of gains) {
+      if (!Number.isFinite(gain) || gain < 0 || gain > 1) throw Error('Invalid playback gain')
+      if (gain > 0 && this.#audio.has(id)) next.set(id, gain)
+    }
+    this.#gains = next
+    return new Map(next)
+  }
+
+  gain(id: string) { return this.#gains.get(id) ?? 0 }
+  visible(id: string) { return this.#screens.has(id) || this.#selected.includes(id) }
+
+  #selection() {
+    const ids = this.#selected = this.#budget.visible(this.#page)
+    return { sequence: ++this.#sequence, ids: ids.slice() }
+  }
+
+  /** The caller puts any pin first. Page changes never reset pressure. */
+  page(ids: readonly string[]) {
+    if (this.#closed || ids.length > this.#limit || new Set(ids).size !== ids.length ||
+        ids.some(id => !this.#cameras.has(id))) throw Error('Invalid viewer camera page')
+    this.#page = ids.slice()
+    return this.#selection()
+  }
+
+  /** Sample the currently played audio roughly once a second. A missing
+   * or ambiguous receiver must never count as clean speech. */
+  sample(stats: RTCStatsReport) {
+    if (this.#closed) return
+    const streams = new Map<string, AudioProgress>()
+    const ids = new Map([...this.#gains.keys()].map(id => [this.#audio.get(id)!, id]))
+    const seen = new Set<string>()
+    for (const row of stats.values()) {
+      if (row.type !== 'inbound-rtp' || row.kind !== 'audio') continue
+      const id = ids.get(row.mid)
+      if (!id) continue
+      if (seen.has(id)) { streams.delete(id); continue }
+      seen.add(id)
+      streams.set(id, { totalSamplesReceived: row.totalSamplesReceived, concealedSamples: row.concealedSamples })
+    }
+    const changed = this.#budget.sample(streams, ids.size)
+    if (changed && this.#budget.visible(this.#page).length !== this.#selected.length) return this.#selection()
+  }
+}

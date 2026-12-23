@@ -8,11 +8,13 @@ import { loopPauses } from './rtp-loop-pauses.mjs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import { MediaStreamTrack, RTCPeerConnection } from 'werift'
-import { rtpReceiverLayout } from '../dist/src/realtime/rtp-routing.js'
+import { RtpOperatorCall } from '../dist/src/realtime/rtp-operator.js'
 
 assert(process.send, 'Start via rtp-stage.mjs')
 const secret = generateSecretKey()
 const peers = [], stops = []
+const control = new AbortController()
+let audience
 const loop = monitorEventLoopDelay({ resolution: 10 })
 let media = [], bindings = [], subscriptions = [], slots = [], routes = [], started, cpu
 function relayOnly(description) {
@@ -91,11 +93,11 @@ function route(slots, subscriptions) {
       state.input++
       state.bytesIn += packet.payload.length
       ssrc = packet.header.ssrc
-      for (const [index, output] of outputs.entries()) {
-        if (!output || !subscriptions[index].allows(slots[i].id)) continue
+      subscriptions[owner].forward(i, index => {
+        const output = outputs[index]
         // Controlled fault only on the generated first microphone and
         // only for the chosen viewer during the impairment phase.
-        if (index === state.omitFor && state.input % 10 < 2) { state.omitted++; continue }
+        if (index === state.omitFor && state.input % 10 < 2) { state.omitted++; return }
         // Werift rewrites the header in place for each receiver. Never reuse
         // a sibling's header or pass the publisher's extension metadata on.
         const copy = packet.clone()
@@ -104,28 +106,33 @@ function route(slots, subscriptions) {
         output.writeRtp(copy)
         state.copies[index]++
         state.bytesOut += packet.payload.length
-      }
+      })
     }))
     return { state, keyframe }
   })
 }
 
-async function open({ offers, sources }) {
-  const size = sources.length
-  assert([2, 3, 4, 6].includes(size) && !routes.length && peers.length <= size)
-  assert(offers.length === size || (size === 3 && peers.length === 2 && offers.length === 2))
-  assert(offers.every(o => o.digest === offers[0].digest))
-  const layout = rtpReceiverLayout(sources)
-  slots = layout.slots
-  subscriptions = layout.subscriptions
+function approvePort(index) {
+  const { digest, label } = bindings[index]
+  const gate = audience.bind(index, digest, label)
   // The small fixture starts with every remote camera on one page.
-  // Large rooms must explicitly choose up to nine per viewer.
-  for (const [index, gate] of subscriptions.entries()) {
-    const first = slots.filter(s => s.video && !s.screen && s.owner !== index).slice(0, gate.limit)
-    assert(gate.select(1, first.map(s => s.id)))
-  }
+  const first = slots.filter(s => s.video && !s.screen && s.owner !== index).slice(0, gate.limit)
+  assert(gate.select(1, first.map(s => s.id)))
+  subscriptions[index] = gate
+}
+
+async function open({ offers, sources, lease }) {
+  const size = sources.length
+  assert([2, 3, 4, 6].includes(size) && !routes.length && peers.length <= size && !audience)
+  assert(offers.length === size || (size === 3 && peers.length === 2 && offers.length === 2))
+  assert(offers.every(o => o.digest === lease.digest))
+  const generation = audience = new RtpOperatorCall(getPublicKey(secret), lease, sources, control.signal,
+    () => { void close() })
+  slots = generation.slots
+  bindings = sources.map(list => ({ digest: lease.digest, label: list[0].sender }))
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
-  bindings = sources.map(list => ({ digest: offers[0].digest, label: list[0].sender }))
+  assert(generation === audience && generation.live)
+  for (let i = 0; i < answers.length; i++) approvePort(i)
   routes = route(slots.filter(s => s.owner < peers.length), subscriptions)
   return answers.map((answer, i) => ({
     answer,
@@ -139,7 +146,10 @@ async function open({ offers, sources }) {
 async function extend({ offer, ice, digest }) {
   const i = peers.length
   assert(i === 2 && bindings.length === 3 && digest === bindings[i].digest && ice)
+  const generation = audience
   const response = await answer(offer, ice, i, slots)
+  assert(generation === audience && generation.live)
+  approvePort(i)
   const proof = signRtpAnswer(secret, digest, bindings[i].label, offer.sdp, response.sdp)
   assert.equal(subscriptions.length, peers.length)
   for (const stop of stops.splice(0)) stop.unSubscribe()
@@ -257,7 +267,8 @@ async function clear(keep = 0) {
   assert(keep === 0 || (keep === 2 && peers.length >= keep))
   clearInterval(watch)
   loop.disable()
-  for (const subscription of subscriptions) subscription.close()
+  audience?.close()
+  audience = undefined
   assert(subscriptions.every(s => slots.every(slot => !s.allows(slot.id))))
   for (const stop of stops.splice(0)) stop.unSubscribe()
   // Stopping a Werift sender alone leaves its retransmission history.
@@ -297,6 +308,7 @@ function run(method, arg) {
   switch (method) {
     case 'identity': return getPublicKey(secret)
     case 'open': return open(arg)
+    case 'permit': return audience.renew(arg)
     case 'extend': return extend(arg)
     case 'rotate': return rotate(arg)
     case 'connected':
@@ -359,6 +371,7 @@ process.on('message', async ({ id, method, arg }) => {
   }
 })
 process.on('disconnect', async () => {
+  control.abort()
   await close()
   process.exit(0)
 })

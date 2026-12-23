@@ -64,8 +64,8 @@ export class RtpCameraBudget {
 
   /** Sample once a second. Missing, restarted or idle counters cannot
    * justify restoring camera traffic. Use 20 ms units at 48 kHz. */
-  sample(current: ReadonlyMap<string, AudioProgress>): boolean {
-    let missed = 0, played = 0, complete = current.size > 0 && current.size === this.#previous.size
+  sample(current: ReadonlyMap<string, AudioProgress>, expected = current.size): boolean {
+    let missed = 0, played = 0, complete = current.size > 0 && current.size === expected && current.size === this.#previous.size
     const next = new Map<string, AudioProgress>()
     for (const [id, { totalSamplesReceived: total, concealedSamples: concealed }] of current) {
       if (!Number.isSafeInteger(total) || !Number.isSafeInteger(concealed) || concealed < 0 || total < concealed) {

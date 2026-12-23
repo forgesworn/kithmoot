@@ -30,7 +30,7 @@ it('keeps the approved order for two presentations and 32 publishers including a
   expect(slots.length).toBe(68)
   expect(slots[0]).toMatchObject({ sender: 'd31', id: 'm31', local: false, video: false, screen: false })
   expect(slots.filter(s => s.local).map(s => s.id)).toEqual(['m1', 'c1', 'a1', 'v1'])
-  expect(slots.at(-2)).toMatchObject({ role: 'screen-audio', local: false, video: false, screen: true })
+  expect(slots.at(-2)).toMatchObject({ role: 'screen-audio', local: false, sibling: true, video: false, screen: true })
   expect(Object.isFrozen(slots) && slots.every(Object.isFrozen)).toBe(true)
   expect(matchesRtpLayout(slots, offer, answer)).toBe(true)
   expect(() => rtpEndpointSlots(members, 'unknown')).toThrow()

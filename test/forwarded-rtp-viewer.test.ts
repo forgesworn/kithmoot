@@ -1,0 +1,87 @@
+import { expect, it } from 'vitest'
+import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
+
+const id = (n: number) => n.toString(16).padStart(32, '0')
+function setup() {
+  const slots: RtpViewSlot[] = []
+  for (let i = 0; i < 32; i++) for (const screen of i < 2 ? [false, true] : [false]) {
+    for (const video of [false, true]) slots.push({ id: id(slots.length), local: i === 31, sibling: i === 0, screen, video })
+  }
+  const links = slots.map((s, i) => ({ mid: String(i), currentDirection: s.local ? 'sendonly' : 'recvonly',
+    receiver: { transform: {}, track: { kind: s.video ? 'video' : 'audio' } } })) as unknown as RTCRtpTransceiver[]
+  const life = new AbortController()
+  const cameras = slots.filter(s => !s.local && s.video && !s.screen).map(s => s.id)
+  const gains = new Map(slots.filter(s => !s.video).map(s => [s.id, .5]))
+  const open = () => new RtpViewer(slots, links, 9, life.signal)
+  return { open, slots, links, life, cameras, gains }
+}
+
+it('plays only explicitly monitored audio outside this account and keeps both shares across every gallery page', () => {
+  const { open, gains, cameras, life } = setup()
+  const view = open()
+  expect(view.gain(id(4))).toBe(0)
+  const active = view.monitor(true, gains)
+  expect(active.size).toBe(31)
+  active.clear()
+  expect(view.gain(id(4))).toBe(.5)
+  for (const own of [0, 2, 66]) expect(view.gain(id(own))).toBe(0)
+  for (let p = 0; p < 4; p++) {
+    const ids = cameras.slice(p * 9, (p + 1) * 9)
+    const update = view.page(ids)
+    expect(update).toEqual({ sequence: p + 1, ids })
+    update.ids.length = 0
+    expect(cameras.filter(v => view.visible(v))).toEqual(ids)
+    expect(view.visible(id(3)) && view.visible(id(7))).toBe(true)
+    expect(view.gain(id(6))).toBe(.5)
+  }
+  for (const ids of [cameras.slice(0, 10), [id(3)], [id(0)], [id(1), id(1)], [id(67)]])
+    expect(() => view.page(ids)).toThrow()
+  view.monitor(false, gains)
+  expect(view.gain(id(4))).toBe(0)
+  view.monitor(true, gains)
+  expect(() => view.monitor(true, new Map([[id(6), 2]]))).toThrow()
+  expect(view.gain(id(4))).toBe(0)
+  life.abort()
+  expect(view.visible(id(3))).toBe(false)
+  expect(() => view.page([])).toThrow()
+  expect(view.monitor(true, gains).size).toBe(0)
+})
+
+it('uses only current audible MIDs, preserves pins, and never restores cameras on persistently missing or duplicate reports', () => {
+  const { open, cameras } = setup()
+  const view = open()
+  view.monitor(true, new Map([[id(0), 1], [id(4), 1], [id(6), 1]]))
+  const [pin, a, b, c] = cameras
+  view.page([pin, a, b])
+  let n = 0, lost = 0
+  function sample(missed = 0, rows = ['4', '6']) {
+    n++
+    lost += missed
+    const stats = [...rows, '0', '34', 'obsolete'].map((mid, i) => [String(i),
+      { mid, kind: 'audio', type: 'inbound-rtp', totalSamplesReceived: n * 48000,
+        concealedSamples: (mid === '4' ? lost : mid === '6' ? 0 : n * 15) * 960 }])
+    return view.sample(new Map(stats as [string, unknown][]) as unknown as RTCStatsReport)
+  }
+  for (let i = 0; i < 6; i++) expect(sample()).toBeUndefined()
+  sample(8)
+  expect(sample(8)).toEqual({ sequence: 2, ids: [pin] })
+  expect(view.page([c, b])).toEqual({ sequence: 3, ids: [c] })
+  sample(10)
+  expect(sample(10)).toEqual({ sequence: 4, ids: [] })
+  for (const rows of [['4'], ['4', '6', '6']])
+    for (let i = 0; i < 10; i++) expect(sample(0, rows)).toBeUndefined()
+  const updates = Array.from({ length: 12 }, () => sample()).filter(Boolean)
+  expect(updates).toEqual([{ sequence: 5, ids: [c] }, { sequence: 6, ids: [c, b] }])
+})
+
+it('requires unique live mappings and a transform for each incoming track', () => {
+  const { open, links, slots } = setup()
+  Object.assign(links[1], { mid: '0' })
+  expect(open).toThrow()
+  Object.assign(links[1], { mid: '1' })
+  Object.assign(links[2].receiver, { transform: null })
+  expect(open).toThrow()
+  Object.assign(links[2].receiver, { transform: {} })
+  slots[3] = { ...slots[3], id: slots[1].id }
+  expect(open).toThrow()
+})

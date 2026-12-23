@@ -205,7 +205,7 @@ self.onmessage = async ({ data }) => {
         return self.postMessage(true)
       case 'layout':
         if (!group?.verify()) throw Error('Missing signed layout')
-        return self.postMessage(group.slots.map(({ local, screen, video }) => ({ local, screen, video })))
+        return self.postMessage(group.slots.map(({ id, local, sibling, screen, video }) => ({ id, local, sibling, screen, video })))
       case 'prepare':
         if (!group?.verify() || plannedChange) throw Error('Inactive trial')
         plannedChange = true

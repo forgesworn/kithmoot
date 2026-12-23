@@ -90,7 +90,7 @@ try {
     assert.equal(members.length, 3)
     const plan = { room: node.room, call, epoch: 0, operator: operatorKey, members, serial: 1, nonce: hex(16) }
     const permit = signRtpPlan(node, plan, authoritySk, issued, issued + 180)
-    const { digest, sources: routes } = projectRtpRoutes(node, plan, permit, issued)
+    const { digest, lease, sources: routes } = projectRtpRoutes(node, plan, permit, issued)
     send({ wraps: sealRtpDecisions(node, plan, permit, authoritySk) })
     progress = 'native offers'
     const { gathered, network } = JSON.parse(await read())
@@ -110,7 +110,7 @@ try {
     const outgoing = await Promise.all(offers.map(async ({ digest, sdp }) => ({
       digest, offer: { type: 'offer', sdp }, ice: await issue(),
     })))
-    const command = { offers: outgoing, sources: routes }
+    const command = { lease, offers: outgoing, sources: routes }
     const wire = JSON.stringify(command)
     for (const { device, participant, join } of members)
       assert(![device, participant, join].some(id => wire.includes(id)), 'Stable identity sent to operator')

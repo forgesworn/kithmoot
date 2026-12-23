@@ -5,7 +5,7 @@ import { parseGroupEvent } from '../src/group-grants.js'
 import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-rtp-handoff.js'
 import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { openRtpSources, rtpSenderEncoding, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
-import { RtpCameraBudget, type AudioProgress } from '../src/realtime/rtp-gallery.js'
+import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
 import { newPublication } from '../src/realtime/wire.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
@@ -90,7 +90,7 @@ async function request(method: string, arg?: unknown) {
   if (failure) throw Error('Transform worker failed during ' + method)
   return result
 }
-const slots: { local: boolean; video: boolean; screen: boolean }[] = []
+const slots: RtpViewSlot[] = []
 const generated = new Map<number, MediaStreamTrack>()
 const clean: (() => void)[] = []
 const displays = new Map<number, HTMLVideoElement>()
@@ -341,7 +341,7 @@ async function offer(ice: RTCIceServer | null) {
   pc.ontrack = ({ transceiver, track }) => {
     const index = positions.get(transceiver)
     if (index === undefined || slots[index].local || !transceiver.receiver.transform) return fail()
-    sink(index, track)
+    if (transceiver.receiver.track !== track) return fail()
   }
   for (const [index, slot] of slots.entries()) {
     const kind = slot.video ? 'video' : 'audio'
@@ -409,6 +409,13 @@ async function start() {
     signal: capture.signal, current: () => admitted === group && !failure, retire: fail,
     allows: (role, track) => slots.some((s, i) => s.local && rtpSlotRole(s) === role && generated.get(i) === track),
   })
+  viewer = new RtpViewer(slots, links, 9, capture.signal)
+  viewer.monitor(true, new Map(slots.filter(s => !s.local && !s.video).map(s => [s.id, 1])))
+  viewer.page(slots.filter(s => !s.local && s.video && !s.screen).slice(0, 9).map(s => s.id))
+  for (const [i, slot] of slots.entries()) {
+    if (slot.local || !(slot.video ? viewer.visible(slot.id) : viewer.gain(slot.id) > 0)) continue
+    sink(i, links[i].receiver.track)
+  }
   await Promise.all(slots.flatMap((s, i) => s.local && rtpSlotRole(s) !== 'screen-audio' ? [publish(i)] : []))
   const sound = slots.findIndex(s => s.local && rtpSlotRole(s) === 'screen-audio')
   if (sound >= 0) await publish(sound)
@@ -426,22 +433,14 @@ function marker(i: number) {
   return { quiet: peak < -55, low, audible: peak > -55 && Math.abs(detected - tone(i)) < 35 }
 }
 
-let cameraBudget: RtpCameraBudget | undefined
+let viewer: RtpViewer | undefined
 
-async function audioFeedback(page: string[]) {
-  cameraBudget ??= new RtpCameraBudget(page.length)
+async function audioFeedback() {
   const stats = await pc.getStats()
-  const streams = new Map<string, AudioProgress>()
-  for (const entry of stats.values()) {
-    if (entry.type === 'inbound-rtp' && entry.kind === 'audio') {
-      const { totalSamplesReceived, concealedSamples } = entry
-      if (![totalSamplesReceived, concealedSamples].every(Number.isSafeInteger)) throw Error('Missing audio timing')
-      streams.set(entry.id, { totalSamplesReceived, concealedSamples })
-    }
-  }
-  if (streams.size !== probes.size) throw Error('Missing audio feedback')
-  return { next: cameraBudget.sample(streams) ? cameraBudget.visible(page) : null,
-    totals: [...streams].map(([id, s]) => [stats.get(id)?.mid, s.totalSamplesReceived, s.concealedSamples]) }
+  const totals = [...stats.values()].filter(s => s.type === 'inbound-rtp' && s.kind === 'audio')
+    .map(s => [s.mid, s.totalSamplesReceived, s.concealedSamples])
+  if (totals.length !== probes.size || !viewer) throw Error('Missing audio feedback')
+  return { update: viewer.sample(stats) ?? null, totals }
 }
 
 async function sample() {
@@ -510,6 +509,7 @@ Object.assign(window, { trial: {
   probeStart: (index: number) => rpc('probe-start', { index, hz: tone(index, 1) }),
   probeStop: (index: number) => rpc('probe-stop', starts.get(index)),
   audioFeedback,
+  cameraPage: (ids: string[]) => viewer!.page(ids),
   present: () => rpc('present'),
   depart: () => rpc('depart'),
   transports: () => transportCount,
@@ -539,7 +539,7 @@ Object.assign(window, { trial: {
     if (failure || !retired) throw Error('Previous media is still active')
     await retired
     retired = undefined
-    cameraBudget = undefined
+    viewer = undefined
     slots.length = 0
     for (const map of [starts, restarts, painters, generated, displays, pictures, probes, meters, transmitters]) map.clear()
     for (const k of Object.keys(references)) delete references[Number(k)]

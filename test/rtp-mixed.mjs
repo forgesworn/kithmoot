@@ -86,7 +86,7 @@ export async function mixedPresenterPair(children) {
     const plan = { room: node.room, call, epoch: 0, serial: 1, nonce: hex(16), operator: operatorKey, members }
     const now = Math.floor(Date.now() / 1000)
     const permit = signRtpPlan(node, plan, authoritySk, now, now + 180)
-    const { digest, sources } = projectRtpRoutes(node, plan, permit, now)
+    const { digest, lease, sources } = projectRtpRoutes(node, plan, permit, now)
     progress('mixed approval')
     await execute(pages[0], 'distribute', sealRtpDecisions(node, plan, permit, authoritySk))
     await wait('status', row => row.serial === 1)
@@ -109,7 +109,7 @@ export async function mixedPresenterPair(children) {
     assert(native.digest === digest && native.label === sources[2][0].sender)
     assert(gathered.relays > 0 && gathered.other === 0)
     offers.push({ digest, offer: { type: 'offer', sdp: native.sdp }, ice: await issue() })
-    const command = { offers, sources }
+    const command = { lease, offers, sources }
     const wire = JSON.stringify(command)
     for (const { device, participant, join } of members)
       assert(![device, participant, join].some(id => wire.includes(id)))

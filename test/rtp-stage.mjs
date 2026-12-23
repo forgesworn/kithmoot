@@ -170,7 +170,7 @@ try {
     const audience = { room, call: callId, epoch, serial, nonce: hex(16), members, operator: operatorKey }
     const permit = signRtpPlan(node, audience, authoritySk, issued, issued + 210)
     const decisions = sealRtpDecisions(node, audience, permit, authoritySk)
-    const { digest, sources: routes } = projectRtpRoutes(node, audience, permit, issued)
+    const { digest, lease, sources: routes } = projectRtpRoutes(node, audience, permit, issued)
     const slots = sources.flatMap((list, owner) => list.flatMap(s => [false, true].map(video => ({ owner, video, screen: s.role === 'screen', id: (video ? s.video : s.audio).id }))))
     phaseMs.approved = elapsed()
     // The local test issuer is independent of the private grant exchange.
@@ -200,7 +200,7 @@ try {
     const first = staged ? clients.slice(0, 2) : clients
     const offers = await Promise.all(preparing.slice(0, first.length))
     phaseMs.offers = elapsed()
-    const command = { offers, sources: routes }
+    const command = { lease, offers, sources: routes }
     function exchange(method, data) {
       const wire = JSON.stringify(data)
       for (const { device, participant, join } of joined)
@@ -274,6 +274,9 @@ try {
     await waitUntil(soak ? (n - .5) * 120_000 : seconds * 500)
     const later = Math.floor(Date.now() / 1000)
     const renewal = signRtpPlan(node, audience, authoritySk, later, later + 270)
+    const nextLease = projectRtpRoutes(node, audience, renewal, later).lease
+    assert.equal(await operator('permit', nextLease), true)
+    assert.equal(await operator('permit', { ...nextLease, expires: previous.expires }), false)
     await call(pages[0], 'distribute', sealRtpDecisions(node, audience, renewal, authoritySk))
     await until('status', rows => rows.every(row => row.renewals === n), 'signed renewal')
     await call(pages[0], 'distribute', sealRtpDecisions(node, audience, previous, authoritySk))
@@ -384,12 +387,14 @@ try {
   const pageSize = Math.min(4, remote.length - 1)
   const pagesSeen = [], recoveryMs = []
   let seq = 1
-  async function show(selected) {
+  async function show(selected, update) {
     mark('cameras-' + selected.length)
     const ids = selected.map(i => slots[i].id)
     const before = await all('sample')
     const at = performance.now()
-    const { fresh, copies } = await operator('select', { viewer, seq: ++seq, ids })
+    const requested = update ?? await call(pages[viewer], 'cameraPage', ids)
+    assert.deepEqual(requested, { sequence: ++seq, ids })
+    const { fresh, copies } = await operator('select', { viewer, seq, ids: requested.ids })
     if (fresh.length) {
       await until('sample', async rows => {
         await operator('keyframes', fresh)
@@ -430,11 +435,12 @@ try {
     const updates = [], feedbackSamples = []
     const ids = first.map(i => slots[i].id)
     async function feedback() {
-      const { next, totals } = await call(pages[viewer], 'audioFeedback', ids)
+      const { update, totals } = await call(pages[viewer], 'audioFeedback')
       feedbackSamples.push({ ms: Math.round(performance.now() - pagingAt), totals })
-      if (next === null) return
+      if (!update) return
+      const next = update.ids
       assert.deepEqual(next, ids.slice(0, next.length))
-      await show(first.slice(0, next.length))
+      await show(first.slice(0, next.length), update)
       updates.push(next.length)
     }
     await feedback()
