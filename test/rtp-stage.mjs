@@ -41,12 +41,13 @@ if (split) {
 const binary = process.env.E2E_SPRY_RELAY_BINARY ?? ''
 assert(isAbsolute(binary), 'Set E2E_SPRY_RELAY_BINARY to the local spry-turn executable')
 const size = Number(process.env.RTP_CLIENTS ?? 3)
-assert([3, 4, 6].includes(size))
+assert([3, 4, 6, 8].includes(size))
 assert(remoteEndpoints.length <= Math.floor(size / 2))
 const localCount = size - remoteEndpoints.length
 const separate = process.env.RTP_SEPARATE_BROWSERS === '1'
 const hex = n => randomBytes(n).toString('hex')
 const rejoin = process.env.RTP_REJOIN === '1'
+if (rejoin) assert(size === 3, 'Only the three-client trial replaces the audience')
 if (rejoin) assert.equal(size, 3)
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 const extended = seconds === 2700
@@ -840,7 +841,7 @@ try {
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
-    seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
+    roomCaptureConfirmed: true, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
   console.error('Host timing ' + JSON.stringify(pressure))
