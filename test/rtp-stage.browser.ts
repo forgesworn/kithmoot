@@ -4,7 +4,7 @@ import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { parseGroupEvent } from '../src/group-grants.js'
 import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-rtp-handoff.js'
 import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
-import { shareBitrate } from '../src/share-encoding.js'
+import { openRtpSources, rtpSenderEncoding, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
 import { RtpCameraBudget, type AudioProgress } from '../src/realtime/rtp-gallery.js'
 import { newPublication } from '../src/realtime/wire.js'
 
@@ -13,6 +13,8 @@ let pc: RTCPeerConnection, device: string, context: AudioContext
 type Settings = { pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
 let settings: Settings, lifetime: AbortController | undefined
 let failure = false
+let sources: Awaited<ReturnType<typeof openRtpSources>> | undefined
+let capture: AbortController | undefined
 let steadyStart = 0
 const events: { ms: number; name: string }[] = []
 function note(name: string) {
@@ -29,6 +31,7 @@ let reply: ((v: unknown) => void) | undefined
 function fail() {
   if (!failure && window.trialRestart) console.error('RTP renewal ' + JSON.stringify({ phase, refreshed, rotations }))
   failure = true
+  capture?.abort()
   lifetime?.abort()
   pc?.close()
   reply?.('failed')
@@ -41,6 +44,8 @@ let transportCount = 0
 let retired: Promise<void> | undefined
 function retire(keep = false) {
   admitted = undefined
+  capture?.abort()
+  sources = undefined
   if (!keep) {
     lifetime?.abort()
     pc?.close()
@@ -260,12 +265,6 @@ function sink(index: number, track: MediaStreamTrack) {
   }
 }
 
-function budget(slot: typeof slots[number]): RTCRtpEncodingParameters {
-  if (!slot.video) return { priority: 'high', maxBitrate: slot.screen ? 64_000 : 24_000 }
-  return { priority: slot.screen ? 'medium' : 'very-low', maxFramerate: 12,
-    maxBitrate: slot.screen ? shareBitrate(1280 * 720) : 200_000, scaleResolutionDownBy: 1 }
-}
-
 // Test-only mapping. Run the actual node grant, request signature, login
 // validation and peer factory. Keep both service calls on this machine.
 async function pinnedPeer(ice: RTCIceServer, binding: RtpEndpointBinding) {
@@ -350,7 +349,7 @@ async function offer(ice: RTCIceServer | null) {
       c.mimeType.toLowerCase() === (slot.video ? 'video/vp8' : 'audio/opus'))
     if (!codecs?.length) throw Error('Missing trial codec')
     const transceiver = pc.addTransceiver(kind, slot.local
-      ? { direction: 'sendonly', sendEncodings: [budget(slot)] } : { direction: 'recvonly' })
+      ? { direction: 'sendonly', sendEncodings: [rtpSenderEncoding(slot)] } : { direction: 'recvonly' })
     links.push(transceiver)
     positions.set(transceiver, index)
     transceiver.setCodecPreferences(codecs)
@@ -388,25 +387,31 @@ async function offer(ice: RTCIceServer | null) {
 }
 
 async function publish(index: number, active = true) {
-  const sender = links[index].sender
-  if (!admitted || !slots[index].local || !sender.transform || failure) throw Error('Unauthorised publication')
-  const old = generated.get(index)
+  if (!admitted || !sources || !slots[index].local || failure) throw Error('Unauthorised publication')
+  const role = rtpSlotRole(slots[index])
   if (!active) {
-    await sender.replaceTrack(null)
+    await sources.stop(role)
     clearInterval(painters.get(index))
     painters.delete(index)
-    old?.stop()
     generated.delete(index)
     return
   }
   const track = source(index)
   generated.set(index, track)
-  await sender.replaceTrack(track)
-  old?.stop()
-  const params = sender.getParameters()
-  Object.assign(params.encodings[0], budget(slots[index]))
-  if (slots[index].video && slots[index].screen) params.degradationPreference = 'maintain-resolution'
-  await sender.setParameters(params)
+  await sources.start(role, track)
+}
+
+async function start() {
+  const group = admitted
+  if (!group || failure || sources) throw Error('Missing confirmed audience')
+  capture = new AbortController()
+  sources = await openRtpSources(pc, slots, links, {
+    signal: capture.signal, current: () => admitted === group && !failure, retire: fail,
+    allows: (role, track) => slots.some((s, i) => s.local && rtpSlotRole(s) === role && generated.get(i) === track),
+  })
+  await Promise.all(slots.flatMap((s, i) => s.local && rtpSlotRole(s) !== 'screen-audio' ? [publish(i)] : []))
+  const sound = slots.findIndex(s => s.local && rtpSlotRole(s) === 'screen-audio')
+  if (sound >= 0) await publish(sound)
 }
 
 function marker(i: number) {
@@ -476,7 +481,8 @@ Object.assign(window, { trial: {
     if (slot.local) {
       const old = generated.get(index)
       await publish(index, active)
-      return active || (old?.readyState === 'ended' && !links[index].sender.track)
+      return active || (old?.readyState === 'ended' && !links[index].sender.track &&
+        generated.get(index - 1)?.readyState === 'ended' && !links[index - 1].sender.track)
     }
     const tile = displays.get(index)!
     if (!active) {
@@ -571,7 +577,7 @@ Object.assign(window, { trial: {
       throw error
     }
   },
-  start: () => Promise.all(slots.flatMap((s, i) => s.local ? [publish(i)] : [])),
+  start,
   async freshMarker({ index, other }: { index: number; other: number }) {
     const start = performance.now()
     let lowMs: number | undefined, signalMs: number | undefined, toneMs: number | undefined
@@ -592,6 +598,7 @@ Object.assign(window, { trial: {
       const input = transmitters.get(index)
       if (!input || !links[index].sender.transform || failure) throw Error('Missing source')
       if (active) starts.set(index, performance.timeOrigin + performance.now())
+      if (active && slots[index].screen && generated.get(index)?.readyState === 'ended') return publish(index)
       input(active)
     }
   },

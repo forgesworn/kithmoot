@@ -4,6 +4,7 @@
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { signRtpAnswer } from '../dist/src/realtime/rtp-admission.js'
 import { strict as assert } from 'node:assert'
+import { loopPauses } from './rtp-loop-pauses.mjs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import { MediaStreamTrack, RTCPeerConnection } from 'werift'
@@ -66,7 +67,7 @@ async function answer(offer, ice, index, slots) {
 function route(slots, subscriptions) {
   return slots.map(({ owner, video }, i) => {
     const inbound = media[owner][i].receiver
-    const state = { last: 0, gap: 0, bytesIn: 0, bytesOut: 0, input: 0, omitFor: -1, omitted: 0, requests: 0, copies: peers.map(() => 0) }
+    const state = { last: 0, gap: 0, gapEndMs: 0, bytesIn: 0, bytesOut: 0, input: 0, omitFor: -1, omitted: 0, requests: 0, copies: peers.map(() => 0) }
     let ssrc, requested = -Infinity
     function keyframe() {
       if (!video || ssrc === undefined || performance.now() - requested < 200) return
@@ -82,7 +83,10 @@ function route(slots, subscriptions) {
     })
     stops.push(inbound.track.onReceiveRtp.subscribe(packet => {
       const now = performance.now()
-      if (state.last) state.gap = Math.max(state.gap, now - state.last)
+      if (state.last && now - state.last > state.gap) {
+        state.gap = now - state.last
+        state.gapEndMs = started ? Math.round(now - started) : 0
+      }
       state.last = now
       state.input++
       state.bytesIn += packet.payload.length
@@ -209,7 +213,7 @@ async function rotate({ index, offer, ice }) {
 
 // Record only timing and booleans. A relay may receive media while its
 // outbound path is waiting for an ICE pair or consent.
-let watch
+let watch, stopPauses
 let transmit = []
 function sampleOutput() {
   for (const [i, peer] of peers.entries()) {
@@ -226,12 +230,14 @@ function reset() {
   loop.enable()
   cpu = process.cpuUsage()
   started = performance.now()
+  stopPauses?.()
+  stopPauses = loopPauses(started)
   clearInterval(watch)
   transmit = peers.map(() => [])
   sampleOutput()
   watch = setInterval(sampleOutput, 25)
   for (const { state } of routes) {
-    state.gap = state.last = state.bytesIn = state.bytesOut = 0
+    state.gap = state.gapEndMs = state.last = state.bytesIn = state.bytesOut = 0
   }
 }
 function measure() {
@@ -240,12 +246,14 @@ function measure() {
   const elapsedMs = Math.round(performance.now() - started)
   const { user, system } = process.cpuUsage(cpu)
   return {
-    transmit, elapsedMs, cpuMs: Math.round((user + system) / 1000), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
+    transmit, operatorPauses: stopPauses(), elapsedMs, cpuMs: Math.round((user + system) / 1000), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
     operatorLoopMs: Math.round(loop.max / 1e6), states: snapshot(),
   }
 }
 
 async function clear(keep = 0) {
+  stopPauses?.()
+  stopPauses = undefined
   assert(keep === 0 || (keep === 2 && peers.length >= keep))
   clearInterval(watch)
   loop.disable()

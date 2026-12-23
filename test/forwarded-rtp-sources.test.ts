@@ -1,0 +1,131 @@
+import { expect, it, vi } from 'vitest'
+import { openRtpSources, rtpSenderEncoding } from '../app/src/forwarded-rtp-sources.js'
+import type { TrackRole } from '../src/types.js'
+
+const slots = [
+  { local: true, screen: false, video: false },
+  { local: true, screen: false, video: true },
+  { local: true, screen: true, video: false },
+  { local: true, screen: true, video: true },
+  { local: false, screen: false, video: false },
+]
+function track(video = false) {
+  const t = Object.assign(new EventTarget(), { kind: video ? 'video' : 'audio', readyState: 'live',
+    enabled: true, stop() { this.readyState = 'ended' } })
+  return t as unknown as MediaStreamTrack
+}
+function fixture() {
+  const life = new AbortController()
+  const consent = new Set<TrackRole>(['mic', 'camera', 'screen'])
+  const authority = { current: () => !life.signal.aborted, signal: life.signal,
+    allows: (role: TrackRole) => consent.has(role), retire: vi.fn(() => life.abort()) }
+  const links = slots.map((s, i) => {
+    let params = { encodings: [rtpSenderEncoding(s)] }
+    const direction = s.local ? 'sendonly' : 'recvonly'
+    return { direction, currentDirection: direction, mid: String(i), receiver: { track: track(s.video) },
+      sender: { track: null as MediaStreamTrack | null, transform: {}, getParameters: () => structuredClone(params),
+        async setParameters(value: typeof params) { params = value },
+        async replaceTrack(value: MediaStreamTrack | null) { this.track = value } } }
+  })
+  const candidates = [{ type: 'local-candidate', candidateType: 'relay' }, { type: 'remote-candidate', candidateType: 'relay' }]
+  const stats = new Map<string, object>([['transport', { type: 'transport', selectedCandidatePairId: 'pair' }],
+    ['pair', { type: 'candidate-pair', state: 'succeeded', localCandidateId: 'l', remoteCandidateId: 'r' }],
+    ['l', candidates[0]], ['r', candidates[1]]])
+  const peer = { connectionState: 'connected', signalingState: 'stable',
+    getTransceivers: () => links, getConfiguration: () => ({ iceTransportPolicy: 'relay', bundlePolicy: 'max-bundle' }),
+    async getStats() { return stats } }
+  const open = () => openRtpSources(peer as unknown as RTCPeerConnection, slots, links as unknown as RTCRtpTransceiver[], authority)
+  return { authority, open, links, life, consent, stats, candidates, peer }
+}
+
+it('reserves only disabled encoders and refuses to attach without proof of both relays and live transforms', async () => {
+  for (const change of ['local', 'remote', 'missing', 'worker', 'duplicate', 'aborted', 'state']) {
+    const { open, candidates, links, stats, life, peer } = fixture()
+    expect(links.every(l => !l.sender.getParameters().encodings[0].active)).toBe(true)
+    if (change === 'local') candidates[0].candidateType = 'host'
+    if (change === 'remote') candidates[1].candidateType = 'srflx'
+    if (change === 'missing') stats.delete('pair')
+    if (change === 'worker') Object.assign(links[0].sender, { transform: null })
+    if (change === 'duplicate') links.push(links[0])
+    if (change === 'aborted') life.abort()
+    if (change === 'state') peer.connectionState = 'failed'
+    await expect(open()).rejects.toThrow()
+    expect(life.signal.aborted).toBe(true)
+    expect(links.every(l => !l.sender.track)).toBe(true)
+  }
+})
+
+it('requires separate sound consent and stops both share tracks on system stop, leaving the microphone running', async () => {
+  const { open, links, life, consent } = fixture()
+  const sources = await open(), mic = track(), screen = track(true), sound = track(), unapproved = track()
+  await sources.start('mic', mic)
+  await sources.start('screen', screen)
+  await expect(sources.start('screen-audio', unapproved)).rejects.toThrow()
+  expect(unapproved.readyState).toBe('ended')
+  consent.add('screen-audio')
+  await sources.start('screen-audio', sound)
+  expect(links[2].sender.getParameters().encodings[0]).toMatchObject({ active: true, priority: 'high' })
+  screen.dispatchEvent(new Event('ended'))
+  expect([sound.readyState, screen.readyState]).toEqual(['ended', 'ended'])
+  await vi.waitFor(() => expect([2, 3].every(i => !links[i].sender.track &&
+    !links[i].sender.getParameters().encodings[0].active)).toBe(true))
+  expect(mic.readyState).toBe('live')
+  await expect(sources.start('screen-audio', track())).rejects.toThrow()
+  await sources.start('screen', track(true))
+  expect(links[2].sender.track).toBeNull()
+  life.abort()
+  expect(mic.readyState).toBe('ended')
+  expect(links[3].sender.track?.readyState).toBe('ended')
+  await expect(sources.start('mic', track())).rejects.toThrow()
+})
+
+it('withdraws mic ownership and share sound independently and never restarts either on a grant alone', async () => {
+  const { open, links, consent } = fixture()
+  const sources = await open(), mic = track(), camera = track(true), screen = track(true)
+  await sources.start('mic', mic)
+  await sources.start('camera', camera)
+  await sources.start('screen', screen)
+  consent.add('screen-audio')
+  await sources.start('screen-audio', track())
+  consent.delete('mic')
+  consent.delete('screen-audio')
+  await sources.recheck()
+  consent.add('mic')
+  consent.add('screen-audio')
+  await sources.recheck()
+  expect(links.map(l => l.sender.track)).toEqual([null, camera, null, screen, null])
+  expect(mic.readyState).toBe('ended')
+  expect(screen.readyState).toBe('live')
+  await sources.stop('screen')
+  expect(camera.readyState).toBe('live')
+})
+
+it('stops capture synchronously while native attachment is pending and rejects the stale result', async () => {
+  const { open, links, life } = fixture()
+  const sources = await open(), mic = track()
+  const entered = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>()
+  const sender = links[0].sender
+  const replace = sender.replaceTrack.bind(sender)
+  sender.replaceTrack = async value => { entered.resolve(); await proceed.promise; await replace(value) }
+  const start = sources.start('mic', mic)
+  await entered.promise
+  const stop = sources.stop('mic')
+  expect(mic.readyState).toBe('ended')
+  proceed.resolve()
+  await expect(start).rejects.toThrow('stopped')
+  await stop
+  expect(sender.track).toBeNull()
+  expect(sender.getParameters().encodings[0].active).toBe(false)
+  expect(life.signal.aborted).toBe(false)
+})
+
+it('retires all sources if a native sender cannot honour a stop', async () => {
+  const { open, links, life } = fixture()
+  const sources = await open(), mic = track()
+  await sources.start('mic', mic)
+  await sources.start('camera', track(true))
+  links[1].sender.replaceTrack = async () => { throw Error('native sender failure') }
+  await expect(sources.stop('camera')).rejects.toThrow()
+  expect(life.signal.aborted).toBe(true)
+  expect(mic.readyState).toBe('ended')
+})

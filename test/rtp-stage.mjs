@@ -13,6 +13,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { trialServer } from './rtp-stage.server.mjs'
 import { rtpLab } from './rtp-stage.lab.mjs'
+import { loopPauses } from './rtp-loop-pauses.mjs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -263,6 +264,7 @@ try {
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
   const steadyAt = performance.now()
+  const endPauses = loopPauses(steadyAt)
   const renewals = soak ? Math.floor(seconds / 120) : 1
   let previous = permit
   const waitUntil = ms => delay(Math.max(0, steadyAt + ms - performance.now()))
@@ -303,9 +305,10 @@ try {
   if (soak) await waitUntil(seconds * 1000)
   else await delay(seconds * 500)
   loop.disable()
+  const controllerPauses = endPauses()
   const timeline = await all('timeline')
   const { states, transmit, ...operatorStats } = await operator('measure')
-  const payload = { ...operatorStats, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
+  const payload = { ...operatorStats, controllerPauses, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
     bytesOut: states.reduce((n, s) => n + s.bytesOut, 0), uploads: pages.map((_, i) =>
       states.reduce((n, s, j) => n + (slots[j].owner === i ? s.bytesIn : 0), 0)) }
   assert.equal(payload.bytesOut, payload.bytesIn * (size - 1))
@@ -314,7 +317,7 @@ try {
   const timings = checks.map(({ index, client, longestMs, endMs }) => {
     const m = end[client].media[index], previous = start[client].media[index]
     return { index, client, sourceGapMs: end[slots[index].owner].media[index].gapMs,
-      operatorGapMs: Math.round(states[index].gap), listenerGapMs: m.gapMs, listenerEndMs: m.atMs, longestMs, endMs,
+      operatorGapMs: Math.round(states[index].gap), operatorEndMs: states[index].gapEndMs, listenerGapMs: m.gapMs, listenerEndMs: m.atMs, longestMs, endMs,
       lost: m.lost - previous.lost, concealed: m.concealed - previous.concealed }
   })
   const peak = key => Math.max(...timings.map(t => t[key]))
@@ -325,7 +328,7 @@ try {
   const longestQuietMs = Math.max(...checks.map(c => c.longestMs))
   const minRenderMs = Math.round(Math.min(...checks.map(c => c.samples)) / 48)
   assert(minRenderMs >= seconds * 950 && longestQuietMs <= 150,
-    'Audio discontinuity ' + JSON.stringify({ minRenderMs, longestQuietMs, gaps, timings, timeline, transmit }))
+    'Audio discontinuity ' + JSON.stringify({ minRenderMs, longestQuietMs, gaps, timings, timeline, transmit, controllerPauses, operatorPauses: operatorStats.operatorPauses }))
   const rotation = rotate ? await all('rotation') : undefined
   if (rotate) {
     assert.deepEqual(restarts, pages.map(() => rotate))
@@ -536,10 +539,14 @@ try {
     await until('sample', rows => rows.every((r, i) => i === slot.owner || r.media[audio].quiet), 'share audio stop')
     await delay(250)
     const before = await all('sample')
-    const packets = (await operator('snapshot'))[index].input
+    const paused = await operator('snapshot')
     await delay(550)
     const after = await all('sample')
-    assert.equal((await operator('snapshot'))[index].input, packets, 'Stopped presentation still uploading')
+    const resumed = await operator('snapshot')
+    for (const i of [index, audio]) {
+      assert(paused[i].input > 0, 'No presentation traffic before stop')
+      assert.equal(resumed[i].input, paused[i].input, 'Stopped presentation still uploading')
+    }
     for (const [i, row] of after.entries()) {
       if (i !== slot.owner) assert(row.media[audio].quiet)
       if (i !== slots[other].owner) {
@@ -580,7 +587,7 @@ try {
     const encoded = soundProbe ? await call(pages[slot.owner], 'probeStop', audio) : undefined
     if (soundProbe && (encoded?.incomplete || !encoded?.toneFrames))
       assert.fail('Incomplete audio observation ' + JSON.stringify(encoded))
-    const result = { encoded, index, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
+    const result = { encoded, index, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
     assert(audioMs <= 500 && quietMs <= 150, 'Presentation change affected sound: ' + JSON.stringify(result))
     replacements.push(result)
   }
