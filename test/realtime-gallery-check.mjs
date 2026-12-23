@@ -13,6 +13,7 @@ if (signed && createHash('sha256').update(wasm).digest('hex') !==
 
 const sdk = await build({ stdin: { contents: `
   export * from './src/realtime/index.ts'
+  export { getPublicKey, generateSecretKey } from 'nostr-tools/pure'
   export { initSync } from './app/src/vendor/fleetwing/forgesworn_sframe.js'
   export { ForwardedFleetwing } from './app/src/forwarded-fleetwing.ts'
   export { FrameSealer, fragmentPacket } from './src/realtime/wire.ts'
@@ -32,9 +33,10 @@ try {
   await page.goto('http://127.0.0.1/')
   const result = await page.evaluate(async signed => {
     const { RealtimeCallAdapter, RealtimeForwarder, newPublication, createRealtimeAudioMixer,
-      FrameSealer, fragmentPacket, unpackAudioBatch, planRealtimeSubscriptions, initSync, ForwardedFleetwing } = await import('/sdk.js')
+      FrameSealer, fragmentPacket, unpackAudioBatch, planRealtimeSubscriptions, initSync, ForwardedFleetwing, getPublicKey, generateSecretKey } = await import('/sdk.js')
     const roomKey = crypto.getRandomValues(new Uint8Array(32))
-    const senders = Array.from({ length: 31 }, (_, i) => (i + 1).toString(16).padStart(64, '0'))
+    const keys = Array.from({ length: 32 }, () => generateSecretKey())
+    const senders = keys.slice(0, -1).map(key => getPublicKey(key))
     const source = (sender, role) => ({ sender, role, audio: newPublication(sender), video: newPublication(sender) })
     const cameras = senders.map(sender => source(sender, 'camera'))
     const remote = [...cameras, source(senders[0], 'screen'), source(senders[1], 'screen')]
@@ -42,19 +44,28 @@ try {
     const mixer = await createRealtimeAudioMixer({ maxSources: remote.length })
     const router = new RealtimeForwarder(32)
     if (signed) initSync({ module: await (await fetch('/fleetwing.wasm')).arrayBuffer() })
-    const viewer = 'ab'.repeat(32)
+    const viewer = getPublicKey(keys[31])
     const context = { room: 'cd'.repeat(32), call: '12'.repeat(16), epoch: 0, generation: '34'.repeat(16),
       members: [...senders, viewer].map(device => ({ device, join: device.slice(-32) })) }
     const signedGroup = signed ? new ForwardedFleetwing(context, viewer) : undefined
     const publishers = new Map()
+    let grantEnvelopes = 0
+    if (signedGroup) for (const [index, sender] of senders.entries()) {
+      const publisher = new ForwardedFleetwing(context, sender)
+      publishers.set(sender, publisher)
+      const approved = {}
+      for (const s of remote.filter(s => s.sender === sender)) {
+        approved[s.role === 'screen' ? 'screen-audio' : 'mic'] = s.audio
+        approved[s.role] = s.video
+      }
+      // Only one recipient is running. No grants travel over a real relay.
+      const events = publisher.wrapGrants(approved, keys[index])
+      if (events.size !== 31 || !signedGroup.acceptWrapped(events.get(viewer), keys[31], approved))
+        throw Error('Group grant was not accepted')
+      grantEnvelopes += events.size
+    }
     function makeSealer(pub, role) {
-      if (!signedGroup) return new FrameSealer(pub, roomKey)
-      // In-memory grants only. A real room needs an authenticated control path.
-      if (!publishers.has(pub.sender)) publishers.set(pub.sender, new ForwardedFleetwing(context, pub.sender))
-      const publisher = publishers.get(pub.sender)
-      const grant = publisher.issue(pub, role)
-      try { signedGroup.accept(pub.sender, pub, role, grant) } finally { grant.key.fill(0) }
-      return new FrameSealer(pub, roomKey, publisher.sender(pub, role))
+      return new FrameSealer(pub, roomKey, publishers.get(pub.sender)?.sender(pub, role))
     }
     const tracks = remote.map((s, index) => ({ ...s, index,
       audio: makeSealer(s.audio, s.role === 'screen' ? 'screen-audio' : 'mic'), video: makeSealer(s.video, s.role) }))
@@ -158,7 +169,7 @@ try {
         signedGroup.close()
         if (!adapter.snapshot().closed) throw Error('Receiver still live after withdrawal')
       }
-      return { signed, listeners: 1, pages, presentations720p: 2, audioOutputs: outputs.length, dropped, rejected,
+      return { signed, grantEnvelopes, listeners: 1, pages, presentations720p: 2, audioOutputs: outputs.length, dropped, rejected,
         gapsOver150ms: outputs.reduce((sum, o) => sum + o.gapsOver150ms, 0) }
     } finally {
       adapter?.close()

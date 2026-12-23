@@ -1,5 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { unwrapForwardedSignal, unwrapSignal, wrapForwardedSignal } from '../src/signal.js'
 import { initSync } from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
 import { ForwardedFleetwing } from '../app/src/forwarded-fleetwing.js'
 import { FrameOpener, FrameSealer, fragmentPacket, newPublication } from '../src/realtime/wire.js'
@@ -130,6 +132,72 @@ it('opens the exact four forwarded datagrams shared with the Android native and 
         })
         expect(signedBody).toBe(signedHex)
         expect(opener.push(packet)).toBeNull()
+      } finally { opener.close() }
+    }
+  } finally { listener.close() }
+})
+
+it('wraps all roles once per admitted recipient and refuses a stale or partial grant batch atomically', () => {
+  const keys = members.map(() => generateSecretKey())
+  const devices = keys.map(key => getPublicKey(key))
+  const audience = { ...context, members: members.map((member, i) => ({ ...member, device: devices[i] })) }
+  const source = new ForwardedFleetwing(audience, devices[0])
+  const listener = new ForwardedFleetwing(audience, devices[1])
+  const rejoined = new ForwardedFleetwing({ ...audience, members: audience.members.map((member, i) =>
+    i === 1 ? { ...member, join: 'ff'.repeat(16) } : member) }, devices[1])
+  const tracks = { mic: newPublication(devices[0]), camera: newPublication(devices[0]),
+    screen: newPublication(devices[0]), 'screen-audio': newPublication(devices[0]) }
+  try {
+    expect(() => source.wrapGrants(tracks, keys[1])).toThrow()
+    const wraps = source.wrapGrants(tracks, keys[0])
+    expect(wraps.size).toBe(31)
+    expect(wraps.has(devices[0])).toBe(false)
+    const event = wraps.get(devices[1])!
+    const opts = { recipientSk: keys[1], roomId: context.room }
+    expect(unwrapSignal(event, opts)).toBeNull()
+    const identified = unwrapForwardedSignal(event, opts)!
+    expect(identified.from).toBe(devices[0])
+    const { grants } = identified.body
+    expect(JSON.stringify(event)).not.toContain(grants.mic!.slice(96, 160))
+    expect(unwrapForwardedSignal(event, { ...opts, roomId: id(888) })).toBeNull()
+    expect(unwrapForwardedSignal(event, { ...opts, recipientSk: keys[2] })).toBeNull()
+    expect(listener.acceptWrapped(event, keys[1], tracks, event.created_at + 3600)).toBe(false)
+    expect(listener.acceptWrapped(wraps.get(devices[2])!, keys[1], tracks)).toBe(false)
+    expect(rejoined.acceptWrapped(event, keys[1], tracks)).toBe(false)
+    expect(listener.acceptWrapped(event, keys[1], { mic: tracks.mic })).toBe(false)
+    const forged = wrapForwardedSignal(context.room, grants, { senderSk: keys[2], recipientPubkey: devices[1] })
+    expect(listener.acceptWrapped(forged, keys[1], tracks)).toBe(false)
+    expect(listener.acceptWrapped(event, keys[1], { ...tracks, 'screen-audio': newPublication(devices[0]) })).toBe(false)
+    expect(() => listener.receiver(tracks.mic, 'mic')).toThrow()
+    expect(listener.acceptWrapped(event, keys[1], tracks)).toBe(true)
+    expect(listener.acceptWrapped(event, keys[1], tracks)).toBe(false)
+    for (const role of SLOT_ORDER) {
+      const meta = Uint8Array.of(1, 2, 3)
+      const sealed = source.sender(tracks[role], role).seal(meta, meta)
+      expect(listener.receiver(tracks[role], role).open(sealed, meta)).toEqual(meta)
+    }
+    listener.close()
+    expect(listener.acceptWrapped(event, keys[1], tracks)).toBe(false)
+  } finally { source.close(); listener.close(); rejoined.close() }
+})
+
+it('installs the same encrypted grant fixture as Android and verifies each corresponding media frame', () => {
+  const fixture = JSON.parse(readFileSync('test/fixtures/forwarded-grants.json', 'utf8'))
+  const sender = getPublicKey(new Uint8Array(32).fill(7))
+  const sk = new Uint8Array(32).fill(10)
+  const device = getPublicKey(sk)
+  const listener = new ForwardedFleetwing({ ...context, room: 'cd'.repeat(32), epoch: 7,
+    members: [{ device: sender, join: '14'.repeat(16) }, { device, join: '15'.repeat(16) }] }, device)
+  const tracks = Object.fromEntries(SLOT_ORDER.map((role, i) =>
+    [role, { sender, id: (0xa1 + i).toString(16).repeat(16) }]))
+  try {
+    expect(listener.acceptWrapped(fixture.wrap, sk, tracks, fixture.wrap.created_at)).toBe(true)
+    for (const role of SLOT_ORDER) {
+      const pub = tracks[role]
+      const opener = new FrameOpener(pub, new Uint8Array(32).fill(0x30), () => 0, listener.receiver(pub, role))
+      try {
+        const frame = opener.push(Uint8Array.from(Buffer.from(fixture.packets[role], 'hex')))
+        expect(new TextDecoder().decode(frame?.data)).toBe(role)
       } finally { opener.close() }
     }
   } finally { listener.close() }

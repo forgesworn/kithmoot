@@ -144,6 +144,32 @@ export interface WrapOptions {
   expiresAt?: ExpirationDeadline
 }
 
+/** The experimental forwarder has a separate reader. Never pass a bundle
+ * of private track keys into the ordinary mesh signal dispatcher. */
+interface ForwardedSignal {
+  type: 'fleetwing-grants-v1'
+  roomId: string
+  grants: Partial<Record<TrackRole, string>>
+}
+
+function validForwardedSignal(body: ForwardedSignal): boolean {
+  const { grants } = body
+  if (body.type !== 'fleetwing-grants-v1' || typeof body.roomId !== 'string' || !/^[0-9a-f]{64}$/.test(body.roomId) ||
+    Object.keys(body).length !== 3 ||
+    !grants || typeof grants !== 'object' || Array.isArray(grants)) return false
+  const entries = Object.entries(grants)
+  return entries.length >= 1 && entries.length <= 4 &&
+    entries.every(([role, value]) => TRACK_ROLES.includes(role as TrackRole) &&
+      typeof value === 'string' && /^[0-9a-f]{224}$/.test(value)) &&
+    new Set(Object.values(grants).map(value => value.slice(0, 32))).size === entries.length
+}
+
+export function wrapForwardedSignal(roomId: string, grants: ForwardedSignal['grants'], opts: WrapOptions): Event {
+  const body: ForwardedSignal = { type: 'fleetwing-grants-v1', roomId, grants }
+  if (!validForwardedSignal(body)) throw Error('Invalid forwarded grants')
+  return wrapPayload(body, opts)
+}
+
 /**
  * Wrap a signal for exactly one peer.
  *
@@ -153,6 +179,10 @@ export interface WrapOptions {
  * who sent it - only that someone sent something to the recipient.
  */
 export function wrapSignal(body: SignalBody, opts: WrapOptions): Event {
+  return wrapPayload(body, opts)
+}
+
+function wrapPayload(body: SignalBody | ForwardedSignal, opts: WrapOptions): Event {
   // One captured instant for both layers. Sampling twice can straddle a Unix
   // second: the outer event then appears newer than the signed inner signal,
   // which makes boundary staleness checks nondeterministic.
@@ -328,6 +358,33 @@ export function unwrapSignalEvent(
   wrap: Event,
   opts: UnwrapOptions,
 ): { id: string; from: string; createdAt: number; body: SignalBody } | null {
+  return readPayload(wrap, opts, value => {
+    const body = value as SignalBody
+    if (Object.hasOwn(body, 'grants')) return null
+    if (!SIGNAL_TYPES.includes(body.type)) return null
+    if (body.type === 'annotation' && !validScreenAnnotation(body.annotation)) return null
+    if (body.type === 'relay-test' && !validRelayTestRequest(body.relayTest)) return null
+    if (body.type === 'relay-test-result' && !validRelayTestResult(body.relayTest)) return null
+    if (!validSignalExtensions(body)) return null
+    // Canonicalise the two connection-id fields the same way every other hex
+    // identifier on this wire is canonicalised - see `normaliseHex` - so a
+    // later `(conn, seq)` dedup or equality check is correct by construction.
+    if (body.conn !== undefined) body.conn = normaliseHex(body.conn)
+    if (body.peerConn !== undefined) body.peerConn = normaliseHex(body.peerConn)
+    return body
+  })
+}
+
+export function unwrapForwardedSignal(wrap: Event, opts: UnwrapOptions) {
+  return readPayload(wrap, opts, value => {
+    const body = value as ForwardedSignal
+    return validForwardedSignal(body) ? body : null
+  }, true)
+}
+
+function readPayload<T extends { roomId: string }>(
+  wrap: Event, opts: UnwrapOptions, read: (value: unknown) => T | null, forwarded = false,
+): { id: string; from: string; createdAt: number; body: T } | null {
   try {
     if (wrap.kind !== KINDS.SIGNAL_WRAP || typeof wrap.content !== 'string' || wrap.content.length > MAX_SIGNAL_WRAP_LENGTH) return null
     if (!Array.isArray(wrap.tags) || wrap.tags.length > 16 || wrap.tags.some(t => !Array.isArray(t) || t.length > 8 || t.some(v => typeof v !== 'string' || v.length > 2048))) return null
@@ -353,19 +410,10 @@ export function unwrapSignalEvent(
     const maxAge = opts.maxAgeSeconds ?? SIGNAL_MAX_AGE_SECONDS
     if (Math.abs(now - inner.created_at) > maxAge) return null
 
-    const body = JSON.parse(inner.content) as SignalBody
-    if (!hexEquals(body.roomId, opts.roomId)) return null
-    if (!SIGNAL_TYPES.includes(body.type)) return null
-    if (body.type === 'annotation' && !validScreenAnnotation(body.annotation)) return null
-    if (body.type === 'relay-test' && !validRelayTestRequest(body.relayTest)) return null
-    if (body.type === 'relay-test-result' && !validRelayTestResult(body.relayTest)) return null
-    if (!validSignalExtensions(body)) return null
-    // Canonicalise the two connection-id fields the same way every other hex
-    // identifier on this wire is canonicalised - see `normaliseHex` - so a
-    // later `(conn, seq)` dedup or equality check is correct by construction.
-    if (body.conn !== undefined) body.conn = normaliseHex(body.conn)
-    if (body.peerConn !== undefined) body.peerConn = normaliseHex(body.peerConn)
+    const body = read(JSON.parse(inner.content))
+    if (!body || !hexEquals(body.roomId, opts.roomId)) return null
     const calls = inner.tags.filter(tag => tag[0] === 'call-id')
+    if (forwarded && (calls.length !== 1 || inner.tags.filter(t => t[0] === 'p').length !== 1)) return null
     if (calls.length > 1 || (calls.length === 1 && !hexEquals(calls[0]?.[1] ?? '', opts.roomId))) return null
 
     // The inner event must be addressed to us, not merely wrapped to us.

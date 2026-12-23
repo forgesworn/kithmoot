@@ -1,5 +1,7 @@
 import { bytesToHex, hexToBytes } from '@noble/hashes/utils'
 import { sha256 } from '@noble/hashes/sha2'
+import { getPublicKey, type Event } from 'nostr-tools/pure'
+import { unwrapForwardedSignal, wrapForwardedSignal, type WrapOptions } from '../../src/signal.js'
 import type { SignedMediaGroup } from '../../src/realtime/adapter.js'
 import type { Publication } from '../../src/realtime/wire.js'
 import type { TrackRole } from '../../src/types.js'
@@ -22,6 +24,8 @@ export interface ForwardedGrant {
   verificationKey: Uint8Array
 }
 
+type PublishedTracks = Partial<Record<TrackRole, Publication>>
+
 const deviceId = (value: string) => typeof value === 'string' && /^[0-9a-f]{64}$/.test(value)
 const nonce = (value: string) => typeof value === 'string' && /^[0-9a-f]{32}$/.test(value)
 const fresh = () => crypto.getRandomValues(new Uint8Array(32))
@@ -33,6 +37,8 @@ export class ForwardedFleetwing implements SignedMediaGroup {
   readonly signal = this.#controller.signal
   #devices = new Set<string>()
   #roles = new Set<string>()
+  #bundled = new Set<string>()
+  #room: string
   #context: string
   #epoch: bigint
   #tracks = new Map<string, { binding: string; cipher: FrameSender | FrameReceiver; taken: boolean }>()
@@ -47,6 +53,7 @@ export class ForwardedFleetwing implements SignedMediaGroup {
       return device + '/' + join
     }).sort()
     if (!this.#devices.has(local)) throw Error('Local device outside audience')
+    this.#room = room
     this.#context = ['kithmoot/forwarded/fleetwing/v1', room, call, epoch, generation, ...sorted].join('/')
     this.#epoch = BigInt(epoch)
   }
@@ -79,6 +86,64 @@ export class ForwardedFleetwing implements SignedMediaGroup {
     } finally { seed.fill(0); key.fill(0) }
   }
 
+  /** Issue once for this snapshot. Return a separately encrypted event
+   * per other admitted device. Retries reuse these events. */
+  wrapGrants(tracks: PublishedTracks, senderSk: Uint8Array, expiresAt?: WrapOptions['expiresAt']): Map<string, Event> {
+    if (this.signal.aborted || this.#bundled.has(this.local) || getPublicKey(senderSk) !== this.local) throw Error('Wrong publisher device')
+    const grants: Partial<Record<TrackRole, string>> = {}
+    try {
+      for (const [name, pub] of Object.entries(tracks)) {
+        const role = name as TrackRole
+        const grant = this.issue(pub, role)
+        try { grants[role] = pub.id + grant.binding + bytesToHex(grant.key) + bytesToHex(grant.verificationKey) }
+        finally { grant.key.fill(0) }
+      }
+      const events = new Map<string, Event>()
+      for (const recipientPubkey of this.#devices) {
+        if (recipientPubkey !== this.local)
+          events.set(recipientPubkey, wrapForwardedSignal(this.#room, grants, { senderSk, recipientPubkey, expiresAt }))
+      }
+      this.#bundled.add(this.local)
+      return events
+    } catch (error) {
+      // A partially issued set must never be used or resumed.
+      this.close()
+      throw error
+    }
+  }
+
+  /** Compare the whole batch with the independently approved publications.
+   * Discard only newly staged receivers if any record fails. */
+  acceptWrapped(event: Event, recipientSk: Uint8Array, expected: PublishedTracks, now?: number): boolean {
+    if (this.signal.aborted || getPublicKey(recipientSk) !== this.local) return false
+    const opened = unwrapForwardedSignal(event, { recipientSk, roomId: this.#room, now })
+    if (!opened || this.#bundled.has(opened.from) || Object.keys(opened.body.grants).length !== Object.keys(expected).length) return false
+    const added: { id: string; role: TrackRole }[] = []
+    try {
+      for (const [name, record] of Object.entries(opened.body.grants)) {
+        const role = name as TrackRole
+        const pub = expected[role]
+        if (!pub || pub.id !== record.slice(0, 32)) throw Error('Unexpected publication')
+        const key = hexToBytes(record.slice(96, 160))
+        try {
+          this.accept(opened.from, pub, role, { binding: record.slice(32, 96), key,
+            verificationKey: hexToBytes(record.slice(160)) })
+        } finally { key.fill(0) }
+        added.push({ id: pub.id, role })
+      }
+      this.#bundled.add(opened.from)
+      return true
+    } catch {
+      for (const { id, role } of added) {
+        const entry = this.#tracks.get(id)
+        this.#tracks.delete(id)
+        this.#roles.delete(opened.from + role)
+        entry?.cipher.free()
+      }
+      return false
+    }
+  }
+
   /** The caller supplies the verified origin separately from the grant. */
   accept(from: string, pub: Publication, role: TrackRole, grant: ForwardedGrant): void {
     const binding = this.#binding(pub, role)
@@ -109,5 +174,6 @@ export class ForwardedFleetwing implements SignedMediaGroup {
     }
     this.#tracks.clear()
     this.#roles.clear()
+    this.#bundled.clear()
   }
 }

@@ -110,11 +110,29 @@ Fleetwing overhead. Apply the outer room encryption and fragmentation above.
 The receiver checks the outer envelope and then opens the signed frame
 with the same metadata before committing the outer salt or replay state.
 
-The test harness supplies authorised membership and grants in memory.
-Ordinary rooms still need authenticated private grant delivery, agreement
-on the current audience and immediate withdrawal on changes. Close the old
-group, drop its queues and create a fresh generation with new publications
-and keys on rejoin, membership, epoch or permission changes.
+### Device-addressed grant bundles
+
+The experiment reuses KithMoot's signed, encrypted device signal wrap.
+The inner event carries exactly one recipient and one room tag. Its JSON
+body has exactly three fields, `type` set to `fleetwing-grants-v1`, `roomId`
+and `grants`. The ordinary mesh reader declines this signal. Never publish
+the inner event, log the grants or deliver them to the media operator.
+
+Each publisher makes one bundle per generation, separately wrapped for
+every other device in the authorised snapshot. `grants` maps 1–4 distinct
+roles to 224 lowercase hex characters each. Concatenate the publication ID
+(32 characters), binding digest (64), secret key (64) and public verification
+key (64). The secret signing seed stays on the publisher. A receiver checks
+the signed sender, freshness, address, room, independently approved set of
+roles and publication IDs, unique IDs and every binding before accepting the
+batch. A retry cannot reinstall an accepted batch.
+
+The harness supplies authorised membership and the expected track map.
+It moves the encrypted events in memory. Ordinary rooms still need an
+agreed audience, live signal delivery and immediate withdrawal on changes.
+Close the old group, drop its queues and create a fresh generation with
+new publications and keys on rejoin, membership, epoch or permission
+changes. Keep the admission decision independent of the media operator.
 
 ## Rendezvous and forwarding control
 
@@ -288,3 +306,13 @@ The epoch is 7. In zero-based row order, add the row index to hex A1,
 and signing seed respectively. The outer test key repeats hex 30. The
 14 plaintext bytes count up starting at the row index. Each sample uses
 a fresh sender at sequence zero. Never use fixture keys in a call.
+
+`test/fixtures/forwarded-grants.json` holds a separate browser-generated
+signal wrap and four signed datagrams for a two-device fixture. The device
+test secrets repeat decimal 7 and 10 respectively for 32 bytes. The room
+repeats hex CD for 32 bytes, with joins repeating hex 14 and 15 for 16
+bytes respectively. The other context fields and publication IDs match
+the first fixture. Use the wrap's creation time for the simulated clock.
+The checksum is SHA-256 of the four concatenated key and verification
+key pairs in microphone, camera, screen, screen-audio order. Kotlin checks
+this digest and the web receiver opens each corresponding sample.

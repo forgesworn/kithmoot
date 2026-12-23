@@ -470,11 +470,13 @@ That sample test does not exercise signed timestamps or withdrawal.
 
 Run `node test/realtime-gallery-check.mjs --signed` for the
 [experimental signed profile](realtime-wire.md#experimental-signed-group-frames).
-The fixture supplies grants in memory to `ForwardedFleetwing`, passed as
-`signedGroup` at adapter creation. Each track needs its own grant before
-startup. Closing the group ends the adapter, including pending setup,
-codecs and queued media. The caller owns delivery and erasure of grant
-bytes and must close the group if setup fails.
+The fixture passes `ForwardedFleetwing` as `signedGroup` at adapter
+creation. Before startup the 31 publishers each create 31 encrypted
+device envelopes with `wrapGrants`. The one running listener checks its
+31 envelopes with `acceptWrapped` against 66 approved publications.
+The remaining 930 envelopes have no running recipient. Setup is separate
+from measured playback. Closing the group ends the adapter, including
+pending setup, codecs and queued media. Close the group if setup fails.
 
 On 23 December, Chromium 151 decoded all 33 audio sources in both profiles.
 Camera pages showed 9, 9, 9 and 4 cameras, then 9 on return. Both 720p
@@ -482,7 +484,7 @@ presentations advanced. Neither run recorded a drop, rejection or audio
 gap over 150 ms. This was one receiver with generated samples. The
 `test/realtime-signed.test.ts` checks separately cover role, generation,
 offline removal, joining, replay and mismatched profiles. These tests
-leave room admission, private delivery of grants, Android compatibility
+leave room admission, delivery over a real relay, Android playback
 and a full multi-device signed call open.
 
 The following full-browser trials require the prepared native backend.
