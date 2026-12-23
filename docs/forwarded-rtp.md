@@ -83,8 +83,12 @@ epoch retires the preceding group before its replacement is tried.
 The shared fixture is `test/fixtures/forwarded-rtp-admission.json`.
 
 The authenticated test uses the existing node transport and call factory.
-The room rejects running the trial alongside the mesh. The controller
-delivers signed approvals directly to fixture workers. A disposable local
+The room rejects running the trial alongside the mesh. A fixture keeper
+collects the test joins, signs the plan and encrypts one decision for each
+approved device. The first approved client's authenticated room socket
+publishes those envelopes. Each receiver opens its own decision and checks
+it against the pinned keeper, node, call and live roster. The relay can
+see the publishing connection, recipients and timing. A disposable local
 relay checks device challenges against a test allowlist. A separate
 authenticated socket per publisher carries all its individually wrapped
 grants for this generation. The publisher checks continued authority on
@@ -106,7 +110,7 @@ service needs to be deployed.
 
 ```sh
 npm run build:lib
-node_modules/.bin/vitest run test/forwarded-rtp.test.ts test/forwarded-rtp-room.test.ts test/forwarded-rtp-call.test.ts test/forwarded-rtp-node.test.ts src/realtime/rtp-gallery.test.ts
+node_modules/.bin/vitest run test/forwarded-rtp.test.ts test/forwarded-rtp-room.test.ts test/forwarded-rtp-call.test.ts test/forwarded-rtp-node.test.ts src/realtime/rtp-decision.test.ts src/realtime/rtp-gallery.test.ts
 export E2E_SPRY_RELAY_BINARY=/absolute/path/to/spry-turn
 RTP_CLIENTS=3 RTP_SECONDS=10 RTP_IMPAIR_VIEWER=1 RTP_PROBE_SOUND=1 RTP_REJOIN=1 node test/rtp-stage.mjs
 ```
@@ -397,7 +401,7 @@ client count from these observations.
 ## Keeper and node admission trial on 23 December 2026
 
 The [admission ledger](evidence/realtime-native-rtp-admission-20261223.json)
-contains 11 trials on one Apple M1. Ten completed their assertions. S6
+starts with 11 trials on one Apple M1. Ten completed their assertions. S6
 stopped during setup when closing a temporary grant socket withdrew the
 room route. S7 onwards monitored the persistent room subscription. The
 earliest trials have different workload and approval checks. Compare
@@ -433,7 +437,7 @@ rendered sample time against local elapsed time and measured controller
 time to fresh markers separately. The observer measures generated sound
 before physical output.
 
-The pause on audience change is real. In the last two trials the grant
+The pause on audience change is real. In S10 and S11 the grant
 step finished 65–74 ms after the command, offers by 206–232 ms and signed
 answers by 235–267 ms. All new connections were observed by 424–499 ms.
 Rebuilding every connection when somebody leaves interrupts continuing
@@ -442,6 +446,30 @@ Any improvement must still retire the previous audience immediately and
 reject late frames, revoked tracks and previous grants.
 
 These short synthetic checks leave prior multi-host failures open.
-They do not exercise a live node, actual keeper delivery of permissions,
+They do not exercise a live node, a production keeper workflow,
 human presentation capture, a native Android media connection or a
 deployed client. Ordinary room capacity is unchanged.
+
+### Private delivery over the room socket
+
+S12 added individual delivery to the same workload. S13 and S14 used
+revision `9a9ab766`. In each run all three clients received their own
+decisions over authenticated room signalling, extended their approval
+without stopping the call and refused the superseded permit. The first
+14 rows include 13 completed checks and the S6 setup error.
+
+| Trial | Steady interval | Unmute observed | Listener quiet on leave | Listener quiet on return | All fresh media on leave / return |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| S13, Electron and Chromium | 10 s | 77, 108 ms | 472, 469 ms | 520, 533 ms | 546 / 659 ms |
+| S14, Chromium | 30 s | 84, 86 ms | 496, 501 ms | 523, 512 ms | 615 / 647 ms |
+
+No quiet blocks were observed during steady playback or paging. At the
+two audience changes, delivery finished 63–81 ms after the command.
+Changing the way the decision reaches callers still leaves a substantial
+pause while media connections are rebuilt.
+
+A separate signalling test delivered 32 decisions to 32 synthetic keys.
+It then removed one device and checked that device could read none of the
+31 replacements. This tests decision delivery only. Both the web and JVM
+protocol tests read the same synthetic `forwarded-rtp-decision.json`
+fixture. The Android media path still needs a mixed-device trial.
