@@ -93,13 +93,24 @@ export async function mixedPresenterPair(children) {
     const permit = signRtpPlan(node, plan, authoritySk, now, now + 180)
     const { digest, lease, sources } = projectRtpRoutes(node, plan, permit, now)
     progress('mixed approval')
-    await execute(pages[0], 'distribute', sealRtpDecisions(node, plan, permit, authoritySk))
+    const decisions = sealRtpDecisions(node, plan, permit, authoritySk)
+    const delayed = process.env.RTP_DELAY_APPROVAL === '1'
+    await execute(pages[0], 'distribute', delayed ? decisions.slice(0, 2) : decisions)
     await wait('status', row => row.serial === 1)
     assert.deepEqual(await all('layout'), [10, 10])
+    if (delayed) {
+      // The two other endpoints publish before Android sees its own
+      // approval. Android must authenticate again when installing.
+      await all('publish')
+      await execute(pages[0], 'distribute', decisions.slice(2))
+    }
     send({ approved: true })
-    assert.equal(JSON.parse(await read()).published, true)
+    const publication = JSON.parse(await read())
+    assert.equal(publication.published, true)
+    const buffered = publication.buffered ?? 0
+    assert.equal(buffered, delayed ? 2 : 0)
     progress('encrypted grants')
-    await all('publish')
+    if (!delayed) await all('publish')
     await wait('status', row => row.accepted === 2 && row.rejected === 0)
     assert.equal(signalling.logins(), 5)
     send({ published: true })
@@ -252,7 +263,7 @@ export async function mixedPresenterPair(children) {
     assert((await all('close')).every(Boolean))
     send({ complete: true })
     return { fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
-      authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
+      delayed, buffered, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
       publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, samples: samples.slice(0, 3) }
   }
 }
