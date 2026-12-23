@@ -30,6 +30,6 @@
     "Choose Edit favourites in Artwork options to pin emoji as quick reactions on this device.",
     "Browse Emoji 18, 17 more Pride hearts, 12 new stickers and five new animated GIFs. Searches stay on this device."
   ],
-  "applyWhenIdle": false,
+  "applyWhenIdle": true,
   "published": "2026-12-23T16:05:39Z"
 }
