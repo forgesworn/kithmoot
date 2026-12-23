@@ -507,6 +507,16 @@ try {
       lost: m.lost - start[client].media[i].lost, visible: m.visible - start[client].media[i].visible,
       keys: m.keys, decoded: m.decoded }]
   }))
+  const traffic = states.map((state, i) => {
+    assert(state.input > 0 && state.copies.every((n, j) => n === (expected[i][j] ? state.input : 0)))
+    return state.input
+  })
+  if (remoteEndpoints.length) {
+    const model = siteTraffic(localCount, expected, states.map(s => s.bytesIn))
+    assert.equal(model.primary, payload.bytesOut)
+    payload.sitePayloadBytes = model
+    console.error('Site payload ' + JSON.stringify({ elapsedMs: payload.elapsedMs, ...model }))
+  }
   if (maxPictureGapMs > 500) console.error(JSON.stringify({ pictures, timeline, transmit, longestQuietMs,
     rotation, stagger, consent: operatorStats.consent, controllerPauses, operatorPauses: operatorStats.operatorPauses }))
   assert(maxPictureGapMs <= 500, 'Picture stalled for ' + maxPictureGapMs + ' ms')
@@ -516,15 +526,6 @@ try {
   assert.equal(scores.length, 2 * (size - 1))
   const minChartScore = Math.floor(Math.min(...scores) * 1000) / 1000
   assert(minChartScore >= .9, 'Text chart overlap below 90%: ' + minChartScore)
-  const traffic = states.map((state, i) => {
-    assert(state.input > 0 && state.copies.every((n, j) => n === (expected[i][j] ? state.input : 0)))
-    return state.input
-  })
-  if (remoteEndpoints.length) {
-    const model = siteTraffic(localCount, expected, states.map(s => s.bytesIn))
-    assert.equal(model.primary, payload.bytesOut)
-    payload.sitePayloadBytes = model
-  }
   // First visit every remote camera, including publishers that had no
   // subscribers initially. Then leave the other viewers on their first
   // page during the impairment and manual selection checks.
