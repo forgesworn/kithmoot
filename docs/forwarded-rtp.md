@@ -1128,3 +1128,43 @@ accepted a signed frame by 23 ms of its local command. Each first
 detected the new tone at 451–470 ms. These clocks have independent
 origins. The late tone is also present on the local receivers.
 See the [two-host observations](evidence/rtp-two-host-20261223.json).
+
+### Distinguishing stopped capture from a disconnected generator
+
+Series 5–7 all exceeded the 500 ms replacement sound rule at three
+clients. The first new tone was confirmed at 503, 535 and 520 ms
+respectively. In series 6 the first presenter's audio clock had already
+fallen 832 ms behind elapsed time before the presentation was stopped.
+In series 7 it was within 2 ms during steady playback but 736 ms
+behind before replacement. The listeners' measured mean jitter buffer
+targets just before replacement were 760 and 820 ms. Using an explicit
+silent audio output alone did not solve the problem.
+
+The earlier mute check disconnected a generated oscillator, leaving the
+capture track and sender attached. From series 8, both independent mute
+checks stop the source through the call controller, require the track
+to have ended, check that the sender has detached and require zero new
+packets at the operator throughout a 250 ms observation after the
+receivers fall quiet. Both the microphone and presentation sound
+restart with a fresh generated input on their original transceivers.
+Stopping the presentation itself must end its sound as well.
+
+| Series 8 clients | Steady / paging quiet | Longest picture gap | Minimum chart overlap | Presentation sound confirmations |
+| --- | --- | --- | --- | --- |
+| 3 | 0 / 0 ms | 267 ms | 98.4% | 187 and 192 ms |
+| 4 | 0 / 0 ms | 268 ms | 98.0% | 202 and 267 ms |
+| 6 | 0 / 0 ms | 286 ms | 97.8% | 242 and 203 ms |
+
+All three passed with 15 seconds of steady media. The changed
+procedure tests actual source withdrawal. It leaves live-track input
+starvation as a separate failure mode.
+
+**The two-minute six-client repeat failed.** In series 9, ten of the
+40 remote sound paths exceeded 150 ms of continuous quiet. The worst
+was 192 ms. All ten were microphones from the M4. Each of these
+publishers measured a maximum interval of 29 ms between signed frames.
+At about 79.5 seconds the operator recorded gaps of 472, 449 and 459 ms
+for those microphones. Its longest event loop pause was 200 ms. The
+three publishers shared a TCP tunnel. The measurements cannot attribute
+the stall to one component. The run stopped before paging and source
+replacement. See the [measurements and earlier failures](evidence/rtp-two-host-20261223.json).
