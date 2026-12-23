@@ -948,3 +948,31 @@ bindings, a failed send transform or unexpected stream closure withdraw
 the audience on that client. Receiver errors discard the affected frame.
 The generated sound diagnostic stays in the fixture. The build, type
 checks and 37 focused suites passed with 707 tests and three skips.
+
+### Normal and staggered relay expiry
+
+S59 on the M4 staggered the initial 67, 69 and 71 second logins. Each
+endpoint and corresponding operator allocation shared an expiry. The
+subsequent accelerated logins lasted 108 seconds. The first three
+checkpoints reached seven renewals per side with 8 ms peak quiet and
+a 335 ms picture gap. At 421 seconds, after the ninth change, the
+first operator connection still had its latest selected pair. Its ICE
+state had failed and it could no longer send application data. Two
+clients lacked proof of selected relay pairs. Quiet reached 741 ms and
+the longest picture gap was 1,334 ms. Operator loop delay reached
+796 ms. These observations do not identify the cause. This was a
+failure before paging. The two-second offsets did not ensure recovery.
+
+The browser trial now uses the application module for creating the
+relay-only offer, waiting for every encoded transform, checking slot
+bindings and applying the exact answer the worker authenticated. The
+profile's initial bitrate hint is opt-in for generated chart trials.
+Capture still requires a selected relay pair. The type checks, build
+and 38 focused suites passed with 710 tests and three skips.
+
+S60 on the M1 exercised this code with one renewal of every client and
+operator login over 74 seconds. The worst picture gap was 286 ms and
+minimum chart overlap 98.2%. Continuous quiet was zero during steady
+play and paging. Departure and return interrupted the continuing
+listeners by up to 323 and 368 ms respectively. Replacement media
+checks took 652 and 926 ms. This short run cannot qualify longer calls.

@@ -9097,6 +9097,1113 @@
         }
       ],
       "checkpoints": []
+    },
+    {
+      "trial": "S59",
+      "client": "Electron and Chromium",
+      "revision": "62478195962a81d8f2c2c613107c226e2c22bec4",
+      "host": "M4",
+      "outcome": "media failure",
+      "requestedSeconds": 600,
+      "initialLoginSeconds": [
+        67,
+        69,
+        71
+      ],
+      "intermediateLoginSeconds": 108,
+      "delayedApproval": true,
+      "stagger": true,
+      "checkpoints": [
+        {
+          "elapsedMs": 60077,
+          "approvals": 1,
+          "restarts": [
+            2,
+            2,
+            2
+          ],
+          "operatorRenewals": [
+            2,
+            2,
+            2
+          ],
+          "renderMs": 60064,
+          "quietMs": 8,
+          "pictureMs": 335,
+          "minChartScore": 0.982
+        },
+        {
+          "elapsedMs": 180070,
+          "approvals": 2,
+          "restarts": [
+            4,
+            4,
+            4
+          ],
+          "operatorRenewals": [
+            4,
+            4,
+            4
+          ],
+          "renderMs": 180059,
+          "quietMs": 8,
+          "pictureMs": 335,
+          "minChartScore": 0.982
+        },
+        {
+          "elapsedMs": 300109,
+          "approvals": 3,
+          "restarts": [
+            7,
+            7,
+            7
+          ],
+          "operatorRenewals": [
+            7,
+            7,
+            7
+          ],
+          "renderMs": 300091,
+          "quietMs": 8,
+          "pictureMs": 335,
+          "minChartScore": 0.978
+        }
+      ],
+      "interrupted": {
+        "elapsedMs": 421049,
+        "approvals": 4,
+        "restarts": [
+          9,
+          9,
+          9
+        ],
+        "quietMs": 741,
+        "pictureMs": 1334,
+        "selected": [
+          false,
+          false,
+          true
+        ],
+        "states": [
+          "connected",
+          "connected",
+          "connected"
+        ]
+      },
+      "hostTiming": {
+        "initialLoad": 12.45947265625,
+        "peakLoad": 36.11328125,
+        "longestTimerMs": 1015
+      },
+      "operatorTiming": {
+        "loopMs": 796,
+        "recent": [
+          [
+            {
+              "ms": 341507,
+              "state": "checking",
+              "selected": true,
+              "ready": false,
+              "current": false,
+              "replacements": 8
+            },
+            {
+              "ms": 341532,
+              "state": "connected",
+              "selected": true,
+              "ready": true,
+              "current": true,
+              "replacements": 8
+            },
+            {
+              "ms": 389486,
+              "state": "new",
+              "selected": false,
+              "ready": false,
+              "current": false,
+              "replacements": 8
+            },
+            {
+              "ms": 389512,
+              "state": "checking",
+              "selected": true,
+              "ready": false,
+              "current": false,
+              "replacements": 9
+            },
+            {
+              "ms": 389536,
+              "state": "connected",
+              "selected": true,
+              "ready": true,
+              "current": true,
+              "replacements": 9
+            },
+            {
+              "ms": 420209,
+              "state": "failed",
+              "selected": true,
+              "ready": false,
+              "current": true,
+              "replacements": 9
+            }
+          ],
+          [
+            {
+              "ms": 343593,
+              "state": "connected",
+              "selected": true,
+              "ready": true,
+              "current": true,
+              "replacements": 8
+            },
+            {
+              "ms": 391971,
+              "state": "new",
+              "selected": false,
+              "ready": false,
+              "current": false,
+              "replacements": 8
+            },
+            {
+              "ms": 392253,
+              "state": "checking",
+              "selected": false,
+              "ready": false,
+              "current": false,
+              "replacements": 9
+            },
+            {
+              "ms": 392282,
+              "state": "checking",
+              "selected": true,
+              "ready": false,
+              "current": false,
+              "replacements": 9
+            },
+            {
+              "ms": 392308,
+              "state": "checking",
+              "selected": true,
+              "ready": true,
+              "current": true,
+              "replacements": 9
+            },
+            {
+              "ms": 392334,
+              "state": "connected",
+              "selected": true,
+              "ready": true,
+              "current": true,
+              "replacements": 9
+            }
+          ],
+          [
+            {
+              "ms": 297546,
+              "state": "connected",
+              "selected": true,
+              "ready": true,
+              "current": true,
+              "replacements": 7
+            },
+            {
+              "ms": 345479,
+              "state": "checking",
+              "selected": true,
+              "ready": false,
+              "current": false,
+              "replacements": 8
+            },
+            {
+              "ms": 345529,
+              "state": "connected",
+              "selected": true,
+              "ready": true,
+              "current": true,
+              "replacements": 8
+            },
+            {
+              "ms": 394177,
+              "state": "new",
+              "selected": false,
+              "ready": false,
+              "current": false,
+              "replacements": 8
+            },
+            {
+              "ms": 394465,
+              "state": "checking",
+              "selected": false,
+              "ready": false,
+              "current": false,
+              "replacements": 9
+            },
+            {
+              "ms": 394911,
+              "state": "connected",
+              "selected": true,
+              "ready": true,
+              "current": true,
+              "replacements": 9
+            }
+          ]
+        ]
+      },
+      "readiness": {
+        "index": 0,
+        "ms": 421257,
+        "status": {
+          "state": "failed",
+          "selected": true,
+          "ready": false,
+          "current": true,
+          "replacements": 9
+        },
+        "changes": [
+          {
+            "ms": 245532,
+            "state": "checking",
+            "selected": true,
+            "ready": true,
+            "current": true,
+            "replacements": 6
+          },
+          {
+            "ms": 245557,
+            "state": "connected",
+            "selected": true,
+            "ready": true,
+            "current": true,
+            "replacements": 6
+          },
+          {
+            "ms": 293462,
+            "state": "checking",
+            "selected": true,
+            "ready": false,
+            "current": false,
+            "replacements": 7
+          },
+          {
+            "ms": 293540,
+            "state": "checking",
+            "selected": true,
+            "ready": true,
+            "current": true,
+            "replacements": 7
+          },
+          {
+            "ms": 293565,
+            "state": "connected",
+            "selected": true,
+            "ready": true,
+            "current": true,
+            "replacements": 7
+          },
+          {
+            "ms": 341482,
+            "state": "new",
+            "selected": false,
+            "ready": false,
+            "current": false,
+            "replacements": 7
+          },
+          {
+            "ms": 341507,
+            "state": "checking",
+            "selected": true,
+            "ready": false,
+            "current": false,
+            "replacements": 8
+          },
+          {
+            "ms": 341532,
+            "state": "connected",
+            "selected": true,
+            "ready": true,
+            "current": true,
+            "replacements": 8
+          },
+          {
+            "ms": 389486,
+            "state": "new",
+            "selected": false,
+            "ready": false,
+            "current": false,
+            "replacements": 8
+          },
+          {
+            "ms": 389512,
+            "state": "checking",
+            "selected": true,
+            "ready": false,
+            "current": false,
+            "replacements": 9
+          },
+          {
+            "ms": 389536,
+            "state": "connected",
+            "selected": true,
+            "ready": true,
+            "current": true,
+            "replacements": 9
+          },
+          {
+            "ms": 420209,
+            "state": "failed",
+            "selected": true,
+            "ready": false,
+            "current": true,
+            "replacements": 9
+          }
+        ]
+      },
+      "error": "The fourth checkpoint lost operator readiness after the ninth allocation change. The pair was still selected on the operator but the ICE state was failed. Two clients no longer proved relay pairs. Stopped before page or membership changes."
+    },
+    {
+      "trial": "S60",
+      "client": "Electron and Chromium",
+      "revision": "f7a4be2c7f498e5c6c6696bf7c7a28c1149520e5",
+      "host": "M1",
+      "outcome": "pass",
+      "retain": true,
+      "stagedReturn": true,
+      "seconds": 74,
+      "steadyQuietMs": 0,
+      "pageQuietMs": 0,
+      "minChartScore": 0.982,
+      "maxPictureGapMs": 286,
+      "gaps": {
+        "source": 39,
+        "operator": 123,
+        "listener": 123,
+        "operatorLoop": 39,
+        "controllerLoop": 48
+      },
+      "payload": {
+        "operatorPauses": [],
+        "elapsedMs": 74179,
+        "cpuMs": 10566,
+        "rssMiB": 145,
+        "operatorLoopMs": 39,
+        "controllerPauses": [],
+        "bytesIn": 7899565,
+        "bytesOut": 15799130,
+        "uploads": [
+          3324516,
+          3257061,
+          1317988
+        ]
+      },
+      "omitted": 47,
+      "cameraUpdates": [
+        0,
+        1
+      ],
+      "unmuteObservedMs": [
+        92,
+        86
+      ],
+      "retiredMs": 58,
+      "replacement": [
+        {
+          "pictureMs": 318,
+          "minScore": 0.945,
+          "audioMs": 83,
+          "quietMs": 0,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0
+        },
+        {
+          "pictureMs": 349,
+          "minScore": 0.936,
+          "audioMs": 113,
+          "quietMs": 0,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0
+        }
+      ],
+      "transitions": [
+        {
+          "count": 2,
+          "cleared": 30,
+          "transports": [
+            1,
+            1
+          ],
+          "phaseMs": {
+            "setup": 63,
+            "approved": 96,
+            "delivered": 173,
+            "grants": 221,
+            "offers": 252,
+            "answers": 280
+          },
+          "listeners": [
+            {
+              "renderMs": 1797,
+              "wallMs": 1797,
+              "signalMs": 1477,
+              "quietMs": 312
+            },
+            {
+              "renderMs": 1792,
+              "wallMs": 1792,
+              "signalMs": 1469,
+              "quietMs": 323
+            }
+          ],
+          "stoppedMs": 58,
+          "signedAnswers": 2,
+          "relayPairs": 2,
+          "connectedMs": 299,
+          "continuingMicsMs": 373,
+          "mediaMs": 652,
+          "renderMs": 1104,
+          "quietMs": 0,
+          "minChartScore": 0.957
+        },
+        {
+          "count": 3,
+          "cleared": 36,
+          "transports": [
+            1,
+            1,
+            2
+          ],
+          "phaseMs": {
+            "setup": 29,
+            "approved": 71,
+            "delivered": 182,
+            "grants": 227,
+            "offers": 281,
+            "answers": 308,
+            "continuingStart": 352
+          },
+          "listeners": [
+            {
+              "renderMs": 2048,
+              "wallMs": 2047,
+              "signalMs": 1683,
+              "quietMs": 365
+            },
+            {
+              "renderMs": 2048,
+              "wallMs": 2046,
+              "signalMs": 1680,
+              "quietMs": 368
+            }
+          ],
+          "stoppedMs": 26,
+          "signedAnswers": 3,
+          "relayPairs": 3,
+          "connectedMs": 603,
+          "continuingMicsMs": 430,
+          "mediaMs": 926,
+          "renderMs": 1104,
+          "quietMs": 0,
+          "minChartScore": 0.959
+        }
+      ],
+      "pictures": [
+        {
+          "i": 5,
+          "client": 0,
+          "owner": 1,
+          "screen": false,
+          "gap": 269,
+          "displayEndMs": 45876,
+          "received": 172,
+          "receiverEndMs": 45775,
+          "sent": 169,
+          "senderEndMs": 33759,
+          "operator": 170,
+          "operatorEndMs": 33756,
+          "lost": 0,
+          "visible": 884,
+          "keys": 1,
+          "decoded": 893
+        },
+        {
+          "i": 7,
+          "client": 0,
+          "owner": 1,
+          "screen": true,
+          "gap": 267,
+          "displayEndMs": 6538,
+          "received": 173,
+          "receiverEndMs": 33776,
+          "sent": 171,
+          "senderEndMs": 45770,
+          "operator": 172,
+          "operatorEndMs": 45771,
+          "lost": 0,
+          "visible": 889,
+          "keys": 1,
+          "decoded": 893
+        },
+        {
+          "i": 9,
+          "client": 0,
+          "owner": 2,
+          "screen": false,
+          "gap": 269,
+          "displayEndMs": 45876,
+          "received": 173,
+          "receiverEndMs": 33776,
+          "sent": 170,
+          "senderEndMs": 33758,
+          "operator": 171,
+          "operatorEndMs": 33757,
+          "lost": 0,
+          "visible": 886,
+          "keys": 1,
+          "decoded": 893
+        },
+        {
+          "i": 1,
+          "client": 1,
+          "owner": 0,
+          "screen": false,
+          "gap": 257,
+          "displayEndMs": 63941,
+          "received": 172,
+          "receiverEndMs": 45776,
+          "sent": 170,
+          "senderEndMs": 29757,
+          "operator": 174,
+          "operatorEndMs": 45759,
+          "lost": 0,
+          "visible": 880,
+          "keys": 1,
+          "decoded": 892
+        },
+        {
+          "i": 3,
+          "client": 1,
+          "owner": 0,
+          "screen": true,
+          "gap": 280,
+          "displayEndMs": 33931,
+          "received": 173,
+          "receiverEndMs": 27807,
+          "sent": 170,
+          "senderEndMs": 33792,
+          "operator": 177,
+          "operatorEndMs": 45799,
+          "lost": 0,
+          "visible": 879,
+          "keys": 1,
+          "decoded": 891
+        },
+        {
+          "i": 9,
+          "client": 1,
+          "owner": 2,
+          "screen": false,
+          "gap": 263,
+          "displayEndMs": 47912,
+          "received": 174,
+          "receiverEndMs": 43777,
+          "sent": 170,
+          "senderEndMs": 33758,
+          "operator": 171,
+          "operatorEndMs": 33757,
+          "lost": 0,
+          "visible": 880,
+          "keys": 1,
+          "decoded": 893
+        },
+        {
+          "i": 1,
+          "client": 2,
+          "owner": 0,
+          "screen": false,
+          "gap": 241,
+          "displayEndMs": 60103,
+          "received": 173,
+          "receiverEndMs": 39775,
+          "sent": 170,
+          "senderEndMs": 29757,
+          "operator": 174,
+          "operatorEndMs": 45759,
+          "lost": 0,
+          "visible": 876,
+          "keys": 1,
+          "decoded": 890
+        },
+        {
+          "i": 3,
+          "client": 2,
+          "owner": 0,
+          "screen": true,
+          "gap": 248,
+          "displayEndMs": 39892,
+          "received": 173,
+          "receiverEndMs": 7806,
+          "sent": 170,
+          "senderEndMs": 33792,
+          "operator": 177,
+          "operatorEndMs": 45799,
+          "lost": 0,
+          "visible": 881,
+          "keys": 1,
+          "decoded": 891
+        },
+        {
+          "i": 5,
+          "client": 2,
+          "owner": 1,
+          "screen": false,
+          "gap": 286,
+          "displayEndMs": 57893,
+          "received": 174,
+          "receiverEndMs": 33776,
+          "sent": 169,
+          "senderEndMs": 33759,
+          "operator": 170,
+          "operatorEndMs": 33756,
+          "lost": 0,
+          "visible": 878,
+          "keys": 1,
+          "decoded": 893
+        },
+        {
+          "i": 7,
+          "client": 2,
+          "owner": 1,
+          "screen": true,
+          "gap": 258,
+          "displayEndMs": 33880,
+          "received": 174,
+          "receiverEndMs": 33776,
+          "sent": 171,
+          "senderEndMs": 45770,
+          "operator": 172,
+          "operatorEndMs": 45771,
+          "lost": 0,
+          "visible": 881,
+          "keys": 1,
+          "decoded": 893
+        }
+      ],
+      "stagger": false,
+      "delayedApproval": true,
+      "hostTiming": {
+        "initialLoad": 8.42822265625,
+        "peakLoad": 8.4736328125,
+        "longestTimerMs": 1006
+      },
+      "initialClientLoginSeconds": 67,
+      "initialOperatorLoginSeconds": 67,
+      "operatorRenewalsPerConnection": 1,
+      "rotation": [
+        {
+          "rotations": 1,
+          "refreshed": 1,
+          "failure": false
+        },
+        {
+          "rotations": 1,
+          "refreshed": 1,
+          "failure": false
+        },
+        {
+          "rotations": 1,
+          "refreshed": 1,
+          "failure": false
+        }
+      ],
+      "timeline": [
+        [
+          {
+            "ms": 6116,
+            "name": "refreshed"
+          },
+          {
+            "ms": 6117,
+            "name": "offer"
+          },
+          {
+            "ms": 6245,
+            "name": "gathered"
+          },
+          {
+            "ms": 6245,
+            "name": "exchange"
+          },
+          {
+            "ms": 6278,
+            "name": "verify"
+          },
+          {
+            "ms": 6278,
+            "name": "relay"
+          },
+          {
+            "ms": 6278,
+            "name": "ice"
+          },
+          {
+            "ms": 6278,
+            "name": "layout"
+          },
+          {
+            "ms": 6279,
+            "name": "signature"
+          },
+          {
+            "ms": 6280,
+            "name": "apply"
+          },
+          {
+            "ms": 6282,
+            "name": "answered"
+          },
+          {
+            "ms": 7121,
+            "name": "selected"
+          }
+        ],
+        [
+          {
+            "ms": 6120,
+            "name": "refreshed"
+          },
+          {
+            "ms": 6121,
+            "name": "offer"
+          },
+          {
+            "ms": 6244,
+            "name": "gathered"
+          },
+          {
+            "ms": 6244,
+            "name": "exchange"
+          },
+          {
+            "ms": 6266,
+            "name": "verify"
+          },
+          {
+            "ms": 6266,
+            "name": "relay"
+          },
+          {
+            "ms": 6266,
+            "name": "ice"
+          },
+          {
+            "ms": 6266,
+            "name": "layout"
+          },
+          {
+            "ms": 6266,
+            "name": "signature"
+          },
+          {
+            "ms": 6268,
+            "name": "apply"
+          },
+          {
+            "ms": 6270,
+            "name": "answered"
+          },
+          {
+            "ms": 7124,
+            "name": "selected"
+          }
+        ],
+        [
+          {
+            "ms": 6119,
+            "name": "refreshed"
+          },
+          {
+            "ms": 6120,
+            "name": "offer"
+          },
+          {
+            "ms": 6243,
+            "name": "gathered"
+          },
+          {
+            "ms": 6244,
+            "name": "exchange"
+          },
+          {
+            "ms": 6273,
+            "name": "verify"
+          },
+          {
+            "ms": 6273,
+            "name": "relay"
+          },
+          {
+            "ms": 6273,
+            "name": "ice"
+          },
+          {
+            "ms": 6273,
+            "name": "layout"
+          },
+          {
+            "ms": 6273,
+            "name": "signature"
+          },
+          {
+            "ms": 6275,
+            "name": "apply"
+          },
+          {
+            "ms": 6276,
+            "name": "answered"
+          },
+          {
+            "ms": 7124,
+            "name": "selected"
+          }
+        ]
+      ],
+      "transmit": [
+        [
+          {
+            "ms": 0,
+            "state": "connected",
+            "selected": true,
+            "ready": true,
+            "current": false,
+            "replacements": 0
+          },
+          {
+            "ms": 6270,
+            "state": "new",
+            "selected": false,
+            "ready": false,
+            "current": false,
+            "replacements": 0
+          },
+          {
+            "ms": 6295,
+            "state": "checking",
+            "selected": true,
+            "ready": false,
+            "current": false,
+            "replacements": 1
+          },
+          {
+            "ms": 6346,
+            "state": "connected",
+            "selected": true,
+            "ready": true,
+            "current": true,
+            "replacements": 1
+          }
+        ],
+        [
+          {
+            "ms": 0,
+            "state": "connected",
+            "selected": true,
+            "ready": true,
+            "current": false,
+            "replacements": 0
+          },
+          {
+            "ms": 6270,
+            "state": "checking",
+            "selected": false,
+            "ready": false,
+            "current": false,
+            "replacements": 1
+          },
+          {
+            "ms": 6295,
+            "state": "connected",
+            "selected": true,
+            "ready": true,
+            "current": true,
+            "replacements": 1
+          }
+        ],
+        [
+          {
+            "ms": 0,
+            "state": "connected",
+            "selected": true,
+            "ready": true,
+            "current": false,
+            "replacements": 0
+          },
+          {
+            "ms": 6270,
+            "state": "checking",
+            "selected": false,
+            "ready": false,
+            "current": false,
+            "replacements": 1
+          },
+          {
+            "ms": 6295,
+            "state": "checking",
+            "selected": true,
+            "ready": false,
+            "current": false,
+            "replacements": 1
+          },
+          {
+            "ms": 6346,
+            "state": "checking",
+            "selected": true,
+            "ready": true,
+            "current": true,
+            "replacements": 1
+          },
+          {
+            "ms": 6371,
+            "state": "connected",
+            "selected": true,
+            "ready": true,
+            "current": true,
+            "replacements": 1
+          }
+        ]
+      ],
+      "timings": [
+        {
+          "index": 4,
+          "client": 0,
+          "sourceGapMs": 29,
+          "operatorGapMs": 49,
+          "operatorEndMs": 51453,
+          "listenerGapMs": 102,
+          "listenerEndMs": 6341,
+          "longestMs": 0,
+          "endMs": 0,
+          "lost": 4,
+          "concealed": 4266
+        },
+        {
+          "index": 6,
+          "client": 0,
+          "sourceGapMs": 39,
+          "operatorGapMs": 58,
+          "operatorEndMs": 6284,
+          "listenerGapMs": 117,
+          "listenerEndMs": 6346,
+          "longestMs": 0,
+          "endMs": 0,
+          "lost": 5,
+          "concealed": 5206
+        },
+        {
+          "index": 8,
+          "client": 0,
+          "sourceGapMs": 35,
+          "operatorGapMs": 122,
+          "operatorEndMs": 6359,
+          "listenerGapMs": 122,
+          "listenerEndMs": 6363,
+          "longestMs": 0,
+          "endMs": 0,
+          "lost": 5,
+          "concealed": 6076
+        },
+        {
+          "index": 0,
+          "client": 1,
+          "sourceGapMs": 30,
+          "operatorGapMs": 123,
+          "operatorEndMs": 6349,
+          "listenerGapMs": 123,
+          "listenerEndMs": 6352,
+          "longestMs": 0,
+          "endMs": 0,
+          "lost": 5,
+          "concealed": 4998
+        },
+        {
+          "index": 2,
+          "client": 1,
+          "sourceGapMs": 35,
+          "operatorGapMs": 122,
+          "operatorEndMs": 6354,
+          "listenerGapMs": 122,
+          "listenerEndMs": 6358,
+          "longestMs": 0,
+          "endMs": 0,
+          "lost": 5,
+          "concealed": 4570
+        },
+        {
+          "index": 8,
+          "client": 1,
+          "sourceGapMs": 35,
+          "operatorGapMs": 122,
+          "operatorEndMs": 6359,
+          "listenerGapMs": 122,
+          "listenerEndMs": 6362,
+          "longestMs": 0,
+          "endMs": 0,
+          "lost": 5,
+          "concealed": 5584
+        },
+        {
+          "index": 0,
+          "client": 2,
+          "sourceGapMs": 30,
+          "operatorGapMs": 123,
+          "operatorEndMs": 6349,
+          "listenerGapMs": 123,
+          "listenerEndMs": 6352,
+          "longestMs": 0,
+          "endMs": 0,
+          "lost": 5,
+          "concealed": 4742
+        },
+        {
+          "index": 2,
+          "client": 2,
+          "sourceGapMs": 35,
+          "operatorGapMs": 122,
+          "operatorEndMs": 6354,
+          "listenerGapMs": 122,
+          "listenerEndMs": 6357,
+          "longestMs": 0,
+          "endMs": 0,
+          "lost": 5,
+          "concealed": 7124
+        },
+        {
+          "index": 4,
+          "client": 2,
+          "sourceGapMs": 29,
+          "operatorGapMs": 49,
+          "operatorEndMs": 51453,
+          "listenerGapMs": 123,
+          "listenerEndMs": 6362,
+          "longestMs": 0,
+          "endMs": 0,
+          "lost": 5,
+          "concealed": 5094
+        },
+        {
+          "index": 6,
+          "client": 2,
+          "sourceGapMs": 39,
+          "operatorGapMs": 58,
+          "operatorEndMs": 6284,
+          "listenerGapMs": 117,
+          "listenerEndMs": 6346,
+          "longestMs": 0,
+          "endMs": 0,
+          "lost": 5,
+          "concealed": 5320
+        }
+      ],
+      "checkpoints": []
     }
   ]
 }
