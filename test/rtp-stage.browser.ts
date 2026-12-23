@@ -131,7 +131,9 @@ function source(index: number) {
   transmitters.set(index, setInput)
   setInput(true)
   clean.push(() => { setInput(false); gain.disconnect() })
-  return dest.stream.getAudioTracks()[0]
+  const track = dest.stream.getAudioTracks()[0]
+  if (slot.screen) track.contentHint = 'music'
+  return track
 }
 
 function sink(index: number, track: MediaStreamTrack) {
@@ -177,7 +179,7 @@ function sink(index: number, track: MediaStreamTrack) {
 }
 
 function budget(slot: typeof slots[number]): RTCRtpEncodingParameters {
-  if (!slot.video) return { priority: 'high', maxBitrate: 24_000 }
+  if (!slot.video) return { priority: 'high', maxBitrate: slot.screen ? 64_000 : 24_000 }
   return { priority: slot.screen ? 'medium' : 'very-low', maxFramerate: 12,
     maxBitrate: slot.screen ? shareBitrate(1280 * 720) : 200_000, scaleResolutionDownBy: 1 }
 }
