@@ -9,10 +9,11 @@ import { once } from 'node:events'
 import { setTimeout as delay } from 'node:timers/promises'
 import { chromium, _electron } from '@playwright/test'
 import { trialAudience } from './rtp-stage.keeper.mjs'
+import { verifyExclusion } from './rtp-stage.exclusion.mjs'
 import { localNodeRelay } from './rtp-stage.relay.mjs'
 import { trialServer } from './rtp-stage.server.mjs'
 import { buildGrant } from '../dist/src/group-grants.js'
-import { projectRtpRoutes } from '../dist/src/realtime/rtp-routing.js'
+import { projectRtpRoutes, rtpReceiverLayout } from '../dist/src/realtime/rtp-routing.js'
 import { signRtpPlan } from '../dist/src/realtime/rtp-admission.js'
 import { sealRtpDecisions } from '../dist/src/realtime/rtp-decision.js'
 
@@ -51,10 +52,10 @@ export async function mixedPresenterPair(children) {
   await pages[1].goto(origin)
   for (const page of pages) await page.waitForFunction(() => !!window.trial, undefined, { timeout: 10000 })
   const all = (method, arg) => Promise.all(pages.map(page => execute(page, method, arg)))
-  async function wait(method, ok) {
+  async function wait(method, ok, clients = pages, arg) {
     const start = performance.now()
     while (performance.now() - start < 12000) {
-      const rows = await all(method)
+      const rows = await Promise.all(clients.map(page => execute(page, method, arg)))
       if (rows.every(ok)) return rows
       await delay(50)
     }
@@ -65,13 +66,23 @@ export async function mixedPresenterPair(children) {
     read, send, progress, samples }) {
     assert.equal(devices.length, 1)
     progress('mixed roster')
-    const ids = [...await all('device'), devices[0]]
-    assert.equal(new Set(ids).size, 3)
+    // Preserve Android's position across both approvals. The fourth
+    // guest never agrees to leave or sends a departure to the others.
+    const guest = process.env.RTP_NATIVE_REMAIN === '1' ? await browser.newPage() : undefined
+    if (guest) {
+      await guest.goto(origin)
+      await guest.waitForFunction(() => !!window.trial, undefined, { timeout: 10000 })
+    }
+    const initial = [...pages, null, ...guest ? [guest] : []]
+    const web = initial.filter(Boolean)
+    const ids = await Promise.all(initial.map(page => page ? execute(page, 'device') : devices[0]))
+    assert.equal(new Set(ids).size, initial.length)
     const signalling = desk ? await desk.signalling(ids) : await localNodeRelay(node, ids)
     children.push(signalling.close)
     send({ signalPort: Number(new URL(signalling.url).port), ...desk && await desk.native(2, devices[0]) })
     const issued = Math.floor(Date.now() / 1000)
-    const joined = await Promise.all(pages.map(async (page, i) => {
+    const joined = await Promise.all(initial.map(async (page, i) => {
+      if (!page) return undefined
       const access = desk ? await desk.admit(i, ids[i], page) : {
         grant: buildGrant({ authoritySk, roomId: node.room, device: ids[i], server: new URL(node.origin).host,
           scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 }),
@@ -80,72 +91,130 @@ export async function mixedPresenterPair(children) {
       return execute(page, 'identity', { node, ...access, call, operatorKey, url: signalling.url,
         invitation, pairedTone: false })
     }))
-    assert.equal(JSON.parse(await read()).listening, true)
-    await wait('present', n => n === 3)
-    assert.equal(signalling.count(), 3)
+    const ready = JSON.parse(await read())
+    assert(ready.listening && !ready.continuing)
+    await wait('present', n => n === ids.length, web)
+    assert.equal(signalling.count(), ids.length)
     const round = { room: node.room, call, epoch: 0, serial: 1, nonce: hex(16), operator: operatorKey }
     const keeper = trialAudience(node, round, ids, await execute(pages[0], 'roster'), joined, authoritySk)
     await execute(pages[0], 'distribute', keeper.challenges)
     send({ challenged: true })
-    await wait('status', row => row.invited === 1)
-    await all('request', { presenter: true })
+    await wait('status', row => row.invited === 1, web)
+    await Promise.all(web.map((page, i) => execute(page, 'request', { presenter: i < 2 })))
     assert.equal(JSON.parse(await read()).requested, true)
     const plan = keeper.collect(await execute(pages[0], 'declarations'))
     const { members } = plan
     const now = Math.floor(Date.now() / 1000)
     const permit = signRtpPlan(node, plan, authoritySk, now, now + 180)
-    const { digest, lease, sources } = projectRtpRoutes(node, plan, permit, now)
+    const first = projectRtpRoutes(node, plan, permit, now)
     progress('mixed approval')
     const decisions = sealRtpDecisions(node, plan, permit, authoritySk)
     const delayed = process.env.RTP_DELAY_APPROVAL === '1'
-    await execute(pages[0], 'distribute', delayed ? decisions.slice(0, 2) : decisions)
-    await wait('status', row => row.serial === 1)
-    assert.deepEqual(await all('layout'), [10, 10])
-    if (delayed) {
-      // The two other endpoints publish before Android sees its own
-      // approval. Android must authenticate again when installing.
-      await all('publish')
-      await execute(pages[0], 'distribute', decisions.slice(2))
+    await execute(pages[0], 'distribute', delayed ? decisions.filter((_, i) => i !== 2) : decisions)
+    async function connect({ digest, lease, sources }, group, serial, delayNative) {
+      const clients = group.filter(Boolean)
+      const each = method => Promise.all(clients.map(page => execute(page, method)))
+      assert.equal(sources.length, group.length)
+      await wait('status', row => row.serial === serial, clients)
+      assert.deepEqual(await each('layout'), clients.map(() => group.length * 2 + 4))
+      if (delayNative) {
+        // Android must authenticate early grants again on installation.
+        await each('publish')
+        await execute(pages[0], 'distribute', decisions.slice(2, 3))
+      }
+      send({ approved: true })
+      const publication = JSON.parse(await read())
+      assert.equal(publication.published, true)
+      const buffered = publication.buffered ?? 0
+      assert.equal(buffered, delayNative ? clients.length : 0)
+      progress('encrypted grants')
+      if (!delayNative) await each('publish')
+      await wait('status', row => row.accepted === group.length - 1 && row.rejected === 0, clients)
+      assert.equal(signalling.logins(), ids.length + web.length + (serial - 1) * pages.length)
+      send({ published: true })
+      progress('mixed offers')
+      const offers = await Promise.all(group.map(async (page, i) => {
+        if (!page) return null
+        const [member, ice] = desk ? await desk.logins(i) : await Promise.all([issue(), issue()])
+        return { digest, offer: await execute(page, 'offer', member), ice }
+      }))
+      const { gathered, network } = JSON.parse(await read())
+      console.error(JSON.stringify({ gathered, network }))
+      send({ recorded: true })
+      const native = JSON.parse(await read())
+      assert(native.digest === digest && native.label === sources[2][0].sender)
+      assert(gathered.relays > 0 && gathered.other === 0)
+      offers[2] = { digest, offer: { type: 'offer', sdp: native.sdp }, ice: desk ? await desk.operatorLogin() : await issue() }
+      const command = { lease, offers, sources }
+      const wire = JSON.stringify(command)
+      for (const { device, participant, join } of members)
+        assert(![device, participant, join].some(id => wire.includes(id)))
+      progress('mixed relay pairs')
+      const answers = await operator('open', command)
+      send(answers[2])
+      await Promise.all(group.map((page, i) => page && execute(page, 'answer', answers[i])))
+      await wait('sample', row => row.relay && row.state === 'connected', clients)
+      assert.equal(JSON.parse(await read()).verified, true)
+      progress('operator route confirmation')
+      assert.equal(await operator('connected'), group.length)
+      if (desk) desk.proof.nativeVerified = serial
+      await each('start')
+      send({ confirmed: true })
+      return { gathered, buffered, sources }
     }
-    send({ approved: true })
-    const publication = JSON.parse(await read())
-    assert.equal(publication.published, true)
-    const buffered = publication.buffered ?? 0
-    assert.equal(buffered, delayed ? 2 : 0)
-    progress('encrypted grants')
-    if (!delayed) await all('publish')
-    await wait('status', row => row.accepted === 2 && row.rejected === 0)
-    assert.equal(signalling.logins(), 5)
-    send({ published: true })
-    progress('mixed offers')
-    const offers = await Promise.all(pages.map(async (page, i) => {
-      const [member, ice] = desk ? await desk.logins(i) : await Promise.all([issue(), issue()])
-      return { digest, offer: await execute(page, 'offer', member), ice }
-    }))
-    const { gathered, network } = JSON.parse(await read())
-    console.error(JSON.stringify({ gathered, network }))
-    send({ recorded: true })
-    const native = JSON.parse(await read())
-    assert(native.digest === digest && native.label === sources[2][0].sender)
-    assert(gathered.relays > 0 && gathered.other === 0)
-    offers.push({ digest, offer: { type: 'offer', sdp: native.sdp }, ice: desk ? await desk.operatorLogin() : await issue() })
-    const command = { lease, offers, sources }
-    const wire = JSON.stringify(command)
-    for (const { device, participant, join } of members)
-      assert(![device, participant, join].some(id => wire.includes(id)))
-    progress('mixed relay pairs')
-    const answers = await operator('open', command)
-    send(answers[2])
-    await Promise.all(pages.map((page, i) => execute(page, 'answer', answers[i])))
-    await wait('sample', row => row.relay && row.state === 'connected')
-    assert.equal(JSON.parse(await read()).verified, true)
-    progress('operator route confirmation')
-    assert.equal(await operator('connected'), 3)
-    if (desk) desk.proof.nativeVerified = 1
-    await all('start')
+    const { gathered, buffered } = await connect(first, initial, 1, delayed)
+    let sources = first.sources
+    if (guest) {
+      const baseline = JSON.parse(await read())
+      assert(baseline.signed.length === 12 && baseline.signed.every(n => n > 0))
+      assert(baseline.decoded.length === 5 && baseline.decoded.every(n => n > 0) && baseline.sounds === 5)
+      const incoming = () => execute(guest, 'incoming')
+      const prior = await incoming()
+      assert(!prior.closed && prior.state === 'connected' && prior.transports === 1)
+      assert(prior.received.length === 10 && prior.received.every(([, n]) => n > 0))
+      assert(await execute(guest, 'queueLogin'))
+      await Promise.all([execute(pages[0], 'arm', 4), execute(pages[1], 'arm', 0)])
+      progress('withdraw fourth guest')
+      const start = performance.now()
+      send({ removing: true })
+      await desk.withdraw(3)
+      const participant = joined[3].participant
+      const [epoch, denied] = await Promise.all([
+        execute(pages[0], 'remove', { key: Array.from(authoritySk), participant }), execute(guest, 'checkLogin'),
+      ])
+      assert(denied && desk.proof.lateLoginStatus === 403 && epoch === 1)
+      await wait('removed', Boolean, pages, participant)
+      await wait('retired', Boolean)
+      const [continuing, cleared] = await Promise.all([
+        all('next', { call, serial: 2, removed: true }), operator('clear', 0),
+      ])
+      assert.equal(cleared, 48)
+      assert.deepEqual(continuing, joined.slice(0, 2).map(m => ({ ...m, epoch })))
+      const next = JSON.parse(await read())
+      assert(next.listening && next.continuing)
+      progress('Android survivor approval')
+      await wait('present', n => n === 3)
+      const projection = execute(pages[0], 'recover', Array.from(authoritySk))
+      projection.catch(() => {}) // The native readiness arrives concurrently.
+      send({ challenged: true })
+      assert.equal(JSON.parse(await read()).requested, true)
+      const replacement = await projection
+      assert.deepEqual(Object.keys(replacement).sort(), ['digest', 'lease', 'sources'])
+      assert(replacement.digest !== first.digest && replacement.lease.expires <= first.lease.expires)
+      const old = new Set(rtpReceiverLayout(sources).slots.map(slot => slot.id))
+      assert(rtpReceiverLayout(replacement.sources).slots.every(slot => !old.has(slot.id)))
+      const refreshed = await connect(replacement, initial.slice(0, 3), 2, false)
+      sources = refreshed.sources
+      const confirmedMs = Math.round(performance.now() - start)
+      await verifyExclusion(incoming, prior, await incoming(), epoch, desk.proof)
+      const listeners = await all('outage')
+      assert(listeners.every(r => r.signalMs > 500 && Math.abs(r.wallMs - r.renderMs) < r.wallMs * .05),
+        'Incomplete transition observation ' + JSON.stringify(listeners))
+      desk.proof.survivors = { baseline, cleared, confirmedMs, listeners, gathered: refreshed.gathered }
+      await guest.close()
+    }
     const confirmAdverts = mic => wait('adverts', row => row.length === 10 &&
       row.every((value, i) => value === (i === 8 ? mic : 'live')))
-    send({ confirmed: true })
     const cameras = sources.slice(0, 2).map(rows => rows[0].video.id)
     let references
     for (let phase = 0; phase < 3; phase++) {
@@ -366,8 +435,8 @@ export async function mixedPresenterPair(children) {
     await wait('retired', Boolean)
     if (desk) {
       if (!liveWithdrawal) await desk.withdraw(2)
-      assert.equal(desk.proof.memberLogins, 2)
-      assert.equal(desk.proof.operatorLogins, 3)
+      assert.equal(desk.proof.memberLogins, guest ? 5 : 2)
+      assert.equal(desk.proof.operatorLogins, guest ? 7 : 3)
       send({ withdrawn: true })
       const { refused } = JSON.parse(await read())
       assert(refused === 401 || refused === 403)

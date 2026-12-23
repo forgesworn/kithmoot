@@ -96,7 +96,9 @@ try {
     assert(node)
     const call = hex(16)
     mark('private approval')
-    send({ mixed: !!mixedPair, paired, operator: operatorKey, event, call, invitation, authority: node.authority,
+    const remain = process.env.RTP_NATIVE_REMAIN === '1'
+    if (remain) assert(paired && mixedPair && process.env.RTP_LIVE_WITHDRAWAL !== '1')
+    send({ mixed: !!mixedPair, paired, remain, operator: operatorKey, event, call, invitation, authority: node.authority,
       logins: paired ? undefined : logins.map(({ username, credential }) => ({ username, credential })) })
     const { devices } = JSON.parse(await read())
     if (mixedPair) return mixedPair({ desk, devices, node, invitation, call, operator, operatorKey, issue, authoritySk,

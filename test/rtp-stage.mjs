@@ -3,6 +3,7 @@
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { trialAudience } from './rtp-stage.keeper.mjs'
+import { verifyExclusion } from './rtp-stage.exclusion.mjs'
 import { localNodeRelay } from './rtp-stage.relay.mjs'
 import { buildGrant } from '../dist/src/group-grants.js'
 import { deriveRoom } from '../dist/src/room.js'
@@ -1026,40 +1027,7 @@ try {
       const excluded = forced ? await guest() : undefined
       await each('continuity', 'reset')
       if (forced) {
-        let start = performance.now(), polls = 0, closed = false, lastOpenMs
-        let last = excluded
-        // Closing a browser connection discards its counters. Check every
-        // available sample, and on closure require a whole additional
-        // observation interval with the connection closed. Never interpret
-        // a missing receiver as a zero count, or delay actual teardown.
-        for (;;) {
-          assert.equal(last.transports, 1)
-          if (last.closed) {
-            assert.equal(last.state, 'closed')
-            if (!closed && polls) {
-              desk.proof.lastOpenSampleMs = lastOpenMs
-              desk.proof.firstClosedSampleMs = Math.round(performance.now() - start)
-              start = performance.now()
-            }
-            closed = true
-          } else {
-            assert(!closed, 'Guest transport reopened')
-            assert(last.received.length === guestTracks && last.received.every(([mid, n], i) =>
-              mid === prior.received[i][0] && n >= prior.received[i][1]), 'Missing guest receiver evidence')
-            assert.deepEqual(last.received, excluded.received, 'Guest still receiving media')
-            lastOpenMs = Math.round(performance.now() - start)
-          }
-          polls++
-          if (performance.now() - start >= 1100) break
-          await delay(100)
-          last = await guest()
-        }
-        if (!closed) desk.proof.removedPacketsDuringSample = 0
-        desk.proof.exclusionMs = Math.floor(performance.now() - start)
-        desk.proof.guestSamples = polls
-        desk.proof.replacementEpoch = continuing[0].epoch
-        desk.proof.guestTracksBefore = prior.received.length
-        desk.proof.guestTransportAfter = last.state
+        await verifyExclusion(guest, prior, excluded, continuing[0].epoch, desk.proof)
       } else await delay(1100)
       const audio = (await each('continuity', 'report')).flat()
       assert.equal(audio.length, group.slots.length / 2 * (count - 1))
