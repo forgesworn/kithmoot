@@ -8,8 +8,10 @@ data-channel transport. Do not raise a room limit from a trial result.
 
 Each endpoint creates a disposable identity, joins a RoomSession over the
 local WebSocket relay and advertises its call join. The test controller
-supplies the invitation, mock operator approval, allowed publications and
-generation. It supplies ephemeral TURN logins for Spry on loopback. One
+creates a disposable keeper, signs a synthetic node record and supplies
+device grants and the signed call plan. Each device authenticates with
+its own key. The node URL and signed credential request use local test
+adapters. The request returns a short-lived Spry login for loopback. One
 bundled WebRTC connection per endpoint carries one upload per track. The
 test checks both ends for relay-only candidates and a selected relay pair.
 The Werift operator copies encrypted RTP payloads, strips the incoming
@@ -55,8 +57,46 @@ Subscriptions may narrow authorised cameras. A selected page never grants
 a new source. A roster mismatch, explicit withdrawal or lost route closes
 the old group. An application must signal withdrawal on policy change,
 stop captured and queued media, and require fresh approval and keys to
-resume. The current test closes all participants on a departure. It
-does not restore continuing speakers automatically.
+resume. The optional return trial rebuilds the whole media group. Each
+continuing caller keeps their existing room session and call join.
+
+### Signed admission and renewal
+
+A keeper signs the full plan digest and a validity interval of at most
+300 seconds. The plan covers the pinned node event, room, call, epoch,
+operator, relay-only policy, serial, fresh nonce and sorted device rows.
+Each row has the participant, session, join, required profile and ordered
+publication IDs for microphone, camera, screen and screen audio. Up to
+two devices can present. Presentation audio requires a screen. A plan
+grants no capture consent. The first 16 bytes of the digest identify the
+media generation. Only renewal of the same digest extends that generation.
+Expiry has both a wall clock and an elapsed time bound.
+
+The operator signs the digest, a per-generation routing label and the
+hashes of the exact offer and answer. The label covers the plan digest,
+device and join. The operator receives the label and track IDs, never
+the underlying roster. The test checks its outgoing control data for
+stable device IDs, participant IDs and join tokens. A device accepts a
+complete relay-only answer for its own offer. No media transforms can
+pass frames before that check. A fresh valid plan for the same call and
+epoch retires the preceding group before its replacement is tried.
+The shared fixture is `test/fixtures/forwarded-rtp-admission.json`.
+
+The authenticated test uses the existing node transport and call factory.
+The room rejects running the trial alongside the mesh. The controller
+delivers signed approvals directly to fixture workers. A disposable local
+relay checks device challenges against a test allowlist. A separate
+authenticated socket per publisher carries all its individually wrapped
+grants for this generation. The publisher checks continued authority on
+each write. The test maps only the signed fixture relay and TURN addresses
+to loopback. No live node or external room is involved.
+
+Keeper renewal and TURN renewal are different operations. The trial
+retains media during a longer permit for the same plan. On a change of
+TURN login it closes the peer pending another signed negotiation. The
+clock-controlled tests check withdrawal, including a response arriving
+late, a different TURN server and a failed refresh. No long-running
+credential rotation or unattended live reconnection is established.
 
 ## Reproduce locally
 
@@ -66,9 +106,9 @@ service needs to be deployed.
 
 ```sh
 npm run build:lib
-node_modules/.bin/vitest run test/forwarded-rtp.test.ts test/forwarded-rtp-room.test.ts src/realtime/rtp-gallery.test.ts
+node_modules/.bin/vitest run test/forwarded-rtp.test.ts test/forwarded-rtp-room.test.ts test/forwarded-rtp-call.test.ts test/forwarded-rtp-node.test.ts src/realtime/rtp-gallery.test.ts
 export E2E_SPRY_RELAY_BINARY=/absolute/path/to/spry-turn
-RTP_CLIENTS=3 RTP_SECONDS=10 node test/rtp-stage.mjs
+RTP_CLIENTS=3 RTP_SECONDS=10 RTP_IMPAIR_VIEWER=1 RTP_PROBE_SOUND=1 RTP_REJOIN=1 node test/rtp-stage.mjs
 ```
 
 The harness accepts 3, 4 or 6 clients and 3–120 steady seconds. Run
@@ -83,7 +123,7 @@ out=$(mktemp -d)
 desktop/node_modules/.bin/electron-packager test/rtp-stage.desktop KithMootRtpFixture \\
   --platform=darwin --arch=arm64 --electron-version=44.9.3 --no-prune --asar --out="$out"
 export RTP_ELECTRON_BINARY="$out/KithMootRtpFixture-darwin-arm64/KithMootRtpFixture.app/Contents/MacOS/KithMootRtpFixture"
-RTP_CLIENTS=3 RTP_SECONDS=10 node test/rtp-stage.mjs
+RTP_CLIENTS=3 RTP_SECONDS=10 RTP_IMPAIR_VIEWER=1 RTP_PROBE_SOUND=1 RTP_REJOIN=1 node test/rtp-stage.mjs
 ```
 
 Remove the disposable package after testing. This runs a hidden sandboxed
@@ -353,3 +393,55 @@ report the remaining timing uncertainty. Record the viewer's concealment
 and sample counts during page recovery. Separate media and browser
 control transport in the next remote experiment. Do not increase the
 client count from these observations.
+
+## Keeper and node admission trial on 23 December 2026
+
+The [admission ledger](evidence/realtime-native-rtp-admission-20261223.json)
+contains 11 trials on one Apple M1. Ten completed their assertions. S6
+stopped during setup when closing a temporary grant socket withdrew the
+room route. S7 onwards monitored the persistent room subscription. The
+earliest trials have different workload and approval checks. Compare
+like-for-like runs before drawing conclusions.
+
+S10 and S11 ran revision `6a062b8a` on loopback TURN/UDP with a separate
+operator process. S10 replaced one Chromium presenter with the packaged
+Electron fixture. Each trial started with three microphone and camera
+publishers, two screens and two presentation sound tracks. The ten
+uploads produced 20 remote directions. The steady and paging checks
+found no continuous quiet on any of the ten decoded audio directions.
+The worst steady picture gaps were 297 and 260 ms. After removing one
+client and restoring it, both screens advanced with at least 94.9% glyph
+overlap across receivers. A generated chart cannot establish human
+readability.
+
+| Trial | Steady interval | Unmute observed | Listener quiet on leave | Listener quiet on return | All fresh media on leave / return |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| S10, Electron and Chromium | 10 s | 70, 78 ms | 448, 451 ms | 480, 475 ms | 574 / 570 ms |
+| S11, Chromium | 30 s | 78, 68 ms | 531, 541 ms | 456, 469 ms | 658 / 580 ms |
+
+Both trials used 11 authenticated signalling connections. Three belonged
+to the devices for the duration of the room. Each of the three, two and
+three publishers used one more for its own addressed grants. A publisher
+still sends one wrapped grant per other device. This trial does not
+establish the cost of 992 addressed envelopes at 32 devices.
+
+The two continuing callers each kept an independent muted Web Audio
+observer alive across teardown. Its old input disconnected with the
+ordinary sinks. It counted quiet render blocks until the new input played.
+New microphone markers used different frequencies. The test checked
+rendered sample time against local elapsed time and measured controller
+time to fresh markers separately. The observer measures generated sound
+before physical output.
+
+The pause on audience change is real. In the last two trials the grant
+step finished 65–74 ms after the command, offers by 206–232 ms and signed
+answers by 235–267 ms. All new connections were observed by 424–499 ms.
+Rebuilding every connection when somebody leaves interrupts continuing
+speakers. Track this independently of the steady and unmute checks.
+Any improvement must still retire the previous audience immediately and
+reject late frames, revoked tracks and previous grants.
+
+These short synthetic checks leave prior multi-host failures open.
+They do not exercise a live node, actual keeper delivery of permissions,
+human presentation capture, a native Android media connection or a
+deployed client. Ordinary room capacity is unchanged.
