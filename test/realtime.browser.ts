@@ -275,10 +275,38 @@ async function replace(operator: string, planned?: string[], prioritiseAudio = f
   const audio = new Set(remote.flatMap(source => source.audio ? [source.audio.id] : []))
   // Count packets before the connection drops late off-page pictures. A
   // local filter alone must never satisfy the bandwidth check.
-  const transport = pageable ? { ...runtime, RealtimePeer: class extends runtime.RealtimePeer {
+  const relayFirst = !!grants && ice.iceTransportPolicy === 'relay'
+  const transport = pageable || relayFirst ? { ...runtime, RealtimePeer: class extends runtime.RealtimePeer {
     constructor(options: ConstructorParameters<TransportRuntime['RealtimePeer']>[0]) {
-      super({ ...options, onDatagram(bytes) {
-        const id = datagramPublication(bytes)
+      const bound = options.session
+      // In the signed loopback trial, let the native operator's relay
+      // candidate arrive before answering. RelaySwarm already buffers
+      // early candidates. Do not change any SDP or candidate fields.
+      const ordered: typeof bound = relayFirst ? {
+        pubkey: bound.pubkey, start: () => bound.start(), close: () => bound.close(),
+        onPresence: cb => bound.onPresence(cb), announcePresence: v => bound.announcePresence(v),
+        sendSignal: (to, signal) => bound.sendSignal(to, signal),
+        onSignal(cb) {
+          let pending: Parameters<typeof cb>[0] | undefined, ready = false
+          return bound.onSignal(event => {
+            const signal = event.payload
+            if (ready || event.from !== options.peerPubkey || signal?.transport !== 'webrtc-live' ||
+                signal.requestId !== options.requestId) return cb(event)
+            if (signal.type === 'offer') { pending ??= event; return }
+            cb(event)
+            if (signal.type === 'candidate') {
+              const value = (signal.payload?.candidate as RTCIceCandidateInit | undefined)?.candidate
+              if (typeof value === 'string' && value.split(' ')[7] === 'relay') {
+                ready = true
+                if (pending) cb(pending)
+                pending = undefined
+              }
+            }
+          })
+        },
+      } : bound
+      super({ ...options, session: ordered, onDatagram(bytes) {
+        const id = pageable && datagramPublication(bytes)
         if (id && !audio.has(id)) incomingPictures.set(id, (incomingPictures.get(id) ?? 0) + 1)
         options.onDatagram(bytes)
       } })
