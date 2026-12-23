@@ -60,6 +60,70 @@ const gaps: { last: number; peak: number; at: number }[] = []
 let group: ReturnType<typeof openApprovedRtp> | undefined
 const slots: { pub: Publication; role: TrackRole; installed: boolean; frames: number; rejected: number }[] = []
 
+// Diagnostic for generated sound only. On one synthetic presenter decode
+// a copy of the local Opus stream before sealing. No audio leaves the worker
+// through this probe. All transmitted frames still take the signed path.
+type Packet = { at: number; config: number; bytes: number; peak?: number; tone?: number }
+let probe: { index: number; packets: Packet[]; decoder: AudioDecoder; failed: boolean; count: () => number; timing: number[][] } | undefined
+function probeStart({ index, hz }: { index: number; hz: number }) {
+  const slot = slots[index]
+  if (!Number.isFinite(hz) || hz < 0 || hz > 10000 || probe || slot?.role !== 'screen-audio' || slot.pub.sender !== local) throw Error('Unexpected sound probe')
+  const packets: Packet[] = []
+  let decoded = 0
+  const timing: number[][] = []
+  const decoder = new AudioDecoder({
+    output(data) {
+      try {
+        // Opus pre-skip may shift output timestamps. Require one
+        // output per input, in order, for this synthetic 20 ms stream.
+        if (timing.length < 5) timing.push([data.timestamp, data.numberOfFrames])
+        const row = packets[decoded++]
+        if (!row || data.numberOfFrames > 960) {
+          if (probe?.decoder === decoder) probe.failed = true
+          return
+        }
+        const plane = new Float32Array(data.numberOfFrames)
+        data.copyTo(plane, { planeIndex: 0, format: 'f32-planar' })
+        let peak = 0, x = 0, y = 0
+        const step = 2 * Math.PI * hz / data.sampleRate
+        for (let i = 0; i < plane.length; ++i) {
+          peak = Math.max(peak, Math.abs(plane[i]))
+          x += plane[i] * Math.cos(step * i)
+          y += plane[i] * Math.sin(step * i)
+        }
+        row.peak = peak
+        row.tone = 2 * Math.hypot(x, y) / plane.length
+      } finally { data.close() }
+    },
+    error() { if (probe?.decoder === decoder) probe.failed = true },
+  })
+  decoder.configure({ codec: 'opus', sampleRate: 48000, numberOfChannels: 1 })
+  probe = { index, packets, decoder, failed: false, count: () => decoded, timing }
+  return true
+}
+
+async function probeStop(start: number) {
+  if (!probe) throw Error('Missing probe')
+  const state = probe
+  probe = undefined
+  try {
+    await state.decoder.flush()
+    const before = state.packets.filter(p => p.at < start)
+    const after = state.packets.slice(before.length)
+    if (state.failed || state.count() !== state.packets.length || before.length < 5 || !after.length || state.packets.some(p => p.peak === undefined))
+      return { incomplete: true, timing: state.timing, decoded: state.count(), failed: state.failed, before: before.length, after: after.length }
+    const heard = after.find(p => p.peak! > .002)
+    const marker = after.find(p => p.tone! > .002)
+    const ms = (row: Packet) => Math.round(row.at - start)
+    const changes = after.flatMap((r, i) => i && r.config === after[i - 1].config ? [] : [[ms(r), r.config]])
+    return { lastPacketMs: ms(before.at(-1)!), silentBefore: before.slice(-5).every(p => p.peak! <= .002),
+      firstPacketMs: ms(after[0]), firstSoundMs: heard && ms(heard), firstToneMs: marker && ms(marker), changes,
+      frames: after.length, toneFrames: after.filter(p => p.tone! > .002).length, sizes: after.slice(0, 32).map(p => p.bytes) }
+  } finally {
+    if (state.decoder.state !== 'closed') state.decoder.close()
+  }
+}
+
 self.onmessage = async ({ data }) => {
   try {
     switch (data.method) {
@@ -80,6 +144,8 @@ self.onmessage = async ({ data }) => {
       case 'depart':
         await room.setCall(null)
         return self.postMessage(true)
+      case 'probe-start': return self.postMessage(probeStart(data.arg))
+      case 'probe-stop': return self.postMessage(await probeStop(data.arg))
       case 'reset':
         resetAt = performance.now()
         for (const gap of gaps) if (gap) { gap.peak = gap.at = 0; gap.last = resetAt }
@@ -115,6 +181,12 @@ async function protect({ options, readable, writable }: Transformer) {
   await readable.pipeThrough(new TransformStream<Frame, Frame>({
     transform(frame, controller) {
       if (current.signal.aborted || !frame.data.byteLength) return
+      if (probe && probe.index === options.index && probe.packets.length < 256) {
+        const bytes = new Uint8Array(frame.data)
+        const timestamp = probe.packets.length * 20000
+        probe.packets.push({ at: performance.timeOrigin + performance.now(), config: bytes[0] >>> 3, bytes: bytes.length })
+        probe.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp, data: bytes }))
+      }
       try { frame.data = convert(frame.data) } catch (error) {
         if (options.sending) throw error
         slot.rejected++

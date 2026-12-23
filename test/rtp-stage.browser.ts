@@ -48,8 +48,9 @@ const probes = new Map<number, AudioWorkletNode>()
 const meters = new Map<number, AnalyserNode>()
 const transmitters = new Map<number, (active: boolean) => void>()
 let pairedTone = false
+const starts = new Map<number, number>()
 const restarts = new Map<number, number>()
-const tone = (index: number) => 375 + index * 75 + (restarts.get(index) ?? 0) * 1875
+const tone = (index: number, next = 0) => 375 + index * 75 + ((restarts.get(index) ?? 0) + next) * 1875
 const painters = new Map<number, number>()
 const chart = (i: number) => 'Row ' + i + '    0123456789    ABCDEFGHIJKLM    sample text at 17px'
 
@@ -355,6 +356,8 @@ Object.assign(window, { trial: {
     }
     throw Error('Missing fresh presentation')
   },
+  probeStart: (index: number) => rpc('probe-start', { index, hz: tone(index, 1) }),
+  probeStop: (index: number) => rpc('probe-stop', starts.get(index)),
   audioFeedback,
   present: () => rpc('present'),
   depart: () => rpc('depart'),
@@ -392,6 +395,7 @@ Object.assign(window, { trial: {
     if (slots[index].local) {
       const input = transmitters.get(index)
       if (!input || !pc.getTransceivers()[index].sender.transform || failure) throw Error('Missing source')
+      if (active) starts.set(index, performance.timeOrigin + performance.now())
       input(active)
     }
   },

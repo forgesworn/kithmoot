@@ -34,6 +34,7 @@ assert(Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120)
 const maxWait = 15000
 const children = [], pages = []
 const desktop = process.env.RTP_ELECTRON_BINARY
+const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
 const impair = process.env.RTP_IMPAIR_VIEWER === '1'
 let browser, remoteBrowser, electron, electronVersion, profile, receipt
@@ -427,6 +428,10 @@ try {
     const audio = index - 1
     const listeners = pages.filter((_, i) => i !== slot.owner)
     await all('continuity', 'reset')
+    if (soundProbe) {
+      await call(pages[slot.owner], 'probeStart', audio)
+      await delay(200)
+    }
     await all('change', { index: audio, active: false })
     assert((await all('slide', { index, active: false })).every(Boolean))
     await until('sample', rows => rows.every((r, i) => i === slot.owner || r.media[audio].quiet), 'share audio stop')
@@ -473,7 +478,10 @@ try {
     const controllerLoopMs = Math.round(loop.max / 1e6)
     const uninterrupted = (await all('continuity', 'report')).flat().filter(r => r.index !== audio)
     const quietMs = Math.max(...uninterrupted.map(r => r.longestMs))
-    const result = { index, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
+    const encoded = soundProbe ? await call(pages[slot.owner], 'probeStop', audio) : undefined
+    if (soundProbe && (encoded?.incomplete || !encoded?.toneFrames))
+      assert.fail('Incomplete audio observation ' + JSON.stringify(encoded))
+    const result = { encoded, index, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
     assert(audioMs <= 500 && quietMs <= 150, 'Presentation change affected sound: ' + JSON.stringify(result))
     replacements.push(result)
   }
