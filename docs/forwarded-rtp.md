@@ -1385,3 +1385,51 @@ received 4,665,917 and sent 25,800,795 payload bytes over 20.134 seconds.
 These runs used generated sources on one M4. This exercises one viewer
 under controlled loss. It does not reproduce six independent devices or
 show that adapting the gallery fixes stalls caused by host contention.
+
+### Two hosts with automatic gallery feedback
+
+[Series 20 to 25](evidence/rtp-two-host-20261223.json) used the M4 as
+host and three browsers on the M1. Each listener started with four
+remote cameras and kept the two presentations separate. A reduction
+during the steady interval fails the full-page check even if speech
+stays within the quiet limit. Deliberate loss to a single viewer comes
+later and must trigger automatic reduction and recovery.
+
+| Series | Clients | Steady seconds requested | Longest quiet | Result |
+| --- | ---: | ---: | ---: | --- |
+| 20 | 12 | 15 | 267 ms | All three M1 viewers reduced to one camera |
+| 21 | 12 | 15 | 0 ms | Passed, maximum picture gap 281 ms |
+| 22 | 12 | 120 | 61 ms | Passed, maximum picture gap 466 ms |
+| 23 | 12 | 15 | 8 ms | One camera stalled for 501 ms at an M1 viewer |
+| 24 | 12 | 15 | 128 ms | All twelve viewers reduced to one camera |
+| 25 | 6 | 15 | 0 ms | Passed, maximum picture gap 300 ms |
+
+Series 21 and 22 used 9e728a74. Both covered all 154 sound paths,
+70 selected video paths and 132 remote camera views across pages.
+Neither recorded quiet while paging. In 22, the two 720p charts reached
+98.1% minimum overlap. All three gallery transitions completed within
+1,274 ms. Omitting 44 packets to one listener reduced its cameras to
+one, then zero, then back to four in single steps. The operator received
+36,949,443 and sent 254,053,036 payload bytes in 120,342 ms.
+
+In series 24, the longest input gap at the operator was 575 ms and its
+event loop stalled for up to 321 ms. The longest publisher gap was 42 ms.
+These maxima can come from different times. We cannot assign the whole
+interruption to one process or transport. The twelve-client stage is
+still inconsistent. No larger media run or ordinary room limit follows.
+
+### What a second approved forwarding site could save
+
+Series 25 returned to three clients on each Mac. All 40 sound paths and
+both presentations were measured. Over 15,221 ms of the first page, the
+operator sent 13,171,423 payload bytes. The three M1 listeners accounted
+for 7,106,035 of those bytes. Counting each track requested at that site
+only once gives 2,664,616 bytes. A hypothetical second forwarder could
+reduce that part of the route by 62.5% and primary output to 8,730,004
+bytes. Both forwarders together would send 15,836,039 bytes, up 20.2%.
+
+This calculation keeps every publisher's existing upload and every
+listener's subscription. It excludes headers, TURN overhead and repair
+traffic. A new hop could delay speech. No second forwarder operated and
+no peer gained access. The [separate RelaySwarm trial](realtime-call-adapter.md#local-spry-and-the-signed-relayswarm-transport)
+did not verify a private route.
