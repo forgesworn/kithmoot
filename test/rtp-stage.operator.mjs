@@ -135,7 +135,7 @@ function route(slots, subscriptions) {
 }
 
 function approvePort(index, gate) {
-  // The small fixture starts with every remote camera on one page.
+  // Start on the same bounded first page as the receiver.
   const first = slots.filter(s => s.video && !s.screen && s.owner !== index).slice(0, gate.limit)
   assert(gate.select(1, first.map(s => s.id)))
   subscriptions[index] = gate
@@ -143,7 +143,7 @@ function approvePort(index, gate) {
 
 async function open({ offers, sources, lease }) {
   const size = sources.length
-  assert([2, 3, 4, 6, 8].includes(size) && !routes.length && peers.length <= size && !audience)
+  assert([2, 3, 4, 6, 8, 12].includes(size) && !routes.length && peers.length <= size && !audience)
   assert(offers.length === size || (size === 3 && peers.length === 2 && offers.length === 2))
   assert(offers.every(o => o.digest === lease.digest))
   const generation = audience = new RtpOperatorCall(getPublicKey(secret), lease, sources, control.signal,

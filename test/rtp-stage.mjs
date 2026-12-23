@@ -23,6 +23,12 @@ import { setTimeout as delay } from 'node:timers/promises'
 import { RtpCameraBudget } from '../dist/src/realtime/rtp-gallery.js'
 import { chromium, _electron } from '@playwright/test'
 
+// Independent expectations for each receiver. The operator and the
+// client each choose their own first page from the approved order.
+function initialPage(slots, client) {
+  return slots.flatMap(({ video, screen, owner }, i) => video && !screen && owner !== client ? [i] : []).slice(0, 9)
+}
+
 const host = '127.0.0.1'
 // A second host may supply the last browsers over private loopback-only
 // port forwards. Only those browsers use the TURN/TCP client transport.
@@ -41,14 +47,13 @@ if (split) {
 const binary = process.env.E2E_SPRY_RELAY_BINARY ?? ''
 assert(isAbsolute(binary), 'Set E2E_SPRY_RELAY_BINARY to the local spry-turn executable')
 const size = Number(process.env.RTP_CLIENTS ?? 3)
-assert([3, 4, 6, 8].includes(size))
+assert([3, 4, 6, 8, 12].includes(size))
 assert(remoteEndpoints.length <= Math.floor(size / 2))
 const localCount = size - remoteEndpoints.length
 const separate = process.env.RTP_SEPARATE_BROWSERS === '1'
 const hex = n => randomBytes(n).toString('hex')
 const rejoin = process.env.RTP_REJOIN === '1'
 if (rejoin) assert(size === 3, 'Only the three-client trial replaces the audience')
-if (rejoin) assert.equal(size, 3)
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 const extended = seconds === 2700
 const rapid = process.env.RTP_RAPID === '1'
@@ -309,8 +314,11 @@ try {
       const running = slots.flatMap((slot, i) => slot.video && slot.owner < 2 ? [i] : [])
       await Promise.all([operator('keyframes', running), call(clients[2], 'start')])
     } else await all('start')
-    const ready = (state, client) => state.media.every((m, i) => m.frames &&
-      (slots[i].owner === client || (slots[i].video ? m.visible > 0 : m.audible)))
+    const initial = clients.map((_, client) => initialPage(slots, client))
+    const hidden = (i, client) => slots[i].video && !slots[i].screen && slots[i].owner !== client && !initial[client].includes(i)
+    const ready = (state, client) => state.media.every((m, i) => hidden(i, client)
+      ? !m.frames && !m.visible && !m.attached
+      : m.frames && (slots[i].owner === client || (slots[i].video ? m.visible > 0 : m.audible)))
     const start = await wait('sample', async values => {
       observeMics(values)
       const missing = new Set()
@@ -329,6 +337,9 @@ try {
     row.length === slots.length && row.every((value, i) => value === (!withdrawn.includes(i) ? 'live'
       : !slots[i].video && !slots[i].screen ? 'muted' : 'absent'))), 'capture reflected in room presence')
   await checkAdverts()
+  const initial = pages.map((_, client) => initialPage(slots, client))
+  const expected = slots.map(({ owner, video, screen }, i) => initial.map((page, client) =>
+    client !== owner && (!video || screen || page.includes(i))))
   const cameras = slots.flatMap((slot, i) => slot.video && !slot.screen ? [i] : [])
   await all('continuity', 'reset')
   await operator('reset')
@@ -398,7 +409,8 @@ try {
   const payload = { ...operatorStats, audioClockSkewMs, controllerPauses, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
     bytesOut: states.reduce((n, s) => n + s.bytesOut, 0), uploads: pages.map((_, i) =>
       states.reduce((n, s, j) => n + (slots[j].owner === i ? s.bytesIn : 0), 0)) }
-  assert.equal(payload.bytesOut, payload.bytesIn * (size - 1))
+  assert.equal(payload.bytesOut, states.reduce((sum, row, i) =>
+    sum + row.bytesIn * expected[i].filter(Boolean).length, 0), 'Incorrect fan-out on first page')
   const checks = (await all('continuity', 'report')).flatMap((rows, client) => rows.map(r => ({ ...r, client })))
   const end = await all('sample')
   const timings = checks.map(({ index, client, longestMs, endMs }) => {
@@ -430,6 +442,10 @@ try {
     assert(row.relay && row.state === 'connected')
     for (const [i, m] of row.media.entries()) {
       assert.equal(m.rejected, 0)
+      if (slots[i].owner !== client && !expected[i][client]) {
+        assert(!m.frames && !m.attached && !m.visible, 'Hidden video received on first page')
+        continue
+      }
       assert(m.frames > start[client].media[i].frames, 'No signed frame progress')
       if (client === slots[i].owner) continue
       if (slots[i].video) {
@@ -444,7 +460,7 @@ try {
   // each gap and the actual renewal timeline, without addresses or SDP.
   const pictures = end.flatMap((row, client) => row.media.flatMap((m, i) => {
     const { owner, video, screen } = slots[i]
-    if (!video || owner === client) return []
+    if (!video || !expected[i][client]) return []
     const source = end[owner].media[i]
     return [{ i, client, owner, screen, gap: m.pictureGapMs, displayEndMs: m.pictureEndMs,
       received: m.gapMs, receiverEndMs: m.atMs, sent: source.gapMs, senderEndMs: source.atMs,
@@ -462,9 +478,55 @@ try {
   const minChartScore = Math.floor(Math.min(...scores) * 1000) / 1000
   assert(minChartScore >= .9, 'Text chart overlap below 90%: ' + minChartScore)
   const traffic = states.map((state, i) => {
-    assert(state.input > 0 && state.copies.every((n, j) => n === (slots[i].owner === j ? 0 : state.input)))
+    assert(state.input > 0 && state.copies.every((n, j) => n === (expected[i][j] ? state.input : 0)))
     return state.input
   })
+  // First visit every remote camera, including publishers that had no
+  // subscribers initially. Then leave the other viewers on their first
+  // page during the impairment and manual selection checks.
+  if (size > 10) checkpoints.push({ stage: 'first page', active: expected.flat().filter(Boolean).length,
+    audioPaths: checks.length, pictures: pictures.length, minRenderMs, longestQuietMs, maxPictureGapMs, minChartScore })
+  const observed = initial.map(page => new Set(page))
+  const groupPageMs = []
+  const allCameras = pages.map((_, client) => cameras.filter(i => slots[i].owner !== client))
+  const groupSequences = pages.map(() => 1)
+  async function everyone(page) {
+    const selection = allCameras.map(row => row.slice(page * 9, (page + 1) * 9))
+    mark('all-page-' + page)
+    const before = await all('sample')
+    const at = performance.now()
+    const changed = await Promise.all(pages.map(async (client, viewer) => {
+      const ids = selection[viewer].map(i => slots[i].id)
+      const update = await call(client, 'cameraPage', ids)
+      assert.deepEqual(update, { sequence: ++groupSequences[viewer], ids })
+      const change = await operator('select', { viewer, seq: update.sequence, ids })
+      assert.deepEqual(change.fresh, selection[viewer])
+      return change
+    }))
+    await until('sample', async rows => {
+      await operator('keyframes', [...new Set(selection.flat())])
+      return rows.every((row, viewer) => selection[viewer].every(i => row.media[i].visible >= 3))
+    }, 'fresh pictures on every page')
+    const elapsed = Math.round(performance.now() - at)
+    assert(elapsed <= 2000, 'Group page recovery took ' + elapsed + ' ms')
+    await delay(350)
+    const after = await all('sample')
+    const routes = await operator('snapshot')
+    for (const [viewer, row] of after.entries()) {
+      for (const i of allCameras[viewer]) {
+        const m = row.media[i], prior = changed[viewer].copies[i][viewer]
+        if (selection[viewer].includes(i)) {
+          assert(m.attached && m.visible >= 3 && !m.rejected && routes[i].copies[viewer] > prior)
+          observed[viewer].add(i)
+        } else assert(!m.visible && !m.attached && routes[i].copies[viewer] === prior, 'Hidden camera during group page')
+      }
+      assert(row.media.every((m, i) => slots[i].owner === viewer || !m.rejected &&
+        (slots[i].video ? !slots[i].screen || m.visible > before[viewer].media[i].visible : m.audible)),
+      'Group page lost presentation or sound')
+    }
+    groupPageMs.push(elapsed)
+    checkpoints.push({ stage: 'gallery', page, elapsed, cameras: selection.flat().length })
+  }
   // Change only one viewer's page. Verify suppression at the forwarder,
   // recovery on decoded pictures, and continuous sound across changes.
   const pageStart = await all('sample')
@@ -475,11 +537,17 @@ try {
   loop.reset()
   loop.enable()
   await operator('reset')
+  if (size - 1 > 9) {
+    for (let page = 1; page * 9 < size - 1; page++) await everyone(page)
+    await everyone(0)
+  }
+  const visitedCameras = observed.reduce((n, row) => n + row.size, 0)
+  assert.equal(visitedCameras, size * (size - 1))
   const viewer = size - 1
   const remote = cameras.filter(i => slots[i].owner !== viewer)
   const pageSize = Math.min(4, remote.length - 1)
   const pagesSeen = [], recoveryMs = []
-  let seq = 1
+  let seq = groupSequences[viewer]
   async function show(selected, update) {
     mark('cameras-' + selected.length)
     const ids = selected.map(i => slots[i].id)
@@ -503,7 +571,7 @@ try {
     for (const [i, { owner, video }] of slots.entries()) {
       for (const [client, row] of after.entries()) {
         if (owner === client) continue
-        const hidden = client === viewer && remote.includes(i) && !selected.includes(i)
+        const hidden = client === viewer ? remote.includes(i) && !selected.includes(i) : !expected[i][client]
         if (hidden) {
           assert.equal(row.media[i].attached, false, 'Hidden camera still attached')
           assert.equal(row.media[i].visible, 0, 'Hidden camera still visible')
@@ -841,6 +909,7 @@ try {
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    visitedCameras, groupPageMs, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
