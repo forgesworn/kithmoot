@@ -1,0 +1,14 @@
+[
+  ["on-mute","You're on mute","donkey thecryptodonkey mic microphone muted unmute silence","YOU’RE ON MUTE",true],
+  ["breaking-up","You're breaking up","reception signal poor audio wifi breaking up connection","BREAKING UP",false],
+  ["hear-you","We can hear you now","sound audio microphone fixed hear loud clear","LOUD & CLEAR",false],
+  ["sharing-screen","Still sharing your screen","screen share presentation reminder stop","STILL SHARING",false],
+  ["take-notes","I'll take notes","pencil write minutes meeting notes","I’LL TAKE NOTES",false],
+  ["kettle","Kettle's on","tea cuppa coffee break kettle brew","KETTLE’S ON",false],
+  ["back-five","Back in five","five minutes timer clock break brb","BACK IN FIVE",false],
+  ["sending-hugs","Sending hugs","love heart warm comfort support hugs","SENDING HUGS",false],
+  ["rabbit-brb","Back in a tick","white rabbit scout return brb mug tea","BACK IN A TICK",true],
+  ["badger-clap","Proper applause","badger clap applause proud well done bravo","BRAVO!",true],
+  ["coffee-nap","Coffee goblin nap","sleepy goblin coffee laptop wake nap tired","I’M AWAKE!",true],
+  ["spider-peek","Curious spider","jumping spider little leap peek curious watching eyes","JUST LOOKING",true]
+]

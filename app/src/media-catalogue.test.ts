@@ -6,9 +6,9 @@ it('searches original reaction artwork locally and offers no flags or external U
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
   const signal = new AbortController().signal
   const all = await searchMediaCatalogue('', false, signal)
-  expect(all.map(item => item.slug)).toEqual(['coffee', 'donkey-laugh', 'donkey-belly-laugh', 'donkey-sideeye', 'donkey-facepalm', 'donkey-bitcoin']); expect(all.every(item => item.url.startsWith('/') && item.url.includes('/chat-art/'))).toBe(true)
+  expect(all.map(item => item.slug)).toEqual(['coffee', 'donkey-laugh', 'donkey-belly-laugh', 'donkey-sideeye', 'donkey-facepalm', 'donkey-bitcoin', 'on-mute', 'rabbit-brb', 'badger-clap', 'coffee-nap', 'spider-peek']); expect(all.every(item => item.url.startsWith('/') && item.url.includes('/chat-art/'))).toBe(true)
   expect(all.every(item => item.displayUrl.endsWith('.animated.webp') && item.displayPreview.endsWith('.webp'))).toBe(true)
-  expect(await searchMediaCatalogue('', true, signal)).toHaveLength(29)
+  expect(await searchMediaCatalogue('', true, signal)).toHaveLength(41)
   expect(await searchMediaCatalogue('flag', false, signal)).toEqual([])
   const found = await searchMediaCatalogue('facepalm', true, signal)
   expect(found.map(item => item.slug)).toEqual(['facepalm', 'donkey-facepalm']); expect(found.every(item => item.type === 'image/png')).toBe(true)
@@ -19,7 +19,7 @@ it('resolves each Donkey GIF to its own bundled animation and still, without fet
   const fetch = vi.fn(); vi.stubGlobal('fetch', fetch)
   const signal = new AbortController().signal
   const donkeys = await searchMediaCatalogue('Donkey', false, signal)
-  expect(donkeys).toHaveLength(5)
+  expect(donkeys).toHaveLength(6)
   expect(await searchMediaCatalogue('TheCryptoDonkey', false, signal)).toEqual(donkeys)
   expect((await searchMediaCatalogue('donkey bitcoin', false, signal)).map(item => item.slug)).toEqual(['donkey-bitcoin'])
   expect((await searchMediaCatalogue('donkey sideeye', false, signal)).map(item => item.slug)).toEqual(['donkey-sideeye'])

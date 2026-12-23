@@ -42,13 +42,15 @@ const run = args => { const result = spawnSync('ffmpeg', ['-hide_banner', '-logl
 const COFFEE_SHA256 = '1ec70ce57a315e6dd13e8d451543eb529786a792f218121c9bfd67db718a61f1'
 const COFFEE_PREVIEW_SHA256 = '3a8c5667927a3c47e9267285cb5a3d584c61918cef8df5328a7989987e1fe473'
 const MAX_GIF_BYTES = 8 * 1024 * 1024
-const summary = `${entries.length + donkeyEntries.length} character stickers, ${entries.length - 1} preserved legacy GIFs and ${donkeyEntries.length + 1} reviewed Blender animations`
+const chatEntries = JSON.parse(readFileSync(resolve(root, 'artwork/animation/chat/pack.json'), 'utf8'))
+const summary = `${entries.length + donkeyEntries.length + chatEntries.length} character stickers, ${entries.length - 1} preserved legacy GIFs and ${donkeyEntries.length + 1} reviewed Blender animations plus ${chatEntries.filter(row => row[4]).length} animated chat illustrations`
 const args = process.argv.slice(2)
 let coffeeExport = resolve(root, 'artwork/animation/coffee'), explicitExport = false, checkOnly = false
 for (let i = 0; i < args.length; i++) {
   if (args[i] === '--check') checkOnly = true
+  else if (args[i] === '--catalogue') continue
   else if (args[i] === '--coffee-export' && args[i + 1]) { coffeeExport = resolve(args[++i]); explicitExport = true }
-  else throw new Error('Usage: node scripts/build-original-chat-art.mjs [--coffee-export /absolute/export-folder] [--check]')
+  else throw new Error('Usage: node scripts/build-original-chat-art.mjs [--coffee-export /absolute/export-folder] [--check] [--catalogue]')
 }
 const detail = file => { const bytes = readFileSync(file); return { bytes: bytes.length, sha256: createHash('sha256').update(bytes).digest('hex') } }
 const donkeyApproval = JSON.parse(readFileSync(resolve(root, 'artwork/animation/donkey/reviewed-assets.json'), 'utf8'))
@@ -70,8 +72,13 @@ const previewBytes = readFileSync(approvedPreview)
 if (previewBytes.length < 24 || !previewBytes.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])) || previewBytes.readUInt32BE(16) !== 512 || previewBytes.readUInt32BE(20) !== 512 || detail(approvedPreview).sha256 !== COFFEE_PREVIEW_SHA256) throw new Error('Coffee needs its reviewed 512px Blender static preview.')
 // Legacy files remain available for old messages, but are never regenerated or offered by the picker.
 for (const [slug] of entries) if (slug !== 'coffee' && !existsSync(resolve(out, `${slug}.gif`))) throw new Error(`Missing preserved legacy GIF: ${slug}.gif`)
+const chatRows = chatEntries.map(([slug, title, keywords, caption, animated]) => ({
+  slug, title, keywords, caption, animated, inline: false, animationPreview: `${slug}.png`,
+  png: detail(resolve(out, `${slug}.png`)), gif: animated ? detail(resolve(out, `${slug}.gif`)) : null,
+}))
 if (checkOnly) {
   const current = JSON.parse(readFileSync(resolve(out, 'catalogue.json'), 'utf8'))
+  if (JSON.stringify(current.slice(entries.length + donkeyEntries.length)) !== JSON.stringify(chatRows)) throw new Error('Chat artwork catalogue is stale.')
   for (const [slug] of [...entries, ...donkeyEntries]) {
     const row = current.find(item => item.slug === slug)
     for (const kind of ['png', 'gif']) {
@@ -90,10 +97,11 @@ const metadata = []
 for (const [index, [slug, title, keywords, caption]] of entries.entries()) {
   const sheet = resolve(root, `app/src/assets/kithmoot-original/reactions-sheet-${index < 12 ? '01-cutout' : '02'}.png`)
   const cell = index % 12, png = resolve(out, `${slug}.png`), gif = resolve(out, `${slug}.gif`)
-  run(['-i', sheet, '-vf', `crop=512:512:${cell % 4 * 512}:${Math.floor(cell / 4) * 512},scale=384:384`, '-frames:v', '1', png])
+  if (!args.includes('--catalogue')) run(['-i', sheet, '-vf', `crop=512:512:${cell % 4 * 512}:${Math.floor(cell / 4) * 512},scale=384:384`, '-frames:v', '1', png])
   metadata.push({ slug, title, keywords, caption, animated: slug === 'coffee', animationPreview: slug === 'coffee' ? 'coffee-animation.png' : `${slug}.png`, png: detail(png), gif: detail(gif) })
 }
 for (const [slug, title, keywords, caption] of donkeyEntries) metadata.push({ slug, title, keywords, caption, animated: true, animationPreview: `${slug}.png`, png: detail(resolve(out, `${slug}.png`)), gif: detail(resolve(out, `${slug}.gif`)) })
+metadata.push(...chatRows)
 writeFileSync(resolve(out, 'catalogue.json'), JSON.stringify(metadata, null, 2) + '\n')
 writeFileSync(resolve(root, 'app/src/original-art-data.ts'), '/** Generated from our bundled artwork; no remote catalogue. */\nexport const ORIGINAL_ART = ' + JSON.stringify(metadata, null, 2) + ' as const\n')
 writeFileSync(resolve(root, 'src/original-art.ts'), `/** Original KithMoot artwork: local picker access needs no membership or network lookup. */\nexport const ORIGINAL_EMOJIS = ${JSON.stringify(entries.map(([slug, , words]) => [`:km_${slug}:`, words]), null, 2)} as const\nexport function isOriginalEmoji(value: unknown): boolean { return ORIGINAL_EMOJIS.some(([code]) => code === value) }\n`)
