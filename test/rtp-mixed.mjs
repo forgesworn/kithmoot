@@ -307,8 +307,14 @@ export async function mixedPresenterPair(children) {
       const next = JSON.parse(message)
       assert(next.listening && next.continuing)
       const nativeMs = next.nativeMs
-      assert.deepEqual(Object.keys(nativeMs).sort(), ['access', 'committed', 'login', 'release', 'retired', 'roster'])
-      assert(Object.values(nativeMs).every(n => Number.isSafeInteger(n) && n >= 0))
+      const { request, ...milestones } = nativeMs
+      assert.deepEqual(Object.keys(milestones).sort(), ['access', 'ack', 'committed', 'login', 'release', 'retired', 'roster'])
+      assert.deepEqual(Object.keys(request).sort(), 'tls' in request ? ['headers', 'response', 'start', 'tls'] :
+        ['headers', 'response', 'start'])
+      assert([...Object.values(request), ...Object.values(milestones)].every(n => Number.isSafeInteger(n) && n >= 0))
+      assert(nativeMs.roster <= request.start && request.start <= (request.tls ?? request.headers) &&
+        (request.tls ?? request.start) <= request.headers && request.headers <= request.response &&
+        request.response <= nativeMs.access)
       assert(nativeMs.retired <= nativeMs.release && nativeMs.release <= nativeMs.roster &&
         nativeMs.roster <= nativeMs.access && nativeMs.access <= nativeMs.login)
       checkAdmissions(1, 'after-removal')
