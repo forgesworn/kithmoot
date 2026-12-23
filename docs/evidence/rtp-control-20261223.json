@@ -1,0 +1,1051 @@
+{
+  "date": "2026-12-23",
+  "fixture": "One M1, local authenticated room relay and one Chromium worker per device. Generated identities, two presenters. No media, capture, operator connection or physical device.",
+  "methodology": [
+    "Each grant is one signed encrypted bundle to one other device. Each active device has a microphone and camera slot. The first two also have screen and sound slots.",
+    "Timers are cumulative milliseconds within a round, not wall clock. The first round includes browser startup. In delayed rounds the decision time includes holding back the last approval and buffering all the other grants. Retirement follows a departure or a new join. Total includes all rounds.",
+    "In each delayed round one device must have accepted no early grants before its own decision is delivered. Every return uses a fresh join, new publication IDs and a different signed digest across all devices. App media recovery is not covered."
+  ],
+  "trials": [
+    {
+      "series": 1,
+      "revision": "ab59b3370878d7ead5eb988e400fc54351f725e0",
+      "result": "pass",
+      "clients": 3,
+      "chromium": "151.0.7922.34",
+      "rejoin": false,
+      "totalMs": 714,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 3,
+          "grants": 6,
+          "joinedMs": 483,
+          "requestsMs": 579,
+          "decisionMs": 642,
+          "minAccepted": 2,
+          "maxRejected": 0,
+          "grantsMs": 705,
+          "logins": 6,
+          "retiredMs": 714
+        }
+      ]
+    },
+    {
+      "series": 1,
+      "revision": "ab59b3370878d7ead5eb988e400fc54351f725e0",
+      "result": "pass",
+      "clients": 4,
+      "chromium": "151.0.7922.34",
+      "rejoin": false,
+      "totalMs": 658,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 4,
+          "grants": 12,
+          "joinedMs": 368,
+          "requestsMs": 466,
+          "decisionMs": 533,
+          "minAccepted": 3,
+          "maxRejected": 0,
+          "grantsMs": 645,
+          "logins": 8,
+          "retiredMs": 658
+        }
+      ]
+    },
+    {
+      "series": 1,
+      "revision": "ab59b3370878d7ead5eb988e400fc54351f725e0",
+      "result": "pass",
+      "clients": 6,
+      "chromium": "151.0.7922.34",
+      "rejoin": false,
+      "totalMs": 929,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 6,
+          "grants": 30,
+          "joinedMs": 527,
+          "requestsMs": 667,
+          "decisionMs": 757,
+          "minAccepted": 5,
+          "maxRejected": 0,
+          "grantsMs": 920,
+          "logins": 12,
+          "retiredMs": 929
+        }
+      ]
+    },
+    {
+      "series": 1,
+      "revision": "ab59b3370878d7ead5eb988e400fc54351f725e0",
+      "result": "pass",
+      "clients": 8,
+      "chromium": "151.0.7922.34",
+      "rejoin": false,
+      "totalMs": 1378,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 8,
+          "grants": 56,
+          "joinedMs": 726,
+          "requestsMs": 899,
+          "decisionMs": 1014,
+          "minAccepted": 7,
+          "maxRejected": 0,
+          "grantsMs": 1285,
+          "logins": 16,
+          "retiredMs": 1378
+        }
+      ]
+    },
+    {
+      "series": 1,
+      "revision": "ab59b3370878d7ead5eb988e400fc54351f725e0",
+      "result": "pass",
+      "clients": 12,
+      "chromium": "151.0.7922.34",
+      "rejoin": false,
+      "totalMs": 2273,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 12,
+          "grants": 132,
+          "joinedMs": 1185,
+          "requestsMs": 1430,
+          "decisionMs": 1591,
+          "minAccepted": 11,
+          "maxRejected": 0,
+          "grantsMs": 2178,
+          "logins": 24,
+          "retiredMs": 2273
+        }
+      ]
+    },
+    {
+      "series": 1,
+      "revision": "ab59b3370878d7ead5eb988e400fc54351f725e0",
+      "result": "pass",
+      "clients": 16,
+      "chromium": "151.0.7922.34",
+      "rejoin": false,
+      "totalMs": 7386,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 16,
+          "grants": 240,
+          "joinedMs": 5382,
+          "requestsMs": 5701,
+          "decisionMs": 5919,
+          "minAccepted": 15,
+          "maxRejected": 0,
+          "grantsMs": 7286,
+          "logins": 32,
+          "retiredMs": 7386
+        }
+      ]
+    },
+    {
+      "series": 1,
+      "revision": "ab59b3370878d7ead5eb988e400fc54351f725e0",
+      "result": "pass",
+      "clients": 24,
+      "chromium": "151.0.7922.34",
+      "rejoin": false,
+      "totalMs": 11654,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 24,
+          "grants": 552,
+          "joinedMs": 5674,
+          "requestsMs": 6159,
+          "decisionMs": 6559,
+          "minAccepted": 23,
+          "maxRejected": 0,
+          "grantsMs": 11628,
+          "logins": 48,
+          "retiredMs": 11654
+        }
+      ]
+    },
+    {
+      "series": 1,
+      "revision": "ab59b3370878d7ead5eb988e400fc54351f725e0",
+      "result": "pass",
+      "clients": 32,
+      "chromium": "151.0.7922.34",
+      "rejoin": false,
+      "totalMs": 15339,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 32,
+          "grants": 992,
+          "joinedMs": 8566,
+          "requestsMs": 9209,
+          "decisionMs": 9694,
+          "minAccepted": 31,
+          "maxRejected": 0,
+          "grantsMs": 15223,
+          "logins": 64,
+          "retiredMs": 15339
+        }
+      ]
+    },
+    {
+      "series": 2,
+      "revision": "54bee6a92153f435978afed86ee5d50bb9904513",
+      "result": "pass",
+      "clients": 3,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 3,
+          "grants": 6,
+          "joinedMs": 677,
+          "requestsMs": 750,
+          "buffered": 2,
+          "decisionMs": 855,
+          "minAccepted": 2,
+          "maxRejected": 0,
+          "grantsMs": 878,
+          "logins": 6,
+          "retiredMs": 886
+        },
+        {
+          "serial": 2,
+          "count": 2,
+          "grants": 2,
+          "joinedMs": 1,
+          "requestsMs": 47,
+          "buffered": 1,
+          "decisionMs": 108,
+          "minAccepted": 1,
+          "maxRejected": 0,
+          "grantsMs": 126,
+          "logins": 8,
+          "retiredMs": 140
+        },
+        {
+          "serial": 3,
+          "count": 3,
+          "grants": 6,
+          "joinedMs": 1,
+          "requestsMs": 61,
+          "buffered": 2,
+          "decisionMs": 151,
+          "minAccepted": 2,
+          "maxRejected": 0,
+          "grantsMs": 173,
+          "logins": 11,
+          "retiredMs": 179
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 1205
+    },
+    {
+      "series": 2,
+      "revision": "54bee6a92153f435978afed86ee5d50bb9904513",
+      "result": "pass",
+      "clients": 4,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 4,
+          "grants": 12,
+          "joinedMs": 324,
+          "requestsMs": 423,
+          "buffered": 3,
+          "decisionMs": 566,
+          "minAccepted": 3,
+          "maxRejected": 0,
+          "grantsMs": 594,
+          "logins": 8,
+          "retiredMs": 684
+        },
+        {
+          "serial": 2,
+          "count": 3,
+          "grants": 6,
+          "joinedMs": 2,
+          "requestsMs": 74,
+          "buffered": 2,
+          "decisionMs": 171,
+          "minAccepted": 2,
+          "maxRejected": 0,
+          "grantsMs": 193,
+          "logins": 11,
+          "retiredMs": 210
+        },
+        {
+          "serial": 3,
+          "count": 4,
+          "grants": 12,
+          "joinedMs": 1,
+          "requestsMs": 84,
+          "buffered": 3,
+          "decisionMs": 218,
+          "minAccepted": 3,
+          "maxRejected": 0,
+          "grantsMs": 245,
+          "logins": 15,
+          "retiredMs": 335
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 1229
+    },
+    {
+      "series": 2,
+      "revision": "54bee6a92153f435978afed86ee5d50bb9904513",
+      "result": "pass",
+      "clients": 6,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 6,
+          "grants": 30,
+          "joinedMs": 454,
+          "requestsMs": 609,
+          "buffered": 5,
+          "decisionMs": 850,
+          "minAccepted": 5,
+          "maxRejected": 0,
+          "grantsMs": 889,
+          "logins": 12,
+          "retiredMs": 980
+        },
+        {
+          "serial": 2,
+          "count": 5,
+          "grants": 20,
+          "joinedMs": 1,
+          "requestsMs": 100,
+          "buffered": 4,
+          "decisionMs": 277,
+          "minAccepted": 4,
+          "maxRejected": 0,
+          "grantsMs": 312,
+          "logins": 17,
+          "retiredMs": 335
+        },
+        {
+          "serial": 3,
+          "count": 6,
+          "grants": 30,
+          "joinedMs": 2,
+          "requestsMs": 125,
+          "buffered": 5,
+          "decisionMs": 360,
+          "minAccepted": 5,
+          "maxRejected": 0,
+          "grantsMs": 403,
+          "logins": 23,
+          "retiredMs": 493
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 1808
+    },
+    {
+      "series": 2,
+      "revision": "54bee6a92153f435978afed86ee5d50bb9904513",
+      "result": "pass",
+      "clients": 8,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 8,
+          "grants": 56,
+          "joinedMs": 741,
+          "requestsMs": 926,
+          "buffered": 7,
+          "decisionMs": 1382,
+          "minAccepted": 7,
+          "maxRejected": 0,
+          "grantsMs": 1441,
+          "logins": 16,
+          "retiredMs": 1533
+        },
+        {
+          "serial": 2,
+          "count": 7,
+          "grants": 42,
+          "joinedMs": 2,
+          "requestsMs": 179,
+          "buffered": 6,
+          "decisionMs": 487,
+          "minAccepted": 6,
+          "maxRejected": 0,
+          "grantsMs": 538,
+          "logins": 23,
+          "retiredMs": 559
+        },
+        {
+          "serial": 3,
+          "count": 8,
+          "grants": 56,
+          "joinedMs": 2,
+          "requestsMs": 167,
+          "buffered": 7,
+          "decisionMs": 641,
+          "minAccepted": 7,
+          "maxRejected": 0,
+          "grantsMs": 699,
+          "logins": 31,
+          "retiredMs": 710
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 2802
+    },
+    {
+      "series": 2,
+      "revision": "54bee6a92153f435978afed86ee5d50bb9904513",
+      "result": "pass",
+      "clients": 12,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 12,
+          "grants": 132,
+          "joinedMs": 1412,
+          "requestsMs": 1740,
+          "buffered": 11,
+          "decisionMs": 2540,
+          "minAccepted": 11,
+          "maxRejected": 0,
+          "grantsMs": 2622,
+          "logins": 24,
+          "retiredMs": 2638
+        },
+        {
+          "serial": 2,
+          "count": 11,
+          "grants": 110,
+          "joinedMs": 3,
+          "requestsMs": 243,
+          "buffered": 10,
+          "decisionMs": 884,
+          "minAccepted": 10,
+          "maxRejected": 0,
+          "grantsMs": 956,
+          "logins": 35,
+          "retiredMs": 984
+        },
+        {
+          "serial": 3,
+          "count": 12,
+          "grants": 132,
+          "joinedMs": 2,
+          "requestsMs": 243,
+          "buffered": 11,
+          "decisionMs": 1160,
+          "minAccepted": 11,
+          "maxRejected": 0,
+          "grantsMs": 1240,
+          "logins": 47,
+          "retiredMs": 1255
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 4878
+    },
+    {
+      "series": 2,
+      "revision": "54bee6a92153f435978afed86ee5d50bb9904513",
+      "result": "pass",
+      "clients": 16,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 16,
+          "grants": 240,
+          "joinedMs": 4025,
+          "requestsMs": 4310,
+          "buffered": 15,
+          "decisionMs": 5929,
+          "minAccepted": 15,
+          "maxRejected": 0,
+          "grantsMs": 6013,
+          "logins": 32,
+          "retiredMs": 6111
+        },
+        {
+          "serial": 2,
+          "count": 15,
+          "grants": 210,
+          "joinedMs": 3,
+          "requestsMs": 255,
+          "buffered": 14,
+          "decisionMs": 1164,
+          "minAccepted": 14,
+          "maxRejected": 0,
+          "grantsMs": 1245,
+          "logins": 47,
+          "retiredMs": 1266
+        },
+        {
+          "serial": 3,
+          "count": 16,
+          "grants": 240,
+          "joinedMs": 2,
+          "requestsMs": 256,
+          "buffered": 15,
+          "decisionMs": 1855,
+          "minAccepted": 15,
+          "maxRejected": 0,
+          "grantsMs": 1939,
+          "logins": 63,
+          "retiredMs": 1953
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 9330
+    },
+    {
+      "series": 2,
+      "revision": "54bee6a92153f435978afed86ee5d50bb9904513",
+      "result": "pass",
+      "clients": 24,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 24,
+          "grants": 552,
+          "joinedMs": 6390,
+          "requestsMs": 6914,
+          "buffered": 23,
+          "decisionMs": 12704,
+          "minAccepted": 23,
+          "maxRejected": 0,
+          "grantsMs": 12855,
+          "logins": 48,
+          "retiredMs": 12964
+        },
+        {
+          "serial": 2,
+          "count": 23,
+          "grants": 506,
+          "joinedMs": 4,
+          "requestsMs": 439,
+          "buffered": 22,
+          "decisionMs": 6153,
+          "minAccepted": 22,
+          "maxRejected": 0,
+          "grantsMs": 6330,
+          "logins": 71,
+          "retiredMs": 6389
+        },
+        {
+          "serial": 3,
+          "count": 24,
+          "grants": 552,
+          "joinedMs": 10,
+          "requestsMs": 541,
+          "buffered": 23,
+          "decisionMs": 5728,
+          "minAccepted": 23,
+          "maxRejected": 0,
+          "grantsMs": 5866,
+          "logins": 95,
+          "retiredMs": 5885
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 25238
+    },
+    {
+      "series": 2,
+      "revision": "54bee6a92153f435978afed86ee5d50bb9904513",
+      "result": "pass",
+      "clients": 32,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 32,
+          "grants": 992,
+          "joinedMs": 8733,
+          "requestsMs": 9604,
+          "buffered": 31,
+          "decisionMs": 16491,
+          "minAccepted": 31,
+          "maxRejected": 0,
+          "grantsMs": 16838,
+          "logins": 64,
+          "retiredMs": 16892
+        },
+        {
+          "serial": 2,
+          "count": 31,
+          "grants": 930,
+          "joinedMs": 15,
+          "requestsMs": 706,
+          "buffered": 30,
+          "decisionMs": 7532,
+          "minAccepted": 30,
+          "maxRejected": 0,
+          "grantsMs": 7841,
+          "logins": 95,
+          "retiredMs": 7905
+        },
+        {
+          "serial": 3,
+          "count": 32,
+          "grants": 992,
+          "joinedMs": 6,
+          "requestsMs": 745,
+          "buffered": 31,
+          "decisionMs": 7161,
+          "minAccepted": 31,
+          "maxRejected": 0,
+          "grantsMs": 7394,
+          "logins": 127,
+          "retiredMs": 7515
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 32313
+    },
+    {
+      "series": 3,
+      "revision": "e8e6060a385da9fc1042ed9021386bbb2a045f31",
+      "result": "pass",
+      "clients": 3,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 3,
+          "grants": 6,
+          "joinedMs": 765,
+          "requestsMs": 841,
+          "buffered": 2,
+          "decisionMs": 944,
+          "minAccepted": 2,
+          "maxRejected": 0,
+          "grantsMs": 964,
+          "logins": 6,
+          "retiredMs": 972
+        },
+        {
+          "serial": 2,
+          "count": 2,
+          "grants": 2,
+          "joinedMs": 1,
+          "requestsMs": 48,
+          "buffered": 1,
+          "decisionMs": 117,
+          "minAccepted": 1,
+          "maxRejected": 0,
+          "grantsMs": 131,
+          "logins": 8,
+          "retiredMs": 146
+        },
+        {
+          "serial": 3,
+          "count": 3,
+          "grants": 6,
+          "joinedMs": 1,
+          "requestsMs": 62,
+          "buffered": 2,
+          "decisionMs": 149,
+          "minAccepted": 2,
+          "maxRejected": 0,
+          "grantsMs": 166,
+          "logins": 11,
+          "retiredMs": 173
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 1291
+    },
+    {
+      "series": 3,
+      "revision": "e8e6060a385da9fc1042ed9021386bbb2a045f31",
+      "result": "pass",
+      "clients": 4,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 4,
+          "grants": 12,
+          "joinedMs": 358,
+          "requestsMs": 442,
+          "buffered": 3,
+          "decisionMs": 568,
+          "minAccepted": 3,
+          "maxRejected": 0,
+          "grantsMs": 591,
+          "logins": 8,
+          "retiredMs": 598
+        },
+        {
+          "serial": 2,
+          "count": 3,
+          "grants": 6,
+          "joinedMs": 1,
+          "requestsMs": 61,
+          "buffered": 2,
+          "decisionMs": 145,
+          "minAccepted": 2,
+          "maxRejected": 0,
+          "grantsMs": 163,
+          "logins": 11,
+          "retiredMs": 178
+        },
+        {
+          "serial": 3,
+          "count": 4,
+          "grants": 12,
+          "joinedMs": 1,
+          "requestsMs": 74,
+          "buffered": 3,
+          "decisionMs": 190,
+          "minAccepted": 3,
+          "maxRejected": 0,
+          "grantsMs": 211,
+          "logins": 15,
+          "retiredMs": 218
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 994
+    },
+    {
+      "series": 3,
+      "revision": "e8e6060a385da9fc1042ed9021386bbb2a045f31",
+      "result": "pass",
+      "clients": 6,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 6,
+          "grants": 30,
+          "joinedMs": 435,
+          "requestsMs": 555,
+          "buffered": 5,
+          "decisionMs": 767,
+          "minAccepted": 5,
+          "maxRejected": 0,
+          "grantsMs": 801,
+          "logins": 12,
+          "retiredMs": 892
+        },
+        {
+          "serial": 2,
+          "count": 5,
+          "grants": 20,
+          "joinedMs": 2,
+          "requestsMs": 92,
+          "buffered": 4,
+          "decisionMs": 238,
+          "minAccepted": 4,
+          "maxRejected": 0,
+          "grantsMs": 265,
+          "logins": 17,
+          "retiredMs": 282
+        },
+        {
+          "serial": 3,
+          "count": 6,
+          "grants": 30,
+          "joinedMs": 1,
+          "requestsMs": 114,
+          "buffered": 5,
+          "decisionMs": 293,
+          "minAccepted": 5,
+          "maxRejected": 0,
+          "grantsMs": 322,
+          "logins": 23,
+          "retiredMs": 330
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 1504
+    },
+    {
+      "series": 3,
+      "revision": "e8e6060a385da9fc1042ed9021386bbb2a045f31",
+      "result": "pass",
+      "clients": 8,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 8,
+          "grants": 56,
+          "joinedMs": 603,
+          "requestsMs": 759,
+          "buffered": 7,
+          "decisionMs": 1055,
+          "minAccepted": 7,
+          "maxRejected": 0,
+          "grantsMs": 1095,
+          "logins": 16,
+          "retiredMs": 1105
+        },
+        {
+          "serial": 2,
+          "count": 7,
+          "grants": 42,
+          "joinedMs": 2,
+          "requestsMs": 122,
+          "buffered": 6,
+          "decisionMs": 347,
+          "minAccepted": 6,
+          "maxRejected": 0,
+          "grantsMs": 382,
+          "logins": 23,
+          "retiredMs": 400
+        },
+        {
+          "serial": 3,
+          "count": 8,
+          "grants": 56,
+          "joinedMs": 2,
+          "requestsMs": 138,
+          "buffered": 7,
+          "decisionMs": 412,
+          "minAccepted": 7,
+          "maxRejected": 0,
+          "grantsMs": 450,
+          "logins": 31,
+          "retiredMs": 541
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 2045
+    },
+    {
+      "series": 3,
+      "revision": "e8e6060a385da9fc1042ed9021386bbb2a045f31",
+      "result": "pass",
+      "clients": 12,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 12,
+          "grants": 132,
+          "joinedMs": 1131,
+          "requestsMs": 1348,
+          "buffered": 11,
+          "decisionMs": 1907,
+          "minAccepted": 11,
+          "maxRejected": 0,
+          "grantsMs": 1963,
+          "logins": 24,
+          "retiredMs": 2057
+        },
+        {
+          "serial": 2,
+          "count": 11,
+          "grants": 110,
+          "joinedMs": 2,
+          "requestsMs": 197,
+          "buffered": 10,
+          "decisionMs": 925,
+          "minAccepted": 10,
+          "maxRejected": 0,
+          "grantsMs": 985,
+          "logins": 35,
+          "retiredMs": 1012
+        },
+        {
+          "serial": 3,
+          "count": 12,
+          "grants": 132,
+          "joinedMs": 3,
+          "requestsMs": 234,
+          "buffered": 11,
+          "decisionMs": 909,
+          "minAccepted": 11,
+          "maxRejected": 0,
+          "grantsMs": 979,
+          "logins": 47,
+          "retiredMs": 1074
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 4142
+    },
+    {
+      "series": 3,
+      "revision": "e8e6060a385da9fc1042ed9021386bbb2a045f31",
+      "result": "pass",
+      "clients": 16,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 16,
+          "grants": 240,
+          "joinedMs": 2245,
+          "requestsMs": 2520,
+          "buffered": 15,
+          "decisionMs": 3394,
+          "minAccepted": 15,
+          "maxRejected": 0,
+          "grantsMs": 3473,
+          "logins": 32,
+          "retiredMs": 3573
+        },
+        {
+          "serial": 2,
+          "count": 15,
+          "grants": 210,
+          "joinedMs": 3,
+          "requestsMs": 256,
+          "buffered": 14,
+          "decisionMs": 1192,
+          "minAccepted": 14,
+          "maxRejected": 0,
+          "grantsMs": 1257,
+          "logins": 47,
+          "retiredMs": 1284
+        },
+        {
+          "serial": 3,
+          "count": 16,
+          "grants": 240,
+          "joinedMs": 3,
+          "requestsMs": 264,
+          "buffered": 15,
+          "decisionMs": 1070,
+          "minAccepted": 15,
+          "maxRejected": 0,
+          "grantsMs": 1143,
+          "logins": 63,
+          "retiredMs": 1156
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 6013
+    },
+    {
+      "series": 3,
+      "revision": "e8e6060a385da9fc1042ed9021386bbb2a045f31",
+      "result": "pass",
+      "clients": 24,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 24,
+          "grants": 552,
+          "joinedMs": 5476,
+          "requestsMs": 5878,
+          "buffered": 23,
+          "decisionMs": 11479,
+          "minAccepted": 23,
+          "maxRejected": 0,
+          "grantsMs": 11588,
+          "logins": 48,
+          "retiredMs": 11612
+        },
+        {
+          "serial": 2,
+          "count": 23,
+          "grants": 506,
+          "joinedMs": 3,
+          "requestsMs": 373,
+          "buffered": 22,
+          "decisionMs": 5957,
+          "minAccepted": 22,
+          "maxRejected": 0,
+          "grantsMs": 6055,
+          "logins": 71,
+          "retiredMs": 6086
+        },
+        {
+          "serial": 3,
+          "count": 24,
+          "grants": 552,
+          "joinedMs": 3,
+          "requestsMs": 395,
+          "buffered": 23,
+          "decisionMs": 5997,
+          "minAccepted": 23,
+          "maxRejected": 0,
+          "grantsMs": 6097,
+          "logins": 95,
+          "retiredMs": 6114
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 23811
+    },
+    {
+      "series": 3,
+      "revision": "e8e6060a385da9fc1042ed9021386bbb2a045f31",
+      "result": "pass",
+      "clients": 32,
+      "rejoin": true,
+      "rounds": [
+        {
+          "serial": 1,
+          "count": 32,
+          "grants": 992,
+          "joinedMs": 7930,
+          "requestsMs": 8447,
+          "buffered": 31,
+          "decisionMs": 14567,
+          "minAccepted": 31,
+          "maxRejected": 0,
+          "grantsMs": 14706,
+          "logins": 64,
+          "retiredMs": 14818
+        },
+        {
+          "serial": 2,
+          "count": 31,
+          "grants": 930,
+          "joinedMs": 6,
+          "requestsMs": 504,
+          "buffered": 30,
+          "decisionMs": 6386,
+          "minAccepted": 30,
+          "maxRejected": 0,
+          "grantsMs": 6605,
+          "logins": 95,
+          "retiredMs": 6720
+        },
+        {
+          "serial": 3,
+          "count": 32,
+          "grants": 992,
+          "joinedMs": 4,
+          "requestsMs": 555,
+          "buffered": 31,
+          "decisionMs": 6772,
+          "minAccepted": 31,
+          "maxRejected": 0,
+          "grantsMs": 6907,
+          "logins": 127,
+          "retiredMs": 7012
+        }
+      ],
+      "chromium": "151.0.7922.34",
+      "totalMs": 28550
+    }
+  ]
+}

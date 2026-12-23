@@ -976,3 +976,72 @@ minimum chart overlap 98.2%. Continuous quiet was zero during steady
 play and paging. Departure and return interrupted the continuing
 listeners by up to 323 and 368 ms respectively. Replacement media
 checks took 652 and 926 ms. This short run cannot qualify longer calls.
+
+### Signed invitations and declarations
+
+Before a decision, the keeper invites each admitted device to propose
+its own publications for one fresh serial and nonce. The signed,
+recipient-encrypted invitation names the node, call, epoch, participant,
+session, join, pinned operator and allowed roles. The receiving device
+matches these to its own current join and local choices. An invitation
+alone cannot enable a source. A matching declaration from every current
+device is needed. Declaring a different role, omitting a device, reusing
+a publication, or exceeding two presenters stops the round.
+
+The keeper's admitted device monitors the room socket for the authority's
+encrypted replies. The external room invitation inbox uses a separate
+partition. The listener is bounded by the roster and a 20-second window.
+A roster or socket change drops pending envelopes. The controller checks
+each sender, publication and permission independently. A decision must
+match the local request, including every publication ID. Renewal of the
+unchanged generation requires no new request. A newer decision can
+withdraw authority even when it cannot start a new generation.
+
+S62 on the M1 used signed declarations, a fixture-provided challenge and
+ciphertext collected at the test relay. S63 moved the invitation and
+response to the monitored room connection. The relay no longer supplies
+the keeper's responses to the test runner. The controller still provides
+the synthetic room, keeper, chosen operator and permission policy.
+Neither run enabled the feature in ordinary rooms.
+
+| 74-second trial | Peak steady and paging quiet | Worst picture gap | Minimum chart overlap | Peak departure and return quiet |
+| --- | --- | --- | --- | --- |
+| S62 | 0 ms | 280 ms | 97.9% | 253 ms and 312 ms |
+| S63 | 0 ms | 284 ms | 98.2% | 264 ms and 309 ms |
+
+Each test renewed every client and operator login once, held one approval
+back, and used two generated screen shares with separate sound. S63
+checked replacement media at 577 ms after departure and 876 ms after
+return. The web type checks, library build and 39 focused suites passed
+with 724 tests and three skips.
+
+### Signalling capacity without media
+
+After building the library, run `RTP_CLIENTS=3 node test/rtp-control.mjs`
+with local Playwright Chromium. Add `RTP_REJOIN=1` for a delayed approval,
+departure and return. The supported sizes are 3, 4, 6, 8, 12, 16, 24 and
+32. Each device uses a separate worker, identity, room session and
+authenticated socket. The room and the browser run on one computer.
+There is no operator connection, media capture, TURN or frame processing.
+These results cannot qualify simultaneous speakers, gallery or screens.
+
+All eight sizes passed three times on the M1. The first series used
+simultaneous decisions. Both later series delayed one approval and
+required a new digest, publication IDs and all grants on every change.
+The returning device needed a new join. In the last two series the
+delayed device held 31 bundles at size 32 with none installed early.
+There were 992 bundles for 32 devices, 930 for 31, then 992 on return.
+Each contains all of one sender's grants for one recipient.
+
+| Round at maximum size | Simultaneous | Delayed | Delayed after changing reader order |
+| --- | --- | --- | --- |
+| Initial 32 including browser startup | 15.223 s | 16.838 s | 14.706 s |
+| 31 after departure | — | 7.841 s | 6.605 s |
+| 32 after return | — | 7.394 s | 6.907 s |
+
+The active group now tries its fully verified grant reader first. A
+valid grant no longer needs two unsuccessful control message reads.
+A buffered grant is still authenticated again when installed. Device
+timings and host load vary. Repeating a full grant exchange is still
+expensive for large groups. These times stop before any new transport
+can deliver audio. See the [complete observations](evidence/rtp-control-20261223.json).
