@@ -737,3 +737,16 @@ by the receiver worklets during the steady interval. The longest
 picture interval was 335 ms. The continuing microphones still had
 up to 195 ms of quiet during the later audience change. See S40 in
 the handoff ledger for the per-path concealment counts.
+
+S41 used three 300-second client logins and three 300-second operator
+logins over 840 seconds with one packaged test presenter. All seven
+approval checkpoints and all three coordinated replacements per
+connection completed. The media check failed. The ten longest listener
+frame gaps ended between 441,420 and 441,454 ms. Continuous quiet
+reached 3,027 ms and the picture gap reached 3,933 ms. The longest
+source gap was 444 ms, operator input 3,317 ms and listener 3,318 ms.
+The operator and coordinator event loop delays peaked at 3,272 ms
+and 2,640 ms. Those peaks were untimed. The gap was between scheduled
+replacements near 239 and 479 seconds. A shared host stall is plausible.
+The test cannot assign a cause. No later stages ran. See the S41 row
+in the handoff ledger.

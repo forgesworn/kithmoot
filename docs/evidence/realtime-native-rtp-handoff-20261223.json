@@ -4026,6 +4026,928 @@
         }
       ],
       "checkpoints": []
+    },
+    {
+      "trial": "S41",
+      "client": "Electron and Chromium",
+      "revision": "f38adeb4b6c96b5ee2d6b952a9f6996b4225dc1a",
+      "operatorRenewalsPerConnection": 3,
+      "outcome": "media failure",
+      "requestedSeconds": 840,
+      "clientLoginSeconds": 300,
+      "operatorLoginSeconds": 300,
+      "checkpoints": [
+        {
+          "elapsedMs": 60130,
+          "approvals": 1,
+          "restarts": [
+            0,
+            0,
+            0
+          ],
+          "operatorRenewals": [
+            0,
+            0,
+            0
+          ],
+          "renderMs": 60112,
+          "quietMs": 8,
+          "pictureMs": 268,
+          "minChartScore": 0.982
+        },
+        {
+          "elapsedMs": 180123,
+          "approvals": 2,
+          "restarts": [
+            0,
+            0,
+            0
+          ],
+          "operatorRenewals": [
+            0,
+            0,
+            0
+          ],
+          "renderMs": 180107,
+          "quietMs": 8,
+          "pictureMs": 323,
+          "minChartScore": 0.982
+        },
+        {
+          "elapsedMs": 300122,
+          "approvals": 3,
+          "restarts": [
+            1,
+            1,
+            1
+          ],
+          "operatorRenewals": [
+            1,
+            1,
+            1
+          ],
+          "renderMs": 300101,
+          "quietMs": 8,
+          "pictureMs": 332,
+          "minChartScore": 0.985
+        },
+        {
+          "elapsedMs": 420119,
+          "approvals": 4,
+          "restarts": [
+            1,
+            1,
+            1
+          ],
+          "operatorRenewals": [
+            1,
+            1,
+            1
+          ],
+          "renderMs": 420107,
+          "quietMs": 8,
+          "pictureMs": 332,
+          "minChartScore": 0.985
+        },
+        {
+          "elapsedMs": 540177,
+          "approvals": 5,
+          "restarts": [
+            2,
+            2,
+            2
+          ],
+          "operatorRenewals": [
+            2,
+            2,
+            2
+          ],
+          "renderMs": 540128,
+          "quietMs": 3027,
+          "pictureMs": 3933,
+          "minChartScore": 0.979
+        },
+        {
+          "elapsedMs": 660119,
+          "approvals": 6,
+          "restarts": [
+            2,
+            2,
+            2
+          ],
+          "operatorRenewals": [
+            2,
+            2,
+            2
+          ],
+          "renderMs": 660101,
+          "quietMs": 3027,
+          "pictureMs": 3933,
+          "minChartScore": 0.979
+        },
+        {
+          "elapsedMs": 780162,
+          "approvals": 7,
+          "restarts": [
+            3,
+            3,
+            3
+          ],
+          "operatorRenewals": [
+            3,
+            3,
+            3
+          ],
+          "renderMs": 780117,
+          "quietMs": 3027,
+          "pictureMs": 3933,
+          "minChartScore": 0.982
+        }
+      ],
+      "error": "Steady sound and picture thresholds exceeded. Later phases did not run.",
+      "minRenderMs": 840032,
+      "longestQuietMs": 3027,
+      "gaps": {
+        "source": 444,
+        "operator": 3317,
+        "listener": 3318,
+        "operatorLoop": 3272,
+        "controllerLoop": 2640
+      },
+      "timings": [
+        {
+          "index": 4,
+          "client": 0,
+          "sourceGapMs": 301,
+          "operatorGapMs": 3317,
+          "listenerGapMs": 3318,
+          "listenerEndMs": 441450,
+          "longestMs": 2955,
+          "endMs": 441467,
+          "lost": 21,
+          "concealed": 250449
+        },
+        {
+          "index": 6,
+          "client": 0,
+          "sourceGapMs": 301,
+          "operatorGapMs": 3314,
+          "listenerGapMs": 3317,
+          "listenerEndMs": 441454,
+          "longestMs": 3024,
+          "endMs": 441464,
+          "lost": 20,
+          "concealed": 256679
+        },
+        {
+          "index": 8,
+          "client": 0,
+          "sourceGapMs": 316,
+          "operatorGapMs": 3296,
+          "listenerGapMs": 3296,
+          "listenerEndMs": 441429,
+          "longestMs": 3019,
+          "endMs": 441451,
+          "lost": 21,
+          "concealed": 284367
+        },
+        {
+          "index": 0,
+          "client": 1,
+          "sourceGapMs": 385,
+          "operatorGapMs": 3287,
+          "listenerGapMs": 3287,
+          "listenerEndMs": 441420,
+          "longestMs": 2979,
+          "endMs": 441437,
+          "lost": 21,
+          "concealed": 264164
+        },
+        {
+          "index": 2,
+          "client": 1,
+          "sourceGapMs": 444,
+          "operatorGapMs": 3286,
+          "listenerGapMs": 3286,
+          "listenerEndMs": 441420,
+          "longestMs": 3003,
+          "endMs": 441437,
+          "lost": 21,
+          "concealed": 263181
+        },
+        {
+          "index": 8,
+          "client": 1,
+          "sourceGapMs": 316,
+          "operatorGapMs": 3296,
+          "listenerGapMs": 3296,
+          "listenerEndMs": 441429,
+          "longestMs": 3008,
+          "endMs": 441453,
+          "lost": 16,
+          "concealed": 269059
+        },
+        {
+          "index": 0,
+          "client": 2,
+          "sourceGapMs": 385,
+          "operatorGapMs": 3287,
+          "listenerGapMs": 3288,
+          "listenerEndMs": 441421,
+          "longestMs": 2989,
+          "endMs": 441437,
+          "lost": 21,
+          "concealed": 266440
+        },
+        {
+          "index": 2,
+          "client": 2,
+          "sourceGapMs": 444,
+          "operatorGapMs": 3286,
+          "listenerGapMs": 3287,
+          "listenerEndMs": 441421,
+          "longestMs": 3024,
+          "endMs": 441435,
+          "lost": 21,
+          "concealed": 265420
+        },
+        {
+          "index": 4,
+          "client": 2,
+          "sourceGapMs": 301,
+          "operatorGapMs": 3317,
+          "listenerGapMs": 3318,
+          "listenerEndMs": 441450,
+          "longestMs": 3027,
+          "endMs": 441464,
+          "lost": 16,
+          "concealed": 254737
+        },
+        {
+          "index": 6,
+          "client": 2,
+          "sourceGapMs": 301,
+          "operatorGapMs": 3314,
+          "listenerGapMs": 3317,
+          "listenerEndMs": 441454,
+          "longestMs": 3016,
+          "endMs": 441467,
+          "lost": 14,
+          "concealed": 249857
+        }
+      ],
+      "timeline": [
+        [
+          {
+            "ms": 239270,
+            "name": "refreshed"
+          },
+          {
+            "ms": 239271,
+            "name": "offer"
+          },
+          {
+            "ms": 239364,
+            "name": "gathered"
+          },
+          {
+            "ms": 239364,
+            "name": "exchange"
+          },
+          {
+            "ms": 239389,
+            "name": "verify"
+          },
+          {
+            "ms": 239389,
+            "name": "relay"
+          },
+          {
+            "ms": 239389,
+            "name": "ice"
+          },
+          {
+            "ms": 239389,
+            "name": "layout"
+          },
+          {
+            "ms": 239389,
+            "name": "signature"
+          },
+          {
+            "ms": 239391,
+            "name": "apply"
+          },
+          {
+            "ms": 239393,
+            "name": "answered"
+          },
+          {
+            "ms": 240276,
+            "name": "selected"
+          },
+          {
+            "ms": 479294,
+            "name": "refreshed"
+          },
+          {
+            "ms": 479301,
+            "name": "offer"
+          },
+          {
+            "ms": 479439,
+            "name": "gathered"
+          },
+          {
+            "ms": 479441,
+            "name": "exchange"
+          },
+          {
+            "ms": 479472,
+            "name": "verify"
+          },
+          {
+            "ms": 479472,
+            "name": "relay"
+          },
+          {
+            "ms": 479472,
+            "name": "ice"
+          },
+          {
+            "ms": 479472,
+            "name": "layout"
+          },
+          {
+            "ms": 479472,
+            "name": "signature"
+          },
+          {
+            "ms": 479473,
+            "name": "apply"
+          },
+          {
+            "ms": 479477,
+            "name": "answered"
+          },
+          {
+            "ms": 480310,
+            "name": "selected"
+          },
+          {
+            "ms": 719318,
+            "name": "refreshed"
+          },
+          {
+            "ms": 719324,
+            "name": "offer"
+          },
+          {
+            "ms": 719455,
+            "name": "gathered"
+          },
+          {
+            "ms": 719456,
+            "name": "exchange"
+          },
+          {
+            "ms": 719494,
+            "name": "verify"
+          },
+          {
+            "ms": 719494,
+            "name": "relay"
+          },
+          {
+            "ms": 719494,
+            "name": "ice"
+          },
+          {
+            "ms": 719494,
+            "name": "layout"
+          },
+          {
+            "ms": 719494,
+            "name": "signature"
+          },
+          {
+            "ms": 719495,
+            "name": "apply"
+          },
+          {
+            "ms": 719500,
+            "name": "answered"
+          },
+          {
+            "ms": 720334,
+            "name": "selected"
+          }
+        ],
+        [
+          {
+            "ms": 239273,
+            "name": "refreshed"
+          },
+          {
+            "ms": 239274,
+            "name": "offer"
+          },
+          {
+            "ms": 239365,
+            "name": "gathered"
+          },
+          {
+            "ms": 239365,
+            "name": "exchange"
+          },
+          {
+            "ms": 239398,
+            "name": "verify"
+          },
+          {
+            "ms": 239398,
+            "name": "relay"
+          },
+          {
+            "ms": 239398,
+            "name": "ice"
+          },
+          {
+            "ms": 239398,
+            "name": "layout"
+          },
+          {
+            "ms": 239399,
+            "name": "signature"
+          },
+          {
+            "ms": 239401,
+            "name": "apply"
+          },
+          {
+            "ms": 239402,
+            "name": "answered"
+          },
+          {
+            "ms": 240279,
+            "name": "selected"
+          },
+          {
+            "ms": 479295,
+            "name": "refreshed"
+          },
+          {
+            "ms": 479301,
+            "name": "offer"
+          },
+          {
+            "ms": 479440,
+            "name": "gathered"
+          },
+          {
+            "ms": 479441,
+            "name": "exchange"
+          },
+          {
+            "ms": 479462,
+            "name": "verify"
+          },
+          {
+            "ms": 479462,
+            "name": "relay"
+          },
+          {
+            "ms": 479462,
+            "name": "ice"
+          },
+          {
+            "ms": 479462,
+            "name": "layout"
+          },
+          {
+            "ms": 479462,
+            "name": "signature"
+          },
+          {
+            "ms": 479464,
+            "name": "apply"
+          },
+          {
+            "ms": 479468,
+            "name": "answered"
+          },
+          {
+            "ms": 480308,
+            "name": "selected"
+          },
+          {
+            "ms": 719318,
+            "name": "refreshed"
+          },
+          {
+            "ms": 719324,
+            "name": "offer"
+          },
+          {
+            "ms": 719456,
+            "name": "gathered"
+          },
+          {
+            "ms": 719457,
+            "name": "exchange"
+          },
+          {
+            "ms": 719480,
+            "name": "verify"
+          },
+          {
+            "ms": 719480,
+            "name": "relay"
+          },
+          {
+            "ms": 719480,
+            "name": "ice"
+          },
+          {
+            "ms": 719480,
+            "name": "layout"
+          },
+          {
+            "ms": 719480,
+            "name": "signature"
+          },
+          {
+            "ms": 719482,
+            "name": "apply"
+          },
+          {
+            "ms": 719485,
+            "name": "answered"
+          },
+          {
+            "ms": 720330,
+            "name": "selected"
+          }
+        ],
+        [
+          {
+            "ms": 239279,
+            "name": "refreshed"
+          },
+          {
+            "ms": 239280,
+            "name": "offer"
+          },
+          {
+            "ms": 239364,
+            "name": "gathered"
+          },
+          {
+            "ms": 239366,
+            "name": "exchange"
+          },
+          {
+            "ms": 239395,
+            "name": "verify"
+          },
+          {
+            "ms": 239395,
+            "name": "relay"
+          },
+          {
+            "ms": 239395,
+            "name": "ice"
+          },
+          {
+            "ms": 239395,
+            "name": "layout"
+          },
+          {
+            "ms": 239395,
+            "name": "signature"
+          },
+          {
+            "ms": 239397,
+            "name": "apply"
+          },
+          {
+            "ms": 239399,
+            "name": "answered"
+          },
+          {
+            "ms": 240283,
+            "name": "selected"
+          },
+          {
+            "ms": 479295,
+            "name": "refreshed"
+          },
+          {
+            "ms": 479301,
+            "name": "offer"
+          },
+          {
+            "ms": 479441,
+            "name": "gathered"
+          },
+          {
+            "ms": 479441,
+            "name": "exchange"
+          },
+          {
+            "ms": 479466,
+            "name": "verify"
+          },
+          {
+            "ms": 479466,
+            "name": "relay"
+          },
+          {
+            "ms": 479466,
+            "name": "ice"
+          },
+          {
+            "ms": 479466,
+            "name": "layout"
+          },
+          {
+            "ms": 479466,
+            "name": "signature"
+          },
+          {
+            "ms": 479467,
+            "name": "apply"
+          },
+          {
+            "ms": 479469,
+            "name": "answered"
+          },
+          {
+            "ms": 480308,
+            "name": "selected"
+          },
+          {
+            "ms": 719318,
+            "name": "refreshed"
+          },
+          {
+            "ms": 719324,
+            "name": "offer"
+          },
+          {
+            "ms": 719455,
+            "name": "gathered"
+          },
+          {
+            "ms": 719456,
+            "name": "exchange"
+          },
+          {
+            "ms": 719488,
+            "name": "verify"
+          },
+          {
+            "ms": 719488,
+            "name": "relay"
+          },
+          {
+            "ms": 719488,
+            "name": "ice"
+          },
+          {
+            "ms": 719488,
+            "name": "layout"
+          },
+          {
+            "ms": 719488,
+            "name": "signature"
+          },
+          {
+            "ms": 719489,
+            "name": "apply"
+          },
+          {
+            "ms": 719492,
+            "name": "answered"
+          },
+          {
+            "ms": 720330,
+            "name": "selected"
+          }
+        ]
+      ],
+      "transmit": [
+        [
+          {
+            "ms": 0,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 239376,
+            "state": "new",
+            "selected": false,
+            "ready": false
+          },
+          {
+            "ms": 239401,
+            "state": "checking",
+            "selected": true,
+            "ready": false
+          },
+          {
+            "ms": 239557,
+            "state": "checking",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 239582,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 479469,
+            "state": "checking",
+            "selected": false,
+            "ready": false
+          },
+          {
+            "ms": 479495,
+            "state": "checking",
+            "selected": true,
+            "ready": false
+          },
+          {
+            "ms": 479546,
+            "state": "checking",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 479571,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 719486,
+            "state": "new",
+            "selected": false,
+            "ready": false
+          },
+          {
+            "ms": 719512,
+            "state": "checking",
+            "selected": true,
+            "ready": false
+          },
+          {
+            "ms": 719587,
+            "state": "checking",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 719612,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          }
+        ],
+        [
+          {
+            "ms": 0,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 239376,
+            "state": "new",
+            "selected": false,
+            "ready": false
+          },
+          {
+            "ms": 239401,
+            "state": "checking",
+            "selected": true,
+            "ready": false
+          },
+          {
+            "ms": 239557,
+            "state": "checking",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 239582,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 479469,
+            "state": "checking",
+            "selected": false,
+            "ready": false
+          },
+          {
+            "ms": 479495,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 719486,
+            "state": "checking",
+            "selected": false,
+            "ready": false
+          },
+          {
+            "ms": 719512,
+            "state": "checking",
+            "selected": true,
+            "ready": false
+          },
+          {
+            "ms": 719537,
+            "state": "checking",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 719562,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          }
+        ],
+        [
+          {
+            "ms": 0,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 239376,
+            "state": "new",
+            "selected": false,
+            "ready": false
+          },
+          {
+            "ms": 239401,
+            "state": "checking",
+            "selected": true,
+            "ready": false
+          },
+          {
+            "ms": 239557,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 479469,
+            "state": "checking",
+            "selected": false,
+            "ready": false
+          },
+          {
+            "ms": 479495,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 719486,
+            "state": "checking",
+            "selected": false,
+            "ready": false
+          },
+          {
+            "ms": 719512,
+            "state": "checking",
+            "selected": true,
+            "ready": false
+          },
+          {
+            "ms": 719537,
+            "state": "checking",
+            "selected": true,
+            "ready": true
+          },
+          {
+            "ms": 719562,
+            "state": "connected",
+            "selected": true,
+            "ready": true
+          }
+        ]
+      ]
     }
   ]
 }
