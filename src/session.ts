@@ -3155,6 +3155,16 @@ export class RoomSession {
     return this.#mesh?.routes ?? new Map()
   }
 
+  /** Guard the isolated native RTP trial. A live mesh cannot run beside
+   * the trial. Keep the session's existing authenticated node partition. */
+  assertNodeRtpTrial(node: NodeRoomRecord): void {
+    if (this.#opts.node?.event.id !== node.event.id || this.#opts.node.authority !== node.authority ||
+      this.#opts.factory || this.#mesh || !this.#opts.fleetwing || !this.callJoin ||
+      this.#left || this.#closed || this.awaitingEpoch || this.credentialLapsed)
+      throw Error('Exclusive node call admission required')
+    assertNodeRoomTransport(this.#admissionTransport, this.#opts.node, this.device)
+  }
+
   /** Renew node allocations, or repair only the named participant. Node
    * rooms have endpoint pairs and no forwarding routes. */
   refreshNodeCallConnections(remoteDevice?: string, recovery?: { rearmExhausted: true }, keep?: ReadonlySet<string>): boolean {

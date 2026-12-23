@@ -120,6 +120,9 @@ it('renews active media and replaces the audience on departure, rejoin and an au
     for (const room of rooms) { await room.join([], {}); await room.setCall(call) }
     await wait(3)
     calls.push(...rooms.map(join))
+    // A room with the same invitation on a generic relay is ineligible
+    // for the authenticated node entry point.
+    expect(() => rooms[0].assertNodeRtpTrial(node)).toThrow('Exclusive node')
     const a = open(1, 3)
     const voice = new Uint8Array(48).fill(38).buffer
     const first = a.send(voice)

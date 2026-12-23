@@ -732,6 +732,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
           pendingPeers.delete(peer); pendingRestarts.delete(peer)
         }
       }
+      // A protocol owner can withdraw synchronously during rebuild.
+      // Never rearm a rotation on a released or suspended factory.
+      if (stopped || awaitingAccess) return
       // A grant near its own end cannot extend this username. Give the
       // keeper a chance to renew at the end without a per-second mint loop.
       const left = remaining()
@@ -743,6 +746,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       lastFailure = { reason: failure.reason, status: failure.status, at: now() }
       if (failure.reason === 'unavailable') { retryCurrentRoute = true; pendingRoutes.clear() }
       notify(failure)
+      if (stopped || awaitingAccess) return
       if (failure.reason === 'refused') close()
       else if (expired || remaining() <= 0) expire()
       else {

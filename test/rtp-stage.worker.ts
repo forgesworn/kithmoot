@@ -2,12 +2,14 @@
 // The controller supplies a test invitation, operator pin and approval.
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { hexToBytes } from '@noble/hashes/utils'
-import { Relay } from 'nostr-tools/relay'
+import { nodeRoomTransport } from '../src/kithmoot-node.js'
+import { spryHash } from '../src/spry.js'
 import { RoomSession } from '../src/session.js'
 import { localIdentity } from '../src/identity.js'
 import { KINDS } from '../src/kinds.js'
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import type { RtpPlan, RtpPermit } from '../src/realtime/rtp-admission.js'
+import { publishNodeRtpGrants } from '../app/src/forwarded-rtp-node.js'
 import { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
 import init from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
 import type { SourceBinding } from '../src/realtime/adapter.js'
@@ -18,26 +20,27 @@ const secret = generateSecretKey()
 const local = getPublicKey(secret)
 let admission: SignedRtpCall, operator: string, pinnedNode: NodeRoomRecord
 const route = new AbortController()
-let room: RoomSession, relay: Relay
+let room: RoomSession, relay: ReturnType<typeof nodeRoomTransport>
+let loginPayload: string, websocketImplementation: typeof WebSocket
 let accepted = 0, rejected = 0
-async function join({ url, invitation, call, node, operatorKey }: {
-  url: string; invitation: string; call: string; node: NodeRoomRecord; operatorKey: string
+async function join({ url, invitation, call, node, operatorKey, token }: {
+  url: string; invitation: string; call: string; node: NodeRoomRecord; operatorKey: string; token: string
 }) {
   if (!/^ws:\/\/127\.0\.0\.1:\d+$/.test(url)) throw Error('Local relay required')
   await init({ module_or_path: '/fleetwing.wasm' })
-  relay = await Relay.connect(url, { enableReconnect: false })
-  relay.onclose = () => route.abort()
+  loginPayload = spryHash(JSON.stringify({ grant: token }))
+  class Socket extends WebSocket {
+    constructor(address: string | URL) {
+      if (String(address) !== node.relay) throw Error('Unexpected node route')
+      super(url)
+    }
+  }
+  websocketImplementation = Socket
+  relay = nodeRoomTransport(node, localIdentity(secret), 'room', { websocketImplementation })
   room = new RoomSession({
     identity: localIdentity(generateSecretKey()), deviceSk: secret, secret: hexToBytes(invitation),
-    announceJitterMs: 0, fleetwing: () => { throw Error('Unexpected mesh') },
-    transport: {
-      async publish(event) { await relay.publish(event) },
-      subscribe(filters, onevent, oneose) {
-        const sub = relay.subscribe(filters, { onevent, oneose })
-        return () => sub.close()
-      },
-      close: () => relay.close(),
-    },
+    announceJitterMs: 0, epochSettleMs: 0, fleetwing: () => { throw Error('Unexpected mesh') },
+    node, authority: node.authority, transport: relay,
   })
   await room.join([], {})
   await room.setCall({ id: call, since: Math.floor(Date.now() / 1000) })
@@ -52,6 +55,7 @@ function identity() {
 }
 
 async function listen(approval: RtpPlan, permit: RtpPermit) {
+  room.assertNodeRtpTrial(pinnedNode)
   const current = group = admission.open(approval, permit, { policy: 'relay', operator, signal: route.signal })
   const assigned = new Set<string>()
   for (const { pub, role } of slots) {
@@ -63,14 +67,17 @@ async function listen(approval: RtpPlan, permit: RtpPermit) {
     throw Error('Missing RTP publication')
   current.signal.addEventListener('abort', () => self.postMessage('revoked'), { once: true })
   await new Promise<void>((resolve, reject) => {
-    const sub = relay.subscribe([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [local] }], {
-      oneose: resolve, onclose: () => reject(Error('Subscription closed')),
-      onevent(event) {
-        if (current.receive(event, secret)) accepted++
-        else rejected++
-      },
-    })
-    current.signal.addEventListener('abort', () => sub.close(), { once: true })
+    // Guarded sends use disposable sockets. Only the persistent room
+    // subscription owns the route lifetime.
+    const sub = relay.subscribeMonitored([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [local] }], event => {
+      if (current.receive(event, secret)) accepted++
+      else rejected++
+    }, { onRelay({ phase }) {
+      if (['disconnected', 'refused', 'timeout', 'capped'].includes(phase)) route.abort()
+    } }, resolve)
+    const closed = () => { sub.unsubscribe(); reject(Error('Group retired')) }
+    if (current.signal.aborted) closed()
+    else current.signal.addEventListener('abort', closed, { once: true })
   })
   return true
 }
@@ -147,6 +154,16 @@ async function probeStop(start: number) {
 self.onmessage = async ({ data }) => {
   try {
     switch (data.method) {
+      case 'device': return self.postMessage(local)
+      case 'login': {
+        const { kind, tags, created_at, content } = data.arg
+        if (!group?.verify() || pinnedNode.origin !== 'https://forwarded.example' ||
+          kind !== 27235 || content !== '' || !Number.isSafeInteger(created_at) ||
+          Math.abs(created_at - Date.now() / 1000) > 30 || !/^[A-Za-z0-9_-]{43}$/.test(tags[3]?.[1]) ||
+          JSON.stringify(tags) !== JSON.stringify([['u', pinnedNode.origin + '/v1/credentials'], ['method', 'POST'],
+            ['payload', loginPayload], ['nonce', tags[3][1]]])) throw Error('Unexpected login')
+        return self.postMessage(await localIdentity(secret).signEvent({ kind, tags, created_at, content }))
+      }
       case 'identity': return self.postMessage(await join(data.arg))
       case 'present': return self.postMessage(room.participants().filter(v => v.call?.id === room.call?.id)
         .reduce((n, v) => n + Object.keys(v.callJoins ?? {}).length, 0))
@@ -171,9 +188,10 @@ self.onmessage = async ({ data }) => {
       case 'renew': return self.postMessage(group!.renew(data.arg))
       case 'authenticate':
         return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof))
-      case 'publish':
-        await Promise.all([...group!.publish(secret).values()].map(event => relay.publish(event)))
+      case 'publish': {
+        await publishNodeRtpGrants(room, pinnedNode, group!, secret, { websocketImplementation })
         return self.postMessage(true)
+      }
       case 'status': return self.postMessage({ accepted, rejected })
       case 'depart':
         await room.setCall(null)

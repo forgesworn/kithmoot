@@ -2,6 +2,8 @@
 // handles ciphertext and the directions of the negotiated slots, never grants.
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { localNodeRelay } from './rtp-stage.relay.mjs'
+import { buildGrant } from '../dist/src/group-grants.js'
 import { deriveRoom } from '../dist/src/room.js'
 import { signRtpPlan, readRtpPlan, rtpRoutingLabel } from '../dist/src/realtime/rtp-admission.js'
 import { strict as assert } from 'node:assert'
@@ -66,7 +68,7 @@ async function spry() {
   const issue = promisify(execFile)
   return async (label, tcp = false) => ({
     urls: 'turn:' + host + ':' + port + '?transport=' + (tcp ? 'tcp' : 'udp'),
-    ...JSON.parse((await issue(binary, ['credential', '--ttl', '600', '--label', label], { env, encoding: 'utf8' })).stdout),
+    ...JSON.parse((await issue(binary, ['credential', '--ttl', '300', '--label', label], { env, encoding: 'utf8' })).stdout),
   })
 }
 // The operator has its own event loop and no inherited application environment.
@@ -146,10 +148,6 @@ const http = createServer((req, res) => {
 const authoritySk = generateSecretKey()
 try {
   const login = await spry()
-  const signalling = child(process.execPath, ['test/ws-relay.mjs'], { RELAY_HOST: host, RELAY_PORT: String(split?.signal ?? 0), RELAY_OK_DELAY_MS: '0' })
-  const [line] = await once(createInterface({ input: signalling.stdout }), 'line', { signal: AbortSignal.timeout(5000) })
-  const url = String(line).trim().split(' ').pop()
-  assert.match(url, /^ws:\/\/127\.0\.0\.1:\d+$/)
   http.listen(split?.web ?? 0, host)
   await once(http, 'listening')
   browser = await chromium.launch({ args: ['--disable-audio-output', '--autoplay-policy=no-user-gesture-required'] })
@@ -188,7 +186,17 @@ try {
     room: deriveRoom(Buffer.from(invitation, 'hex')).roomId, serviceKey: getPublicKey(generateSecretKey()),
     origin: 'https://forwarded.example', now: issued }), issued)
   assert(node)
-  const joined = await all('identity', { url, invitation, call: callId, pairedTone, node, operatorKey })
+  const devices = await all('device')
+  assert.equal(new Set(devices).size, size)
+  const signalling = await localNodeRelay(node, devices, split?.signal)
+  children.push(signalling.close)
+  const joined = await Promise.all(pages.map((page, i) => {
+    const grant = buildGrant({ authoritySk, roomId: node.room, device: devices[i], server: new URL(node.origin).host,
+      scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 })
+    return call(page, 'identity', { url: signalling.url, invitation, call: callId, pairedTone, node, operatorKey,
+      grant, token: randomBytes(32).toString('base64url') })
+  }))
+  assert.equal(signalling.count(), size)
   const { room, epoch } = joined[0]
   async function connect(joined, serial, since) {
     const count = joined.length
@@ -219,12 +227,14 @@ try {
     // The local test issuer is independent of the private grant exchange.
     // Keep every login with its intended endpoint.
     const logins = clients.map((_, i) => Promise.all([
-      login('browser-' + i, !!split && i === size - 1), login('operator-' + i),
+      login(hex(12), !!split && i === size - 1), login(hex(12)),
     ]))
     const issuedLogins = Promise.all(logins)
     await Promise.all([issuedLogins, all('listen', { audience, sources, permit })])
     await all('publish')
     await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
+    assert.equal(signalling.logins(), size * 2 + (serial === 1 ? 0 : serial === 2 ? 2 : 5),
+      'Expected one authenticated grant connection per publisher')
     phaseMs.grants = elapsed()
     const credentials = await issuedLogins
     const offers = await Promise.all(clients.map(async (page, i) => ({
@@ -632,7 +642,7 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } finally {

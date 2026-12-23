@@ -93,7 +93,7 @@ export class SignedRtpCall {
     arm()
     return {
       signal: group.signal, close: stop, generation: next.generation, members: next.members,
-      digest: next.digest, label,
+      nodeId: this.#node.event.id, digest: next.digest, label,
       authenticate(offer: string, answer: string, proof: string) {
         if (!authenticated && valid() && group.verify() && relayOnly(offer) && relayOnly(answer) &&
             verifyRtpAnswer(next.operator, next.digest, label, offer, answer, proof)) {

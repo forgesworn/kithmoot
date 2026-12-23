@@ -1,4 +1,8 @@
 // No physical capture or hardware output. Actual WebRTC Opus and VP8.
+import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
+import type { Event as NostrEvent } from 'nostr-tools/pure'
+import { parseGroupEvent } from '../src/group-grants.js'
+import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { shareBitrate } from '../src/share-encoding.js'
 import { RtpCameraBudget, type AudioProgress } from '../src/realtime/rtp-gallery.js'
 import { newPublication } from '../src/realtime/wire.js'
@@ -7,15 +11,19 @@ import type { RtpPlan, RtpPermit } from '../src/realtime/rtp-admission.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
 let pc: RTCPeerConnection, device: string, context: AudioContext
+type Settings = { pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
+let settings: Settings, lifetime: AbortController | undefined
 let failure = false
 let reply: ((v: unknown) => void) | undefined
 function fail() {
   failure = true
+  lifetime?.abort()
   pc?.close()
   reply?.('failed')
 }
 let retired: Promise<void> | undefined
 function retire() {
+  lifetime?.abort()
   pc?.close()
   for (const track of generated.values()) track.stop()
   for (const stop of clean.splice(0)) stop()
@@ -220,11 +228,49 @@ function budget(slot: typeof slots[number]): RTCRtpEncodingParameters {
     maxBitrate: slot.screen ? shareBitrate(1280 * 720) : 200_000, scaleResolutionDownBy: 1 }
 }
 
+// Test-only mapping. Run the actual node grant, request signature, login
+// validation and peer factory. Keep both service calls on this machine.
+async function pinnedPeer(ice: RTCIceServer) {
+  const { node, grant, token } = settings
+  const parsed = parseGroupEvent(grant)
+  if (!parsed.ok || parsed.parsed.type !== 'grant') throw Error('Missing device grant')
+  const value = parsed.parsed
+  const address = String(ice.urls)
+  const match = /^turn:127\.0\.0\.1:\d+\?transport=(tcp|udp)$/.exec(address)
+  const relay = node.turnUrls.find(u => u.startsWith('turn:') && u.endsWith('?transport=' + match?.[1]))
+  if (!match || !relay || !ice.username || !ice.credential) throw Error('Missing local TURN')
+  const expiresAt = Number(ice.username.split(':')[0])
+  let supplied = false
+  const owner = lifetime = new AbortController()
+  const identity = { pubkey: device, signEvent: (event: import('../src/identity.js').UnsignedEvent) =>
+    rpc('login', event) as Promise<NostrEvent> }
+  return openNodeRtpPeer(node, identity, async () => ({
+    state: 'active', grant: value, offer: { v: 1, endpoint: node.origin, token, expiresAt: value.expiration },
+  }), { signal: owner.signal, retire: () => { owner.abort(); fail() } }, {
+    async fetcher(url, init) {
+      if (url !== node.origin + '/v1/credentials' || init?.body !== JSON.stringify({ grant: token }) ||
+          !new Headers(init.headers).has('Authorization') || supplied) throw Error('Unexpected credential request')
+      supplied = true
+      return Response.json({ urls: [relay], username: ice.username, credential: ice.credential, expiresAt,
+        accessExpiresAt: value.expiration })
+    },
+    PeerConnection: class extends RTCPeerConnection {
+      constructor(config?: RTCConfiguration) {
+        const server = config?.iceServers?.[0]
+        if (!supplied || config?.iceTransportPolicy !== 'relay' || config.iceServers?.length !== 1 ||
+          !server || JSON.stringify(server.urls) !== JSON.stringify([relay]) || server.username !== ice.username ||
+          server.credential !== ice.credential) throw Error('Unexpected node configuration')
+        super({ ...config, iceServers: [{ ...server, urls: [address] }] })
+      }
+    },
+  })
+}
+
 async function offer(ice: RTCIceServer) {
   context = new AudioContext({ sampleRate: 48000 })
   await context.resume()
   await context.audioWorklet.addModule('/silence.js')
-  pc = new RTCPeerConnection({ iceServers: [ice], iceTransportPolicy: 'relay', bundlePolicy: 'max-bundle' })
+  pc = await pinnedPeer(ice)
   if (typeof RTCRtpScriptTransform !== 'function' || !('transform' in RTCRtpSender.prototype) ||
       !('transform' in RTCRtpReceiver.prototype)) throw Error('Encoded transforms unavailable')
   const positions = new Map<RTCRtpTransceiver, number>()
@@ -345,7 +391,9 @@ async function sample() {
 }
 
 Object.assign(window, { trial: {
-  async identity(options: { pairedTone: boolean }) {
+  device: () => rpc('device'),
+  async identity(options: Settings) {
+    settings = options
     pairedTone = options.pairedTone
     const member = await rpc('identity', options) as { device: string }
     device = member.device
