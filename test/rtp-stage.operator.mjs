@@ -364,6 +364,8 @@ function run(method, arg) {
     case 'keyframes':
       for (const i of arg) routes[i].keyframe()
       return
+    case 'heartbeat':
+      return { loopMs: Math.round(loop.max / 1e6), recent: transmit.map(rows => rows.slice(-6)) }
     case 'snapshot': return snapshot()
     case 'reset': return reset()
     case 'measure': return measure()

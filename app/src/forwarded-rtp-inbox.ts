@@ -1,0 +1,161 @@
+import { getPublicKey, type Event } from 'nostr-tools/pure'
+import { readNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
+import { KINDS } from '../../src/kinds.js'
+import { unwrapForwardedSignal } from '../../src/signal.js'
+import type { RoomSession } from '../../src/session.js'
+import type { RelayPoolClient, MonitoredSubscription } from '../../src/relay-pool.js'
+import { readRtpDecision } from '../../src/realtime/rtp-decision.js'
+import { SignedRtpCall } from './forwarded-rtp-call.js'
+
+type Active = ReturnType<SignedRtpCall['open']>
+type Counters = { accepted: number; rejected: number; renewals: number; stale: number }
+const empty = (): Counters => ({ accepted: 0, rejected: 0, renewals: 0, stale: 0 })
+
+// Retain the serial across resubscription, even after the prior owner
+// closed. A new room object has its own independent device join.
+const joins = new WeakMap<RoomSession, { join: string; serial: number; active: boolean }>()
+
+/** A monitored listener on the session's own authenticated node socket.
+ * The operator pin and abort signal come from the trusted room controller.
+ * A keeper decision can retire the previous audience immediately. The caller
+ * has to finish draining its old media before explicitly arming another. */
+export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, relay: RelayPoolClient,
+  secret: Uint8Array, options: {
+    operator: string
+    signal: AbortSignal
+    onOpen: (group: Active) => void
+  }) {
+  const { signal, operator, onOpen } = options
+  signal.throwIfAborted()
+  const node = readNodeRoom(structuredClone(record.event), Math.floor(Date.now() / 1000), record.authority)
+  const join = room.callJoin, call = room.call?.id
+  if (!node || !join || !call || relay.closed || !/^[a-f0-9]{64}$/.test(operator) ||
+      getPublicKey(secret) !== room.device) throw Error('Inactive node join')
+  room.assertNodeRtpTrial(node, relay)
+  const last = joins.get(room)
+  if (last?.active) throw Error('Already monitoring a node call')
+  const admission = new SignedRtpCall(room, node)
+  const state = last?.join === join ? last : { join, serial: 0, active: false }
+  state.active = true
+  joins.set(room, state)
+
+  const lifetime = new AbortController()
+  let subscription: MonitoredSubscription | undefined, off: (() => void) | undefined
+  let current: Active | undefined, counters = empty()
+  let queued: { serial: number; expires: number; event: Event } | undefined
+  let connected = false
+  // No more than one encrypted envelope per current remote device.
+  // Opening the envelope early identifies its signer only. Installation
+  // always rechecks its audience, publication set, binding and expiry.
+  const early = new Map<string, { at: number; event: Event }>()
+  let timer: ReturnType<typeof setTimeout> | undefined
+  let refuse: ((err: Error) => void) | undefined
+  const close = () => {
+    if (lifetime.signal.aborted) return
+    lifetime.abort()
+    admission.close()
+    clearTimeout(timer)
+    early.clear()
+    // A newer decision that interrupted an older owner must not be
+    // rolled back by reconnecting before the handover finishes.
+    if (queued) state.serial = Math.max(state.serial, queued.serial)
+    queued = undefined
+    state.active = false
+    signal.removeEventListener('abort', close)
+    off?.()
+    subscription?.unsubscribe()
+    refuse?.(Error('Room subscription ended'))
+  }
+  function live() {
+    if (lifetime.signal.aborted) return false
+    try {
+      room.assertNodeRtpTrial(node!, relay)
+      if (room.callJoin === join && room.call?.id === call && !relay.closed && !signal.aborted) return true
+    } catch { /* No fallback to a different signalling carrier. */ }
+    close()
+    return false
+  }
+  function grant(group: Active, event: Event) {
+    if (group.receive(event, secret)) counters.accepted++
+    else counters.rejected++
+  }
+  function activate() {
+    if (!queued || !connected || current || !live()) return
+    const pending = queued
+    queued = undefined
+    const decision = readRtpDecision(node!, pending.event, secret)
+    if (!decision || decision.plan.epoch !== room.epoch) return
+    const { plan, permit } = decision
+    if (plan.serial !== pending.serial || plan.serial <= state.serial) return
+    state.serial = plan.serial
+    try {
+      const group = current = admission.open(plan, permit, { operator, policy: 'relay', signal: lifetime.signal })
+      for (const row of early.values()) grant(group, row.event)
+      early.clear()
+      if (!group.verify()) throw Error('Room admission withdrawn')
+      onOpen(group)
+    } catch { close() }
+  }
+  function receive(event: Event) {
+    if (!live()) return
+    const decision = readRtpDecision(node!, event, secret)
+    if (decision) {
+      const { plan, permit, digest } = decision
+      if (plan.call !== call || plan.epoch !== room.epoch ||
+        !plan.members.some(m => m.device === room.device && m.join === join && m.sid === room.sid)) return
+      if (current && !current.signal.aborted && digest === current.digest) {
+        if (current.renew(permit)) counters.renewals++
+        else counters.stale++
+        return
+      }
+      if (plan.serial <= state.serial || (queued && (plan.serial < queued.serial ||
+        (plan.serial === queued.serial && permit.expires <= queued.expires)))) return
+      queued = { serial: plan.serial, expires: permit.expires, event: structuredClone(event) }
+      current?.close()
+      activate()
+      return
+    }
+    if (current && !current.signal.aborted) return grant(current, event)
+    const opened = unwrapForwardedSignal(event, { recipientSk: secret, roomId: room.roomId })
+    if (!opened || opened.from === room.device || !room.participants().some(v =>
+      !v.agent && v.call?.id === call && v.call.devices.includes(opened.from) &&
+      v.callJoins?.[opened.from] && v.callProfiles?.[opened.from] === 2 && v.fleetwingDevices?.includes(opened.from))) return
+    const previous = early.get(opened.from)
+    if (previous ? previous.at >= opened.createdAt : early.size >= 31) return
+    early.set(opened.from, { at: opened.createdAt, event: structuredClone(event) })
+  }
+
+  try {
+    signal.addEventListener('abort', close, { once: true })
+    off = room.onChange(live)
+    await new Promise<void>((resolve, reject) => {
+      refuse = reject
+      timer = setTimeout(close, 10_000)
+      subscription = relay.subscribeMonitored([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [room.device] }],
+        event => { try { receive(event) } catch { close() } }, {
+          onRelay({ phase }) {
+            if (phase === 'checking' && !connected) return
+            if (phase !== 'complete' || !live()) return close()
+            connected = true
+            clearTimeout(timer)
+            activate()
+            resolve()
+          },
+        })
+      if (lifetime.signal.aborted) subscription.unsubscribe()
+    })
+    refuse = undefined
+    if (!live()) throw Error('Inactive node subscription')
+    return {
+      signal: lifetime.signal, close,
+      status: () => ({ ...counters, serial: state.serial, buffered: early.size }),
+      next() {
+        if (!live() || !current?.signal.aborted) throw Error('Previous generation has not retired')
+        current = undefined
+        counters = empty()
+        activate()
+        lifetime.signal.throwIfAborted()
+      },
+    }
+  } catch (error) { close(); throw error }
+}

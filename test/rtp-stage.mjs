@@ -16,7 +16,7 @@ import { rtpLab } from './rtp-stage.lab.mjs'
 import { loopPauses } from './rtp-loop-pauses.mjs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
-import { tmpdir } from 'node:os'
+import { tmpdir, loadavg } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { RtpCameraBudget } from '../dist/src/realtime/rtp-gallery.js'
@@ -63,6 +63,16 @@ if (operatorRotation) assert(rotate && !after && !split && (soak || seconds >= 6
 if (rotate) assert(!split && seconds >= 12 + 46 * (rotate - 1) && size === 3)
 const maxWait = 15000
 const children = [], pages = [], checkpoints = []
+const delayed = process.env.RTP_DELAY_APPROVAL === '1'
+const pressure = { initialLoad: loadavg()[0], peakLoad: 0, longestTimerMs: 0 }
+let measured = performance.now()
+const sampler = setInterval(() => {
+  const now = performance.now()
+  pressure.peakLoad = Math.max(pressure.peakLoad, loadavg()[0])
+  pressure.longestTimerMs = Math.max(pressure.longestTimerMs, Math.round(now - measured))
+  measured = now
+}, 1000).unref()
+let heartbeat
 const desktop = process.env.RTP_ELECTRON_BINARY
 const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
@@ -120,6 +130,7 @@ try {
   }
   const callId = hex(16)
   const operator = startOperator()
+  heartbeat = () => operator('heartbeat')
   const restarts = pages.map(() => 0)
   if (renewalTrial) await Promise.all(pages.map(async (page, index) => {
     let issued = 0
@@ -187,11 +198,23 @@ try {
       login(hex(12), false, operatorRotation && serial === 1 && (!soak || rapid) ? 67 : soak && !operatorRotation ? 1200 : 300),
     ]))
     const issuedLogins = Promise.all(logins)
-    await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
+    if (delayed) {
+      // Send every other grant to the final listener while its private
+      // decision is still withheld. It must have installed none of them.
+      await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions.slice(0, -1))])
+      await wait('status', rows => rows.slice(0, -1).every(v => v.serial === serial), 'first approvals')
+      await onPages(clients.slice(0, -1))('publish')
+      await wait('status', rows => {
+        const last = rows.at(-1)
+        return last.serial < serial && !last.accepted && !last.rejected && last.buffered === count - 1
+      }, 'early sealed grants')
+      await call(clients[0], 'distribute', decisions.slice(-1))
+    } else await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
     await wait('status', values => values.every(v => v.serial === serial), 'private keeper decisions')
     assert((await all('layout')).every(n => n === slots.length))
     phaseMs.delivered = elapsed()
-    await all('publish')
+    if (delayed) await call(clients.at(-1), 'publish')
+    else await all('publish')
     await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
     assert.equal(signalling.logins(), size * 2 + (serial === 1 ? 0 : serial === 2 ? 2 : 5),
       'Expected one authenticated grant connection per publisher')
@@ -312,7 +335,10 @@ try {
         minChartScore: Math.floor(Math.min(...charts) * 1000) / 1000,
       }
       checkpoints.push(sample)
-      assert(pictures.every(row => row.relay && row.state === 'connected' && row.media.every(m => m.frames && !m.rejected)))
+      assert(pictures.every(row => row.relay && row.state === 'connected' && row.media.every(m => m.frames && !m.rejected)),
+        'Client media checkpoint ' + JSON.stringify(pictures.map(row => ({
+          relay: row.relay, state: row.state, media: row.media.map(m => [m.frames, m.rejected]),
+        }))))
       assert(audio.length === 10 && charts.length === 4 && sample.minChartScore >= .9 && sample.renderMs >= elapsedMs * .95,
         'Incomplete sustained media ' + JSON.stringify(checkpoints))
       // Keep full timing evidence through an interruption. Still apply
@@ -728,16 +754,21 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    rapid, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    delayed, pressure, rapid, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
+  console.error('Host timing ' + JSON.stringify(pressure))
+  if (heartbeat) {
+    try { console.error('Operator timing ' + JSON.stringify(await heartbeat())) } catch { /* Operator already gone. */ }
+  }
   // Preserve the original diagnosis even if teardown also fails.
   if (checkpoints.length) console.error('Steady checkpoints ' + JSON.stringify(checkpoints))
   console.error('Trial stopped:', error.message)
   throw error
 } finally {
   authoritySk.fill(0)
+  clearInterval(sampler)
   http.close()
   const closed = await Promise.allSettled([browser?.close(), remoteBrowser?.close(), electron?.close(), ...children.map(stop => stop())])
   if (profile) await rm(profile, { recursive: true, force: true })

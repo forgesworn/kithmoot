@@ -6,24 +6,21 @@ import { nodeRoomTransport } from '../src/kithmoot-node.js'
 import { spryHash } from '../src/spry.js'
 import { RoomSession } from '../src/session.js'
 import { localIdentity } from '../src/identity.js'
-import { KINDS } from '../src/kinds.js'
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
-import type { RtpPlan, RtpPermit } from '../src/realtime/rtp-admission.js'
 import { publishNodeRtpGrants } from '../app/src/forwarded-rtp-node.js'
-import { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
+import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
+import type { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
 import init from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
-import { readRtpDecision } from '../src/realtime/rtp-decision.js'
 import type { TrackRole } from '../src/types.js'
 import type { Publication } from '../src/realtime/wire.js'
 
 const secret = generateSecretKey()
 const local = getPublicKey(secret)
-let admission: SignedRtpCall, operator: string, pinnedNode: NodeRoomRecord
+let inbox: Awaited<ReturnType<typeof watchNodeRtp>>, operator: string, pinnedNode: NodeRoomRecord
 const route = new AbortController()
 let room: RoomSession, relay: ReturnType<typeof nodeRoomTransport>
 let loginPayload: string, websocketImplementation: typeof WebSocket
 let plannedChange = false
-let accepted = 0, rejected = 0, renewals = 0, stale = 0, serial = 0
 async function join({ url, invitation, call, node, operatorKey, token }: {
   url: string; invitation: string; call: string; node: NodeRoomRecord; operatorKey: string; token: string
 }) {
@@ -47,36 +44,7 @@ async function join({ url, invitation, call, node, operatorKey, token }: {
   await room.setCall({ id: call, since: Math.floor(Date.now() / 1000) })
   operator = operatorKey
   pinnedNode = node
-  admission = new SignedRtpCall(room, node)
-  await new Promise<void>((resolve, reject) => {
-    relay.subscribeMonitored([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [local] }], event => {
-      const decision = readRtpDecision(pinnedNode, event, secret)
-      if (decision) {
-        if (group?.signal.aborted || !room.call) return
-        const { plan, permit, digest } = decision
-        if (group && digest === group.digest) {
-          if (group.renew(permit)) renewals++
-          else stale++
-          return
-        }
-        if (plan.call !== room.call.id || plan.epoch !== room.epoch || plan.serial <= serial) return
-        // A new audience never inherits the existing media owner.
-        if (group) { group.close(); return }
-        try { listen(plan, permit); serial = plan.serial }
-        catch { admission.close(); self.postMessage('failed') }
-        return
-      }
-      if (!group || group.signal.aborted) return
-      if (group.receive(event, secret)) accepted++
-      else rejected++
-    }, { onRelay({ phase }) {
-      if (['disconnected', 'refused', 'timeout', 'capped'].includes(phase)) {
-        route.abort()
-        self.postMessage('revoked')
-        reject(Error('Room subscription ended'))
-      }
-    } }, resolve)
-  })
+  await watch()
   return identity()
 }
 
@@ -84,17 +52,21 @@ function identity() {
   return { room: room.roomId, epoch: room.epoch, participant: room.participant, device: local, join: room.callJoin, sid: room.sid }
 }
 
-function listen(approval: RtpPlan, permit: RtpPermit) {
-  room.assertNodeRtpTrial(pinnedNode)
-  const current = group = admission.open(approval, permit, { policy: 'relay', operator, signal: route.signal })
+async function watch() {
+  inbox = await watchNodeRtp(room, pinnedNode, relay, secret, { operator, signal: route.signal, onOpen: listen })
+}
+
+function listen(current: ReturnType<SignedRtpCall['open']>) {
+  group = current
+  const call = room.call!.id, epoch = room.epoch
   const joined = room.callJoin
   current.signal.addEventListener('abort', () => {
     let hold = false
     try {
       room.assertNodeRtpTrial(pinnedNode)
-      const members = room.participants().filter(v => v.call?.id === approval.call).flatMap(v => v.call!.devices)
-      hold = plannedChange && !route.signal.aborted && joined === room.callJoin && room.call?.id === approval.call &&
-        room.epoch === approval.epoch && members.includes(local) && members.length >= 2 && members.length !== approval.members.length
+      const members = room.participants().filter(v => v.call?.id === call).flatMap(v => v.call!.devices)
+      hold = plannedChange && !inbox.signal.aborted && !route.signal.aborted && joined === room.callJoin && room.call?.id === call &&
+        room.epoch === epoch && members.includes(local) && members.length >= 2 && members.length !== current.members.length
     } catch { /* Withdraw completely. */ }
     plannedChange = false
     self.postMessage(hold ? 'handoff' : 'revoked')
@@ -191,12 +163,12 @@ self.onmessage = async ({ data }) => {
       case 'next': {
         if (!group?.signal.aborted || probe) throw Error('Previous media still active')
         group = undefined
-        slots.length = gaps.length = accepted = rejected = renewals = stale = 0
+        slots.length = gaps.length = 0
         if (!room.call) {
-          admission.close()
+          inbox.close()
           await room.setCall({ id: data.arg.call, since: Math.floor(Date.now() / 1000) })
-          admission = new SignedRtpCall(room, pinnedNode)
-        }
+          await watch()
+        } else inbox.next()
         return self.postMessage(identity())
       }
       case 'distribute':
@@ -213,14 +185,14 @@ self.onmessage = async ({ data }) => {
       case 'binding':
         if (!group?.verify()) throw Error('Missing active group')
         return self.postMessage({ operator, label: group.label, digest: group.digest, nodeId: group.nodeId,
-          serial, device: local, call: room.call?.id, epoch: room.epoch, join: room.callJoin })
+          serial: inbox.status().serial, device: local, call: room.call?.id, epoch: room.epoch, join: room.callJoin })
       case 'authenticate':
         return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof, data.arg.retired))
       case 'publish': {
         await publishNodeRtpGrants(room, pinnedNode, group!, secret, { websocketImplementation })
         return self.postMessage(true)
       }
-      case 'status': return self.postMessage({ accepted, rejected, serial, renewals, stale })
+      case 'status': return self.postMessage(inbox.status())
       case 'depart':
         await room.setCall(null)
         return self.postMessage(true)
@@ -234,7 +206,7 @@ self.onmessage = async ({ data }) => {
         ({ frames, rejected, installed, gapMs: Math.round(gaps[i]?.peak ?? 0), atMs: gaps[i]?.at })))
       case 'withdraw': {
         const ok = group?.signal.aborted
-        admission?.close()
+        route.abort()
         await room.leave()
         relay.close()
         secret.fill(0)
@@ -242,7 +214,7 @@ self.onmessage = async ({ data }) => {
       }
       default: throw Error('Unexpected command')
     }
-  } catch { admission?.close(); self.postMessage('failed') }
+  } catch { route.abort(); self.postMessage('failed') }
 }
 
 type Frame = RTCEncodedAudioFrame | RTCEncodedVideoFrame

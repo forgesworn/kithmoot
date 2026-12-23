@@ -7632,6 +7632,169 @@
           "minChartScore": 0.943
         }
       ]
+    },
+    {
+      "trial": "S49",
+      "client": "Electron and Chromium",
+      "revision": "0dfe92abf479e933916db0e0a2d0ac5baf6c764c",
+      "host": "M4",
+      "outcome": "media failure",
+      "requestedSeconds": 2700,
+      "clientLoginSeconds": 300,
+      "operatorLoginSeconds": 300,
+      "checkpoints": [
+        {
+          "elapsedMs": 60092,
+          "approvals": 1,
+          "restarts": [
+            0,
+            0,
+            0
+          ],
+          "operatorRenewals": [
+            0,
+            0,
+            0
+          ],
+          "renderMs": 60080,
+          "quietMs": 0,
+          "pictureMs": 268,
+          "minChartScore": 0.977
+        },
+        {
+          "elapsedMs": 180069,
+          "approvals": 2,
+          "restarts": [
+            0,
+            0,
+            0
+          ],
+          "operatorRenewals": [
+            0,
+            0,
+            0
+          ],
+          "renderMs": 180059,
+          "quietMs": 0,
+          "pictureMs": 270,
+          "minChartScore": 0.977
+        },
+        {
+          "elapsedMs": 300069,
+          "approvals": 3,
+          "restarts": [
+            1,
+            1,
+            1
+          ],
+          "operatorRenewals": [
+            1,
+            1,
+            1
+          ],
+          "renderMs": 300059,
+          "quietMs": 0,
+          "pictureMs": 334,
+          "minChartScore": 0.98
+        },
+        {
+          "elapsedMs": 420089,
+          "approvals": 4,
+          "restarts": [
+            1,
+            1,
+            1
+          ],
+          "operatorRenewals": [
+            1,
+            1,
+            1
+          ],
+          "renderMs": 420080,
+          "quietMs": 0,
+          "pictureMs": 334,
+          "minChartScore": 0.98
+        },
+        {
+          "elapsedMs": 540068,
+          "approvals": 5,
+          "restarts": [
+            2,
+            2,
+            2
+          ],
+          "operatorRenewals": [
+            2,
+            2,
+            2
+          ],
+          "renderMs": 540059,
+          "quietMs": 0,
+          "pictureMs": 334,
+          "minChartScore": 0.98
+        },
+        {
+          "elapsedMs": 660102,
+          "approvals": 6,
+          "restarts": [
+            2,
+            2,
+            2
+          ],
+          "operatorRenewals": [
+            2,
+            2,
+            2
+          ],
+          "renderMs": 660091,
+          "quietMs": 0,
+          "pictureMs": 334,
+          "minChartScore": 0.98
+        }
+      ],
+      "error": "The seventh checkpoint failed the check for a selected fresh operator relay with consent. Its state and media totals were not recorded. Later phases did not run."
+    },
+    {
+      "trial": "S50",
+      "client": "Electron and Chromium",
+      "revision": "d7154add70a69c53e46524f860a447d4d138aa90",
+      "host": "M4",
+      "outcome": "media failure",
+      "requestedSeconds": 120,
+      "initialLoginSeconds": 67,
+      "intermediateLoginSeconds": 70,
+      "error": "All three clients retired after one proof and two refreshes. The second change was scheduled before the final recheck of the first one."
+    },
+    {
+      "trial": "S51",
+      "client": "Electron and Chromium",
+      "revision": "cc45afab3edffcb73d126c0dc935f5db0dd0f2b3",
+      "host": "M4",
+      "outcome": "media failure",
+      "requestedSeconds": 600,
+      "initialLoginSeconds": 67,
+      "intermediateLoginSeconds": 108,
+      "checkpoints": [
+        {
+          "elapsedMs": 62539,
+          "approvals": 1,
+          "restarts": [
+            2,
+            2,
+            2
+          ],
+          "operatorRenewals": [
+            2,
+            2,
+            2
+          ],
+          "renderMs": 62336,
+          "quietMs": 22891,
+          "pictureMs": 25626,
+          "minChartScore": 0.981
+        }
+      ],
+      "error": "First checkpoint failed the client media and relay assertion. The individual conditions were not recorded. Two allocations had been replaced on each side."
     }
   ]
 }

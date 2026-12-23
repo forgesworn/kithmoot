@@ -847,3 +847,49 @@ Following an interrupted emulator run, the packaged test presenter now
 exits when its parent disappears. The mixed test also gives the presenter
 five seconds to close before forcing it to exit. This applies only to
 the test application.
+
+### Extended and accelerated changes
+
+S49 requested 45 minutes on the M4. Six checkpoints completed through
+660 seconds, with no measured quiet and a worst picture gap of 334 ms.
+At the seventh check, around 780 seconds, the operator could no longer
+prove that its new relay was selected and usable. The assertion combined
+two conditions and did not preserve either individually. Neither the
+final media counts nor the departure and return checks are available.
+
+S50 used an initial 67-second login followed by 70-second logins to
+request 11 changes in 120 seconds. Each client reported two refreshes
+and one proven move before retiring. The second refresh was due ten
+seconds after the first, while the previous generation still required
+its final selection check. The fixture now leaves 48 seconds between
+changes with 108-second intermediate logins. It keeps the ordinary
+clocks, the proof window, the final check and consent enforcement.
+Use RTP_RAPID=1 with RTP_SECONDS=600, RTP_ROTATE=11, RTP_OPERATOR_ROTATE=1
+and three clients to request this schedule.
+
+S51 used that schedule. The first checkpoint confirmed two changes
+at both ends of all three connections. It failed the client media and
+relay assertion. The worst quiet was 22,891 ms and the worst picture
+gap was 25,626 ms. The host was heavily loaded when checked afterwards.
+There is insufficient evidence to attribute the gaps to that load.
+Later trials retain the client conditions, operator state changes, host
+load average and longest sampling timer interval on failure.
+
+### Monitoring private approvals
+
+The browser worker uses the node session's own authenticated signalling
+subscription. The trial requires a human join, a current epoch, no mesh
+and a monitored room socket. Quiet rooms stay on the existing route.
+A subscription must complete within ten seconds. Losing it closes the
+active generation. Only one listener can own the same session. The
+highest consumed serial survives re-subscription on the same join.
+A newer audience retires its predecessor immediately. A caller must
+finish retiring old media before it can arm the next audience.
+
+RTP_DELAY_APPROVAL=1 withholds the last listener's decision until every
+other publisher has sent its encrypted grant. The listener checks each
+sender against the room, retains at most one sealed envelope per remote
+device and installs nothing until it has both a complete subscription
+and its own signed decision. Installation repeats the authentication and
+checks the binding for the approved audience. This is a signalling test
+using synthetic rooms. No ordinary user call switches to the trial.

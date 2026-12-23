@@ -1,0 +1,179 @@
+import { readFileSync } from 'node:fs'
+import { afterEach, expect, it, vi } from 'vitest'
+import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
+import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
+import { initSync } from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
+import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
+import { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
+import { signRtpPlan, type RtpPlan } from '../src/realtime/rtp-admission.js'
+import { sealRtpDecisions } from '../src/realtime/rtp-decision.js'
+import { localIdentity } from '../src/identity.js'
+import { RoomSession } from '../src/session.js'
+import { nodeRoomTransport } from '../src/kithmoot-node.js'
+import type { SubscriptionRelayPhase } from '../src/relay-pool.js'
+import { deriveRoom } from '../src/room.js'
+import { SimRelay, SimTransport } from './sim-relay.js'
+
+initSync({ module: readFileSync('app/src/vendor/fleetwing/forgesworn_sframe_bg.wasm') })
+const release: (() => Promise<void>)[] = []
+afterEach(async () => {
+  vi.useRealTimers()
+  for (const cleanup of release.splice(0)) await cleanup()
+})
+const id = (n: number) => n.toString(16).padStart(32, '0')
+
+async function fixture(agent = false) {
+  const secret = generateSecretKey(), authoritySk = generateSecretKey(), sim = new SimRelay()
+  const now = Math.floor(Date.now() / 1000)
+  const node = readNodeRoom(signNodeRoom({ authoritySk, room: deriveRoom(secret).roomId,
+    serviceKey: getPublicKey(generateSecretKey()), origin: 'https://trial.example', now }), now)!
+  const keys = [generateSecretKey(), generateSecretKey()]
+  const relays = keys.map(key => nodeRoomTransport(node, localIdentity(key), 'room'))
+  const rooms = keys.map((deviceSk, i) => {
+    // Test the actual session pin and roster. Drive only the transport
+    // callbacks here. The packaged trial uses authenticated sockets.
+    const carrier = new SimTransport(sim), transport = relays[i]
+    transport.publish = carrier.publish.bind(carrier)
+    transport.subscribe = carrier.subscribe.bind(carrier)
+    return new RoomSession({ transport, node, secret, deviceSk, authority: node.authority,
+      agent: agent && i === 0, identity: localIdentity(generateSecretKey()), announceJitterMs: 0,
+      epochSettleMs: 0, fleetwing: () => { throw Error('Unexpected mesh') } })
+  })
+  const [local, remote] = rooms
+  const owner = new AbortController(), operator = getPublicKey(generateSecretKey())
+  const route = { operator, signal: owner.signal, policy: 'relay' as const }
+  const call = { id: id(101), since: now }
+  release.push(async () => {
+    owner.abort()
+    await Promise.all(rooms.map(r => r.leave()))
+    relays.forEach(r => r.close())
+    sim.close()
+  })
+  for (const room of rooms) await room.join([], {})
+  for (const room of rooms) await room.setCall(call)
+  await vi.waitFor(() => {
+    for (const room of rooms) expect(room.participants().filter(v => v.call)).toHaveLength(2)
+  }, { timeout: 3000 })
+  const plan = (serial: number): RtpPlan => ({
+    operator, epoch: local.epoch, call: call.id, room: node.room, serial, nonce: id(serial),
+    members: rooms.map((r, i) => ({ device: r.device, participant: r.participant, join: r.callJoin!, sid: r.sid,
+      profile: 'signed-rtp-v1', tracks: { mic: id(serial * 20 + i), camera: id(serial * 20 + i + 2) } })),
+  })
+  const sign = (p: RtpPlan, duration = 60) => signRtpPlan(node, p, authoritySk, now, now + duration)
+  const decide = (p: RtpPlan, duration?: number) => sealRtpDecisions(node, p, sign(p, duration), authoritySk)[0]
+  const relay = relays[0], unsubscribe = vi.fn()
+  let push: (event: Event) => void, phase: (status: SubscriptionRelayPhase) => void
+  relay.subscribeMonitored = (filters, deliver, monitor) => {
+    expect(filters[0]['#p']).toEqual([local.device])
+    push = deliver
+    phase = name => monitor.onRelay!({ url: node.relay, phase: name, eventsSeen: 0 })
+    return { unsubscribe, retry: vi.fn() }
+  }
+  const opened: ReturnType<SignedRtpCall['open']>[] = []
+  const options = { ...route, onOpen: (group: typeof opened[number]) => { opened.push(group) } }
+  const start = (key = keys[0], socket = relay) => watchNodeRtp(local, node, socket, key, options)
+  const complete = () => phase('complete')
+  return { owner, route, keys, node, remote, opened, start, complete, plan, sign, decide, unsubscribe,
+    send: (event: Event) => push(event), phase: (name: SubscriptionRelayPhase) => phase(name) }
+}
+
+it('holds early sealed grants until the keeper and monitored node both confirm the join', async () => {
+  const f = await fixture()
+  const plan = f.plan(1)
+  const sender = new SignedRtpCall(f.remote, f.node).open(plan, f.sign(plan), f.route)
+  const grant = sender.publish(f.keys[1]).get(plan.members[0].device)!
+  const pending = f.start()
+  f.send(grant)
+  f.send(grant)
+  f.send(f.decide(plan))
+  expect(f.opened).toHaveLength(0)
+  f.complete()
+  const sub = await pending
+  expect(sub.status()).toMatchObject({ accepted: 1, rejected: 0, buffered: 0, serial: 1 })
+  const [group] = f.opened
+  expect(() => group.transform(f.remote.device, 'mic')).toThrow()
+  group.publish(f.keys[0])
+  expect(typeof group.transform(f.remote.device, 'mic')).toBe('function')
+  f.send(grant)
+  f.send(f.decide(plan, 90))
+  f.send(f.decide(plan))
+  expect(sub.status()).toMatchObject({ accepted: 1, rejected: 1, renewals: 1, stale: 1 })
+  expect(() => sub.next()).toThrow()
+  f.phase('disconnected')
+  expect(group.signal.aborted).toBe(true)
+  expect(sub.signal.aborted).toBe(true)
+  expect(f.unsubscribe).toHaveBeenCalledOnce()
+  f.send(f.decide(f.plan(2)))
+  expect(f.opened).toHaveLength(1)
+})
+
+it('requires a higher serial and an explicit handover, retaining the serial after reconnect', async () => {
+  const f = await fixture()
+  const pending = f.start()
+  f.complete()
+  const sub = await pending
+  await expect(f.start()).rejects.toThrow('Already')
+  const one = f.plan(1), two = f.plan(2)
+  f.send(f.decide(one))
+  const unrelated = f.plan(5)
+  unrelated.members[0].join = id(1234)
+  f.send(f.decide(unrelated))
+  expect(f.opened[0].verify()).toBe(true)
+  f.send(f.decide(two))
+  expect(f.opened[0].signal.aborted).toBe(true)
+  expect(f.opened).toHaveLength(1)
+  f.send(f.decide(one))
+  sub.next()
+  expect(f.opened).toHaveLength(2)
+  expect(sub.status().serial).toBe(2)
+  sub.close()
+  expect(f.opened[1].signal.aborted).toBe(true)
+  const resumed = f.start()
+  f.complete()
+  await resumed
+  f.send(f.decide(two))
+  expect(f.opened).toHaveLength(2)
+  f.send(f.decide(f.plan(3)))
+  expect(f.opened).toHaveLength(3)
+  f.owner.abort()
+  expect(f.opened[2].signal.aborted).toBe(true)
+})
+
+it('refuses a swapped socket, another device key, and unapproved operator', async () => {
+  const f = await fixture()
+  const other = nodeRoomTransport(f.node, localIdentity(f.keys[0]), 'room')
+  try { await expect(f.start(f.keys[0], other)).rejects.toThrow('Exclusive') }
+  finally { other.close() }
+  await expect(f.start(f.keys[1])).rejects.toThrow('Inactive')
+  const pending = f.start()
+  f.complete()
+  const sub = await pending
+  f.send(f.decide({ ...f.plan(1), operator: getPublicKey(generateSecretKey()) }))
+  expect(sub.signal.aborted).toBe(true)
+  expect(f.opened).toHaveLength(0)
+})
+
+it.each(['timeout', 'refused', 'capped', 'disconnected'] as const)('withdraws on a %s before admission', async phase => {
+  const f = await fixture()
+  const pending = f.start()
+  f.send(f.decide(f.plan(1)))
+  f.phase(phase)
+  await expect(pending).rejects.toThrow('subscription ended')
+  expect(f.opened).toHaveLength(0)
+  expect(f.unsubscribe).toHaveBeenCalledOnce()
+})
+
+it('limits startup even if the pinned socket never responds', async () => {
+  const f = await fixture()
+  vi.useFakeTimers()
+  const pending = f.start()
+  const rejected = expect(pending).rejects.toThrow('subscription ended')
+  await vi.advanceTimersByTimeAsync(10_001)
+  await rejected
+  expect(f.unsubscribe).toHaveBeenCalledOnce()
+})
+
+it('keeps automated room entries outside the trial', async () => {
+  const f = await fixture(true)
+  await expect(f.start()).rejects.toThrow('Exclusive')
+})
