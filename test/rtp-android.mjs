@@ -1,6 +1,7 @@
 // ADB carries synthetic signalling only. Native WebRTC carries all media
 // through the same local Spry and isolated operator as the browser fixture.
 import { loadavg } from 'node:os'
+import { isAbsolute } from 'node:path'
 import { loopPauses } from './rtp-loop-pauses.mjs'
 import { strict as assert } from 'node:assert'
 import { execFile } from 'node:child_process'
@@ -48,13 +49,18 @@ function timing() {
 }
 
 try {
-  const login = await spry()
+  const paired = process.env.RTP_PAIRED_NODE === '1'
+  if (paired) {
+    assert(process.env.RTP_ANDROID_MIXED === '1', 'The paired node needs the mixed trial')
+    assert(isAbsolute(process.env.E2E_NODE_SPRY_BINARY ?? '') && isAbsolute(process.env.E2E_NODE_SHELTER_BINARY ?? ''))
+  }
+  const login = paired ? undefined : await spry()
   const issue = () => login(randomBytes(12).toString('hex'), false, 270)
   const operator = startOperator()
   const operatorKey = await operator('identity')
-  const logins = await Promise.all([issue(), issue(), issue()])
-  const port = Number(/^turn:127\.0\.0\.1:([0-9]+)\?transport=udp$/.exec(logins[0].urls)?.[1])
-  assert(port > 1023 && port <= 65535)
+  const logins = paired ? [] : await Promise.all([issue(), issue(), issue()])
+  const port = paired ? undefined : Number(/^turn:127\.0\.0\.1:([0-9]+)\?transport=udp$/.exec(logins[0].urls)?.[1])
+  if (!paired) assert(port > 1023 && port <= 65535)
   const mixedPair = process.env.RTP_ANDROID_MIXED === '1'
     ? await (await import('./rtp-mixed.mjs')).mixedPresenterPair(children) : undefined
   server.listen(0, '127.0.0.1')
@@ -81,16 +87,19 @@ try {
     const issued = Math.floor(Date.now() / 1000)
     const invitation = hex(32)
     const room = deriveRoom(Buffer.from(invitation, 'hex')).roomId
-    const event = signNodeRoom({ authoritySk, room, serviceKey: getPublicKey(generateSecretKey()),
+    const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({
+      room, authoritySk, children, pages: [], events: true,
+    })
+    const event = desk ? desk.node.event : signNodeRoom({ authoritySk, room, serviceKey: getPublicKey(generateSecretKey()),
       turnPorts: { udpTcp: port, tls: port === 5349 ? 5350 : 5349 }, origin: 'https://forwarded.example', now: issued })
     const node = readNodeRoom(event, issued)
     assert(node)
     const call = hex(16)
     mark('private approval')
-    send({ mixed: !!mixedPair, operator: operatorKey, event, call, invitation, authority: node.authority,
-      logins: logins.map(({ username, credential }) => ({ username, credential })) })
+    send({ mixed: !!mixedPair, paired, operator: operatorKey, event, call, invitation, authority: node.authority,
+      logins: paired ? undefined : logins.map(({ username, credential }) => ({ username, credential })) })
     const { devices } = JSON.parse(await read())
-    if (mixedPair) return mixedPair({ devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
+    if (mixedPair) return mixedPair({ desk, devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
       read, send, progress: mark, samples })
     assert(devices.length === 3 && new Set(devices).size === 3)
     const signalling = await localNodeRelay(node, devices)

@@ -116,14 +116,14 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
     return { urls, username: login.username, credential: login.credential }
   }
 
-  async function admit(index, device) {
+  async function admit(index, device, page = pages[index]) {
     const { grant, offer } = await register(device, ['turn', 'relay-read', 'relay-write'])
     const prior = members.get(index)
     if (prior) {
       assert(prior.removed && prior.device === device && prior.offer.token === offer.token)
       proof.readmissions++
-    } else {
-      await pages[index].exposeFunction('trialCredentials', async ({ body, authorization }) => {
+    } else if (page) {
+      await page.exposeFunction('trialCredentials', async ({ body, authorization }) => {
         const current = members.get(index)
         assert(current && !current.removed && body === JSON.stringify({ grant: current.offer.token }))
         const response = await fetcher(node.origin + '/v1/credentials', { method: 'POST', body,
@@ -137,6 +137,15 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
     }
     members.set(index, { grant, offer, device })
     return { grant, token: offer.token }
+  }
+  // The native guest receives the grant ID and pins our fixture CA.
+  // It must sign its own requests for access and for a relay login.
+  async function native(index, device) {
+    assert(events && !pages[index] && !members.has(index))
+    const { grant } = await admit(index, device)
+    const parsed = parseGroupEvent(grant)
+    assert(parsed.ok && parsed.parsed.type === 'grant')
+    return { grantId: parsed.parsed.grantId, certificate: fixture.native.certificate, tlsPort: fixture.frontPort }
   }
   async function withdraw(index) {
     const member = members.get(index)
@@ -152,5 +161,5 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
     assert(member && !member.removed)
     return [{ urls, grant: member.grant }, await operatorLogin()]
   }
-  return { node, admit, logins, withdraw, proof, signalling: devices => nodeEvents(fixture, devices, node) }
+  return { node, admit, native, logins, operatorLogin, withdraw, proof, signalling: devices => nodeEvents(fixture, devices, node) }
 }

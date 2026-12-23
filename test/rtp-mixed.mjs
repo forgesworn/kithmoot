@@ -61,21 +61,24 @@ export async function mixedPresenterPair(children) {
     throw Error('Mixed client timeout ' + method)
   }
 
-  return async function run({ devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
+  return async function run({ desk, devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
     read, send, progress, samples }) {
     assert.equal(devices.length, 1)
     progress('mixed roster')
     const ids = [...await all('device'), devices[0]]
     assert.equal(new Set(ids).size, 3)
-    const signalling = await localNodeRelay(node, ids)
+    const signalling = desk ? await desk.signalling(ids) : await localNodeRelay(node, ids)
     children.push(signalling.close)
-    send({ signalPort: Number(new URL(signalling.url).port) })
+    send({ signalPort: Number(new URL(signalling.url).port), ...desk && await desk.native(2, devices[0]) })
     const issued = Math.floor(Date.now() / 1000)
-    const joined = await Promise.all(pages.map((page, i) => {
-      const grant = buildGrant({ authoritySk, roomId: node.room, device: ids[i], server: new URL(node.origin).host,
-        scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 })
-      return execute(page, 'identity', { node, grant, call, operatorKey, url: signalling.url,
-        invitation, pairedTone: false, token: randomBytes(32).toString('base64url') })
+    const joined = await Promise.all(pages.map(async (page, i) => {
+      const access = desk ? await desk.admit(i, ids[i], page) : {
+        grant: buildGrant({ authoritySk, roomId: node.room, device: ids[i], server: new URL(node.origin).host,
+          scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 }),
+        token: randomBytes(32).toString('base64url'),
+      }
+      return execute(page, 'identity', { node, ...access, call, operatorKey, url: signalling.url,
+        invitation, pairedTone: false })
     }))
     assert.equal(JSON.parse(await read()).listening, true)
     await wait('present', n => n === 3)
@@ -115,16 +118,17 @@ export async function mixedPresenterPair(children) {
     assert.equal(signalling.logins(), 5)
     send({ published: true })
     progress('mixed offers')
-    const offers = await Promise.all(pages.map(async page => ({
-      digest, offer: await execute(page, 'offer', await issue()), ice: await issue(),
-    })))
+    const offers = await Promise.all(pages.map(async (page, i) => {
+      const [member, ice] = desk ? await desk.logins(i) : await Promise.all([issue(), issue()])
+      return { digest, offer: await execute(page, 'offer', member), ice }
+    }))
     const { gathered, network } = JSON.parse(await read())
     console.error(JSON.stringify({ gathered, network }))
     send({ recorded: true })
     const native = JSON.parse(await read())
     assert(native.digest === digest && native.label === sources[2][0].sender)
     assert(gathered.relays > 0 && gathered.other === 0)
-    offers.push({ digest, offer: { type: 'offer', sdp: native.sdp }, ice: await issue() })
+    offers.push({ digest, offer: { type: 'offer', sdp: native.sdp }, ice: desk ? await desk.operatorLogin() : await issue() })
     const command = { lease, offers, sources }
     const wire = JSON.stringify(command)
     for (const { device, participant, join } of members)
@@ -137,6 +141,7 @@ export async function mixedPresenterPair(children) {
     assert.equal(JSON.parse(await read()).verified, true)
     progress('operator route confirmation')
     assert.equal(await operator('connected'), 3)
+    if (desk) desk.proof.nativeVerified = 1
     await all('start')
     const confirmAdverts = mic => wait('adverts', row => row.length === 10 &&
       row.every((value, i) => value === (i === 8 ? mic : 'live')))
@@ -333,12 +338,17 @@ export async function mixedPresenterPair(children) {
     progress('mixed withdrawal')
     assert.equal(JSON.parse(await read()).retired, true)
     await wait('retired', Boolean)
+    if (desk) {
+      await desk.withdraw(2)
+      assert.equal(desk.proof.memberLogins, 2)
+      assert.equal(desk.proof.operatorLogins, 3)
+    }
     const recoveryAndRetirementMs = Math.round(performance.now() - recovered)
     const cleared = await operator('clear', 0)
     assert.equal(cleared, 30)
     assert((await all('close')).every(Boolean))
     send({ complete: true })
-    return { fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
+    return { pairedNode: desk ? desk.proof : undefined, fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
       privateRequests: true, delayed, buffered, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
       publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, roles, presentation, samples: samples.slice(0, 3) }
   }
