@@ -1482,3 +1482,117 @@ steady audio or paging, 268 ms maximum picture gap and at least 98.4%
 chart overlap. All 46 deliberately omitted packets were reported lost.
 Only the targeted viewer reduced cameras. These short single-host
 results leave six independent devices unverified.
+
+## Forced removal during an encrypted call
+
+Use the paired node and absolute executable paths above. Run one fixture at
+a time on each host. The two commands exercise three and six publishers.
+
+```sh
+export RTP_PAIRED_NODE=1 RTP_NODE_EVENTS=1 RTP_REMOVE_MEMBER=1 RTP_DELAY_APPROVAL=1
+export RTP_AUTOMATIC=1 RTP_IMPAIR_VIEWER=1 RTP_PROBE_SOUND=1
+RTP_CLIENTS=3 RTP_SECONDS=10 node test/rtp-stage.mjs
+RTP_CLIENTS=6 RTP_SECONDS=20 RTP_GALLERY_LIMIT=4 RTP_SEPARATE_BROWSERS=1 node test/rtp-stage.mjs
+```
+
+The last guest signs a new login while admitted. The fixture holds the
+request in the guest page. The node revokes the device grant before the
+request is delivered. The keeper removes the participant from the room,
+which changes the encryption epoch. The guest never leaves voluntarily.
+A successful run requires a refusal from the real node, retirement of
+every old media direction and a new encrypted call group for the original
+continuing joins. The call identifier stays the same.
+
+The trial's room listener explicitly arms recovery after playout drains.
+It checks that the old grant is still valid and that the only membership
+change is the removal. Each device chooses its own sources again. The
+keeper rechecks permissions, collects fresh signed track requests and
+issues encrypted decisions over the room socket. A device may drop a role.
+It cannot add one, change its join, reuse a publication or extend the old
+approval through this procedure. A superseding signed decision interrupts
+collection. The operator receives new opaque routing labels and a lease.
+The trial controller still starts the call, handles the test operator
+channel and initiates removal using disposable credentials. The ordinary
+room interface does not select this path.
+
+[Removal attempts](evidence/rtp-room-removal-20261223.json) distinguish
+quiet during the transition from steady playback. Attempts 12 to 14 used
+controller approval during recovery. Attempt 13 lost the guest's counters.
+From attempt 14 the guest must first receive every remote track. A closed
+transport loses its counters, so it cannot give a last packet time. In
+attempt 15 the guest still showed a connection, but all eight receiver
+counts stayed unchanged for the observation. From attempt 16 the trial
+requires the queued login to return HTTP 403.
+
+| Three clients with in-room approval | M4, including packaged Electron (16) | M1, Chromium (17) |
+| --- | ---: | ---: |
+| Retired previous media | 55 ms | 88 ms |
+| Longest quiet at removal | 445 ms | 525 ms |
+| Both continuing microphones audible | 519 ms | 644 ms |
+| Fresh media including both presentations | 785 ms | 874 ms |
+| Minimum chart overlap after recovery | 95.2% | 96.2% |
+
+In both ten-second samples the guest connection closed and the node
+refused the queued login. No quiet was detected in the steady sample,
+during paging or in the short sample after the change. These are generated
+sources. Human speech, physical device performance and text readability
+remain separate checks.
+
+Attempts 18 to 22 did not establish recovery at six. Attempt 18 exposed a
+fixture size check that omitted five. Attempts 19 and 22 affected other
+viewers during isolated loss. Attempt 20 lost the guest's counters when
+the connection closed during observation. From attempt 21 the fixture
+checks the guest every 100 ms and starts another full 1.1-second check
+after a mid-sample closure. Attempt 21 stalled during steady playback,
+with a 30 ms maximum source gap, 1,420 ms at the operator, 1,417 ms at
+listeners and 1,403 ms of quiet. All six viewers reduced cameras. This
+failure prevents a six-person reliability claim.
+
+Attempt 23 deferred before setup due to host load. Attempt 24 used six
+separate Chromium processes on M1 with an eight-second steady phase, a
+four-camera page and a synthetic pressure trace. To repeat this narrower
+check, unset RTP_IMPAIR_VIEWER and RTP_AUTOMATIC and use RTP_SECONDS=8
+in the six-client command. All 40 remote sound paths advanced. All 30
+camera views appeared across pages. No steady or paging quiet was detected.
+
+The operator cleared 96 old directions. Five listeners reported 755 to
+827 ms of quiet at removal. All continuing microphones were audible by
+1,072 ms. Both shares and all other media were back by 1,445 ms, with
+minimum chart overlap of 94.8%. The node refused the delayed login with
+HTTP 403. The guest still showed a connection, but all 14 incoming
+counters stayed unchanged across 12 samples over 1,155 ms. This
+establishes one six-to-five recovery without injected packet loss.
+
+Attempt 25 repeated the full 20-second steady phase on M1, this time
+with automatic gallery control and real packet omission afterwards.
+The operator deliberately omitted 42 audio packets to one listener,
+which reported 40 lost. Only that listener reduced cameras, from four
+to one and then zero. It added one at a time back to four. All 30
+remote camera views appeared across pages. There was no detected quiet
+on the 40 incoming sound paths in the steady check or during paging.
+The longest picture gap was 295 ms.
+
+The node again refused the queued renewal and the guest's transport
+closed. The remaining group discarded all 96 old directions and used
+five fresh relay connections. The five listeners reported 784 to 808 ms
+of quiet. All continuing microphones were audible by 978 ms and all
+media by 1,435 ms. The subsequent 1,125 ms audio sample showed no
+detected quiet and minimum chart overlap was 94.8%. These are short,
+single-machine results. The timing failures above remain unresolved.
+
+Attempt 26 used the full six-client workload with one packaged Electron
+presenter on M4. All 30 camera views appeared across pages, the longest
+picture gap was 269 ms and the steady and paging samples had no detected
+quiet. Only the targeted listener reduced cameras. It reported 44 lost
+packets out of 46 deliberately omitted by the fixture. It returned to
+four cameras before removal.
+
+The queued guest renewal received HTTP 403. The guest connection still
+reported connected, but none of its 14 inbound counters advanced over
+12 samples in 1,138 ms. After clearing 96 old directions the five
+remaining devices reported 549 to 563 ms of quiet. All continuing
+microphones were audible within 647 ms and all media returned by
+1,118 ms. Minimum chart overlap after recovery was 94.7%. This confirms
+recovery in a packaged test shell on one machine. It leaves the ordinary
+room path, independent hardware, live capture and physical Android
+recovery unverified.

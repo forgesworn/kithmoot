@@ -1,0 +1,1248 @@
+{
+  "date": "2026-12-23",
+  "spry": "8ada8c2",
+  "method": [
+    "Each attempt used a single Mac, local paired node and private Spry TURN, a loopback WebSocket test adapter and generated media. The operator is an isolated process with a TURN-only grant. M4 included packaged Electron.",
+    "The controller revokes the last guest at the node and asks the room keeper to remove its participant. The guest never agrees to leave. Remaining devices must verify a new epoch, discard the old connections and resume on new relay pairs with new publications.",
+    "From attempt 14 the guest must first receive every remote track. Afterwards a closed connection or unchanged packet counts on the same receivers are required. From 15 the in-room keeper approves recovery after local reauthorisation. From 16 the node must also deny a previously signed login submitted after withdrawal. Attempts 12, 15 and 24 use a synthetic camera pressure trace without deliberate packet loss. From 21 poll the guest every 100 ms and restart the exclusion interval on closure. No packet deltas are available across closure itself.",
+    "Measured times are milliseconds. During the change each listener monitors one continuing microphone. After recovery every listener checks each remote microphone and both presentations except their own. Quiet during recovery is separate from subsequent steady quiet.",
+    "Passing these checks cannot establish independent device capacity, human speech quality or ordinary app acceptance."
+  ],
+  "trials": [
+    {
+      "attempt": 12,
+      "host": "M1",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 3,
+      "revision": "562fd780",
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": null,
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 5,
+        "operatorLogins": 5,
+        "removals": 1,
+        "readmissions": 0,
+        "removedDuringCall": true,
+        "replacementEpoch": 1,
+        "removedPacketsDuringSample": 0
+      },
+      "separate": false,
+      "pressure": {
+        "initialLoad": 6.1083984375,
+        "peakLoad": 6.66015625,
+        "longestTimerMs": 1076
+      },
+      "authenticatedDevices": 3,
+      "roomLogins": 8,
+      "signedAnswers": 3,
+      "relayPairs": 3,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 10,
+      "seconds": 5,
+      "minRenderMs": 5152,
+      "gaps": {
+        "source": 40,
+        "operator": 63,
+        "listener": 70,
+        "operatorLoop": 37,
+        "controllerLoop": 87
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 243,
+      "minChartScore": 0.989,
+      "galleryLimit": 9,
+      "visitedCameras": 6,
+      "pageQuietMs": 0,
+      "impairment": null,
+      "retirementMs": 74,
+      "transitions": [
+        {
+          "count": 2,
+          "cleared": 30,
+          "transports": [
+            2,
+            2
+          ],
+          "phaseMs": {
+            "setup": 77,
+            "approved": 157,
+            "delivered": 208,
+            "grants": 226,
+            "offers": 374,
+            "answers": 386
+          },
+          "listeners": [
+            {
+              "renderMs": 2085,
+              "wallMs": 2115,
+              "signalMs": 1525,
+              "quietMs": 560
+            },
+            {
+              "renderMs": 2091,
+              "wallMs": 2111,
+              "signalMs": 1533,
+              "quietMs": 557
+            }
+          ],
+          "stoppedMs": 74,
+          "signedAnswers": 2,
+          "relayPairs": 2,
+          "connectedMs": 574,
+          "continuingMicsMs": 661,
+          "mediaMs": 989,
+          "renderMs": 1083,
+          "quietMs": 0,
+          "minChartScore": 0.966
+        }
+      ],
+      "soundDirections": 10,
+      "detachMs": [
+        106,
+        106
+      ],
+      "payload": {
+        "elapsedMs": 5197,
+        "cpuMs": 825,
+        "bytesIn": 862187,
+        "bytesOut": 1724374
+      }
+    },
+    {
+      "attempt": 13,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 3,
+      "revision": "562fd780",
+      "outcome": "inconclusive",
+      "reason": "The guest no longer reported the old receiver totals. Inconclusive. Later attempts check a nonzero baseline and recognise a closed transport."
+    },
+    {
+      "attempt": 14,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 3,
+      "revision": "719f11e6",
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 5,
+        "operatorLogins": 5,
+        "removals": 1,
+        "readmissions": 0,
+        "removedDuringCall": true,
+        "replacementEpoch": 1,
+        "guestTracksBefore": 8,
+        "guestTransportAfter": "closed"
+      },
+      "separate": false,
+      "pressure": {
+        "initialLoad": 2.51318359375,
+        "peakLoad": 3.8330078125,
+        "longestTimerMs": 1004
+      },
+      "authenticatedDevices": 3,
+      "roomLogins": 8,
+      "signedAnswers": 3,
+      "relayPairs": 3,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 10,
+      "seconds": 10,
+      "minRenderMs": 10075,
+      "gaps": {
+        "source": 28,
+        "operator": 28,
+        "listener": 29,
+        "operatorLoop": 15,
+        "controllerLoop": 20
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 267,
+      "minChartScore": 0.983,
+      "galleryLimit": 9,
+      "visitedCameras": 6,
+      "pageQuietMs": 0,
+      "impairment": {
+        "packetsOmitted": 46,
+        "reportedLost": 46,
+        "concealedSamples": 43014,
+        "updates": [
+          0,
+          1
+        ],
+        "automatic": true,
+        "observations": [
+          23,
+          23,
+          23
+        ],
+        "changes": [
+          {
+            "viewer": 2,
+            "seq": 5,
+            "count": 0,
+            "ms": 17005
+          },
+          {
+            "viewer": 2,
+            "seq": 6,
+            "count": 1,
+            "ms": 23006
+          }
+        ]
+      },
+      "retirementMs": 57,
+      "transitions": [
+        {
+          "count": 2,
+          "cleared": 30,
+          "transports": [
+            2,
+            2
+          ],
+          "phaseMs": {
+            "setup": 60,
+            "approved": 110,
+            "delivered": 141,
+            "grants": 151,
+            "offers": 287,
+            "answers": 300
+          },
+          "listeners": [
+            {
+              "renderMs": 1947,
+              "wallMs": 1946,
+              "signalMs": 1469,
+              "quietMs": 477
+            },
+            {
+              "renderMs": 1952,
+              "wallMs": 1953,
+              "signalMs": 1475,
+              "quietMs": 477
+            }
+          ],
+          "stoppedMs": 57,
+          "signedAnswers": 2,
+          "relayPairs": 2,
+          "connectedMs": 482,
+          "continuingMicsMs": 556,
+          "mediaMs": 824,
+          "renderMs": 1104,
+          "quietMs": 0,
+          "minChartScore": 0.952
+        }
+      ],
+      "soundDirections": 10,
+      "detachMs": [
+        106,
+        100
+      ],
+      "payload": {
+        "elapsedMs": 10072,
+        "cpuMs": 1369,
+        "bytesIn": 1400569,
+        "bytesOut": 2801138
+      }
+    },
+    {
+      "attempt": 15,
+      "host": "M1",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 3,
+      "revision": "c3161b20 + in-room approval before late-login check",
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": null,
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 5,
+        "operatorLogins": 5,
+        "removals": 1,
+        "readmissions": 0,
+        "removedDuringCall": true,
+        "keeperRecovery": true,
+        "removedPacketsDuringSample": 0,
+        "replacementEpoch": 1,
+        "guestTracksBefore": 8,
+        "guestTransportAfter": "connected"
+      },
+      "separate": false,
+      "pressure": {
+        "initialLoad": 5.765625,
+        "peakLoad": 7.36083984375,
+        "longestTimerMs": 1152
+      },
+      "authenticatedDevices": 3,
+      "roomLogins": 8,
+      "signedAnswers": 3,
+      "relayPairs": 3,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 10,
+      "seconds": 5,
+      "minRenderMs": 5083,
+      "gaps": {
+        "source": 45,
+        "operator": 76,
+        "listener": 77,
+        "operatorLoop": 32,
+        "controllerLoop": 32
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 227,
+      "minChartScore": 0.989,
+      "galleryLimit": 9,
+      "visitedCameras": 6,
+      "pageQuietMs": 0,
+      "impairment": null,
+      "retirementMs": 87,
+      "transitions": [
+        {
+          "count": 2,
+          "cleared": 30,
+          "transports": [
+            2,
+            2
+          ],
+          "phaseMs": {
+            "setup": 102,
+            "approved": 158,
+            "delivered": 173,
+            "grants": 203,
+            "offers": 359,
+            "answers": 379
+          },
+          "listeners": [
+            {
+              "renderMs": 2117,
+              "wallMs": 2151,
+              "signalMs": 1539,
+              "quietMs": 579
+            },
+            {
+              "renderMs": 2112,
+              "wallMs": 2154,
+              "signalMs": 1544,
+              "quietMs": 568
+            }
+          ],
+          "stoppedMs": 87,
+          "signedAnswers": 2,
+          "relayPairs": 2,
+          "connectedMs": 589,
+          "continuingMicsMs": 706,
+          "mediaMs": 1036,
+          "renderMs": 1104,
+          "quietMs": 0,
+          "minChartScore": 0.962
+        }
+      ],
+      "soundDirections": 10,
+      "detachMs": [
+        107,
+        109
+      ],
+      "payload": {
+        "elapsedMs": 5130,
+        "cpuMs": 789,
+        "bytesIn": 867689,
+        "bytesOut": 1735378
+      }
+    },
+    {
+      "attempt": 16,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 3,
+      "revision": "cb601ac7",
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 5,
+        "operatorLogins": 5,
+        "removals": 1,
+        "readmissions": 0,
+        "lateLoginStatus": 403,
+        "removedDuringCall": true,
+        "keeperRecovery": true,
+        "replacementEpoch": 1,
+        "guestTracksBefore": 8,
+        "guestTransportAfter": "closed"
+      },
+      "separate": false,
+      "pressure": {
+        "initialLoad": 5.70703125,
+        "peakLoad": 5.70703125,
+        "longestTimerMs": 1003
+      },
+      "authenticatedDevices": 3,
+      "roomLogins": 8,
+      "signedAnswers": 3,
+      "relayPairs": 3,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 10,
+      "seconds": 10,
+      "minRenderMs": 10064,
+      "gaps": {
+        "source": 25,
+        "operator": 27,
+        "listener": 30,
+        "operatorLoop": 13,
+        "controllerLoop": 18
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 268,
+      "minChartScore": 0.983,
+      "galleryLimit": 9,
+      "visitedCameras": 6,
+      "pageQuietMs": 0,
+      "impairment": {
+        "packetsOmitted": 42,
+        "reportedLost": 42,
+        "concealedSamples": 40198,
+        "updates": [
+          0,
+          1
+        ],
+        "automatic": true,
+        "observations": [
+          24,
+          24,
+          24
+        ],
+        "changes": [
+          {
+            "viewer": 2,
+            "seq": 5,
+            "count": 0,
+            "ms": 17012
+          },
+          {
+            "viewer": 2,
+            "seq": 6,
+            "count": 1,
+            "ms": 23005
+          }
+        ]
+      },
+      "retirementMs": 55,
+      "transitions": [
+        {
+          "count": 2,
+          "cleared": 30,
+          "transports": [
+            2,
+            2
+          ],
+          "phaseMs": {
+            "setup": 60,
+            "approved": 93,
+            "delivered": 99,
+            "grants": 113,
+            "offers": 249,
+            "answers": 261
+          },
+          "listeners": [
+            {
+              "renderMs": 1915,
+              "wallMs": 1919,
+              "signalMs": 1469,
+              "quietMs": 445
+            },
+            {
+              "renderMs": 1915,
+              "wallMs": 1917,
+              "signalMs": 1469,
+              "quietMs": 445
+            }
+          ],
+          "stoppedMs": 55,
+          "signedAnswers": 2,
+          "relayPairs": 2,
+          "connectedMs": 446,
+          "continuingMicsMs": 519,
+          "mediaMs": 785,
+          "renderMs": 1104,
+          "quietMs": 0,
+          "minChartScore": 0.952
+        }
+      ],
+      "soundDirections": 10,
+      "detachMs": [
+        105,
+        56
+      ],
+      "payload": {
+        "elapsedMs": 10061,
+        "cpuMs": 1364,
+        "bytesIn": 1400847,
+        "bytesOut": 2801694
+      }
+    },
+    {
+      "attempt": 17,
+      "host": "M1",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 3,
+      "revision": "cb601ac7",
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": null,
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 5,
+        "operatorLogins": 5,
+        "removals": 1,
+        "readmissions": 0,
+        "lateLoginStatus": 403,
+        "removedDuringCall": true,
+        "keeperRecovery": true,
+        "replacementEpoch": 1,
+        "guestTracksBefore": 8,
+        "guestTransportAfter": "closed"
+      },
+      "separate": false,
+      "pressure": {
+        "initialLoad": 7.16455078125,
+        "peakLoad": 7.4716796875,
+        "longestTimerMs": 1004
+      },
+      "authenticatedDevices": 3,
+      "roomLogins": 8,
+      "signedAnswers": 3,
+      "relayPairs": 3,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 10,
+      "seconds": 10,
+      "minRenderMs": 10053,
+      "gaps": {
+        "source": 40,
+        "operator": 46,
+        "listener": 47,
+        "operatorLoop": 31,
+        "controllerLoop": 31
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 225,
+      "minChartScore": 0.989,
+      "galleryLimit": 9,
+      "visitedCameras": 6,
+      "pageQuietMs": 0,
+      "impairment": {
+        "packetsOmitted": 46,
+        "reportedLost": 46,
+        "concealedSamples": 41094,
+        "updates": [
+          0,
+          1
+        ],
+        "automatic": true,
+        "observations": [
+          23,
+          23,
+          23
+        ],
+        "changes": [
+          {
+            "viewer": 2,
+            "seq": 5,
+            "count": 0,
+            "ms": 17007
+          },
+          {
+            "viewer": 2,
+            "seq": 6,
+            "count": 1,
+            "ms": 23008
+          }
+        ]
+      },
+      "retirementMs": 88,
+      "transitions": [
+        {
+          "count": 2,
+          "cleared": 30,
+          "transports": [
+            2,
+            2
+          ],
+          "phaseMs": {
+            "setup": 94,
+            "approved": 147,
+            "delivered": 157,
+            "grants": 182,
+            "offers": 342,
+            "answers": 361
+          },
+          "listeners": [
+            {
+              "renderMs": 1984,
+              "wallMs": 2004,
+              "signalMs": 1459,
+              "quietMs": 525
+            },
+            {
+              "renderMs": 1989,
+              "wallMs": 2003,
+              "signalMs": 1469,
+              "quietMs": 520
+            }
+          ],
+          "stoppedMs": 88,
+          "signedAnswers": 2,
+          "relayPairs": 2,
+          "connectedMs": 547,
+          "continuingMicsMs": 644,
+          "mediaMs": 874,
+          "renderMs": 1083,
+          "quietMs": 0,
+          "minChartScore": 0.962
+        }
+      ],
+      "soundDirections": 10,
+      "detachMs": [
+        107,
+        106
+      ],
+      "payload": {
+        "elapsedMs": 10112,
+        "cpuMs": 1442,
+        "bytesIn": 1424893,
+        "bytesOut": 2849786
+      }
+    },
+    {
+      "attempt": 18,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "311ee800",
+      "outcome": "failed",
+      "reason": "The fixture operator rejected five on its list of trial sizes after 20 s steady with no detected quiet. No recovery proved."
+    },
+    {
+      "attempt": 19,
+      "host": "M1",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "567f9fd8",
+      "outcome": "failed",
+      "reason": "After a 20 s steady interval with no detected quiet, five viewers other than the impaired guest reduced cameras. Operator loop delay peaked at 908 ms. Stopped before removal."
+    },
+    {
+      "attempt": 20,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "567f9fd8",
+      "outcome": "inconclusive",
+      "reason": "Counters vanished when the guest connection closed between observations. No complete exclusion sample."
+    },
+    {
+      "attempt": 21,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "a8f3ac82",
+      "outcome": "failed",
+      "reason": "All six viewers reduced cameras before removal. Worst quiet 1403 ms. Gaps reached 30 ms at source, 1420 ms at the operator and 1417 ms at listeners. Operator loop delay peaked at 1153 ms."
+    },
+    {
+      "attempt": 22,
+      "host": "M1",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "a8f3ac82",
+      "outcome": "failed",
+      "reason": "91 ms worst quiet during the 20 s steady check. During recovery the affected viewer dropped from three cameras back to one and four other viewers reduced cameras. Operator loop delay peaked at 342 ms. Stopped before removal."
+    },
+    {
+      "attempt": 23,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "a8f3ac82",
+      "outcome": "deferred",
+      "reason": "Deferred during preflight. M4 remained too busy."
+    },
+    {
+      "attempt": 24,
+      "host": "M1",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "281ad572",
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": null,
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 11,
+        "operatorLogins": 11,
+        "removals": 1,
+        "readmissions": 0,
+        "lateLoginStatus": 403,
+        "removedDuringCall": true,
+        "keeperRecovery": true,
+        "removedPacketsDuringSample": 0,
+        "exclusionMs": 1155,
+        "guestSamples": 12,
+        "replacementEpoch": 1,
+        "guestTracksBefore": 14,
+        "guestTransportAfter": "connected"
+      },
+      "separate": true,
+      "pressure": {
+        "initialLoad": 7.53271484375,
+        "peakLoad": 12.41455078125,
+        "longestTimerMs": 1034
+      },
+      "authenticatedDevices": 6,
+      "roomLogins": 17,
+      "signedAnswers": 6,
+      "relayPairs": 6,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 16,
+      "seconds": 8,
+      "minRenderMs": 8347,
+      "gaps": {
+        "source": 43,
+        "operator": 341,
+        "listener": 338,
+        "operatorLoop": 241,
+        "controllerLoop": 96
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 356,
+      "minChartScore": 0.988,
+      "galleryLimit": 4,
+      "visitedCameras": 30,
+      "pageQuietMs": 0,
+      "impairment": null,
+      "retirementMs": 177,
+      "transitions": [
+        {
+          "count": 5,
+          "cleared": 96,
+          "transports": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "phaseMs": {
+            "setup": 207,
+            "approved": 302,
+            "delivered": 323,
+            "grants": 404,
+            "offers": 634,
+            "answers": 677
+          },
+          "listeners": [
+            {
+              "renderMs": 2645,
+              "wallMs": 2710,
+              "signalMs": 1837,
+              "quietMs": 808
+            },
+            {
+              "renderMs": 2672,
+              "wallMs": 2712,
+              "signalMs": 1909,
+              "quietMs": 755
+            },
+            {
+              "renderMs": 2656,
+              "wallMs": 2707,
+              "signalMs": 1883,
+              "quietMs": 773
+            },
+            {
+              "renderMs": 2656,
+              "wallMs": 2712,
+              "signalMs": 1869,
+              "quietMs": 787
+            },
+            {
+              "renderMs": 2651,
+              "wallMs": 2709,
+              "signalMs": 1824,
+              "quietMs": 827
+            }
+          ],
+          "stoppedMs": 177,
+          "signedAnswers": 5,
+          "relayPairs": 5,
+          "connectedMs": 855,
+          "continuingMicsMs": 1072,
+          "mediaMs": 1445,
+          "renderMs": 1152,
+          "quietMs": 0,
+          "minChartScore": 0.948
+        }
+      ],
+      "soundDirections": 40,
+      "detachMs": [
+        134,
+        176
+      ],
+      "payload": {
+        "elapsedMs": 8373,
+        "cpuMs": 3129,
+        "bytesIn": 1693688,
+        "bytesOut": 7972146
+      }
+    },
+    {
+      "attempt": 25,
+      "host": "M1",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "281ad572",
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": null,
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 11,
+        "operatorLogins": 11,
+        "removals": 1,
+        "readmissions": 0,
+        "lateLoginStatus": 403,
+        "removedDuringCall": true,
+        "keeperRecovery": true,
+        "exclusionMs": 1140,
+        "guestSamples": 12,
+        "replacementEpoch": 1,
+        "guestTracksBefore": 14,
+        "guestTransportAfter": "closed"
+      },
+      "separate": true,
+      "pressure": {
+        "initialLoad": 8.5439453125,
+        "peakLoad": 8.900390625,
+        "longestTimerMs": 1091
+      },
+      "authenticatedDevices": 6,
+      "roomLogins": 17,
+      "signedAnswers": 6,
+      "relayPairs": 6,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 16,
+      "seconds": 20,
+      "minRenderMs": 20331,
+      "gaps": {
+        "source": 56,
+        "operator": 236,
+        "listener": 237,
+        "operatorLoop": 164,
+        "controllerLoop": 136
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 295,
+      "minChartScore": 0.989,
+      "galleryLimit": 4,
+      "visitedCameras": 30,
+      "pageQuietMs": 0,
+      "impairment": {
+        "packetsOmitted": 42,
+        "reportedLost": 40,
+        "concealedSamples": 34154,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "automatic": true,
+        "observations": [
+          51,
+          51,
+          51,
+          51,
+          51,
+          51
+        ],
+        "changes": [
+          {
+            "viewer": 5,
+            "seq": 7,
+            "count": 1,
+            "ms": 28015
+          },
+          {
+            "viewer": 5,
+            "seq": 8,
+            "count": 0,
+            "ms": 30018
+          },
+          {
+            "viewer": 5,
+            "seq": 9,
+            "count": 1,
+            "ms": 36115
+          },
+          {
+            "viewer": 5,
+            "seq": 10,
+            "count": 2,
+            "ms": 41023
+          },
+          {
+            "viewer": 5,
+            "seq": 11,
+            "count": 3,
+            "ms": 46021
+          },
+          {
+            "viewer": 5,
+            "seq": 12,
+            "count": 4,
+            "ms": 51019
+          }
+        ]
+      },
+      "retirementMs": 151,
+      "transitions": [
+        {
+          "count": 5,
+          "cleared": 96,
+          "transports": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "phaseMs": {
+            "setup": 202,
+            "approved": 300,
+            "delivered": 321,
+            "grants": 437,
+            "offers": 633,
+            "answers": 675
+          },
+          "listeners": [
+            {
+              "renderMs": 2635,
+              "wallMs": 2673,
+              "signalMs": 1840,
+              "quietMs": 795
+            },
+            {
+              "renderMs": 2640,
+              "wallMs": 2671,
+              "signalMs": 1853,
+              "quietMs": 787
+            },
+            {
+              "renderMs": 2635,
+              "wallMs": 2672,
+              "signalMs": 1845,
+              "quietMs": 789
+            },
+            {
+              "renderMs": 2624,
+              "wallMs": 2674,
+              "signalMs": 1840,
+              "quietMs": 784
+            },
+            {
+              "renderMs": 2629,
+              "wallMs": 2667,
+              "signalMs": 1821,
+              "quietMs": 808
+            }
+          ],
+          "stoppedMs": 151,
+          "signedAnswers": 5,
+          "relayPairs": 5,
+          "connectedMs": 846,
+          "continuingMicsMs": 978,
+          "mediaMs": 1435,
+          "renderMs": 1125,
+          "quietMs": 0,
+          "minChartScore": 0.948
+        }
+      ],
+      "soundDirections": 40,
+      "detachMs": [
+        158,
+        168
+      ],
+      "payload": {
+        "elapsedMs": 20434,
+        "cpuMs": 7273,
+        "bytesIn": 3723949,
+        "bytesOut": 17405333
+      }
+    },
+    {
+      "attempt": 26,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "281ad572",
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 11,
+        "operatorLogins": 11,
+        "removals": 1,
+        "readmissions": 0,
+        "lateLoginStatus": 403,
+        "removedDuringCall": true,
+        "keeperRecovery": true,
+        "removedPacketsDuringSample": 0,
+        "exclusionMs": 1138,
+        "guestSamples": 12,
+        "replacementEpoch": 1,
+        "guestTracksBefore": 14,
+        "guestTransportAfter": "connected"
+      },
+      "separate": true,
+      "pressure": {
+        "initialLoad": 10.4951171875,
+        "peakLoad": 9.734375,
+        "longestTimerMs": 1003
+      },
+      "authenticatedDevices": 6,
+      "roomLogins": 17,
+      "signedAnswers": 6,
+      "relayPairs": 6,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 16,
+      "seconds": 20,
+      "minRenderMs": 20107,
+      "gaps": {
+        "source": 32,
+        "operator": 34,
+        "listener": 36,
+        "operatorLoop": 13,
+        "controllerLoop": 37
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 269,
+      "minChartScore": 0.986,
+      "galleryLimit": 4,
+      "visitedCameras": 30,
+      "pageQuietMs": 0,
+      "impairment": {
+        "packetsOmitted": 46,
+        "reportedLost": 44,
+        "concealedSamples": 42646,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "automatic": true,
+        "observations": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "changes": [
+          {
+            "viewer": 5,
+            "seq": 7,
+            "count": 1,
+            "ms": 27011
+          },
+          {
+            "viewer": 5,
+            "seq": 8,
+            "count": 0,
+            "ms": 29009
+          },
+          {
+            "viewer": 5,
+            "seq": 9,
+            "count": 1,
+            "ms": 35006
+          },
+          {
+            "viewer": 5,
+            "seq": 10,
+            "count": 2,
+            "ms": 40006
+          },
+          {
+            "viewer": 5,
+            "seq": 11,
+            "count": 3,
+            "ms": 45009
+          },
+          {
+            "viewer": 5,
+            "seq": 12,
+            "count": 4,
+            "ms": 50008
+          }
+        ]
+      },
+      "retirementMs": 69,
+      "transitions": [
+        {
+          "count": 5,
+          "cleared": 96,
+          "transports": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "phaseMs": {
+            "setup": 77,
+            "approved": 126,
+            "delivered": 139,
+            "grants": 171,
+            "offers": 329,
+            "answers": 363
+          },
+          "listeners": [
+            {
+              "renderMs": 2283,
+              "wallMs": 2285,
+              "signalMs": 1725,
+              "quietMs": 557
+            },
+            {
+              "renderMs": 2288,
+              "wallMs": 2286,
+              "signalMs": 1736,
+              "quietMs": 552
+            },
+            {
+              "renderMs": 2283,
+              "wallMs": 2286,
+              "signalMs": 1731,
+              "quietMs": 552
+            },
+            {
+              "renderMs": 2288,
+              "wallMs": 2284,
+              "signalMs": 1739,
+              "quietMs": 549
+            },
+            {
+              "renderMs": 2288,
+              "wallMs": 2286,
+              "signalMs": 1725,
+              "quietMs": 563
+            }
+          ],
+          "stoppedMs": 69,
+          "signedAnswers": 5,
+          "relayPairs": 5,
+          "connectedMs": 566,
+          "continuingMicsMs": 647,
+          "mediaMs": 1118,
+          "renderMs": 1136,
+          "quietMs": 0,
+          "minChartScore": 0.947
+        }
+      ],
+      "soundDirections": 40,
+      "detachMs": [
+        62,
+        108
+      ],
+      "payload": {
+        "elapsedMs": 20108,
+        "cpuMs": 4708,
+        "bytesIn": 3679539,
+        "bytesOut": 17153238
+      }
+    }
+  ]
+}
