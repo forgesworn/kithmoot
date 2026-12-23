@@ -186,7 +186,7 @@ self.onmessage = async ({ data }) => {
           await room.setCall({ id: data.arg.call, since: Math.floor(Date.now() / 1000) })
           await watch()
         } else if (data.arg.removed) {
-          // The two continuing fixture devices still choose both presentation
+          // Only the two continuing presenters choose both presentation
           // tracks. Keep them muted until the replacement sources are bound.
           references = references.map(({ role }) => ({ role, trackId: newPublication(local).id }))
           adverts = rtpSourceAdverts(references, [])
@@ -216,7 +216,7 @@ self.onmessage = async ({ data }) => {
           if (!approveRemoval) throw Error('No removal to approve')
           const approve = approveRemoval
           approveRemoval = undefined
-          // Fixture grants both remaining presenters all four media roles.
+          // The signed ceiling allows only the original presenters to share.
           const routes = await approve(key, (device, participant, role) =>
             !room.removed.has(participant) && room.participants().some(v => v.participant === participant &&
               v.call?.id === room.call?.id && v.call?.devices.includes(device)) &&

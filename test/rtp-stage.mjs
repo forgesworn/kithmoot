@@ -61,7 +61,9 @@ const hex = n => randomBytes(n).toString('hex')
 const rejoin = process.env.RTP_REJOIN === '1'
 const forced = process.env.RTP_REMOVE_MEMBER === '1'
 if (forced) assert(events && !rejoin && !split, 'Keeper removal needs the paired room and no guest return')
-if (rejoin || forced) assert(size === 3, 'Only the three-client trial replaces the audience')
+if (rejoin) assert(size === 3, 'Only the three-client trial re-admits a guest')
+if (forced) assert(size === 3 || size === 6, 'Measure either two or five continuing devices')
+const continuingCount = forced ? size - 1 : 2
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 const extended = seconds === 2700
 const rapid = process.env.RTP_RAPID === '1'
@@ -296,11 +298,11 @@ try {
     await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
     // After a real removal, the returning member must authenticate a
     // fresh signalling connection in addition to the grant publisher.
-    const expectedLogins = size * 2 + (serial === 1 ? 0 : serial === 2 ? 2 : 5)
+    const expectedLogins = size * 2 + (serial === 1 ? 0 : serial === 2 ? continuingCount : 5)
     assert.equal(signalling.logins(), expectedLogins + Number(events && serial === 3),
       'Expected one authenticated grant connection per publisher')
     if (events) for (const [index, device] of devices.entries()) {
-      const total = index === 2 && serial === 2 ? 2 : serial + 1
+      const total = index === size - 1 && serial === 2 ? 2 : serial + 1
       assert.equal(signalling.logins(device), total, 'Expected each participant to authenticate independently')
     }
     phaseMs.grants = elapsed()
@@ -340,8 +342,8 @@ try {
     // is connecting. The muted render observer spans the whole change.
     let continuingMicsMs
     function observeMics(values) {
-      if (continuingMicsMs === undefined && values.slice(0, 2).every((row, client) =>
-        row.media.every((m, i) => slots[i].video || slots[i].screen || slots[i].owner >= 2 ||
+      if (continuingMicsMs === undefined && values.slice(0, continuingCount).every((row, client) =>
+        row.media.every((m, i) => slots[i].video || slots[i].screen || slots[i].owner >= continuingCount ||
           slots[i].owner === client || m.audible))) continuingMicsMs = elapsed()
     }
     await wait('sample', rows => {
@@ -945,29 +947,34 @@ try {
   const monitorChange = { sounds: played.length, disableMs, enableMs }
   assert(enableMs <= 500, 'Monitor resumption over 500 ms: ' + JSON.stringify(monitorChange))
   assert((await all('sample')).every(r => r.relay && r.media.every(m => m.rejected === 0)))
-  const arm = () => Promise.all(pages.slice(0, 2).map((page, listener) => {
-    const index = slots.findIndex(s => s.owner === 1 - listener && !s.screen && !s.video)
+  // The last guest leaves. Monitor one continuing speaker per listener
+  // in a ring, and check every remaining microphone after the change.
+  const arm = () => Promise.all(pages.slice(0, continuingCount).map((page, listener) => {
+    const source = (listener + 1) % continuingCount
+    const index = slots.findIndex(s => s.owner === source && !s.screen && !s.video)
     return call(page, 'arm', index)
   }))
   if (rejoin || forced) await arm()
   if (retain) await onPages(pages.slice(0, 2))('prepare')
-  const guest = () => call(pages[2], 'incoming')
+  const guestPage = pages.at(-1)
+  const guest = () => call(guestPage, 'incoming')
+  const guestTracks = slots.filter(s => s.owner !== size - 1).length
   const prior = forced ? await guest() : undefined
   if (forced) {
-    assert(await call(pages[2], 'queueLogin'))
+    assert(await call(guestPage, 'queueLogin'))
     assert(!prior.closed && prior.state === 'connected' && prior.transports === 1)
-    assert(prior.received.length === 8 && prior.received.every(([, n]) => n > 0), 'Missing guest baseline')
+    assert(prior.received.length === guestTracks && prior.received.every(([, n]) => n > 0), 'Missing guest baseline')
   }
   const atDeparture = performance.now()
-  const survivors = onPages(pages.slice(0, 2))
+  const survivors = onPages(pages.slice(0, continuingCount))
   if (forced) {
     // The guest neither agrees to leave nor sends a final roster update.
     // Revoke its node grant first, as in the room keeper's remove action.
-    await desk.withdraw(2)
-    const participant = joined[2].participant
+    await desk.withdraw(size - 1)
+    const participant = joined.at(-1).participant
     const [next, denied] = await Promise.all([
       call(pages[0], 'remove', { key: Array.from(authoritySk), participant }),
-      call(pages[2], 'checkLogin'),
+      call(guestPage, 'checkLogin'),
     ])
     assert(denied && desk.proof.lateLoginStatus === 403, 'Expected node to deny queued guest renewal')
     assert.equal(next, epoch + 1)
@@ -989,25 +996,26 @@ try {
     const ongoing = survivors
     const digests = new Set([digest])
     const ids = new Set(slots.map(s => s.id))
-    for (const count of forced ? [2] : [2, 3]) {
-      if (count === 3) {
+    for (const serial of forced ? [2] : [2, 3]) {
+      const count = serial === 2 ? continuingCount : size
+      if (serial === 3) {
         if (desk) await desk.admit(2, devices[2])
         await arm()
         if (retain) await ongoing('prepare')
       }
-      const since = count === 2 ? atDeparture : performance.now()
-      const options = { call: callId, serial: count, removed: forced, readmitted: events && count === 3 }
-      const returning = count === 3 ? await call(pages[2], 'next', options) : undefined
+      const since = serial === 2 ? atDeparture : performance.now()
+      const options = { call: callId, serial, removed: forced, readmitted: events && serial === 3 }
+      const returning = serial === 3 ? await call(pages[2], 'next', options) : undefined
       if (returning) {
         assert.equal(returning.device, joined[2].device)
         assert.notEqual(returning.join, joined[2].join)
         await until('retired', rows => rows.every(Boolean), 'previous audience to stop', ongoing)
       }
-      const stoppedMs = count === 2 ? retirementMs : Math.round(performance.now() - since)
+      const stoppedMs = serial === 2 ? retirementMs : Math.round(performance.now() - since)
       const [continuing, cleared] = await Promise.all([ongoing('next', options), operator('clear', retain ? 2 : 0)])
-      assert.equal(cleared, count === 2 ? 30 : retain ? 36 : 16)
-      assert.deepEqual(continuing, joined.slice(0, 2).map(m => forced ? { ...m, epoch: epoch + 1 } : m))
-      const group = await connect(returning ? [...continuing, returning] : continuing, count, since)
+      assert.equal(cleared, serial === 2 ? size * slots.length : retain ? 36 : 16)
+      assert.deepEqual(continuing, joined.slice(0, continuingCount).map(m => forced ? { ...m, epoch: epoch + 1 } : m))
+      const group = await connect(returning ? [...continuing, returning] : continuing, serial, since)
       assert(!digests.has(group.digest))
       digests.add(group.digest)
       for (const slot of group.slots) {
@@ -1045,7 +1053,7 @@ try {
         for (const check of [excluded, end]) {
           assert.equal(check.transports, 1)
           if (check.closed) assert.equal(check.state, 'closed')
-          else assert(check.received.length === 8 && check.received.every(([mid, n], i) =>
+          else assert(check.received.length === guestTracks && check.received.every(([mid, n], i) =>
             mid === prior.received[i][0] && n >= prior.received[i][1]), 'Missing guest receiver evidence')
         }
         if (excluded.closed) assert(end.closed)
@@ -1064,7 +1072,7 @@ try {
       assert(listeners.every(r => r.signalMs > 500 && Math.abs(r.wallMs - r.renderMs) < r.wallMs * .05),
         'Incomplete transition observation ' + JSON.stringify(listeners))
       const transports = await each('transports')
-      assert.deepEqual(transports, count === 2 ? [1, 1].map(() => retain ? 1 : 2) :
+      assert.deepEqual(transports, serial === 2 ? Array(continuingCount).fill(retain ? 1 : 2) :
         [retain ? 1 : 3, retain ? 1 : 3, 2])
       const observed = { count, cleared, transports, phaseMs: group.phaseMs, listeners, stoppedMs, signedAnswers, relayPairs, connectedMs, continuingMicsMs,
         mediaMs, renderMs, quietMs, minChartScore }
@@ -1104,9 +1112,9 @@ try {
   }
   await operator('close')
   assert((await (forced ? survivors : all)('close')).every(Boolean))
-  if (forced) await pages[2].close()
+  if (forced) await guestPage.close()
   if (desk) {
-    const expectedLogins = size + (forced ? 2 : rejoin ? retain ? 1 : 5 : 0)
+    const expectedLogins = size + (forced ? continuingCount : rejoin ? retain ? 1 : 5 : 0)
     assert.equal(desk.proof.memberLogins, expectedLogins)
     assert.equal(desk.proof.operatorLogins, expectedLogins)
   }
