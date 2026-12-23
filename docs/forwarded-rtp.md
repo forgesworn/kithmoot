@@ -1199,3 +1199,29 @@ zero packets in the muted window. Their replacements were confirmed in
 102 and 250 ms. Replacing each presentation restored sound in 100 and
 102 ms. Departure and return still interrupted playback for 264 and
 299 ms. This is generated audio in a three-client trial on one machine.
+
+### Separate TCP connections for remote clients
+
+Series 10 and 11 on aec69217 gave each remote Chromium process its own
+SSH connection for TCP TURN. The M1 ran the operator, room relay, Spry,
+packaged Electron presenter and local Chromium browsers with UDP TURN.
+The M4 ran one remote browser at three clients, two at four and three
+at six. These are separate browser processes on two hosts sharing a
+network. All four trials passed with two synthetic presentations.
+
+| Series | Clients | Steady seconds | Longest quiet, steady / paging | Longest picture gap | Minimum chart overlap | Replacement sound |
+| --- | ---: | ---: | --- | --- | --- | --- |
+| 10 | 3 | 15 | 0 / 0 ms | 269 ms | 98.2% | 366 and 322 ms |
+| 10 | 4 | 15 | 0 / 0 ms | 268 ms | 98.3% | 235 and 195 ms |
+| 10 | 6 | 15 | 8 / 0 ms | 286 ms | 98.2% | 488 and 222 ms |
+| 11 | 6 | 120 | 0 / 0 ms | 292 ms | 98.2% | 269 and 285 ms |
+
+Series 11 measured 30 microphone and ten presentation sound paths.
+The seven sounds at the listener releasing its monitor went quiet
+within 200 ms and resumed within 458 ms. The operator handled 19,448,667
+payload bytes in and 97,243,335 out in 120,317 ms. These exclude relay
+and transport overhead. Peak operator loop delay was 72 ms. The
+[measurements](evidence/rtp-two-host-20261223.json) retain the earlier
+failed runs. The one longer pass leaves the cause of the interruption
+in series 9 unresolved. Independent hosts, mobile playback and listening
+by people remain outstanding.
