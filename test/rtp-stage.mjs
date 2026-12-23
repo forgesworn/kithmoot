@@ -573,6 +573,7 @@ try {
     await delay(650)
     const after = await all('sample')
     const forwarded = await operator('snapshot')
+    const missing = []
     for (const [i, { owner, video }] of slots.entries()) {
       for (const [client, row] of after.entries()) {
         if (owner === client) continue
@@ -586,8 +587,26 @@ try {
         assert(forwarded[i].copies[client] > copies[i][client])
         const m = row.media[i]
         if (video) assert(m.visible > before[client].media[i].visible, 'Visible video stalled during page change')
-        else assert(m.audible, 'Audio missing during page change')
+        else if (!m.audible) {
+          const prior = before[client].media[i]
+          missing.push({ i, owner, client, quiet: m.quiet, offsetHz: m.offsetHz,
+            packetsForwarded: forwarded[i].copies[client] - copies[i][client],
+            frames: m.frames - prior.frames, rejected: m.rejected - prior.rejected,
+            samples: m.total - prior.total, lost: m.lost - prior.lost, concealed: m.concealed - prior.concealed,
+            sourceGapMs: after[owner].media[i].gapMs, operatorGapMs: Math.round(forwarded[i].gap), listenerGapMs: m.gapMs })
+        }
       }
+    }
+    if (missing.length) {
+      const reports = await all('continuity', 'report')
+      const failures = missing.map(row => {
+        const audio = reports[row.client].find(m => m.index === row.i)
+        return { ...row, longestMs: audio?.longestMs, endMs: audio?.endMs }
+      })
+      assert.fail('Audio missing during page change ' + JSON.stringify({
+        viewer, seq, steps, pageMs: Math.round(performance.now() - at), failures,
+        worstQuietMs: Math.max(...reports.flat().map(m => m.longestMs)),
+      }))
     }
     pagesSeen.push(selected.length)
   }

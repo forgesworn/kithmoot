@@ -441,7 +441,9 @@ function marker(i: number) {
   const detected = bins.indexOf(peak) * context.sampleRate / meter.fftSize
   const bin = Math.round(1725 * meter.fftSize / context.sampleRate)
   const low = Math.max(bins[bin - 1], bins[bin], bins[bin + 1]) > -55
-  return { quiet: peak < -55, low, audible: peak > -55 && Math.abs(detected - tone(i)) < 35 }
+  // Diagnostic deltas for this generated tone only. Never emit samples.
+  const offsetHz = Math.round(detected - tone(i))
+  return { quiet: peak < -55, low, offsetHz, audible: peak > -55 && Math.abs(detected - tone(i)) < 35 }
 }
 
 let viewer: RtpViewer | undefined
@@ -464,7 +466,7 @@ async function sample() {
     [pair.localCandidateId, pair.remoteCandidateId].every(id => stats.get(id)?.candidateType === 'relay')
   const media = slots.map((slot, i) => {
     const tile = displays.get(i)
-    const { audible, quiet } = marker(i)
+    const { audible, quiet, offsetHz } = marker(i)
     const q = tile?.getVideoPlaybackQuality()
     const rx = !slot.local && [...stats.values()].find(s => s.type === 'inbound-rtp' && s.mid === links[i].mid)
     const timing = pictures.get(i)
@@ -472,7 +474,7 @@ async function sample() {
     const pictureGapMs = timing && Math.round(Math.max(timing.longest, now - timing.last))
     const pictureEndMs = timing && (now - timing.last > timing.longest ? Math.round(now - steadyStart) : timing.end)
     return { ...counts[i], lost: rx?.packetsLost, concealed: rx?.concealedSamples, total: rx?.totalSamplesReceived,
-      decoded: rx?.framesDecoded, keys: rx?.keyFramesDecoded, audible, quiet, pictureGapMs, pictureEndMs,
+      decoded: rx?.framesDecoded, keys: rx?.keyFramesDecoded, audible, quiet, ...(!slot.video && !slot.local && !audible && { offsetHz }), pictureGapMs, pictureEndMs,
       attached: !!tile?.srcObject, visible: q && tile?.style.visibility !== 'hidden' ? q.totalVideoFrames - q.droppedVideoFrames : 0, width: tile?.videoWidth }
   })
   // A selected pair is not sufficient evidence of current consent.
