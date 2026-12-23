@@ -144,7 +144,7 @@ function approvePort(index, gate, limit = 9) {
 async function open({ offers, sources, lease, galleryLimit = 9 }) {
   assert(galleryLimit === 9 || galleryLimit === 4)
   const size = sources.length
-  assert([2, 3, 4, 6, 8, 12].includes(size) && !routes.length && peers.length <= size && !audience)
+  assert([2, 3, 4, 5, 6, 8, 12].includes(size) && !routes.length && peers.length <= size && !audience)
   assert(offers.length === size || (size === 3 && peers.length === 2 && offers.length === 2))
   assert(offers.every(o => o.digest === lease.digest))
   const generation = audience = new RtpOperatorCall(getPublicKey(secret), lease, sources, control.signal,
