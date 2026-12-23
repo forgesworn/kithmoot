@@ -105,20 +105,25 @@ try {
     for (const { device, participant, join } of members)
       assert(![device, participant, join].some(id => wire.includes(id)), 'Stable identity sent to operator')
     send({ answers: await operator('open', command) })
-    for (let phase = 0; phase < 3; phase++) {
+    for (let phase = 0; phase < 5; phase++) {
       progress = 'verify route and page ' + phase
       const page = JSON.parse(await read())
       assert.equal(page.phase, phase)
       assert.equal(await operator('connected'), 3)
-      if (phase) {
+      if (phase === 1 || phase === 2) {
         assert.equal(page.seq, phase + 1)
         assert.equal(page.ids.includes(camera), phase === 2)
         await operator('select', { viewer: 2, seq: page.seq, ids: page.ids })
       }
-      const start = await operator('snapshot')
+      let start = await operator('snapshot')
       const started = performance.now()
       send({ ready: true })
       progress = 'measure page ' + phase
+      if (phase === 3) {
+        assert.equal(JSON.parse(await read()).drained, phase)
+        start = await operator('snapshot')
+        send({ ready: true })
+      }
       const { sample } = JSON.parse(await read())
       const end = await operator('snapshot')
       const copies = end.map((r, i) => r.copies.map((n, j) => n - start[i].copies[j]))
@@ -129,14 +134,16 @@ try {
       assert.equal(sample.phase, phase)
       assert.equal(observed.reservedPacketsSinceOpen, 0, 'Unbound share audio transmitted')
       assert.equal(sample.unusedFrames, 0, 'Unbound share audio signed')
-      assert.equal(sample.micPaths, 6)
+      assert.equal(sample.micPaths, phase === 3 ? 4 : 6)
+      assert.equal(sample.mutedFrames, 0)
+      if (phase === 3) assert.equal(observed.input[0], 0, 'Muted microphone transmitted')
       assert.equal(sample.videoPaths, phase === 1 ? 9 : 10)
       assert(sample.minMicFrames >= 10 && sample.minVideoFrames >= 5 && sample.minDecoded >= 5)
       assert(sample.wrongPicture === 0 && sample.hiddenDecoded === 0 && sample.hiddenSigned === 0)
       let directions = 0
       for (let i = 0; i < copies.length; i++) {
         const own = i < 4 ? 0 : i < 8 ? 1 : 2
-        const silent = i === 2 || i === 6 // reserved, unbound share sound
+        const silent = i === 2 || i === 6 || (phase === 3 && i === 0)
         for (let j = 0; j < 3; j++) {
           const wanted = !silent && own !== j && !(phase === 1 && i === hidden && j === 2)
           if (wanted) directions++
@@ -148,7 +155,7 @@ try {
     }
     progress = 'retirement'
     const { retired, phases } = JSON.parse(await read())
-    assert(retired === 3 && phases === 3)
+    assert(retired === 3 && phases === 5)
     const cleared = await operator('clear', 0)
     assert.equal(cleared, 30)
     send({ complete: true })
