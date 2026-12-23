@@ -81,6 +81,16 @@ export async function mixedPresenterPair(children) {
     assert.equal(new Set(ids).size, initial.length)
     const signalling = desk ? await desk.signalling(ids) : await localNodeRelay(node, ids)
     children.push(signalling.close)
+    // Only the paired relay observes accepted proofs per device.
+    // Record positions and counts, never their room-scoped keys.
+    const admissions = []
+    function checkAdmissions(serial, phase) {
+      if (!desk) return
+      const counts = ids.map(id => signalling.logins(id))
+      admissions.push({ phase, counts })
+      const expected = ids.map((_, i) => i === 2 ? 1 : i === 3 ? 2 : serial + 1)
+      assert.deepEqual(counts, expected, 'Unexpected room authentications ' + JSON.stringify(admissions))
+    }
     send({ signalPort: Number(new URL(signalling.url).port), ...desk && await desk.native(2, devices[0]) })
     const issued = Math.floor(Date.now() / 1000)
     const joined = await Promise.all(initial.map(async (page, i) => {
@@ -132,6 +142,7 @@ export async function mixedPresenterPair(children) {
       progress('encrypted grants')
       if (!delayNative) await each('publish')
       await wait('status', row => row.accepted === group.length - 1 && row.rejected === 0, clients)
+      checkAdmissions(serial, 'grants-' + serial)
       assert.equal(signalling.logins(), ids.length + web.length + (serial - 1) * pages.length)
       send({ published: true })
       progress('mixed offers')
@@ -254,6 +265,7 @@ export async function mixedPresenterPair(children) {
       assert(prior.received.length === 10 && prior.received.every(([, n]) => n > 0))
       assert(await execute(guest, 'queueLogin'))
       await Promise.all([execute(pages[0], 'arm', 4), execute(pages[1], 'arm', 0)])
+      checkAdmissions(1, 'before-removal')
       progress('withdraw fourth guest')
       const start = performance.now()
       send({ removing: true })
@@ -272,6 +284,7 @@ export async function mixedPresenterPair(children) {
       assert.deepEqual(continuing, joined.slice(0, 2).map(m => ({ ...m, epoch })))
       const next = JSON.parse(await read())
       assert(next.listening && next.continuing)
+      checkAdmissions(1, 'after-removal')
       progress('Android survivor approval')
       await wait('present', n => n === 3)
       const projection = execute(pages[0], 'recover', Array.from(authoritySk))
@@ -571,7 +584,8 @@ export async function mixedPresenterPair(children) {
     assert.equal(cleared, 30)
     assert((await all('close')).every(Boolean))
     send({ complete: true })
-    return { pairedNode: desk ? desk.proof : undefined, fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
+    checkAdmissions(guest ? 2 : 1, 'end')
+    return { pairedNode: desk ? desk.proof : undefined, admissions, fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
       privateRequests: true, delayed, buffered, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
       publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, roles, presentation, samples: samples.slice(0, 3) }
   }
