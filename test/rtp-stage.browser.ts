@@ -521,6 +521,9 @@ async function sample() {
     stats.get(pair.localCandidateId)?.type === 'local-candidate' && stats.get(pair.remoteCandidateId)?.type === 'remote-candidate' &&
     [pair.localCandidateId, pair.remoteCandidateId].every(id => stats.get(id)?.candidateType === 'relay')
   const media = slots.map((slot, i) => {
+    if (viewer && slot.video && !slot.screen && !slot.local &&
+        links[i].receiver.track.enabled !== viewer.visible(slot.id))
+      throw Error('Camera receiver disagrees with the current gallery')
     const tile = displays.get(i)
     const { audible, quiet, offsetHz } = marker(i)
     const q = tile?.getVideoPlaybackQuality()

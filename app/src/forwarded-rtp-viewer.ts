@@ -47,8 +47,10 @@ export class RtpViewer {
       if (video && screen) {
         link.receiver.track.enabled = false
         this.#screens.set(id, { index: i, track: link.receiver.track })
-      } else if (video) this.#cameras.set(id, { index: i, track: link.receiver.track })
-      else {
+      } else if (video) {
+        link.receiver.track.enabled = false
+        this.#cameras.set(id, { index: i, track: link.receiver.track })
+      } else {
         // Every incoming sound starts disabled, including sibling tracks.
         link.receiver.track.enabled = false
         if (sibling === false) {
@@ -62,6 +64,7 @@ export class RtpViewer {
 
   #close = () => {
     this.#closed = true
+    for (const { track } of this.#cameras.values()) track.enabled = false
     for (const mount of this.#mounted.values()) mount.abort()
     this.#mounted.clear()
     this.#gains.clear()
@@ -145,17 +148,20 @@ export class RtpViewer {
     this.#changing = true
     try {
       const ids = this.#selected = this.#budget.visible(this.#page)
-      // Clear old pictures before subscribing to replacements. Keep
-      // shared tiles attached when a partial reduction retains a pin.
+      // Block late pictures locally before asking the operator to switch.
+      // A slow acknowledgement must not leave a hidden receiver enabled.
+      for (const [id, { track }] of this.#cameras) if (track.enabled && !ids.includes(id)) track.enabled = false
+      // Keep a retained pin attached throughout the change.
       for (const [id, mount] of this.#mounted) if (!ids.includes(id)) {
         this.#mounted.delete(id)
         mount.abort()
       }
-      if (this.mountCamera) for (const id of ids) {
+      for (const id of ids) {
         if (this.#closed) throw Error('Viewer withdrawn')
-        if (this.#mounted.has(id)) continue
-        const mount = new AbortController()
         const { index, track } = this.#cameras.get(id)!
+        if (!track.enabled) track.enabled = true
+        if (!this.mountCamera || this.#mounted.has(id)) continue
+        const mount = new AbortController()
         this.#mounted.set(id, mount)
         this.mountCamera(index, track, mount.signal)
       }

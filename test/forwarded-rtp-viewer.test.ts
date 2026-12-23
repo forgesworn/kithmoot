@@ -116,6 +116,25 @@ it('requires unique live mappings and a transform for each incoming track', () =
   expect(open).toThrow()
 })
 
+it('disables all off-page receivers locally without waiting for operator feedback', () => {
+  const { open, slots, links, cameras, life } = setup()
+  const view = open()
+  const enabled = () => slots.filter((s, i) => !s.local && s.video && !s.screen &&
+    links[i].receiver.track.enabled).map(s => s.id)
+  expect(enabled()).toEqual([])
+  for (let p = 0; p < 4; p++) {
+    const page = view.cameraPage(p, 9, cameras[0])
+    view.page(page.ids)
+    expect(enabled()).toEqual(page.ids)
+  }
+  view.page([])
+  expect(enabled()).toEqual([])
+  view.page([cameras[3]])
+  expect(enabled()).toEqual([cameras[3]])
+  life.abort()
+  expect(enabled()).toEqual([])
+})
+
 it('releases hidden cameras before attaching replacements and clears every sink on withdrawal', () => {
   const { slots, links, cameras, life } = setup()
   const active = new Set<string>()
@@ -123,12 +142,13 @@ it('releases hidden cameras before attaching replacements and clears every sink 
   const order: string[] = []
   const view = new RtpViewer(slots, links, 9, life.signal, (i, track, signal) => {
     expect(track).toBe(links[i].receiver.track)
+    expect(track.enabled).toBe(true)
     const name = slots[i].id
     order.push('+' + name)
     active.add(name)
     attached.push(name)
     signal.addEventListener('abort', () => {
-      order.push('-' + name)
+      order.push((track.enabled ? 'still-enabled-' : '-') + name)
       active.delete(name)
     })
   })
@@ -165,6 +185,7 @@ it('clears a partially attached page if rendering fails or approval is lost duri
     expect(() => view.page(cameras.slice(0, 3))).toThrow()
     expect(mounted).toHaveLength(2)
     expect(mounted.every(s => s.aborted)).toBe(true)
+    expect(slots.every((s, i) => s.local || !links[i].receiver.track.enabled)).toBe(true)
     expect(view.visible(cameras[0])).toBe(false)
     expect(() => view.page([])).toThrow()
   }
