@@ -99,6 +99,13 @@ const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', 
       hlsMode: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency' } }),
   publicSpry: !!profiles, ...(privateSpry && { localSpry: true }),
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
+async function confirmRelayPairs(pages) {
+  return until(async () => {
+    const rows = await Promise.all(pages.map(page => call(page, 'metrics', true)));
+    return rows.every(({ candidate }) => candidate.local === 'relay' && candidate.remote === 'relay' &&
+      candidate.relayProtocol === 'udp') ? rows : false;
+  }, 10000, 'Every selected candidate pair must prove relay/relay over UDP');
+}
 async function profile(name) {
   if (privateSpry) {
     // One temporary allocation per endpoint. Never substitute the direct
@@ -536,6 +543,12 @@ try {
       if (diagnoseOperator) {
         group.operatorSamples = { periodic: first.periodicSamples };
         await captureOperatorSample(first, group.operatorSamples, 'connected');
+        if (privateSpry) {
+          // No publisher starts until every path passes. Check it again
+          // after the measurement in case the selected pair changed.
+          const rows = await confirmRelayPairs(pages);
+          group.confirmedBeforeMedia = rows.map(row => row.candidate);
+        }
         await Promise.all(pages.map(page => call(page, 'setOutboundPaused', false)));
       }
       group.initial = await healthy(pages, expected);
@@ -694,10 +707,7 @@ try {
       }
       group.measurement.freshPlaybackEverySource = true;
       assert(!group.operatorSamples?.failures, 'Audio operator snapshots incomplete');
-      if (profiles || privateSpry) group.relayEvidence = await until(async () => {
-        const rows = await Promise.all(pages.map(page => call(page, 'metrics', true)));
-        return rows.every(row => row.candidate.local === 'relay' && row.candidate.remote === 'relay' && row.candidate.relayProtocol === 'udp') ? rows : false;
-      }, 10000, 'Every selected candidate pair must prove relay/relay over UDP');
+      if (profiles || privateSpry) group.relayEvidence = await confirmRelayPairs(pages);
       if (stage) {
         // Hide only the first presenter. Every receiver must still see the
         // other share and hear its audio while the first is covered and silent.

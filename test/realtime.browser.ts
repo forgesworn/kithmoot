@@ -390,13 +390,22 @@ async function metrics(includeIce = false) {
   const selectedId = stats.find(v => v.type === 'transport' && v.selectedCandidatePairId)?.selectedCandidatePairId
   const pair = selectedId ? report.get(selectedId) : stats.find(v => v.type === 'candidate-pair' && v.nominated && v.state === 'succeeded')
   const localCandidate = pair ? report.get(pair.localCandidateId) : undefined, remoteCandidate = pair ? report.get(pair.remoteCandidateId) : undefined
+  // Diagnose a peer-reflexive selection without saving any addresses,
+  // ports, SDP or credentials. Keep the strict relay/relay requirement.
+  const signalled = connection?.pc.remoteDescription?.sdp.split(/\r?\n/).filter(l => l.startsWith('a=candidate:'))
+    .map(l => l.split(' ')) ?? []
+  const relay = signalled.filter(row => row[6] === 'typ' && row[7] === 'relay')
   const longest = cameraIntervalMs
   cameraIntervalMs = undefined
   const now = performance.now()
   return { producerCadence: producerCadence && Array.from(producerCadence.values(), probe => probe.take(now)),
     cameraIntervalMs: longest, adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops, unrequestedDatagrams,
     pictureRequests: { ...pictureRequests }, wireAudioFrames: opusLoad?.frames(),
-    candidate: { local: localCandidate?.candidateType, remote: remoteCandidate?.candidateType, relayProtocol: localCandidate?.relayProtocol,
+    candidate: { ...(grants && ice.iceTransportPolicy === 'relay' && {
+        signalled: signalled.length, relayed: relay.length,
+        matchesRelay: !!remoteCandidate && relay.some(row =>
+          row[4] === remoteCandidate.address && Number(row[5]) === remoteCandidate.port),
+      }), local: localCandidate?.candidateType, remote: remoteCandidate?.candidateType, relayProtocol: localCandidate?.relayProtocol,
       roundTripTimeMs: typeof pair?.currentRoundTripTime === 'number' ? pair.currentRoundTripTime * 1000 : null },
     sourceTracksLive: local.every(s => s.stream.getTracks().every(t => t.readyState === 'live')) }
 }
