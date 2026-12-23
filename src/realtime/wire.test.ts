@@ -185,3 +185,21 @@ describe('bounded realtime reassembly', () => {
     sealer.close(); expect(() => sealer.seal(frame())).toThrow()
   })
 })
+
+it('gives both ends the same signed route, stream, ordering and timing fields after reassembly', () => {
+  const input = frame(24_000)
+  let sent: Uint8Array | undefined, received: Uint8Array | undefined
+  const source = new FrameSealer(PUBLICATION, ROOM, { seal(data, meta) { sent = meta; return data } })
+  const sink = new FrameOpener(PUBLICATION, ROOM, () => 0, { open(data, meta) { received = meta; return data } })
+  try {
+    source.seal(input)
+    const { packet } = source.seal(input)
+    expect(feed(sink, fragmentPacket(packet).reverse())?.sequence).toBe(1)
+    expect(sent).toEqual(Uint8Array.from([...packet.subarray(0, 34), ...packet.subarray(38, 50)]))
+    expect(received).toEqual(sent)
+    const fields = new DataView(received!.buffer, received!.byteOffset, received!.length)
+    expect(fields.getUint32(28)).toBe(1)
+    expect(fields.getFloat64(34)).toBe(input.timestampUs)
+    expect(fields.getUint32(42)).toBe(input.durationUs)
+  } finally { source.close(); sink.close() }
+})

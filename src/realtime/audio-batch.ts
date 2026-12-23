@@ -45,7 +45,7 @@ export function unpackAudioBatch(batch: Uint8Array): Uint8Array[] | null {
     offset += AUDIO_BATCH_LENGTH_BYTES
     if (length < MIN_AUDIO_DATAGRAM_BYTES || length > batch.length - offset) return null
     const datagram = batch.subarray(offset, offset + length)
-    // KRF1 kind audio, fragment index zero, fragment count one.
+    // KRF1 or KRF2 kind audio, fragment index zero, fragment count one.
     if (!hasFrameMagic(datagram) || datagram[32] !== 2 || view.getUint32(offset + 34) !== 1) return null
     datagrams.push(datagram)
     offset += length

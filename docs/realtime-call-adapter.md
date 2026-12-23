@@ -466,8 +466,24 @@ A separate `npx vitest run test/fleetwing-forwarding.test.ts` check
 carries one Fleetwing-signed sample for each media role inside the SDK
 envelope. It supplies the grants in memory. All 31 receivers must open
 the same sample and an endpoint in a different epoch must reject it.
-This leaves grant distribution, timing authentication, revocation and
-the cross-client group protocol open.
+That sample test does not exercise signed timestamps or withdrawal.
+
+Run `node test/realtime-gallery-check.mjs --signed` for the
+[experimental signed profile](realtime-wire.md#experimental-signed-group-frames).
+The fixture supplies grants in memory to `ForwardedFleetwing`, passed as
+`signedGroup` at adapter creation. Each track needs its own grant before
+startup. Closing the group ends the adapter, including pending setup,
+codecs and queued media. The caller owns delivery and erasure of grant
+bytes and must close the group if setup fails.
+
+On 23 December, Chromium 151 decoded all 33 audio sources in both profiles.
+Camera pages showed 9, 9, 9 and 4 cameras, then 9 on return. Both 720p
+presentations advanced. Neither run recorded a drop, rejection or audio
+gap over 150 ms. This was one receiver with generated samples. The
+`test/realtime-signed.test.ts` checks separately cover role, generation,
+offline removal, joining, replay and mismatched profiles. These tests
+leave room admission, private delivery of grants, Android compatibility
+and a full multi-device signed call open.
 
 The following full-browser trials require the prepared native backend.
 These are selectable workloads. See the measured results below before
@@ -585,7 +601,9 @@ operator and clients and measure audible speech on independent hosts.
 The [eleven split runs](evidence/realtime-two-hosts-20261223.json)
 used direct ICE, four visible cameras per viewer, two protected shares
 with audio and generated speech. The M1 ran the operator. A second Mac ran
-all or part of the browser workload. All clients used the SDK room key.
+all or part of the browser workload. All clients used the SDK room key
+with `KRF1`. The signed feedback in these runs covers control messages
+only. The `KRF2` receiver check above ran separately.
 The machines shared other work. The network and load varied between runs.
 
 | Clients on M1 + M4 Max | Build | Audio gaps over 150 ms per run | Result |

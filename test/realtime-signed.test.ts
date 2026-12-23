@@ -1,0 +1,103 @@
+import { readFileSync } from 'node:fs'
+import { expect, it } from 'vitest'
+import { initSync } from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
+import { ForwardedFleetwing } from '../app/src/forwarded-fleetwing.js'
+import { FrameOpener, FrameSealer, fragmentPacket, newPublication } from '../src/realtime/wire.js'
+import { SLOT_KINDS, SLOT_ORDER } from '../src/peer-slots.js'
+
+initSync({ module: readFileSync('app/src/vendor/fleetwing/forgesworn_sframe_bg.wasm') })
+const id = (n: number) => n.toString(16).padStart(64, '0')
+const members = Array.from({ length: 32 }, (_, i) => ({ device: id(i + 1), join: id(i + 1).slice(-32) }))
+const context = { room: id(40), call: '12'.repeat(16), epoch: 0, generation: '23'.repeat(16), members }
+const roomKey = crypto.getRandomValues(new Uint8Array(32))
+
+it.each(SLOT_ORDER)('requires the signed %s publication before accepting a new stream', role => {
+  const source = new ForwardedFleetwing(context, id(1))
+  const listener = new ForwardedFleetwing({ ...context, members: members.slice().reverse() }, id(2))
+  const pub = newPublication(id(1)), grant = source.issue(pub, role)
+  const kind = SLOT_KINDS[role]
+  const media = { kind, type: 'key' as const, timestampUs: 33_333, durationUs: 20_000,
+    data: crypto.getRandomValues(new Uint8Array(kind === 'audio' ? 80 : 24_000)) }
+  try {
+    listener.accept(id(1), pub, role, grant)
+    const up = new FrameSealer(pub, roomKey, source.sender(pub, role))
+    const down = new FrameOpener(pub, roomKey, () => 0, listener.receiver(pub, role))
+    const legacy = new FrameSealer(pub, roomKey)
+    const unsigned = new FrameOpener(pub, roomKey)
+    const parts = fragmentPacket(up.seal(media).packet)
+    expect(parts[0][3]).toBe(50)
+    for (const bytes of fragmentPacket(legacy.seal(media).packet)) expect(down.push(bytes)).toBeNull()
+    for (const bytes of parts) expect(unsigned.push(bytes)).toBeNull()
+    const decoded = parts.slice().reverse().map(bytes => down.push(bytes)).filter(Boolean)
+    expect(decoded).toHaveLength(1)
+    expect(Buffer.from(decoded[0]!.data).equals(Buffer.from(media.data))).toBe(true)
+    for (const bytes of parts) expect(down.push(bytes)).toBeNull()
+    expect(() => source.sender(pub, role)).toThrow()
+    expect(() => listener.receiver(pub, role)).toThrow()
+    up.close(); down.close(); legacy.close(); unsigned.close()
+  } finally { source.close(); listener.close(); grant.key.fill(0) }
+})
+
+it('binds the current device joins, audience, room, call, generation, publisher, role and publication', () => {
+  const source = new ForwardedFleetwing(context, id(1))
+  const pub = newPublication(id(1)), grant = source.issue(pub, 'mic')
+  const listener = new ForwardedFleetwing(context, id(2))
+  try {
+    for (const change of [{ room: id(100) }, { call: 'ed'.repeat(16) }, { generation: '11'.repeat(16) },
+      { epoch: 1 }, { members: members.slice(0, -1) }, { members: members.map((m, i) => i === 1 ? { ...m, join: 'ab'.repeat(16) } : m) }]) {
+      const other = new ForwardedFleetwing({ ...context, ...change }, id(2))
+      try { expect(() => other.accept(id(1), pub, 'mic', grant)).toThrow() } finally { other.close() }
+    }
+    expect(() => new ForwardedFleetwing(context, id(55))).toThrow()
+    expect(() => new ForwardedFleetwing({ ...context, members: [...members, members[0]] }, id(2))).toThrow()
+    expect(() => new ForwardedFleetwing({ ...context, members: [members[0], members[0]] }, id(1))).toThrow()
+    expect(() => source.issue(newPublication(id(1)), 'mic')).toThrow()
+    expect(() => listener.accept(id(3), pub, 'mic', grant)).toThrow()
+    expect(() => listener.accept(id(1), pub, 'screen-audio', grant)).toThrow()
+    expect(() => listener.accept(id(1), newPublication(id(1)), 'mic', grant)).toThrow()
+    expect(() => listener.issue(pub, 'mic')).toThrow()
+    listener.accept(id(1), pub, 'mic', grant)
+    expect(() => listener.accept(id(1), pub, 'mic', grant)).toThrow()
+    expect(() => listener.receiver(pub, 'screen-audio')).toThrow()
+    listener.close()
+    expect(listener.signal.aborted).toBe(true)
+    expect(() => listener.receiver(pub, 'mic')).toThrow()
+  } finally { listener.close(); source.close(); grant.key.fill(0) }
+})
+
+it('separates generations even when an offline receiver still has the previous credentials', () => {
+  // Use the same outer room key and publication here to isolate the effect
+  // of replacing the Fleetwing grant. Real restarts use fresh IDs too.
+  const before = new ForwardedFleetwing(context, id(1))
+  const removed = new ForwardedFleetwing(context, id(2))
+  const update = { ...context, generation: '45'.repeat(16), members: [
+    members[0], ...members.slice(2), { device: id(80), join: 'cc'.repeat(16) },
+  ] }
+  const after = new ForwardedFleetwing(update, id(1))
+  const joined = new ForwardedFleetwing(update, id(80))
+  const pub = newPublication(id(1))
+  const media = { kind: 'audio' as const, type: 'key' as const, timestampUs: 50, durationUs: 20_000, data: Uint8Array.of(9, 8, 7) }
+  const handles: (FrameSealer | FrameOpener)[] = []
+  try {
+    const setup = (source: ForwardedFleetwing, listener: ForwardedFleetwing) => {
+      const grant = source.issue(pub, 'mic')
+      try { listener.accept(id(1), pub, 'mic', grant) } finally { grant.key.fill(0) }
+      const up = new FrameSealer(pub, roomKey, source.sender(pub, 'mic'))
+      const down = new FrameOpener(pub, roomKey, () => 0, listener.receiver(pub, 'mic'))
+      handles.push(up, down)
+      return { packet: fragmentPacket(up.seal(media).packet)[0], down }
+    }
+    const old = setup(before, removed)
+    before.close()
+    const current = setup(after, joined)
+    // A failed signature must not advance either replay window or bind
+    // a receiver to the other generation's random stream salt.
+    expect(old.down.push(current.packet)).toBeNull()
+    expect(current.down.push(old.packet)).toBeNull()
+    expect(old.down.push(old.packet)).toMatchObject(media)
+    expect(current.down.push(current.packet)).toMatchObject(media)
+  } finally {
+    for (const handle of handles) handle.close()
+    before.close(); removed.close(); after.close(); joined.close()
+  }
+})

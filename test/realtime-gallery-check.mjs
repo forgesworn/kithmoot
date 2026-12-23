@@ -2,9 +2,19 @@
 // no device capture, actual network, room signalling or hardware speaker.
 import { chromium } from '@playwright/test'
 import { build } from 'esbuild'
+import { readFile } from 'node:fs/promises'
+import { createHash } from 'node:crypto'
+
+const signed = process.argv.includes('--signed')
+const modulePath = 'app/src/vendor/fleetwing/forgesworn_sframe_bg.wasm'
+const wasm = signed && await readFile(modulePath)
+if (signed && createHash('sha256').update(wasm).digest('hex') !==
+  JSON.parse(await readFile('app/src/vendor/fleetwing/sha256.json', 'utf8'))[modulePath]) throw Error('Unexpected Fleetwing build')
 
 const sdk = await build({ stdin: { contents: `
   export * from './src/realtime/index.ts'
+  export { initSync } from './app/src/vendor/fleetwing/forgesworn_sframe.js'
+  export { ForwardedFleetwing } from './app/src/forwarded-fleetwing.ts'
   export { FrameSealer, fragmentPacket } from './src/realtime/wire.ts'
   export { unpackAudioBatch } from './src/realtime/audio-batch.ts'
 `, resolveDir: process.cwd() }, bundle: true, format: 'esm', write: false })
@@ -15,13 +25,14 @@ try {
     switch (route.request().url()) {
       case 'http://127.0.0.1/': return route.fulfill({ contentType: 'text/html', body: '<!doctype html>' })
       case 'http://127.0.0.1/sdk.js': return route.fulfill({ contentType: 'text/javascript', body: sdk.outputFiles[0].text })
+      case 'http://127.0.0.1/fleetwing.wasm': return wasm ? route.fulfill({ contentType: 'application/wasm', body: wasm }) : route.abort()
       default: return route.abort()
     }
   })
   await page.goto('http://127.0.0.1/')
-  const result = await page.evaluate(async () => {
+  const result = await page.evaluate(async signed => {
     const { RealtimeCallAdapter, RealtimeForwarder, newPublication, createRealtimeAudioMixer,
-      FrameSealer, fragmentPacket, unpackAudioBatch, planRealtimeSubscriptions } = await import('/sdk.js')
+      FrameSealer, fragmentPacket, unpackAudioBatch, planRealtimeSubscriptions, initSync, ForwardedFleetwing } = await import('/sdk.js')
     const roomKey = crypto.getRandomValues(new Uint8Array(32))
     const senders = Array.from({ length: 31 }, (_, i) => (i + 1).toString(16).padStart(64, '0'))
     const source = (sender, role) => ({ sender, role, audio: newPublication(sender), video: newPublication(sender) })
@@ -30,12 +41,28 @@ try {
     const screenVideo = { width: 1280, height: 720, videoBitrate: 1_400_000, framerate: 10 }
     const mixer = await createRealtimeAudioMixer({ maxSources: remote.length })
     const router = new RealtimeForwarder(32)
-    const tracks = remote.map((s, index) => ({ ...s, index, audio: new FrameSealer(s.audio, roomKey), video: new FrameSealer(s.video, roomKey) }))
+    if (signed) initSync({ module: await (await fetch('/fleetwing.wasm')).arrayBuffer() })
+    const viewer = 'ab'.repeat(32)
+    const context = { room: 'cd'.repeat(32), call: '12'.repeat(16), epoch: 0, generation: '34'.repeat(16),
+      members: [...senders, viewer].map(device => ({ device, join: device.slice(-32) })) }
+    const signedGroup = signed ? new ForwardedFleetwing(context, viewer) : undefined
+    const publishers = new Map()
+    function makeSealer(pub, role) {
+      if (!signedGroup) return new FrameSealer(pub, roomKey)
+      // In-memory grants only. A real room needs an authenticated control path.
+      if (!publishers.has(pub.sender)) publishers.set(pub.sender, new ForwardedFleetwing(context, pub.sender))
+      const publisher = publishers.get(pub.sender)
+      const grant = publisher.issue(pub, role)
+      try { signedGroup.accept(pub.sender, pub, role, grant) } finally { grant.key.fill(0) }
+      return new FrameSealer(pub, roomKey, publisher.sender(pub, role))
+    }
+    const tracks = remote.map((s, index) => ({ ...s, index,
+      audio: makeSealer(s.audio, s.role === 'screen' ? 'screen-audio' : 'mic'), video: makeSealer(s.video, s.role) }))
     const tiles = []
     let adapter
     try {
       adapter = await RealtimeCallAdapter.create({
-        roomKey, local: [], remote, screenVideo, audioMixer: mixer,
+        roomKey, signedGroup, local: [], remote, screenVideo, audioMixer: mixer,
         // Receive only. No sender, capture or outbound queue is under test.
         queueFactory: async () => ({ tick() {}, pop() {}, close() {} }),
         onRemoteStream(_, stream) {
@@ -127,15 +154,22 @@ try {
       const { dropped, rejected } = router.snapshot()
       if (dropped || rejected) throw Error('Forwarding failed')
       const outputs = adapter.snapshot().decoders.map(d => d.pcmRender)
-      return { listeners: 1, pages, presentations720p: 2, audioOutputs: outputs.length, dropped, rejected,
+      if (signedGroup) {
+        signedGroup.close()
+        if (!adapter.snapshot().closed) throw Error('Receiver still live after withdrawal')
+      }
+      return { signed, listeners: 1, pages, presentations720p: 2, audioOutputs: outputs.length, dropped, rejected,
         gapsOver150ms: outputs.reduce((sum, o) => sum + o.gapsOver150ms, 0) }
     } finally {
       adapter?.close()
+      signedGroup?.close()
+      for (const publisher of publishers.values()) publisher.close()
+      roomKey.fill(0)
       router.close()
       mixer.close()
       for (const t of tracks) { t.audio.close(); t.video.close() }
     }
-  })
+  }, signed)
   console.log(JSON.stringify({ chromium: browser.version(), ...result }))
   if (result.gapsOver150ms) throw Error('PCM gap exceeded 150 ms')
 } finally { await browser.close() }

@@ -29,7 +29,7 @@ header is 54 bytes.
 
 | Offset | Size | Value |
 | --- | --- | --- |
-| 0 | 4 | ASCII `KRF1` |
+| 0 | 4 | ASCII `KRF1` or `KRF2` for signed group frames |
 | 4 | 16 | Random publication ID |
 | 20 | 8 | Random per-sealer nonce salt |
 | 28 | 4 | Non-wrapping unsigned sequence counter |
@@ -74,6 +74,47 @@ a synchronised capture-to-playback deadline.
 The key is shared-room-derived. It excludes an operator without the room
 key, but another room member can derive the same publication key. Do not
 describe this scheme as per-sender signatures or an MLS sender ratchet.
+
+## Experimental signed group frames
+
+An endpoint configured with `signedGroup` requires `KRF2` on every track.
+The forwarding service recognises both markers. Each endpoint drops the
+other profile before reassembly. Never switch profile based on an incoming
+datagram.
+
+The browser trial uses Fleetwing's signed sender and receiver with suite 4.
+For each publication, form a UTF-8 string by joining the following fields
+with a single slash, with no trailing delimiter. Use lowercase hex for all
+binary fields and decimal without leading zeroes for the epoch.
+
+1. `kithmoot/forwarded/fleetwing/v1`, room (32 bytes), call (16 bytes),
+   epoch and generation (16 bytes).
+2. For each member in ascending device hex order, the device (32 bytes)
+   followed by its current join identifier (16 bytes). Include the publisher
+   and the local device. Require 2–32 unique devices.
+3. Publishing device, publication ID (16 bytes) and role (`mic`, `camera`,
+   `screen` or `screen-audio`).
+
+The SHA-256 digest of this string is the Fleetwing context. The first eight
+publication ID bytes form the unsigned big-endian key ID. Also supply the
+epoch and the full publication ID to Fleetwing. Issue a fresh 32-byte key
+and a fresh signing seed per publication. Only the publisher holds the seed.
+The grant contains the context digest in hex, the key and the public
+verification key. The recipient must authenticate the issuing device
+separately and check the expected binding before accepting a grant.
+
+Set the marker to `KRF2`. Concatenate header bytes 0–33 and 38–49 inclusive
+as 46 bytes of Fleetwing metadata. Seal the compressed frame with that
+metadata first. The resulting body must fit the 524,288-byte limit, including
+Fleetwing overhead. Apply the outer room encryption and fragmentation above.
+The receiver checks the outer envelope and then opens the signed frame
+with the same metadata before committing the outer salt or replay state.
+
+The test harness supplies authorised membership and grants in memory.
+Ordinary rooms still need authenticated private grant delivery, agreement
+on the current audience and immediate withdrawal on changes. Close the old
+group, drop its queues and create a fresh generation with new publications
+and keys on rejoin, membership, epoch or permission changes.
 
 ## Rendezvous and forwarding control
 

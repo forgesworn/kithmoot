@@ -1,4 +1,4 @@
-export { RealtimeCallAdapter, type RealtimeCallOptions, type SourceBinding, type LocalSource } from './adapter.js'
+export { RealtimeCallAdapter, type RealtimeCallOptions, type SignedMediaGroup, type SourceBinding, type LocalSource } from './adapter.js'
 export { RealtimeForwarder, type DatagramSender, type StageAudioBatchMs } from './forwarder.js'
 export { RealtimeServiceHost, connectRealtimeService, discoverRealtimeServices, REALTIME_PACKET_LIFETIME_MS, type ServiceIce } from './service.js'
 export { loadRealtimeRuntime, type TransportRuntime, type QueueFactory, type CiphertextQueue } from './runtime.js'

@@ -21,6 +21,20 @@ const CHUNK_BYTES = DATAGRAM_BYTES - HEADER_BYTES
 const HEX32 = /^[0-9a-f]{32}$/
 const HEX64 = /^[0-9a-f]{64}$/
 const MAGIC = [75, 82, 70, 49]
+const SIGNED_VERSION = 50
+
+/** The endpoint owns these publication-specific handles for one admission. */
+export interface SignedSender { seal(data: Uint8Array, metadata: Uint8Array): Uint8Array }
+export interface SignedReceiver { open(data: Uint8Array, metadata: Uint8Array): Uint8Array }
+
+// Sign the route, salt, sequence, media flags and playback times. Fragment
+// layout and total length are known only after sealing the signed frame.
+function signedMetadata(header: Uint8Array): Uint8Array {
+  const metadata = new Uint8Array(46)
+  metadata.set(header.subarray(0, 34))
+  metadata.set(header.subarray(38, 50), 34)
+  return metadata
+}
 const LIMIT = 0xffff_ffff
 const REPLAY_WINDOW = 64
 export function newPublication(sender: string): Publication {
@@ -39,7 +53,7 @@ export interface DatagramHeader {
 }
 
 export function hasFrameMagic(bytes: Uint8Array): boolean {
-  return bytes[0] === MAGIC[0] && bytes[1] === MAGIC[1] && bytes[2] === MAGIC[2] && bytes[3] === MAGIC[3]
+  return bytes[0] === MAGIC[0] && bytes[1] === MAGIC[1] && bytes[2] === MAGIC[2] && (bytes[3] === MAGIC[3] || bytes[3] === SIGNED_VERSION)
 }
 
 function validEnvelope(bytes: Uint8Array): boolean {
@@ -70,7 +84,7 @@ export class FrameSealer {
   #salt = crypto.getRandomValues(new Uint8Array(8))
   #sequence = 0
   #closed = false
-  constructor(readonly publication: Publication, roomKey: Uint8Array) { this.#key = publicationKey(roomKey, publication) }
+  constructor(readonly publication: Publication, roomKey: Uint8Array, private readonly signer?: SignedSender) { this.#key = publicationKey(roomKey, publication) }
   seal(frame: CompressedFrame): { sequence: number; packet: Uint8Array } {
     if (this.#closed || this.#sequence > LIMIT || !['video', 'audio'].includes(frame.kind) || !['key', 'delta'].includes(frame.type)
       || !Number.isSafeInteger(frame.timestampUs) || frame.timestampUs < 0 || !Number.isSafeInteger(frame.durationUs)
@@ -79,10 +93,14 @@ export class FrameSealer {
     header.set(MAGIC); header.set(hexToBytes(this.publication.id), 4); header.set(this.#salt, 20)
     const sequence = this.#sequence++
     view.setUint32(28, sequence); header[32] = frame.kind === 'video' ? 1 : 2; header[33] = frame.type === 'key' ? 1 : 0
-    const length = frame.data.length + 16, count = Math.ceil(length / CHUNK_BYTES)
-    view.setUint16(36, count); view.setFloat64(38, frame.timestampUs); view.setUint32(46, frame.durationUs); view.setUint32(50, length)
+    view.setFloat64(38, frame.timestampUs); view.setUint32(46, frame.durationUs)
+    if (this.signer) header[3] = SIGNED_VERSION
+    const body = this.signer ? this.signer.seal(frame.data, signedMetadata(header)) : frame.data
+    if (!body.length || body.length > MAX_FRAME_BYTES) throw new Error('Invalid sealed frame size')
+    const length = body.length + 16, count = Math.ceil(length / CHUNK_BYTES)
+    view.setUint16(36, count); view.setUint32(50, length)
     const nonce = header.slice(20, 32)
-    const ciphertext = chacha20poly1305(this.#key, nonce, header).encrypt(frame.data)
+    const ciphertext = chacha20poly1305(this.#key, nonce, header).encrypt(body)
     const packet = new Uint8Array(HEADER_BYTES + ciphertext.length); packet.set(header); packet.set(ciphertext, HEADER_BYTES)
     return { sequence, packet }
   }
@@ -111,7 +129,7 @@ export class FrameOpener {
   #seen = new Float64Array(REPLAY_WINDOW).fill(-1)
   #salt: string | null = null
   #closed = false
-  constructor(readonly publication: Publication, roomKey: Uint8Array, readonly now = () => performance.now()) {
+  constructor(readonly publication: Publication, roomKey: Uint8Array, readonly now = () => performance.now(), private readonly verifier?: SignedReceiver) {
     this.#key = publicationKey(roomKey, publication)
   }
   tick(): void {
@@ -130,6 +148,7 @@ export class FrameOpener {
       bytes = new Uint8Array(bytes)
     }
     const meta = inspectDatagram(bytes)
+    if ((bytes[3] === SIGNED_VERSION) !== !!this.verifier) return null
     if (!meta || meta.publication !== this.publication.id || meta.sequence <= this.#highest - REPLAY_WINDOW
       || this.#seen[meta.sequence % REPLAY_WINDOW] === meta.sequence) return null
     const salt = bytesToHex(bytes.subarray(20, 28))
@@ -162,7 +181,13 @@ export class FrameOpener {
   }
   #authenticate(meta: DatagramHeader, salt: string, header: Uint8Array, ciphertext: Uint8Array): (CompressedFrame & { sequence: number }) | null {
     let data: Uint8Array
-    try { data = chacha20poly1305(this.#key, header.subarray(20, 32), header).decrypt(ciphertext) } catch { return null }
+    try {
+      data = chacha20poly1305(this.#key, header.subarray(20, 32), header).decrypt(ciphertext)
+      // Neither a valid room envelope nor a failed signature may pin the
+      // publisher's salt or advance its replay window on a signed stream.
+      if (this.verifier) data = this.verifier.open(data, signedMetadata(header))
+      if (!data.length) return null
+    } catch { return null }
     // Sequences inside the replay window each have a distinct slot, even
     // when packets arrive out of order or the slot wraps.
     this.#salt = salt

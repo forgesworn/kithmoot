@@ -470,3 +470,57 @@ describe('realtime adapter asynchronous setup and failure isolation', () => {
     expect(vi.getTimerCount()).toBe(0)
   })
 })
+
+describe('signed group lifetime', () => {
+  function signedGroup() {
+    const controller = new AbortController()
+    const seal = vi.fn((data: Uint8Array) => data.slice())
+    const open = vi.fn((data: Uint8Array) => data.slice())
+    return { signal: controller.signal, sender: vi.fn(() => ({ seal })), receiver: vi.fn(() => ({ open })),
+      close: vi.fn(() => { controller.abort() }) }
+  }
+
+  it('takes the exact roles and discards queued frames synchronously on revocation', async () => {
+    const group = signedGroup()
+    const f = fixture()
+    const adapter = await create({ ...f.options, signedGroup: group,
+      remote: [{ ...f.options.remote[0], role: 'screen' }] })
+    const link = linkFixture()
+    adapter.replaceForwarder(link)
+    expect(group.sender.mock.calls).toEqual([[video, 'camera'], [audio, 'mic']])
+    expect(group.receiver.mock.calls).toEqual([[remoteVideo, 'screen'], [remoteAudio, 'screen-audio']])
+    f.outputs[0](compressed('audio'))
+    expect(f.entries[0].ciphertext[3]).toBe(50)
+    group.close()
+    f.outputs[0](compressed('audio'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(f.entries).toHaveLength(0)
+    expect(link.send).not.toHaveBeenCalled()
+    expect(link.close).toHaveBeenCalledOnce()
+    expect(f.decoders[0].close).toHaveBeenCalledOnce()
+    expect(f.encoders[0].close).toHaveBeenCalledOnce()
+    expect(adapter.snapshot().closed).toBe(true)
+    await expect(create({ ...f.options, signedGroup: group })).rejects.toThrow('revoked')
+  })
+
+  it('closes a late queue without starting any codec if the group has already ended', async () => {
+    const group = signedGroup(), f = fixture(), queue = deferred<CiphertextQueue>()
+    const pending = create({ ...f.options, signedGroup: group, queueFactory: () => queue.promise })
+    group.close()
+    queue.resolve(f.queue)
+    await expect(pending).rejects.toThrow('revoked')
+    expect(f.queue.close).toHaveBeenCalledOnce()
+    expect(factories.decoder).not.toHaveBeenCalled()
+    expect(factories.encoder).not.toHaveBeenCalled()
+  })
+
+  it('fails closed if a signed grant is unavailable', async () => {
+    const group = signedGroup(), f = fixture()
+    group.receiver.mockImplementation(() => { throw Error('Missing current grant') })
+    await expect(create({ ...f.options, signedGroup: group })).rejects.toThrow('Missing current grant')
+    expect(group.signal.aborted).toBe(true)
+    expect(f.decoders[0].close).toHaveBeenCalledOnce()
+    expect(f.queue.close).toHaveBeenCalledOnce()
+    expect(factories.encoder).not.toHaveBeenCalled()
+  })
+})
