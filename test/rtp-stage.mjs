@@ -383,7 +383,9 @@ try {
   const controllerPauses = endPauses()
   const timeline = await all('timeline')
   const { states, transmit, ...operatorStats } = await operator('measure')
-  const payload = { ...operatorStats, controllerPauses, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
+  const audioClockSkewMs = states.flatMap((s, i) => slots[i].video ? [] : [s.clockSkewMs])
+  assert(audioClockSkewMs.every(Number.isFinite))
+  const payload = { ...operatorStats, audioClockSkewMs, controllerPauses, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
     bytesOut: states.reduce((n, s) => n + s.bytesOut, 0), uploads: pages.map((_, i) =>
       states.reduce((n, s, j) => n + (slots[j].owner === i ? s.bytesIn : 0), 0)) }
   assert.equal(payload.bytesOut, payload.bytesIn * (size - 1))
@@ -679,7 +681,7 @@ try {
       assert.fail('Incomplete audio observation ' + JSON.stringify(encoded))
     const restartGap = measured.states[audio].restartGap
     const clockSkewMs = [resumed[audio].clockSkewMs, measured.states[audio].clockSkewMs]
-    const result = { encoded, index, beforeStop, clockSkewMs, firstOperatorMs, restartGap, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
+    const result = { encoded, index, audioClockSkewMs, beforeStop, clockSkewMs, firstOperatorMs, restartGap, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
     assert(audioMs <= 500 && quietMs <= 150, 'Presentation change affected sound: ' + JSON.stringify(result))
     replacements.push(result)
   }

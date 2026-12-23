@@ -338,8 +338,15 @@ async function pinnedPeer(ice: RTCIceServer, binding: RtpEndpointBinding) {
   })
 }
 
+// Keep the generated test graph running on an explicit silent output
+// without requesting an audio device or opening system playback.
+function silentContext() {
+  const options = { sampleRate: 48000, sinkId: { type: 'none' } }
+  return new AudioContext(options)
+}
+
 async function offer(ice: RTCIceServer | null) {
-  context = new AudioContext({ sampleRate: 48000 })
+  context = silentContext()
   await context.resume()
   await context.audioWorklet.addModule('/silence.js')
   binding = await rpc('binding') as RtpEndpointBinding
@@ -554,7 +561,7 @@ Object.assign(window, { trial: {
   async arm(index: number) {
     if (slots[index].local || slots[index].screen || slots[index].video) throw Error('Expected a remote mic')
     if (!observer) {
-      const audio = new AudioContext({ sampleRate: 48000 })
+      const audio = silentContext()
       await audio.resume()
       await audio.audioWorklet.addModule('/silence.js')
       const probe = new AudioWorkletNode(audio, 'tone-continuity')
