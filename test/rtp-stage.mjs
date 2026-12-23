@@ -1025,7 +1025,42 @@ try {
       const each = onPages(pages.slice(0, count))
       const excluded = forced ? await guest() : undefined
       await each('continuity', 'reset')
-      await delay(1100)
+      if (forced) {
+        let start = performance.now(), polls = 0, closed = false, lastOpenMs
+        let last = excluded
+        // Closing a browser connection discards its counters. Check every
+        // available sample, and on closure require a whole additional
+        // observation interval with the connection closed. Never interpret
+        // a missing receiver as a zero count, or delay actual teardown.
+        for (;;) {
+          assert.equal(last.transports, 1)
+          if (last.closed) {
+            assert.equal(last.state, 'closed')
+            if (!closed && polls) {
+              desk.proof.lastOpenSampleMs = lastOpenMs
+              desk.proof.firstClosedSampleMs = Math.round(performance.now() - start)
+              start = performance.now()
+            }
+            closed = true
+          } else {
+            assert(!closed, 'Guest transport reopened')
+            assert(last.received.length === guestTracks && last.received.every(([mid, n], i) =>
+              mid === prior.received[i][0] && n >= prior.received[i][1]), 'Missing guest receiver evidence')
+            assert.deepEqual(last.received, excluded.received, 'Guest still receiving media')
+            lastOpenMs = Math.round(performance.now() - start)
+          }
+          polls++
+          if (performance.now() - start >= 1100) break
+          await delay(100)
+          last = await guest()
+        }
+        if (!closed) desk.proof.removedPacketsDuringSample = 0
+        desk.proof.exclusionMs = Math.floor(performance.now() - start)
+        desk.proof.guestSamples = polls
+        desk.proof.replacementEpoch = continuing[0].epoch
+        desk.proof.guestTracksBefore = prior.received.length
+        desk.proof.guestTransportAfter = last.state
+      } else await delay(1100)
       const audio = (await each('continuity', 'report')).flat()
       assert.equal(audio.length, group.slots.length / 2 * (count - 1))
       const quietMs = Math.max(...audio.map(r => r.longestMs))
@@ -1048,24 +1083,7 @@ try {
       const scores = (await each('charts', Object.assign({}, ...await each('references')))).flat()
       assert.equal(scores.length, 2 * (count - 1))
       const minChartScore = Math.floor(Math.min(...scores) * 1000) / 1000
-      if (forced) {
-        const end = await guest()
-        for (const check of [excluded, end]) {
-          assert.equal(check.transports, 1)
-          if (check.closed) assert.equal(check.state, 'closed')
-          else assert(check.received.length === guestTracks && check.received.every(([mid, n], i) =>
-            mid === prior.received[i][0] && n >= prior.received[i][1]), 'Missing guest receiver evidence')
-        }
-        if (excluded.closed) assert(end.closed)
-        else {
-          assert(!end.closed, 'Guest closed during receiver measurement')
-          assert.deepEqual(end.received, excluded.received, 'Guest still receiving media')
-          desk.proof.removedPacketsDuringSample = 0
-        }
-        desk.proof.replacementEpoch = continuing[0].epoch
-        desk.proof.guestTracksBefore = prior.received.length
-        desk.proof.guestTransportAfter = end.state
-      } else if (!returning) assert(await call(pages[2], 'retired'))
+      if (!forced && !returning) assert(await call(pages[2], 'retired'))
       const { signedAnswers, relayPairs, connectedMs, continuingMicsMs, mediaMs } = group
       assert(Number.isFinite(continuingMicsMs))
       const listeners = await ongoing('outage')
