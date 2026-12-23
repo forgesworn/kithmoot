@@ -40,12 +40,13 @@ const rejoin = process.env.RTP_REJOIN === '1'
 if (rejoin) assert.equal(size, 3)
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 const extended = seconds === 2700
-const soak = seconds === 840 || extended
+const rapid = process.env.RTP_RAPID === '1'
+const soak = seconds === 840 || extended || rapid
 assert(soak || (Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120))
 const retain = process.env.RTP_HANDOFF === '1'
 const rotate = Number(process.env.RTP_ROTATE ?? 0)
 assert([0, 1, 2, 3, 11].includes(rotate))
-if (soak) assert(rotate === (extended ? 11 : 3) && size === 3 && !split)
+if (soak) assert(rotate === (extended || rapid ? 11 : 3) && size === 3 && !split)
 const after = process.env.RTP_POST_ROTATE === '1'
 if (retain) assert(rejoin && !split)
 if (after) assert(retain && !rotate && seconds <= 10)
@@ -53,12 +54,13 @@ const renewalTrial = rotate || after
 const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
 // Compress the time between real login changes. Never change the
 // clocks driving approval, expiry, consent, media or proof checks.
-const rapid = process.env.RTP_RAPID === '1'
-if (rapid) assert(!soak && seconds === 120 && rotate === 11 && operatorRotation && !split && !after)
-const nextTtl = issued => !soak && issued < rotate ? (rapid ? 70 : 106) : 300
+// A second change before the preceding selection's final recheck
+// requires a rebuild. Leave room for that recheck on every change.
+if (rapid) assert(seconds === 600 && operatorRotation)
+const nextTtl = issued => issued >= rotate ? 300 : rapid ? 108 : soak ? 300 : 106
 if (extended) assert(operatorRotation)
-if (operatorRotation) assert(rotate && !after && !split && (soak || rapid || seconds >= 68 + 46 * (rotate - 1)))
-if (rotate) assert(!split && (rapid || seconds >= 12 + 46 * (rotate - 1)) && size === 3)
+if (operatorRotation) assert(rotate && !after && !split && (soak || seconds >= 68 + 46 * (rotate - 1)))
+if (rotate) assert(!split && seconds >= 12 + 46 * (rotate - 1) && size === 3)
 const maxWait = 15000
 const children = [], pages = [], checkpoints = []
 const desktop = process.env.RTP_ELECTRON_BINARY
@@ -181,8 +183,8 @@ try {
     // The local test issuer is independent of the private grant exchange.
     // Keep every login with its intended endpoint.
     const logins = clients.map((_, i) => retain && serial > 1 && i < 2 ? [null, null] : Promise.all([
-      login(hex(12), !!split && i === size - 1, !soak && rotate && serial === 1 ? 67 : after && serial === 1 && i < 2 ? 105 : 300),
-      login(hex(12), false, operatorRotation && serial === 1 && !soak ? 67 : soak && !operatorRotation ? 1200 : 300),
+      login(hex(12), !!split && i === size - 1, (!soak || rapid) && rotate && serial === 1 ? 67 : after && serial === 1 && i < 2 ? 105 : 300),
+      login(hex(12), false, operatorRotation && serial === 1 && (!soak || rapid) ? 67 : soak && !operatorRotation ? 1200 : 300),
     ]))
     const issuedLogins = Promise.all(logins)
     await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
