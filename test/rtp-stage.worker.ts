@@ -24,6 +24,8 @@ const route = new AbortController()
 let room: RoomSession, relay: ReturnType<typeof nodeRoomTransport>
 let loginPayload: string, websocketImplementation: typeof WebSocket
 let plannedChange = false
+let adverts: { role: TrackRole; trackId: string }[] = []
+let micClaim = 0
 async function join({ url, invitation, call, node, operatorKey, token }: {
   url: string; invitation: string; call: string; node: NodeRoomRecord; operatorKey: string; token: string
 }) {
@@ -180,6 +182,13 @@ self.onmessage = async ({ data }) => {
       case 'request': {
         const id = () => newPublication(local).id
         const { presenter } = data.arg
+        // Synthetic adverts use independent track IDs, as in an ordinary
+        // room. The private publication IDs stay in the approved call.
+        const at = Math.floor(Date.now() / 1000)
+        const roles: TrackRole[] = presenter ? ['mic', 'camera', 'screen', 'screen-audio'] : ['mic', 'camera']
+        adverts = roles.map(role => ({ role, trackId: id() }))
+        micClaim = at
+        await room.advertise(adverts, { mic: micClaim, monitor: at })
         await inbox.request({ mic: id(), camera: id(), ...(presenter && { screen: id(), 'screen-audio': id() }) })
         return self.postMessage(true)
       }
@@ -209,6 +218,21 @@ self.onmessage = async ({ data }) => {
         if (!group?.verify()) throw Error('Missing active group')
         return self.postMessage({ operator, label: group.label, digest: group.digest, nodeId: group.nodeId,
           serial: inbox.status().serial, device: local, call: room.call?.id, epoch: room.epoch, join: room.callJoin })
+      case 'audio-roles': {
+        const bound = group!
+        let initial = true
+        bound.watchAudioRoles(roles => {
+          if (initial) self.postMessage(roles)
+          else self.postMessage({ update: 'audio-roles', roles, digest: bound.digest })
+          initial = false
+        })
+        return
+      }
+      case 'monitor': {
+        if (!group?.verify() || typeof data.arg !== 'boolean') throw Error('Missing approved audio')
+        await room.advertise(adverts, { mic: micClaim, ...(data.arg && { monitor: room.nextRoleClaim('monitor') }) })
+        return self.postMessage(group.audioRoles().monitorOwner === data.arg)
+      }
       case 'authenticate':
         return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof, data.arg.retired))
       case 'publish': {

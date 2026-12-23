@@ -1,3 +1,4 @@
+import { rtpAudioRoles, type RtpAudioRoles } from './forwarded-rtp-audio.js'
 import type { Event } from 'nostr-tools/pure'
 import { readNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import type { TrackRole } from '../../src/types.js'
@@ -85,9 +86,40 @@ export class SignedRtpCall {
       timer = setTimeout(stop, remaining)
     }
     arm()
+    const audioRoles = () => {
+      if (!authenticated || !valid() || !group.verify()) return denied()
+      try {
+        return rtpAudioRoles(room.device, next.call, next.members, room.participants())
+      } catch (error) { stop(); throw error }
+    }
     return {
       signal: group.signal, close: stop, generation: next.generation, members: next.members, slots,
       nodeId: this.#node.event.id, digest: next.digest, label,
+      audioRoles,
+      /** Deliver the initial snapshot and changed decisions only. Retire
+       * the listener with this generation even if its owner forgets. */
+      watchAudioRoles(apply: (roles: RtpAudioRoles) => void) {
+        let last: string | undefined
+        const refresh = () => {
+          if (group.signal.aborted) return
+          try {
+            const roles = audioRoles()
+            const key = JSON.stringify(roles)
+            if (last === key) return
+            last = key
+            apply(roles)
+          } catch { stop() }
+        }
+        if (group.signal.aborted) return denied()
+        const off = room.onChange(refresh)
+        group.signal.addEventListener('abort', off, { once: true })
+        refresh()
+        if (group.signal.aborted) return denied()
+        return () => {
+          off()
+          group.signal.removeEventListener('abort', off)
+        }
+      },
       authenticate(offer: string, answer: string, proof: string, retired = 0) {
         if (!authenticated && valid() && group.verify() && relayOnly(offer) && relayOnly(answer) &&
             matchesRtpLayout(slots, offer, answer, retired) &&

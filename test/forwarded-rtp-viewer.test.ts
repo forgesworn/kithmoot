@@ -139,3 +139,39 @@ it('clears a partially attached page if rendering fails or approval is lost duri
     expect(() => view.page([])).toThrow()
   }
 })
+
+it('ignores stopped sound in camera feedback and still reduces the page for one impaired speaker', () => {
+  const { open, gains, cameras } = setup()
+  const view = open()
+  const roles = { microphoneOwner: false, monitorOwner: true, audible: [id(4), id(6)] }
+  view.page(cameras.slice(0, 4))
+  const sample = (step: number, missed: number) => view.sample(new Map(['4', '6'].map(mid => [mid, {
+    type: 'inbound-rtp', kind: 'audio', mid, totalSamplesReceived: step * 48000,
+    concealedSamples: mid === '6' ? step * 48000 : missed * 960,
+  }])) as unknown as RTCStatsReport)
+  view.monitorRoom(roles, gains)
+  sample(0, 0)
+  expect([...view.monitorRoom({ ...roles, audible: [id(4)] }, gains)]).toEqual([[id(4), .5]])
+  for (let n = 1; n <= 5; n++) expect(sample(n, 0)).toBeUndefined()
+  expect(sample(6, 6)).toBeUndefined()
+  expect(sample(7, 12)?.ids).toEqual([cameras[0]])
+  expect(view.monitorRoom({ ...roles, monitorOwner: false }, gains).size).toBe(0)
+})
+
+it('disables the actual receiver when the monitor moves, a gain is invalid or the group ends', () => {
+  const { open, gains, links, life } = setup()
+  const view = open()
+  const enabled = (index: number) => links[index].receiver.track.enabled
+  const roles = { microphoneOwner: true, monitorOwner: true, audible: [id(0), id(4), id(6)] }
+  expect(enabled(4)).toBe(false)
+  view.monitorRoom(roles, gains)
+  expect([enabled(0), enabled(4), enabled(6)]).toEqual([false, true, true])
+  view.monitorRoom({ ...roles, monitorOwner: false }, gains)
+  expect([enabled(4), enabled(6)]).toEqual([false, false])
+  view.monitorRoom(roles, gains)
+  expect(() => view.monitorRoom(roles, new Map([[id(4), 1], [id(6), NaN]]))).toThrow()
+  expect([enabled(4), enabled(6)]).toEqual([false, false])
+  view.monitorRoom(roles, gains)
+  life.abort()
+  expect([enabled(4), enabled(6)]).toEqual([false, false])
+})

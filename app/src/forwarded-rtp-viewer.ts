@@ -1,3 +1,4 @@
+import type { RtpAudioRoles } from './forwarded-rtp-audio.js'
 import { RtpCameraBudget, type AudioProgress } from '../../src/realtime/rtp-gallery.js'
 import type { RtpEndpointSlot } from './forwarded-rtp-layout.js'
 
@@ -12,6 +13,7 @@ export type MountCamera = (index: number, track: MediaStreamTrack, signal: Abort
  * pins and audio counters remain local. No implicit microphone playback. */
 export class RtpViewer {
   readonly #audio = new Map<string, string>()
+  readonly #sound = new Map<string, MediaStreamTrack>()
   readonly #cameras = new Map<string, { index: number; track: MediaStreamTrack }>()
   readonly #mounted = new Map<string, AbortController>()
   #changing = false
@@ -43,7 +45,14 @@ export class RtpViewer {
       if (!link.receiver.transform) throw Error('Missing receiver transform')
       if (video && screen) this.#screens.add(id)
       else if (video) this.#cameras.set(id, { index: i, track: link.receiver.track })
-      else if (sibling === false) this.#audio.set(id, mid)
+      else {
+        // Every incoming sound starts disabled, including sibling tracks.
+        link.receiver.track.enabled = false
+        if (sibling === false) {
+          this.#audio.set(id, mid)
+          this.#sound.set(id, link.receiver.track)
+        }
+      }
     }
     signal.addEventListener('abort', this.#close, { once: true })
   }
@@ -54,6 +63,8 @@ export class RtpViewer {
     this.#mounted.clear()
     this.#gains.clear()
     this.#cameras.clear()
+    for (const track of this.#sound.values()) track.enabled = false
+    this.#sound.clear()
     this.#audio.clear()
     this.#screens.clear()
     this.#page = this.#selected = []
@@ -62,15 +73,29 @@ export class RtpViewer {
   /** Apply before attaching audio and on each change in monitor ownership.
    * Return the current gains by publication so omitted sinks can be detached. */
   monitor(owner: boolean, gains: ReadonlyMap<string, number>) {
-    this.#gains.clear()
-    if (this.#closed || !owner) return new Map<string, number>()
     const next = new Map<string, number>()
-    for (const [id, gain] of gains) {
-      if (!Number.isFinite(gain) || gain < 0 || gain > 1) throw Error('Invalid playback gain')
-      if (gain > 0 && this.#audio.has(id)) next.set(id, gain)
+    try {
+      if (!this.#closed && owner) for (const [id, gain] of gains) {
+        if (!Number.isFinite(gain) || gain < 0 || gain > 1) throw Error('Invalid playback gain')
+        if (gain > 0 && this.#audio.has(id)) next.set(id, gain)
+      }
+    } catch (error) {
+      next.clear()
+      throw error
+    } finally {
+      // Withdraw all old playback before allowing a replacement.
+      for (const [id, track] of this.#sound) if (!next.has(id)) track.enabled = false
+      for (const id of next.keys()) this.#sound.get(id)!.enabled = true
+      this.#gains = next
     }
-    this.#gains = next
     return new Map(next)
+  }
+
+  /** Preserve local listening choices. A muted or inactive source must
+   * also leave the set of counters driving camera degradation. */
+  monitorRoom(roles: RtpAudioRoles, gains: ReadonlyMap<string, number>) {
+    const active = new Set(roles.audible)
+    return this.monitor(roles.monitorOwner, new Map([...gains].filter(([id]) => active.has(id))))
   }
 
   gain(id: string) { return this.#gains.get(id) ?? 0 }

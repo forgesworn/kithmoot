@@ -696,6 +696,26 @@ try {
     replacements.push(result)
   }
   assert.equal(replacements.length, 2)
+  // Withdraw one device's monitor while every other source stays live.
+  // Its own microphone must remain audible to every other listener.
+  const played = slots.flatMap((s, i) => !s.video && s.owner !== viewer ? [i] : [])
+  const voice = slots.findIndex(s => s.owner === viewer && !s.video && !s.screen)
+  const changed = performance.now()
+  assert(await call(pages[viewer], 'monitorOwner', false))
+  const silent = rows => played.every(i => rows[viewer].media[i].quiet)
+  const speaking = rows => rows.every((r, i) => i === viewer || r.media[voice].audible)
+  const withdrawn = await until('sample', silent, 'monitor withdrawal')
+  const disableMs = Math.round(performance.now() - changed)
+  await delay(250)
+  const held = await all('sample')
+  assert(silent(held) && speaking(held) && played.every(i =>
+    held[viewer].media[i].frames > withdrawn[viewer].media[i].frames), 'Monitor isolation failed')
+  const enabling = performance.now()
+  assert(await call(pages[viewer], 'monitorOwner', true))
+  await until('sample', rows => speaking(rows) && played.every(i => rows[viewer].media[i].audible), 'monitor resumption')
+  const enableMs = Math.round(performance.now() - enabling)
+  const monitorChange = { sounds: played.length, disableMs, enableMs }
+  assert(enableMs <= 500, 'Monitor resumption over 500 ms: ' + JSON.stringify(monitorChange))
   assert((await all('sample')).every(r => r.relay && r.media.every(m => m.rejected === 0)))
   const arm = () => Promise.all(pages.slice(0, 2).map((page, listener) => {
     const index = slots.findIndex(s => s.owner === 1 - listener && !s.screen && !s.video)
@@ -813,7 +833,7 @@ try {
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
-    incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
+    incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
   console.error('Host timing ' + JSON.stringify(pressure))
   if (heartbeat) {

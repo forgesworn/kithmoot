@@ -6,12 +6,14 @@ import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-r
 import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { openRtpSources, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
 import { prepareRtpOffer } from '../app/src/forwarded-rtp-offer.js'
+import type { RtpAudioRoles } from '../app/src/forwarded-rtp-audio.js'
 import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
 let pc: RTCPeerConnection, device: string, context: AudioContext
 type Settings = { pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
 let settings: Settings, lifetime: AbortController | undefined
+let audioRoles: RtpAudioRoles | undefined
 let failure = false
 let sources: Awaited<ReturnType<typeof openRtpSources>> | undefined
 let capture: AbortController | undefined
@@ -44,6 +46,7 @@ let negotiation: Awaited<ReturnType<typeof prepareRtpOffer>> | undefined
 let transportCount = 0
 let retired: Promise<void> | undefined
 function retire(keep = false) {
+  audioRoles = undefined
   admitted = undefined
   negotiation = undefined
   capture?.abort()
@@ -69,6 +72,15 @@ worker.onmessage = e => {
   if (e.data === 'handoff') return retire(true)
   if (e.data === 'revoked') return retire()
   if (e.data === 'failed') return fail()
+  if (e.data?.update === 'audio-roles') {
+    if (!admitted || e.data.digest !== admitted.digest || failure) return fail()
+    audioRoles = e.data.roles
+    try {
+      if (viewer && audioRoles) monitor(audioRoles)
+      void sources?.recheck().catch(fail)
+    } catch { fail() }
+    return
+  }
   reply?.(e.data)
 }
 worker.onerror = worker.onmessageerror = fail
@@ -389,16 +401,22 @@ async function publish(index: number, active = true) {
   await sources.start(role, track)
 }
 
+function monitor(roles: RtpAudioRoles) {
+  viewer!.monitorRoom(roles, new Map(slots.filter(s => !s.local && !s.video).map(s => [s.id, 1])))
+}
 async function start() {
   const group = admitted
   if (!group || failure || sources) throw Error('Missing confirmed audience')
+  const roles = audioRoles = await rpc('audio-roles') as RtpAudioRoles
+  if (!roles.microphoneOwner || !roles.monitorOwner || admitted !== group || failure)
+    throw Error('Missing test device roles')
   capture = new AbortController()
   sources = await openRtpSources(pc, slots, links, {
     signal: capture.signal, current: () => admitted === group && !failure, retire: fail,
-    allows: (role, track) => slots.some((s, i) => s.local && rtpSlotRole(s) === role && generated.get(i) === track),
+    allows: (role, track) => (role !== 'mic' || !!audioRoles?.microphoneOwner) && slots.some((s, i) => s.local && rtpSlotRole(s) === role && generated.get(i) === track),
   })
   viewer = new RtpViewer(slots, links, 9, capture.signal, sink)
-  viewer.monitor(true, new Map(slots.filter(s => !s.local && !s.video).map(s => [s.id, 1])))
+  monitor(audioRoles)
   viewer.page(slots.filter(s => !s.local && s.video && !s.screen).slice(0, 9).map(s => s.id))
   for (const [i, slot] of slots.entries()) {
     if (slot.local || !(slot.video ? slot.screen && viewer.visible(slot.id) : viewer.gain(slot.id) > 0)) continue
@@ -555,6 +573,7 @@ Object.assign(window, { trial: {
   },
   probeStart: (index: number) => rpc('probe-start', { index, hz: tone(index, 1) }),
   probeStop: (index: number) => rpc('probe-stop', starts.get(index)),
+  monitorOwner: (active: boolean) => rpc('monitor', active),
   audioFeedback,
   cameraPage: (ids: string[]) => viewer!.page(ids),
   present: () => rpc('present'),
