@@ -1,10 +1,11 @@
 # Browser Admin2 product candidate
 
-Web and desktop builds include Private groups. Each device starts with
-the feature off. The user turns it on in Settings → Relays. The product
-engine is pinned in `app/admin2-qualification/`. Its manifest records
-the source revision, Linux AMD64 builder and OpenMLS provider. Keep the
-older engines for legacy upgrade tests and development only.
+Public web and desktop releases hold Private groups off by default until
+selected explicitly with `VITE_MLS_INVITATION_PROFILE=admin2`. When
+selected, each device still starts with the feature off and turns it on in
+Settings → Relays. The product engine is pinned in `app/admin2-qualification/`.
+Its manifest records the source revision, Linux AMD64 builder and OpenMLS
+provider. Keep the older engines for legacy upgrade tests and development only.
 
 The pin in `app/src/mls-admin2-candidate-pin.json` covers the source manifest,
 declarations, JavaScript and WASM. The build also verifies a separate
@@ -14,13 +15,13 @@ manifest and executable hashes before import. The B4 lab checks the source
 manifest and the same executable files.
 
 Run `node scripts/prepare-admin2-product-candidate.mjs app/admin2-qualification`
-to verify the tracked engine. The app build checks the emitted runtime
-against the pin and rejects stray copies or legacy engines. Selecting
-`VITE_MLS_INVITATION_PROFILE=disabled` fails a release build. Only the
-`mls-legacy-test` comparison build below accepts it. Private groups work
-alongside ordinary rooms with either account network. New installations
-default to Nostr. An explicit network default does not override a saved choice.
-Product builds reject development preview and mixed lab flags.
+to verify the tracked engine. Default builds omit `vmls-wasm-admin2-candidate/`
+and keep Private groups hidden; selected `VITE_MLS_INVITATION_PROFILE=admin2`
+builds verify the emitted runtime against the pin and reject stray copies or
+legacy engines. Private groups work alongside ordinary rooms with either
+account network. New installations default to Nostr. An explicit network default
+does not override a saved choice. Selected Admin2 product builds reject
+development preview and mixed lab flags.
 
 A selected candidate exposes Private groups and Private invitations (named device admins), through the existing protected room owner. Every creation selects Admin2 centrally; caller or UI flags cannot select FullVmls1 or Invitation1. Restore holds both profiles before a native opener. Trusted local restart uses the existing witnessed continuity rules; detected state loss, import and clone still require fresh rejoin. Replacements do not inherit a device leaf's admin role.
 
@@ -30,9 +31,9 @@ Explicit device preparation, authenticated private invitation exchange, node kee
 
 A witnessed revocation list goes into the platform and invitation checks, including after trusted restart. A matching revocation stops invitation acceptance before signing. An unrelated credential does not block a valid invitation. Removing a current member still requires the separate group commit. The original development engine lacks this interface and refuses operations with any witnessed revocation.
 
-Release builds emit `vmls-wasm-admin2-candidate/`. The build omits the ordinary and
-development MLS directories and keeps all MLS files out of the service
-worker precache. Development servers still use their own preview routes.
+Selected `VITE_MLS_INVITATION_PROFILE=admin2` builds emit `vmls-wasm-admin2-candidate/`,
+omit the ordinary and development MLS directories, and keep all MLS files out of
+the service worker precache. Development servers still use their own preview routes.
 
 To test the two distributions and the worker update, start from a fresh
 checkout with dependencies and Playwright Chromium installed.
@@ -42,11 +43,10 @@ checkout with dependencies and Playwright Chromium installed.
 set -eu
 npm run build:lib
 previous=$(mktemp -d)
-node scripts/prepare-camera-vision.mjs
-VITE_MLS_INVITATION_PROFILE=disabled npx vite build --config app/vite.config.ts --mode mls-legacy-test
+npm run build
 node scripts/check-admin2-product-distribution.mjs default
 mv app/dist "$previous/default-dist"
-npm run build
+VITE_MLS_INVITATION_PROFILE=admin2 npm run build
 node scripts/check-admin2-product-distribution.mjs admin2
 node scripts/test-admin2-worker-update.mjs "$previous/default-dist" app/dist
 VMLS_ADMIN2_DISTRIBUTION=1 npx playwright test -c playwright.admin-invitation.config.ts
