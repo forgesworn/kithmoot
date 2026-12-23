@@ -84,7 +84,7 @@ function route(slots, subscriptions) {
       if (video) stops.push(out.onPictureLossIndication.subscribe(keyframe))
       return out.track
     })
-    let lastPacket
+    let firstPacket, lastPacket
     stops.push(inbound.track.onReceiveRtp.subscribe(packet => {
       const now = performance.now()
       if (!state.last && started) {
@@ -95,7 +95,18 @@ function route(slots, subscriptions) {
           packetStep: (packet.header.sequenceNumber - lastPacket.seq) & 0xffff,
         }
       }
-      if (!video) lastPacket = { at: now, stamp: packet.header.timestamp, seq: packet.header.sequenceNumber }
+      if (!video) {
+        const prior = lastPacket
+        lastPacket = { at: now, stamp: packet.header.timestamp, seq: packet.header.sequenceNumber }
+        firstPacket ??= lastPacket
+        // Compare the Opus clock to monotonic arrival time without
+        // persisting timestamps or sequence numbers from either device.
+        state.clockSkewMs = Math.round(((lastPacket.stamp - firstPacket.stamp) | 0) / 48 - (now - firstPacket.at))
+        if (prior && state.restartGap) {
+          const steps = state.restartGap.steps ??= []
+          if (steps.length < 8) steps.push([Math.round(now - prior.at), ((lastPacket.stamp - prior.stamp) | 0) / 48])
+        }
+      }
       if (state.last && now - state.last > state.gap) {
         state.gap = now - state.last
         state.gapEndMs = started ? Math.round(now - started) : 0

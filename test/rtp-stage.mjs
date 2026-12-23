@@ -614,9 +614,12 @@ try {
     const audio = index - 1
     const listeners = pages.filter((_, i) => i !== slot.owner)
     await all('continuity', 'reset')
+    let beforeStop
     if (soundProbe) {
+      await onPages(listeners)('startSoundSample', audio)
       await call(pages[slot.owner], 'probeStart', audio)
       await delay(200)
+      beforeStop = await onPages(listeners)('endSoundSample', audio)
     }
     await all('change', { index: audio, active: false })
     assert((await all('slide', { index, active: false })).every(Boolean))
@@ -675,7 +678,8 @@ try {
     if (soundProbe && (encoded?.incomplete || !encoded?.toneFrames))
       assert.fail('Incomplete audio observation ' + JSON.stringify(encoded))
     const restartGap = measured.states[audio].restartGap
-    const result = { encoded, index, firstOperatorMs, restartGap, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
+    const clockSkewMs = [resumed[audio].clockSkewMs, measured.states[audio].clockSkewMs]
+    const result = { encoded, index, beforeStop, clockSkewMs, firstOperatorMs, restartGap, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
     assert(audioMs <= 500 && quietMs <= 150, 'Presentation change affected sound: ' + JSON.stringify(result))
     replacements.push(result)
   }

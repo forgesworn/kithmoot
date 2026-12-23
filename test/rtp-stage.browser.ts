@@ -601,6 +601,10 @@ Object.assign(window, { trial: {
     handoff = undefined
   },
   start,
+  async startSoundSample(index: number) {
+    baseline.set(index, await soundCounters(index))
+  },
+  endSoundSample: soundProgress,
   async armArrival(index: number) {
     baseline.set(index, await soundCounters(index))
     return rpc('arm-arrival', index)
