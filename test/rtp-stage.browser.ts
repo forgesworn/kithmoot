@@ -11,7 +11,7 @@ import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
 let pc: RTCPeerConnection, device: string, context: AudioContext
-type Settings = { pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
+type Settings = { galleryLimit?: number; pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
 let settings: Settings, lifetime: AbortController | undefined
 let audioRoles: RtpAudioRoles | undefined
 let failure = false
@@ -418,9 +418,9 @@ async function start() {
     },
     allows: (role, track) => (role !== 'mic' || !!audioRoles?.microphoneOwner) && slots.some((s, i) => s.local && rtpSlotRole(s) === role && generated.get(i) === track),
   })
-  viewer = new RtpViewer(slots, links, 9, capture.signal, sink)
+  viewer = new RtpViewer(slots, links, settings.galleryLimit ?? 9, capture.signal, sink)
   monitor(audioRoles)
-  viewer.page(slots.filter(s => !s.local && s.video && !s.screen).slice(0, 9).map(s => s.id))
+  viewer.page(slots.filter(s => !s.local && s.video && !s.screen).slice(0, settings.galleryLimit ?? 9).map(s => s.id))
   for (const [i, slot] of slots.entries()) {
     // The receiver stays disabled until the room advert declares it live.
     // Attach the meter first so it also observes starts after a delayed join.

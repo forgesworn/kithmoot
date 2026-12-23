@@ -26,9 +26,11 @@ import { chromium, _electron } from '@playwright/test'
 // Independent expectations for each receiver. The operator and the
 // client each choose their own first page from the approved order.
 function initialPage(slots, client) {
-  return slots.flatMap(({ video, screen, owner }, i) => video && !screen && owner !== client ? [i] : []).slice(0, 9)
+  return slots.flatMap(({ video, screen, owner }, i) => video && !screen && owner !== client ? [i] : []).slice(0, galleryLimit)
 }
 
+const galleryLimit = Number(process.env.RTP_GALLERY_LIMIT ?? 9)
+assert(galleryLimit === 9 || galleryLimit === 4)
 const host = '127.0.0.1'
 // A second host may supply the last browsers over private loopback-only
 // port forwards. Only those browsers use the TURN/TCP client transport.
@@ -206,7 +208,7 @@ try {
   const joined = await Promise.all(pages.map((page, i) => {
     const grant = buildGrant({ authoritySk, roomId: node.room, device: devices[i], server: new URL(node.origin).host,
       scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 })
-    return call(page, 'identity', { url: signalling.url, invitation, call: callId, pairedTone, node, operatorKey,
+    return call(page, 'identity', { url: signalling.url, invitation, call: callId, pairedTone, node, operatorKey, galleryLimit,
       grant, token: randomBytes(32).toString('base64url') })
   }))
   assert.equal(signalling.count(), size)
@@ -272,7 +274,7 @@ try {
     const first = staged ? clients.slice(0, 2) : clients
     const offers = await Promise.all(preparing.slice(0, first.length))
     phaseMs.offers = elapsed()
-    const command = { lease, offers, sources: routes }
+    const command = { lease, offers, sources: routes, galleryLimit }
     function exchange(method, data) {
       const wire = JSON.stringify(data)
       for (const { device, participant, join } of joined)
@@ -427,7 +429,10 @@ try {
   const longestQuietMs = Math.max(...checks.map(c => c.longestMs))
   const minRenderMs = Math.round(Math.min(...checks.map(c => c.samples)) / 48)
   assert(minRenderMs >= seconds * 950 && longestQuietMs <= 150,
-    'Audio discontinuity ' + JSON.stringify({ minRenderMs, longestQuietMs, gaps, timings, timeline, transmit, consent: operatorStats.consent, controllerPauses, operatorPauses: operatorStats.operatorPauses }))
+    'Audio discontinuity ' + JSON.stringify({ galleryLimit, minRenderMs, longestQuietMs, gaps,
+      operator: { elapsedMs: payload.elapsedMs, cpuMs: payload.cpuMs, rssMiB: payload.rssMiB,
+        bytesIn: payload.bytesIn, bytesOut: payload.bytesOut },
+      timings, timeline, transmit, consent: operatorStats.consent, controllerPauses, operatorPauses: operatorStats.operatorPauses }))
   const rotation = rotate ? await all('rotation') : undefined
   if (rotate) {
     assert.deepEqual(restarts, pages.map(() => rotate))
@@ -484,14 +489,14 @@ try {
   // First visit every remote camera, including publishers that had no
   // subscribers initially. Then leave the other viewers on their first
   // page during the impairment and manual selection checks.
-  if (size > 10) checkpoints.push({ stage: 'first page', active: expected.flat().filter(Boolean).length,
+  if (size - 1 > galleryLimit) checkpoints.push({ stage: 'first page', active: expected.flat().filter(Boolean).length,
     audioPaths: checks.length, pictures: pictures.length, minRenderMs, longestQuietMs, maxPictureGapMs, minChartScore })
   const observed = initial.map(page => new Set(page))
   const groupPageMs = []
   const allCameras = pages.map((_, client) => cameras.filter(i => slots[i].owner !== client))
   const groupSequences = pages.map(() => 1)
   async function everyone(page) {
-    const selection = allCameras.map(row => row.slice(page * 9, (page + 1) * 9))
+    const selection = allCameras.map(row => row.slice(page * galleryLimit, (page + 1) * galleryLimit))
     mark('all-page-' + page)
     const before = await all('sample')
     const at = performance.now()
@@ -537,8 +542,8 @@ try {
   loop.reset()
   loop.enable()
   await operator('reset')
-  if (size - 1 > 9) {
-    for (let page = 1; page * 9 < size - 1; page++) await everyone(page)
+  if (size - 1 > galleryLimit) {
+    for (let page = 1; page * galleryLimit < size - 1; page++) await everyone(page)
     await everyone(0)
   }
   const visitedCameras = observed.reduce((n, row) => n + row.size, 0)
@@ -909,7 +914,7 @@ try {
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
-    visitedCameras, groupPageMs, selectedDirections: expected.flat().filter(Boolean).length,
+    galleryLimit, visitedCameras, groupPageMs, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {

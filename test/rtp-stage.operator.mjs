@@ -134,14 +134,15 @@ function route(slots, subscriptions) {
   })
 }
 
-function approvePort(index, gate) {
+function approvePort(index, gate, limit = 9) {
   // Start on the same bounded first page as the receiver.
-  const first = slots.filter(s => s.video && !s.screen && s.owner !== index).slice(0, gate.limit)
+  const first = slots.filter(s => s.video && !s.screen && s.owner !== index).slice(0, Math.min(limit, gate.limit))
   assert(gate.select(1, first.map(s => s.id)))
   subscriptions[index] = gate
 }
 
-async function open({ offers, sources, lease }) {
+async function open({ offers, sources, lease, galleryLimit = 9 }) {
+  assert(galleryLimit === 9 || galleryLimit === 4)
   const size = sources.length
   assert([2, 3, 4, 6, 8, 12].includes(size) && !routes.length && peers.length <= size && !audience)
   assert(offers.length === size || (size === 3 && peers.length === 2 && offers.length === 2))
@@ -152,7 +153,7 @@ async function open({ offers, sources, lease }) {
   bindings = sources.map(list => ({ digest: lease.digest, label: list[0].sender }))
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
   assert(generation === audience && generation.live)
-  for (let i = 0; i < answers.length; i++) approvePort(i, answers[i].port)
+  for (let i = 0; i < answers.length; i++) approvePort(i, answers[i].port, galleryLimit)
   routes = route(slots.filter(s => s.owner < peers.length), subscriptions)
   return answers.map(({ result: answer }, i) => ({
     answer,
