@@ -80,6 +80,7 @@ function listen(current: ReturnType<SignedRtpCall['open']>) {
 }
 
 let resetAt = 0
+let restarting: { index: number; first?: number } | undefined
 const gaps: { last: number; peak: number; at: number }[] = []
 let pipes: RtpFramePipes | undefined
 let group: ReturnType<SignedRtpCall['open']> | undefined
@@ -218,6 +219,19 @@ self.onmessage = async ({ data }) => {
       case 'depart':
         await room.setCall(null)
         return self.postMessage(true)
+      case 'arm-arrival': {
+        const slot = slots[data.arg]
+        if (!slot || slot.role !== 'screen-audio' || slot.pub.sender === local || restarting)
+          throw Error('Invalid share sound receiver')
+        restarting = { index: data.arg }
+        return self.postMessage(true)
+      }
+      case 'arrival': {
+        if (restarting?.index !== data.arg.index || !restarting?.first) throw Error('Missing signed share sound')
+        const firstMs = Math.round(restarting.first - data.arg.since)
+        restarting = undefined
+        return self.postMessage(firstMs)
+      }
       case 'probe-start': return self.postMessage(probeStart(data.arg))
       case 'probe-stop': return self.postMessage(await probeStop(data.arg))
       case 'reset':
@@ -262,6 +276,7 @@ async function protect({ options, readable, writable }: RtpFrameTransformer) {
   await pipes.connect({ options, readable, writable }, accepted => {
     if (!accepted) { slot.rejected++; return }
     const now = performance.now()
+    if (restarting && restarting.index === options.index) restarting.first ??= performance.timeOrigin + now
     if (gap.last && now - gap.last > gap.peak) { gap.peak = now - gap.last; gap.at = Math.round(now - resetAt) }
     gap.last = now
     slot.frames++

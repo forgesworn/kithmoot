@@ -108,6 +108,22 @@ async function until(method, ok, label, observe = all) {
   }
 }
 
+// Observe the new marker as soon as the restart command reaches each
+// client. Count the entire wall interval including every control reply.
+// Each receiver's local times use only its own clock.
+async function restartSound(index, other, owner) {
+  const start = performance.now()
+  const results = await Promise.all(pages.map(async (page, client) => {
+    const marker = await call(page, 'change', { index, active: true, other })
+    const wallMs = Math.round(performance.now() - start)
+    if (client === owner) return { wallMs }
+    assert(Number.isFinite(marker?.bothMs))
+    return { client, wallMs, ...marker }
+  }))
+  const audioMs = Math.round(performance.now() - start)
+  return { controlMs: results[owner].wallMs, markersMs: results.filter((_, i) => i !== owner), audioMs }
+}
+
 const http = await trialServer()
 const authoritySk = generateSecretKey()
 try {
@@ -580,13 +596,8 @@ try {
     loop.reset()
     loop.enable()
     await operator('reset')
-    const unmute = performance.now()
-    await all('change', { index, active: true })
-    const controlMs = Math.round(performance.now() - unmute)
-    // Watch the decoded tones directly. Avoid polling getStats across the
-    // entire room on every restart. Still time the full control round trip.
-    const markersMs = await Promise.all(pages.slice(1).map(page => call(page, 'freshMarker', { index, other })))
-    recoveries.push(Math.round(performance.now() - unmute))
+    const { controlMs, markersMs, audioMs } = await restartSound(index, other, 0)
+    recoveries.push(audioMs)
     loop.disable()
     restartDetails.push({ controlMs, markersMs, operatorLoopMs: (await operator('measure')).operatorLoopMs,
       controllerLoopMs: Math.round(loop.max / 1e6) })
@@ -643,24 +654,27 @@ try {
     if (refreshFailure) throw refreshFailure
     const pictureMs = Math.round(performance.now() - at)
     assert(pictureMs <= 2000 && minScore >= .9, 'Presentation replacement missed target: ' + pictureMs)
+    await Promise.all(listeners.map(page => call(page, 'armArrival', audio)))
     loop.reset()
     loop.enable()
     await operator('reset')
-    const restart = performance.now()
-    await all('change', { index: audio, active: true })
-    const controlMs = Math.round(performance.now() - restart)
     const mic = slots.findIndex(s => s.owner === slot.owner && !s.video && !s.screen)
-    const markersMs = await Promise.all(listeners.map(page => call(page, 'freshMarker', { index: audio, other: mic })))
-    const audioMs = Math.round(performance.now() - restart)
+    const { controlMs, markersMs, audioMs } = await restartSound(audio, mic, slot.owner)
     loop.disable()
-    const restartLoopMs = (await operator('measure')).operatorLoopMs
+    const measured = await operator('measure')
+    const restartLoopMs = measured.operatorLoopMs
+    const firstOperatorMs = measured.states[audio].firstMs
+    assert(Number.isFinite(firstOperatorMs))
+    await Promise.all(markersMs.map(async row => {
+      row.firstSignedMs = await call(pages[row.client], 'arrival', audio)
+    }))
     const controllerLoopMs = Math.round(loop.max / 1e6)
     const uninterrupted = (await all('continuity', 'report')).flat().filter(r => r.index !== audio)
     const quietMs = Math.max(...uninterrupted.map(r => r.longestMs))
     const encoded = soundProbe ? await call(pages[slot.owner], 'probeStop', audio) : undefined
     if (soundProbe && (encoded?.incomplete || !encoded?.toneFrames))
       assert.fail('Incomplete audio observation ' + JSON.stringify(encoded))
-    const result = { encoded, index, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
+    const result = { encoded, index, firstOperatorMs, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
     assert(audioMs <= 500 && quietMs <= 150, 'Presentation change affected sound: ' + JSON.stringify(result))
     replacements.push(result)
   }

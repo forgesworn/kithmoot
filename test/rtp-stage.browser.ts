@@ -447,6 +447,21 @@ async function sample() {
   return { state: pc.connectionState, relay, consent, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
 }
 
+async function freshMarker({ index, other }: { index: number; other: number }) {
+  const start = performance.now()
+  let lowMs: number | undefined, signalMs: number | undefined, toneMs: number | undefined
+  while (performance.now() - start < 2500) {
+    const result = marker(index)
+    const ms = Math.round(performance.now() - start)
+    if (!result.quiet) signalMs ??= ms
+    if (result.audible) toneMs ??= ms
+    if (pairedTone && tone(index) === 4275 && result.low) lowMs ??= ms
+    if (result.audible && marker(other).audible) return { signalMs, toneMs, lowMs, bothMs: ms }
+    await new Promise(resolve => setTimeout(resolve, 10))
+  }
+  throw Error('No fresh audio marker')
+}
+
 Object.assign(window, { trial: {
   device: () => rpc('device'),
   timeline: () => events,
@@ -551,21 +566,9 @@ Object.assign(window, { trial: {
     handoff = undefined
   },
   start,
-  async freshMarker({ index, other }: { index: number; other: number }) {
-    const start = performance.now()
-    let lowMs: number | undefined, signalMs: number | undefined, toneMs: number | undefined
-    while (performance.now() - start < 2500) {
-      const result = marker(index)
-      const ms = Math.round(performance.now() - start)
-      if (!result.quiet) signalMs ??= ms
-      if (result.audible) toneMs ??= ms
-      if (pairedTone && tone(index) === 4275 && result.low) lowMs ??= ms
-      if (result.audible && marker(other).audible) return { signalMs, toneMs, lowMs, bothMs: ms }
-      await new Promise(resolve => setTimeout(resolve, 10))
-    }
-    throw Error('No fresh audio marker')
-  },
-  change({ index, active }: { index: number; active: boolean }) {
+  armArrival: (index: number) => rpc('arm-arrival', index),
+  arrival: (index: number) => rpc('arrival', { index, since: starts.get(index) }),
+  change({ index, active, other }: { index: number; active: boolean; other?: number }) {
     if (active) restarts.set(index, (restarts.get(index) ?? 0) + 1)
     if (slots[index].local) {
       const input = transmitters.get(index)
@@ -573,6 +576,9 @@ Object.assign(window, { trial: {
       if (active) starts.set(index, performance.timeOrigin + performance.now())
       if (active && slots[index].screen && generated.get(index)?.readyState === 'ended') return publish(index)
       input(active)
+    } else if (active && other !== undefined) {
+      starts.set(index, performance.timeOrigin + performance.now())
+      return freshMarker({ index, other })
     }
   },
   async continuity(method: string) {

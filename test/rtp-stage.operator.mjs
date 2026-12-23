@@ -86,6 +86,7 @@ function route(slots, subscriptions) {
     })
     stops.push(inbound.track.onReceiveRtp.subscribe(packet => {
       const now = performance.now()
+      if (!state.last && started) state.firstMs = Math.round(now - started)
       if (state.last && now - state.last > state.gap) {
         state.gap = now - state.last
         state.gapEndMs = started ? Math.round(now - started) : 0
@@ -275,6 +276,7 @@ function reset() {
   sampleOutput()
   watch = setInterval(sampleOutput, 25)
   for (const { state } of routes) {
+    delete state.firstMs
     state.gap = state.gapEndMs = state.last = state.bytesIn = state.bytesOut = 0
   }
 }
