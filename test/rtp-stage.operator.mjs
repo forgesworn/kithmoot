@@ -117,6 +117,7 @@ function route(slots, subscriptions) {
       ssrc = packet.header.ssrc
       subscriptions[owner].forward(i, index => {
         const output = outputs[index]
+        if (state.dropInitialPicture && index === 2) { state.droppedPicturePackets++; return }
         // Controlled fault only on the generated first microphone and
         // only for the chosen viewer during the impairment phase.
         if (index === state.omitFor && state.input % 10 < 2) { state.omitted++; return }
@@ -421,6 +422,17 @@ function run(method, arg) {
       assert(arg === -1 || arg === peers.length - 1)
       routes[0].state.omitFor = arg
       return routes[0].state.omitted
+    case 'dropInitialPicture': {
+      // Mixed three-client fixture only. Nothing is buffered or replayed.
+      assert(peers.length === 3 && slots[7].owner === 1 && slots[7].screen && slots[7].video)
+      const state = routes[7].state
+      if (arg === true) {
+        assert(!bindings[2].active && !state.copies[2] && state.dropInitialPicture === undefined)
+        state.droppedPicturePackets = 0
+      } else assert(arg === false && state.dropInitialPicture === true)
+      state.dropInitialPicture = arg
+      return state.droppedPicturePackets
+    }
     case 'keyframes':
       for (const i of arg) routes[i].keyframe()
       return
