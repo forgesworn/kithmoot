@@ -669,9 +669,15 @@ keeper requires a separate approval. The guest requests TURN over TCP
 in the timed room and UDP in the persistent room. Chromium reports
 the selected relay protocol on each end before traffic is measured.
 Removing the participant in the timed room leaves the other connection
-and its renewal working. An open
-room has no automatic meeting deadline. Close it or remove the guest to
-end continuing access.
+and its renewal working. The same guest then joins a new 18-second
+meeting on that node after another keeper approval. At the deadline the
+guest cannot renew that login or send a fresh marker through the old
+allocation. The persistent room carries three more markers and renews.
+
+An open-ended room has no automatic meeting deadline. Close it or remove
+the guest to end continuing access. If visitors should have access for a
+single meeting, give that meeting its own room with a signed end time.
+Ending a call alone does not close a persistent room.
 
 A TURN login authorises transport. It cannot tell whether each byte is
 part of a meeting. Keep the room's membership, signed call decisions and

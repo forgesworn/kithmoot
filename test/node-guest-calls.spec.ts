@@ -172,6 +172,7 @@ test('one private node serves the same guest independently in two rooms', async 
 test('the keeper admits the same guest account separately in two browser rooms', async ({ page, baseURL, browserName }) => {
   test.skip(browserName !== 'chromium' || !process.env.E2E_NODE_SPRY_BINARY || !process.env.E2E_NODE_SHELTER_BINARY,
     'Requires local Spry and Shelter binaries')
+  test.setTimeout(60000)
   const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, {
     turnPorts: { udpTcp: 34894, tls: 53596 }, relayPortFirst: 49872, relayPortCount: 16,
   })
@@ -231,7 +232,27 @@ test('the keeper admits the same guest account separately in two browser rooms',
     expect((await two.access()).state).toBe('active')
     await two.renew()
     expect(await two.check()).toBe(true)
-    await Promise.all([one.close(), two.close()])
+    await one.close()
+
+    // A separately approved, time-limited meeting can end on its own
+    // while the same guest stays in the ongoing room on the same node.
+    const c = await meeting(now() + 18)
+    expect(c.keeper.inspect(b.ask.event)).toBeNull()
+    const three = await c.enter('tcp')
+    expect(three.login.accessExpiresAt).toBe(c.node.endsAt)
+    expect(three.login.expiresAt).toBeLessThanOrEqual(c.node.endsAt!)
+    expect(await two.check()).toBe(true)
+    expect(await three.check()).toBe(true)
+    await expect.poll(now, { timeout: 22000 }).toBeGreaterThanOrEqual(c.node.endsAt!)
+    expect((await three.access()).state).toBe('ended')
+    await expect(three.renew()).rejects.toMatchObject({ reason: 'invalid' })
+    for (let i = 0; i < 3; i++) {
+      expect(await three.check()).toBe(false)
+      expect(await two.check()).toBe(true)
+    }
+    expect((await two.access()).state).toBe('active')
+    await two.renew()
+    await Promise.all([three.close(), two.close()])
   } finally {
     for (const keeper of keepers) keeper.close()
     await fixture.close()
