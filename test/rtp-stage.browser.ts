@@ -168,7 +168,12 @@ function source(index: number) {
       paint.fillText('Source ' + index + '  Frame ' + n, 10, 40)
       if (slot.screen) {
         paint.font = '17px monospace'
-        for (let i = 0; i < 24; i++) paint.fillText(replacement ? 'New sheet ' + index + '   ' + chart(i) : chart(i), 30, 90 + i * 24)
+        // Keep text clear of the motion probe at x >= 660, including on
+        // replacement. The probe must never see stationary glyphs there.
+        for (let i = 0; i < 24; i++) {
+          const row = replacement ? 'Sheet ' + index + '  ' + i + '    9876543210    ZYXWVUTSRQPON    new sheet 17px' : chart(i)
+          paint.fillText(row, 30, 90 + i * 24, 600)
+        }
       }
       paint.fillStyle = '#ff5731'
       const left = slot.screen ? 660 : 10
