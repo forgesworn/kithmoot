@@ -14,6 +14,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { trialServer } from './rtp-stage.server.mjs'
 import { rtpLab } from './rtp-stage.lab.mjs'
+import { siteTraffic } from './rtp-site-traffic.mjs'
 import { loopPauses } from './rtp-loop-pauses.mjs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
@@ -519,6 +520,11 @@ try {
     assert(state.input > 0 && state.copies.every((n, j) => n === (expected[i][j] ? state.input : 0)))
     return state.input
   })
+  if (remoteEndpoints.length) {
+    const model = siteTraffic(localCount, expected, states.map(s => s.bytesIn))
+    assert.equal(model.primary, payload.bytesOut)
+    payload.sitePayloadBytes = model
+  }
   // First visit every remote camera, including publishers that had no
   // subscribers initially. Then leave the other viewers on their first
   // page during the impairment and manual selection checks.
