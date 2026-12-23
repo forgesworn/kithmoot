@@ -819,3 +819,31 @@ ten-second steady interval and during paging the receiver worklets saw
 no continuous quiet. The longest picture interval was 244 ms. The worst
 continuing listener quiet reached 189 ms at departure and 192 ms on
 return. This was a separate short run with the revised operator.
+### Matched host comparison
+
+S47 used the S44 revision, the same Spry executable, the same 840-second
+schedule and the same three clients on an M4. The fixture ran on Node
+24.21.0 with Chromium 151.0.7922.34 and packaged Electron 44.9.3. All
+three clients and the operator ran on that one machine. Each connection
+completed three changes of the five-minute TURN login at each end.
+Seven renewal checkpoints passed. The longest quiet interval during
+steady playback was 3 ms and during paging it was zero. The longest
+picture gap was 335 ms. Minimum chart overlap was 98.2%. Individual
+audio paths still reported 28 to 30 lost packets over the steady run.
+Continuing listeners experienced up to 136 ms of quiet at departure and
+147 ms at return. Media checks took 412 and 600 ms respectively.
+This pass does not resolve the scheduling failures in S41 and S44.
+
+### Receiver pressure and test process lifetime
+
+After S48, the browser and Android receivers also use the deltas of
+packets received and lost per monitored audio stream. Two successive
+impaired observations can reduce the camera page even when concealment
+is low. An interval with three or more losses amounting to at least 5%
+of packets qualifies. Packet loss and concealment observed in the same
+interval count once. The presentation and sound stay selected.
+
+Following an interrupted emulator run, the packaged test presenter now
+exits when its parent disappears. The mixed test also gives the presenter
+five seconds to close before forcing it to exit. This applies only to
+the test application.

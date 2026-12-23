@@ -24,10 +24,15 @@ export async function mixedPresenterPair(children) {
   const profile = await mkdtemp(join(tmpdir(), 'kithmoot-rtp-mixed-'))
   let browser, electron
   children.push(async () => {
+    const child = electron?.process()
+    const force = setTimeout(() => {
+      if (child && child.exitCode === null && !child.signalCode) child.kill('SIGKILL')
+    }, 5000)
     try {
       const closed = await Promise.allSettled([electron?.close(), browser?.close()])
       assert(closed.every(c => c.status === 'fulfilled'))
     } finally {
+      clearTimeout(force)
       http.close()
       await rm(profile, { force: true, recursive: true })
     }
