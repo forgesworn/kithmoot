@@ -47,8 +47,9 @@ if (split) {
   const ports = [split.turn, split.signal, split.web, ...turnPorts]
   assert(new Set(ports).size === ports.length && ports.every(n => Number.isInteger(n) && n >= 1024 && n <= 65535))
 }
-const binary = process.env.E2E_SPRY_RELAY_BINARY ?? ''
-assert(isAbsolute(binary), 'Set E2E_SPRY_RELAY_BINARY to the local spry-turn executable')
+const paired = process.env.RTP_PAIRED_NODE === '1'
+const binary = (paired ? process.env.E2E_NODE_SPRY_BINARY : process.env.E2E_SPRY_RELAY_BINARY) ?? ''
+assert(isAbsolute(binary), 'Set the local Spry executable for this mode')
 const size = Number(process.env.RTP_CLIENTS ?? 3)
 assert([3, 4, 6, 8, 12].includes(size))
 assert(remoteEndpoints.length <= Math.floor(size / 2))
@@ -70,6 +71,10 @@ const after = process.env.RTP_POST_ROTATE === '1'
 if (retain) assert(rejoin && !split)
 if (after) assert(retain && !rotate && seconds <= 10)
 const renewalTrial = rotate || after
+if (paired) {
+  assert(isAbsolute(process.env.E2E_NODE_SHELTER_BINARY ?? ''), 'Set the local Shelter executable')
+  assert(!split && !renewalTrial && !soak && size <= 6, 'Paired trial uses local clients and regular short-lived logins')
+}
 const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
 // Compress the time between real login changes. Never change the
 // clocks driving approval, expiry, consent, media or proof checks.
@@ -143,7 +148,7 @@ async function restartSound(index, other, owner) {
 const http = await trialServer()
 const authoritySk = generateSecretKey()
 try {
-  const login = await spry()
+  const login = paired ? undefined : await spry()
   http.listen(split?.web ?? 0, host)
   await once(http, 'listening')
   const launch = () => chromium.launch({ args: ['--disable-audio-output', '--autoplay-policy=no-user-gesture-required'] })
@@ -199,21 +204,22 @@ try {
   const operatorKey = await operator('identity')
   const invitation = hex(32)
   const issued = Math.floor(Date.now() / 1000)
-  // Synthetic node policy strictly for checking the signed room binding.
-  // The isolated local fixture still uses loopback signalling and Spry.
-  const node = readNodeRoom(signNodeRoom({ authoritySk,
-    room: deriveRoom(Buffer.from(invitation, 'hex')).roomId, serviceKey: getPublicKey(generateSecretKey()),
+  const id = deriveRoom(Buffer.from(invitation, 'hex')).roomId
+  const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({ room: id, authoritySk, children, pages })
+  const node = desk ? desk.node : readNodeRoom(signNodeRoom({ authoritySk,
+    room: id, serviceKey: getPublicKey(generateSecretKey()),
     origin: 'https://forwarded.example', now: issued }), issued)
   assert(node)
   const devices = await all('device')
   assert.equal(new Set(devices).size, size)
   const signalling = await localNodeRelay(node, devices, split?.signal)
   children.push(signalling.close)
-  const joined = await Promise.all(pages.map((page, i) => {
-    const grant = buildGrant({ authoritySk, roomId: node.room, device: devices[i], server: new URL(node.origin).host,
-      scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 })
+  const joined = await Promise.all(pages.map(async (page, i) => {
+    const access = desk ? await desk.admit(i, devices[i]) : { token: randomBytes(32).toString('base64url'),
+      grant: buildGrant({ authoritySk, roomId: node.room, device: devices[i], server: new URL(node.origin).host,
+      scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 }) }
     return call(page, 'identity', { url: signalling.url, invitation, call: callId, pairedTone, node, operatorKey, galleryLimit,
-      grant, token: randomBytes(32).toString('base64url') })
+      ...access })
   }))
   assert.equal(signalling.count(), size)
   const { room, epoch } = joined[0]
@@ -238,9 +244,9 @@ try {
     const { digest, lease, sources: routes } = projectRtpRoutes(node, audience, permit, issued)
     const { slots } = rtpReceiverLayout(routes)
     phaseMs.approved = elapsed()
-    // The local test issuer is independent of the private grant exchange.
-    // Keep every login with its intended endpoint.
-    const logins = clients.map((_, i) => retain && serial > 1 && i < 2 ? [null, null] : Promise.all([
+    // With a paired node the browser itself requests a signed device
+    // login. The operator receives only its separate TURN login.
+    const logins = clients.map((_, i) => retain && serial > 1 && i < 2 ? [null, null] : desk ? desk.logins(i) : Promise.all([
       login(hex(12), i >= localCount, rotate && serial === 1 ? initialTtl(i) : after && serial === 1 && i < 2 ? 105 : 300,
         i >= localCount ? split.turnPorts?.[i - localCount] : undefined),
       login(hex(12), false, operatorRotation && serial === 1 ? initialTtl(i) : soak && !operatorRotation ? 1200 : 300),
@@ -428,7 +434,8 @@ try {
       // the same strict thresholds to the complete steady interval below.
     }
   }
-  if (!rejoin) authoritySk.fill(0)
+  // The private desk must sign the departing device's revocation too.
+  if (!rejoin && !desk) authoritySk.fill(0)
   if (soak) await waitUntil(seconds * 1000)
   else await delay(seconds * 500)
   loop.disable()
@@ -915,6 +922,10 @@ try {
   if (retain) await onPages(pages.slice(0, 2))('prepare')
   const atDeparture = performance.now()
   await call(pages.at(-1), 'depart')
+  if (desk) {
+    await desk.withdraw(size - 1)
+    if (!rejoin) authoritySk.fill(0)
+  }
   await until('retired', rows => rows.every(Boolean), 'revocation and playout teardown')
   const retirementMs = Math.round(performance.now() - atDeparture)
   const keyframeRequests = (await operator('snapshot')).map(r => r.requests)
@@ -926,6 +937,7 @@ try {
     const ids = new Set(slots.map(s => s.id))
     for (const count of [2, 3]) {
       if (count === 3) {
+        if (desk) await desk.admit(2, devices[2])
         await arm()
         if (retain) await ongoing('prepare')
       }
@@ -1020,7 +1032,12 @@ try {
   }
   await operator('close')
   assert((await all('close')).every(Boolean))
-  receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
+  if (desk) {
+    const expectedLogins = size + (rejoin ? retain ? 1 : 5 : 0)
+    assert.equal(desk.proof.memberLogins, expectedLogins)
+    assert.equal(desk.proof.operatorLogins, expectedLogins)
+  }
+  receipt = { pairedNode: desk ? desk.proof : undefined, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,

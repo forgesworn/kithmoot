@@ -163,7 +163,7 @@ self.onmessage = async ({ data }) => {
       case 'device': return self.postMessage(local)
       case 'login': {
         const { kind, tags, created_at, content } = data.arg
-        if (!group?.verify() || pinnedNode.origin !== 'https://forwarded.example' ||
+        if (!group?.verify() || !['https://forwarded.example', 'https://node.example'].includes(pinnedNode.origin) ||
           kind !== 27235 || content !== '' || !Number.isSafeInteger(created_at) ||
           Math.abs(created_at - Date.now() / 1000) > 30 || !/^[A-Za-z0-9_-]{43}$/.test(tags[3]?.[1]) ||
           JSON.stringify(tags) !== JSON.stringify([['u', pinnedNode.origin + '/v1/credentials'], ['method', 'POST'],

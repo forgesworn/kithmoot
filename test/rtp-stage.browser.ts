@@ -29,6 +29,7 @@ let rotations = 0, refreshed = 0, phase = 'waiting'
 declare global {
   interface Window {
     trialSelection?: (update: ReturnType<RtpViewer['page']>) => Promise<void>
+    trialCredentials?: (request: { body: string; authorization: string }) => Promise<RTCIceServer>
     trialRefresh?: () => Promise<RTCIceServer>
     trialRestart?: (offer: string) => Promise<{ answer: string; proof: string }>
   }
@@ -306,15 +307,18 @@ function sink(index: number, track: MediaStreamTrack, camera?: AbortSignal) {
 
 // Test-only mapping. Run the actual node grant, request signature, login
 // validation and peer factory. Keep both service calls on this machine.
-async function pinnedPeer(ice: RTCIceServer, binding: RtpEndpointBinding) {
-  const { node, grant, token } = settings
+async function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndpointBinding) {
+  const { node, token } = settings
+  const paired = node.origin === 'https://node.example'
+  if (paired !== !!window.trialCredentials || paired !== !!ice.grant) throw Error('Unexpected node issuer')
+  const grant = ice.grant ?? settings.grant
   const parsed = parseGroupEvent(grant)
   if (!parsed.ok || parsed.parsed.type !== 'grant') throw Error('Missing device grant')
   const value = parsed.parsed
   const address = String(ice.urls)
   const match = /^turn:127\.0\.0\.1:\d+\?transport=(tcp|udp)$/.exec(address)
   const relay = node.turnUrls.find(u => u.startsWith('turn:') && u.endsWith('?transport=' + match?.[1]))
-  if (!match || !relay || !ice.username || !ice.credential) throw Error('Missing local TURN')
+  if (!match || !relay || (!paired && (!ice.username || !ice.credential))) throw Error('Missing local TURN')
   const mapped = (config?: RTCConfiguration) => {
     const server = config?.iceServers?.[0]
     if (!supplied || config?.iceTransportPolicy !== 'relay' || config.iceServers?.length !== 1 ||
@@ -338,6 +342,13 @@ async function pinnedPeer(ice: RTCIceServer, binding: RtpEndpointBinding) {
     async fetcher(url, init) {
       if (url !== node.origin + '/v1/credentials' || init?.body !== JSON.stringify({ grant: token }) ||
           !new Headers(init.headers).has('Authorization')) throw Error('Unexpected credential request')
+      if (paired) {
+        if (supplied || !window.trialCredentials) throw Error('Unexpected paired renewal')
+        const issued = await window.trialCredentials({ body: String(init.body), authorization: new Headers(init.headers).get('Authorization')! })
+        ice = { urls: address, username: issued.username, credential: issued.credential }
+        supplied = true
+        return Response.json(issued)
+      }
       if (supplied) {
         if (!window.trialRefresh) throw Error('Unexpected rotation')
         const fresh = await window.trialRefresh()

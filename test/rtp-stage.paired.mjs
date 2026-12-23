@@ -1,0 +1,99 @@
+// Disposable signed room with a real grant desk and paired Spry. The
+// harness only maps the signed service origin to its loopback listeners.
+import { strict as assert } from 'node:assert'
+import { randomBytes } from 'node:crypto'
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
+import { nodeBrowserFixture } from '../dist/test/node-browser-fixture.js'
+import { claimKithmootNode, enrolNodeRoom, parseKithmootNodePairingLink, postNodeGrant } from '../dist/src/kithmoot-node.js'
+import { buildGrant, buildRevocation, parseGroupEvent } from '../dist/src/group-grants.js'
+import { localIdentity } from '../dist/src/identity.js'
+import { spryCredentials } from '../dist/src/spry.js'
+import { probeNodeUdp } from '../dist/src/node/kithmoot-node/doctor.js'
+
+const now = () => Math.floor(Date.now() / 1000)
+
+export async function pairedRoom({ room, authoritySk, children, pages }) {
+  const turnPorts = { udpTcp: 34893, tls: 53597 }
+  const fixture = await nodeBrowserFixture('https://app.example', { turnPorts, relayPortFirst: 49920,
+    relayPortCount: 64, aggregateBytesPerSecond: 12000000 })
+  children.push(fixture.close)
+  assert(await probeNodeUdp('127.0.0.1', turnPorts.udpTcp, 2000, 'declined'), 'Expected paired Spry without standalone STUN')
+  const fetcher = (url, init) => {
+    const { origin, pathname } = new URL(url)
+    assert.equal(origin, fixture.native.origin)
+    return fetch((pathname === '/v1/credentials' ? fixture.calls : fixture.desk) + pathname, init)
+  }
+  const owner = localIdentity(authoritySk)
+  const pair = await claimKithmootNode(parseKithmootNodePairingLink(fixture.pairing()), owner, { fetcher })
+  const start = now(), expiration = start + 900
+  const node = readNodeRoom(signNodeRoom({ authoritySk, room, serviceKey: pair.serviceKey, origin: pair.origin,
+    turnPorts: pair.turnPorts, now: start, endsAt: expiration }), start)
+  assert(node)
+  await enrolNodeRoom(pair, node, owner, { fetcher })
+  const relay = node.turnUrls.find(u => u.startsWith('turn:') && u.endsWith('transport=udp'))
+  const urls = relay.replace('node.example', '127.0.0.1')
+  const proof = { privateBinding: true, turnOnlyOperator: false, memberLogins: 0, operatorLogins: 0, removals: 0, readmissions: 0 }
+  const members = new Map()
+  async function register(device, scopes) {
+    const grant = buildGrant({ authoritySk, roomId: room, device, server: new URL(node.origin).hostname,
+      scopes, grantId: randomBytes(16).toString('hex'), createdAt: now(), expiration })
+    await postNodeGrant(node, grant, owner, { fetcher })
+    const offer = await fixture.supervisor.offer(room, device)
+    return { grant, offer }
+  }
+
+  // A separate infrastructure key holds only TURN access. Never give a
+  // room grant, invitation, message key or device key to the forwarder.
+  const infra = generateSecretKey(), infraDevice = getPublicKey(infra)
+  children.push(async () => infra.fill(0))
+  const infrastructure = await register(infraDevice, ['turn'])
+  const scope = fixture.ledger.devices().find(d => d.device === infraDevice)
+  assert(scope?.turn && !scope.read && !scope.write)
+  proof.turnOnlyOperator = true
+  async function operatorLogin() {
+    const login = await spryCredentials(infrastructure.offer, Buffer.from(infra).toString('hex'), fetcher)
+    assert(login.urls.includes(relay) && login.urls.every(u => node.turnUrls.includes(u)))
+    assert(login.accessExpiresAt === expiration && login.expiresAt <= now() + 300)
+    proof.operatorLogins++
+    return { urls, username: login.username, credential: login.credential }
+  }
+
+  async function admit(index, device) {
+    const { grant, offer } = await register(device, ['turn', 'relay-read', 'relay-write'])
+    const prior = members.get(index)
+    if (prior) {
+      assert(prior.removed && prior.device === device && prior.offer.token === offer.token)
+      proof.readmissions++
+    } else {
+      await pages[index].exposeFunction('trialCredentials', async ({ body, authorization }) => {
+        const current = members.get(index)
+        assert(current && !current.removed && body === JSON.stringify({ grant: current.offer.token }))
+        const response = await fetcher(node.origin + '/v1/credentials', { method: 'POST', body,
+          headers: { Authorization: authorization, 'Content-Type': 'application/json' } })
+        assert.equal(response.status, 200, 'Device login was refused')
+        const login = await response.json()
+        assert(login.accessExpiresAt === expiration && login.expiresAt <= now() + 300)
+        proof.memberLogins++
+        return login
+      })
+    }
+    members.set(index, { grant, offer, device })
+    return { grant, token: offer.token }
+  }
+  async function withdraw(index) {
+    const member = members.get(index)
+    const parsed = parseGroupEvent(member.grant)
+    assert(parsed.ok && parsed.parsed.type === 'grant')
+    await postNodeGrant(node, buildRevocation(parsed.parsed, authoritySk, Math.max(now(), member.grant.created_at + 1)), owner, { fetcher })
+    member.removed = true
+    await assert.rejects(fixture.supervisor.offer(room, member.device), /access-required/)
+    proof.removals++
+  }
+  async function logins(index) {
+    const member = members.get(index)
+    assert(member && !member.removed)
+    return [{ urls, grant: member.grant }, await operatorLogin()]
+  }
+  return { node, admit, logins, withdraw, proof }
+}
