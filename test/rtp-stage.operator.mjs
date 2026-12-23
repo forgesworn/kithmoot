@@ -411,8 +411,11 @@ function run(method, arg) {
       })
     case 'select': {
       const { viewer, digest, label, seq, ids } = arg
-      const gate = subscriptions[viewer]
-      assert(bindings[viewer].active)
+      if (!Number.isSafeInteger(viewer) || viewer < 0 || !Array.isArray(ids)) return false
+      const binding = bindings[viewer], gate = subscriptions[viewer]
+      // A delayed first request can arrive after a different viewer
+      // already received cameras at this index, or after the port closed.
+      if (!binding?.active || binding.digest !== digest || binding.label !== label || !gate) return false
       if (seq === 1) {
         for (const [i, route] of routes.entries()) {
           if (slots[i].video && !slots[i].screen) assert.equal(route.state.copies[viewer], 0)

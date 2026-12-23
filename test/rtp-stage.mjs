@@ -1059,7 +1059,9 @@ try {
       const group = await connect(returning ? [...continuing, returning] : continuing, serial, since)
       assert(!digests.has(group.digest))
       digests.add(group.digest)
+      assert.equal(await select(0, 1, []), false, 'Old initial selection accepted')
       assert.equal(await select(0, 10000, []), false, 'Old gallery suspension accepted')
+      if (serial === 2) assert.equal(await select(count, 1, []), false, 'Removed viewer still bound')
       for (const slot of group.slots) {
         assert(!ids.has(slot.id))
         ids.add(slot.id)
