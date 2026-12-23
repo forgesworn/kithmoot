@@ -30,6 +30,6 @@
     "Invitations, 0-RTT admission and automatic rekeys carry post-quantum keys while staying compatible with existing devices.",
     "Room details and Privacy settings show post-quantum protection status for each active ordinary room."
   ],
-  "applyWhenIdle": false,
+  "applyWhenIdle": true,
   "published": "2026-12-23T00:35:42Z"
 }
