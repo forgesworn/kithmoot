@@ -8,6 +8,8 @@ import { sealRtpChallenges, requestRtpSlots } from '../src/realtime/rtp-readines
 import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
 import { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
 import { signRtpPlan, type RtpPlan } from '../src/realtime/rtp-admission.js'
+import * as decisions from '../src/realtime/rtp-decision.js'
+import * as invitations from '../src/realtime/rtp-readiness.js'
 import { sealRtpDecisions } from '../src/realtime/rtp-decision.js'
 import { localIdentity } from '../src/identity.js'
 import { RoomSession } from '../src/session.js'
@@ -288,4 +290,32 @@ it.each(['route', 'roster', 'subscription'])('drops pending keeper events on a %
   if (reason === 'subscription') f.phase('disconnected')
   await rejected
   expect(f.unsubscribe).toHaveBeenCalledOnce()
+})
+
+it('validates each live grant once and still handles permit renewals and duplicate grants', async () => {
+  const f = await fixture()
+  const plan = f.plan(1)
+  const sender = new SignedRtpCall(f.remote, f.node).open(plan, f.sign(plan), f.route)
+  const grant = sender.publish(f.keys[1]).get(plan.members[0].device)!
+  const pending = f.start()
+  f.complete()
+  const sub = await pending
+  await f.request(sub, plan)
+  f.send(f.decide(plan))
+  const checkDecision = vi.spyOn(decisions, 'readRtpDecision')
+  const checkInvitation = vi.spyOn(invitations, 'readRtpChallenge')
+  try {
+    f.send(grant)
+    expect(sub.status()).toMatchObject({ accepted: 1, rejected: 0 })
+    expect(checkDecision).not.toHaveBeenCalled()
+    expect(checkInvitation).not.toHaveBeenCalled()
+    f.send(f.decide(plan, 90))
+    expect(checkDecision).toHaveBeenCalledOnce()
+    f.send(grant)
+    expect(sub.status()).toMatchObject({ accepted: 1, rejected: 1, renewals: 1 })
+  } finally {
+    checkDecision.mockRestore()
+    checkInvitation.mockRestore()
+    sender.close()
+  }
 })

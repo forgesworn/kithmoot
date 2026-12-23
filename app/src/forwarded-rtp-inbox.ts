@@ -111,6 +111,14 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
   }
   function receive(event: Event) {
     if (!live()) return
+    // There are N*(N-1) addressed grants and only N decisions. After
+    // admission let the normal, fully verified grant reader go first.
+    // A grant cannot also be a decision or invitation. Continue to the
+    // control readers on a miss, keeping the rejection count separate.
+    if (current && !current.signal.aborted && current.receive(event, secret)) {
+      counters.accepted++
+      return
+    }
     const decision = readRtpDecision(node!, event, secret)
     if (decision) {
       const { plan, permit, digest } = decision
@@ -147,7 +155,10 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
         participant: room.participant, sid: room.sid, join: join! }, Math.max(state.serial, invitation?.serial ?? 0))
       if (next) { invitation = next; return }
     }
-    if (current && !current.signal.aborted) return grant(current, event)
+    if (current && !current.signal.aborted) {
+      counters.rejected++
+      return
+    }
     const opened = unwrapForwardedSignal(event, { recipientSk: secret, roomId: room.roomId })
     if (!opened || opened.from === room.device || !room.participants().some(v =>
       !v.agent && v.call && v.call.id === call && v.call.devices.includes(opened.from) &&
