@@ -1,3 +1,4 @@
+import { emojiSearchWords } from './emoji-search.js'
 import { EMOJI_CATALOG } from '../../src/emoji-catalog.js'
 import { FAMILIAR_ART, withSkinTone } from '../../src/familiar-emoji.js'
 import { ROOM_ART } from '../../src/room-art-data.js'
@@ -49,7 +50,7 @@ function buildIndex(): Indexed[] {
     rows.push(row)
     byValue.set(value, row)
   }
-  for (const item of [...FAMILIAR_ART, ...ROOM_ART, ...LIBRARY_EMOJI]) add(item.emoji, item.title, item.slug + ' ' + item.keywords)
+  for (const item of [...FAMILIAR_ART, ...ROOM_ART, ...LIBRARY_EMOJI]) add(item.emoji, item.title, item.slug + ' ' + emojiSearchWords(item.emoji, item.keywords))
   for (const [value, label] of EMOJI_CATALOG) add(value, label)
   for (const [value, words] of ORIGINAL_EMOJIS) add(value, value.slice(4, -1), words)
   for (const [value, label] of CULT_EMOJIS) add(value, label, '', true)

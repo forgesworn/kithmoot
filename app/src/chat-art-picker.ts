@@ -1,3 +1,4 @@
+import { emojiSearchWords } from './emoji-search.js'
 import './chat-art-picker.css'
 import { EMOJI_CATALOG } from '../../src/emoji-catalog.js'
 import { CULT_EMOJIS } from '../../src/custom-emoji.js'
@@ -232,11 +233,11 @@ export class ChatArtPicker {
     const tone = Number(this.#tone.value)
     const own = FAMILIAR_ART.map(item => {
       const emoji = withSkinTone(item.emoji, tone)
-      return { emoji, name: familiarLabel(emoji) ?? item.title, words: item.keywords, category: String(item.category) }
+      return { emoji, name: familiarLabel(emoji) ?? item.title, words: emojiSearchWords(item.emoji, item.keywords), category: String(item.category) }
     })
     const familiar = own.filter(item => item.category !== 'forgesworn'), brands = own.filter(item => item.category === 'forgesworn')
     const characters = [...ORIGINAL_EMOJIS, ...(this.packs?.available() ? CULT_EMOJIS : [])].map(([emoji, words]) => ({ emoji, name: words, words, category: 'Characters' }))
-    const more = [...unicodeNames].filter(([emoji]) => !familiarArtwork(emoji)).map(([emoji, name]) => ({ emoji, name, words: emoji === '🤦' ? `facepalm head against wall frustrated ${name}` : name, category: unicodeCategory(emoji, name) }))
+    const more = [...unicodeNames].filter(([emoji]) => !familiarArtwork(emoji)).map(([emoji, name]) => ({ emoji, name, words: name, category: unicodeCategory(emoji, name) }))
     const query = this.#query.value.trim().toLocaleLowerCase()
     const roomArt = packsArt.filter(item => item.category !== 'Faces').map(item => ({ emoji: item.emoji, name: item.title, words: item.keywords, category: item.category }))
     const collections = roomArt.filter(item => item.category === this.#collection)

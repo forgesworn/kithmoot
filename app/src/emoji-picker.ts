@@ -1,3 +1,4 @@
+import { emojiSearchWords } from './emoji-search.js'
 import { CULT_EMOJIS } from '../../src/custom-emoji.js'
 import { emojiGlyph } from './custom-emoji.js'
 import { EMOJI_CATALOG } from '../../src/emoji-catalog.js'
@@ -60,7 +61,7 @@ export class EmojiPicker {
     for (const [key, button] of this.#tabs) button.setAttribute('aria-pressed', String(key === this.#section))
     this.#tone.parentElement!.hidden = !['familiar', 'more'].includes(this.#section) && !query
     this.#hint.textContent = this.#section === 'forgesworn' ? 'Our ForgeSworn and project icons.' : this.#section === 'characters' ? 'Our character stickers.' : this.#section === 'Rabbit hole' || this.#section === 'Room Signals' ? '' : this.#section === 'more' ? 'More Unicode emoji. Search to find a specific reaction.' : 'ForgeMoji by TheCryptoDonkey. Familiar meanings, our own artwork.'
-    const allFamiliar: [string, string][] = FAMILIAR_ART.map(item => [withSkinTone(item.emoji, Number(this.#tone.value)), item.keywords])
+    const allFamiliar: [string, string][] = FAMILIAR_ART.map(item => [withSkinTone(item.emoji, Number(this.#tone.value)), emojiSearchWords(item.emoji, item.keywords)])
     const familiar = allFamiliar.filter(([emoji]) => !FAMILIAR_ART.some(item => item.emoji === emoji && String(item.category) === 'forgesworn'))
     const brands = allFamiliar.filter(([emoji]) => FAMILIAR_ART.some(item => item.emoji === emoji && String(item.category) === 'forgesworn'))
     const characters: readonly (readonly [string, string])[] = [...ORIGINAL_EMOJIS, ...(this.packs?.available() ? CULT_EMOJIS : [])]
@@ -69,8 +70,7 @@ export class EmojiPicker {
     const standard = EMOJI_CATALOG.filter(([emoji, name]) => !name.includes('flag') && !familiarArtwork(emoji))
     const entries = query ? [...allFamiliar, ...artwork, ...characters, ...standard] : this.#section === 'forgesworn' ? brands : this.#section === 'characters' ? characters : this.#section === 'more' ? standard : this.#section === 'familiar' ? familiar : collection
     const seen = new Set<string>()
-    for (const [emoji, name] of entries) {
-      const words = emoji === '🤦' ? 'facepalm head against wall frustrated ' + name : name
+    for (const [emoji, words] of entries) {
       if (seen.has(emoji) || !`${emoji} ${words}`.toLocaleLowerCase().includes(query)) continue
       seen.add(emoji)
       const label = familiarLabel(emoji) ?? words
