@@ -16,12 +16,16 @@ import { strict as assert } from 'node:assert';
 import { continuitySummary, flightSummary, galleryContinuity } from './realtime-flight.mjs';
 import { stageProfile, producerPort, stageSources, stageMonitor, operatorTimerSummary } from './realtime-stage.mjs';
 import { assertShareDetail, assertAudienceTiming, audienceProfile, withViewers } from './realtime-viewers.mjs';
+import { rtpLab } from './rtp-stage.lab.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const output = resolve(process.env.REALTIME_RESULTS_DIR ?? join(root, 'test-results/realtime'));
 const prepared = process.env.REALTIME_PREBUILT ? resolve(process.env.REALTIME_PREPARED_DIR ?? join(root, 'test-results/realtime')) : output;
 const profiles = process.env.REALTIME_PROFILES_DIR;
+const privateSpry = process.env.REALTIME_LOCAL_SPRY_BINARY;
+const closeLab = [];
+let issue;
 const meshBaseline = process.env.REALTIME_TOPOLOGY === 'mesh';
 const media = process.env.REALTIME_MEDIA ?? 'audio-video';
 assert(['audio-video', 'audio', 'audio-listener'].includes(media), 'Unknown generated media profile');
@@ -52,12 +56,16 @@ const ingressPort = producerPort(process.env, counts, stage, audience);
 const signedStage = process.env.REALTIME_STAGE_SIGNED === '1';
 if (process.env.REALTIME_STAGE_SIGNED !== undefined)
   assert(signedStage && stage && !profiles && !audience, 'Use signed media only for a standalone generated stage on the local relay');
+if (privateSpry !== undefined) {
+  assert(isAbsolute(privateSpry) && signedStage && stage && !stage.second && !profiles && !meshBaseline && !audience,
+    'Local TURN requires a signed standalone stage, one host and no external profiles');
+}
 const traceGallery = process.env.REALTIME_TRACE_AUDIO === 'gallery';
 if (traceGallery) assert(stage?.cameras > 1 && counts.every(n => stage.cameras < n - 1), 'Select a paged stage to trace gallery audio');
 const tracePresenters = traceGallery || process.env.REALTIME_TRACE_AUDIO === 'presenters';
 const traceAudio = tracePresenters || process.env.REALTIME_TRACE_AUDIO === '1';
 if (traceAudio) {
-  assert(stage && !profiles, 'Audio timing requires a generated stage with direct ICE');
+  assert(stage && !profiles, 'Audio timing requires a local generated stage');
   assert(tracePresenters || !stage.second, 'Use presenters for separate clocks');
 }
 const diagnoseOperator = (audioOnly || !!stage) && !meshBaseline;
@@ -89,9 +97,16 @@ const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', 
       fullKbps: audience.ingest === 'whip' ? audience.fullKbps ?? 3000 : undefined,
       saveData: audience.saveData, saveDataFps: audience.saveDataFps,
       hlsMode: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency' } }),
-  publicSpry: !!profiles,
+  publicSpry: !!profiles, ...(privateSpry && { localSpry: true }),
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
 async function profile(name) {
+  if (privateSpry) {
+    // One temporary allocation per endpoint. Never substitute the direct
+    // test profile or a public service if the local issuer is unavailable.
+    const { urls, username, credential } = await issue(randomBytes(12).toString('hex'));
+    assert(/^turn:127\.0\.0\.1:[1-9][0-9]{0,4}\?transport=udp$/.test(urls) && username && credential);
+    return { iceServers: [{ urls: [urls], username, credential }], iceTransportPolicy: 'relay' };
+  }
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
   const path = join(profiles, name + '.json'), info = await stat(path);
   assert((info.mode & 0o077) === 0 && info.size <= 16384);
@@ -382,7 +397,8 @@ try {
   await new Promise(resolve => server.listen(stage?.port ?? 0, '127.0.0.1', resolve));
   const port = server.address().port, base = `http://127.0.0.1:${port}`;
   const relayPort = Number(process.env.REALTIME_RELAY_PORT ?? 62974);
-  const relay = start('test/ws-relay.mjs', [], { RELAY_PORT: String(relayPort) });
+  if (privateSpry) issue = await rtpLab({ binary: privateSpry, children: closeLab, maxWait: 15000 }).spry();
+  const relay = start('test/ws-relay.mjs', [], { RELAY_HOST: '127.0.0.1', RELAY_PORT: String(relayPort) });
   await until(async () => { if (relay.exitCode !== null) throw new Error('Local relay did not start'); try { return (await fetch(`http://127.0.0.1:${relayPort}`)).ok; } catch { return false; } }, 10000);
   browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] });
   if (stage?.second) {
@@ -678,7 +694,7 @@ try {
       }
       group.measurement.freshPlaybackEverySource = true;
       assert(!group.operatorSamples?.failures, 'Audio operator snapshots incomplete');
-      if (profiles) group.relayEvidence = await until(async () => {
+      if (profiles || privateSpry) group.relayEvidence = await until(async () => {
         const rows = await Promise.all(pages.map(page => call(page, 'metrics', true)));
         return rows.every(row => row.candidate.local === 'relay' && row.candidate.remote === 'relay' && row.candidate.relayProtocol === 'udp') ? rows : false;
       }, 10000, 'Every selected candidate pair must prove relay/relay over UDP');
@@ -785,6 +801,7 @@ try {
   }
 } catch (error) { process.stderr.write(error.message + '\n'); process.exitCode = 1; }
 finally {
+  await Promise.all(closeLab.map(stop => stop()));
   if (secondBrowser) await secondBrowser.close();
   if (browser) await browser.close();
   await Promise.all([...children].map(stop));
