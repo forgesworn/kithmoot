@@ -36,12 +36,53 @@ function fixture(size = 3) {
   const time = { now: () => wall, monotonic: () => elapsed }
   const sources = projection(size)
   const call = new RtpOperatorCall(pin, lease, sources, control.signal, retire, time)
-  const bind = (i: number) => {
+  const bind = (i: number, activate = true) => {
     const { offer, answer } = descriptions(call, i)
-    return call.prepare(i, digest, label(i), offer)(answer)
+    const port = call.prepare(i, digest, label(i), offer)(answer)
+    if (activate) expect(port.activate(digest, label(i))).toBe(true)
+    return port
   }
   return { call, time, sources, bind, control, retire, set: (w: number, m: number) => { wall = w; elapsed = m } }
 }
+
+it('keeps a pending peer out of both directions while verified presenters exchange all roles', () => {
+  const { call, bind, control } = fixture()
+  try {
+    const ports = [bind(0), bind(1), bind(2, false)]
+    const pending = ports[2]
+    expect(pending.activate(pin, label(2))).toBe(false)
+    expect(pending.activate(digest, label(1))).toBe(false)
+    expect(() => pending.restart(descriptions(call, 2).offer)).toThrow()
+    for (const [i, port] of ports.entries()) {
+      const cameras = call.slots.filter(s => s.owner !== i && s.video && !s.screen)
+      expect(port.select(1, cameras.map(s => s.id))).toBe(true)
+    }
+    const check = (active: number[]) => {
+      for (const [i, slot] of call.slots.entries()) {
+        const viewers: number[] = []
+        ports[slot.owner].forward(i, viewer => viewers.push(viewer))
+        expect(viewers).toEqual(active.includes(slot.owner) ? active.filter(v => v !== slot.owner) : [])
+        if (slot.owner !== 2) expect(pending.allows(slot.id)).toBe(active.includes(2))
+      }
+    }
+    check([0, 1])
+    expect(pending.activate(digest, label(2))).toBe(true)
+    expect(pending.activate(digest, label(2))).toBe(false)
+    check([0, 1, 2])
+    control.abort()
+    check([])
+  } finally { call.close() }
+})
+
+it.each(['abort', 'expiry'])('discards an outstanding confirmation on %s', reason => {
+  const { call, bind, control, set } = fixture()
+  try {
+    const pending = bind(2, false)
+    if (reason === 'abort') control.abort()
+    else set(110000, 10000)
+    expect(pending.activate(digest, label(2))).toBe(false)
+  } finally { call.close() }
+})
 
 it('binds 32 independent ports and forwards only approved publications across four camera pages', () => {
   const { call, bind } = fixture(32)
@@ -179,6 +220,7 @@ it('binds an empty retained transport only with its exact inactive prefix and st
     const finish = start(offer)
     old.length = 0
     const port = finish(answer)
+    expect(port.activate(digest, label(0))).toBe(true)
     expect(() => finish(answer)).toThrow()
     expect(Object.isFrozen(port.layout)).toBe(true)
     expect(port.layout.slice(0, 2)).toEqual(['audio:0', 'video:1'])

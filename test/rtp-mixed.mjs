@@ -111,7 +111,7 @@ export async function mixedPresenterPair(children) {
     const decisions = sealRtpDecisions(node, plan, permit, authoritySk)
     const delayed = process.env.RTP_DELAY_APPROVAL === '1'
     await execute(pages[0], 'distribute', delayed ? decisions.filter((_, i) => i !== 2) : decisions)
-    async function connect({ digest, lease, sources }, group, serial, delayNative) {
+    async function connect({ digest, lease, sources }, group, serial, delayNative, removedAt) {
       const clients = group.filter(Boolean)
       const each = method => Promise.all(clients.map(page => execute(page, method)))
       assert.equal(sources.length, group.length)
@@ -138,6 +138,35 @@ export async function mixedPresenterPair(children) {
         const [member, ice] = desk ? await desk.logins(i) : await Promise.all([issue(), issue()])
         return { digest, offer: await execute(page, 'offer', member), ice }
       }))
+      const staged = serial === 2
+      const recovery = {}
+      const elapsed = () => Math.round(performance.now() - removedAt)
+      function exchange(method, data) {
+        const wire = JSON.stringify(data)
+        for (const { device, participant, join } of members)
+          assert(![device, participant, join].some(id => wire.includes(id)))
+        return operator(method, data)
+      }
+      async function activate(count) {
+        const labels = sources.slice(0, count).map(s => s[0].sender)
+        assert.equal(await operator('activate', { digest, labels }), count)
+      }
+      async function connectBrowsers(batch) {
+        const answers = await exchange('open', { lease, offers: batch, sources })
+        if (!staged) send(answers[2])
+        await Promise.all(group.map((page, i) => page && execute(page, 'answer', answers[i])))
+        await wait('sample', row => row.relay && row.state === 'connected', clients)
+      }
+      if (staged) {
+        // Full replacement audience and fresh grants are mandatory. Only
+        // the third transport can lag behind these two confirmed pairs.
+        assert(guest && group.length === 3 && clients.length === 2)
+        await connectBrowsers(offers.slice(0, 2))
+        await activate(2)
+        await each('start')
+        recovery.presentersStartedMs = elapsed()
+        progress('replacement presenters started')
+      }
       const { gathered, network } = JSON.parse(await read())
       console.error(JSON.stringify({ gathered, network }))
       send({ recorded: true })
@@ -145,22 +174,35 @@ export async function mixedPresenterPair(children) {
       assert(native.digest === digest && native.label === sources[2][0].sender)
       assert(gathered.relays > 0 && gathered.other === 0)
       offers[2] = { digest, offer: { type: 'offer', sdp: native.sdp }, ice: desk ? await desk.operatorLogin() : await issue() }
-      const command = { lease, offers, sources }
-      const wire = JSON.stringify(command)
-      for (const { device, participant, join } of members)
-        assert(![device, participant, join].some(id => wire.includes(id)))
       progress('mixed relay pairs')
-      const answers = await operator('open', command)
-      send(answers[2])
-      await Promise.all(group.map((page, i) => page && execute(page, 'answer', answers[i])))
-      await wait('sample', row => row.relay && row.state === 'connected', clients)
-      assert.equal(JSON.parse(await read()).verified, true)
+      if (staged) send(await exchange('extend', offers[2]))
+      else await connectBrowsers(offers)
+      const verification = JSON.parse(await read())
+      assert.equal(verification.verified, true)
+      if (staged) {
+        recovery.nativeVerifiedMs = elapsed()
+        recovery.answerMs = verification.answerMs
+        recovery.verifyMs = verification.verifyMs
+        const hold = Number(process.env.RTP_NATIVE_HOLD_MS ?? 0)
+        assert(Number.isSafeInteger(hold) && hold >= 0 && hold <= 2000)
+        if (hold) await delay(hold)
+        const rows = await operator('snapshot')
+        assert.equal(rows.length, 10)
+        const toNative = rows.slice(0, 8).reduce((n, row) => n + row.copies[2], 0)
+        const fromNative = rows.slice(8).flatMap(row => row.copies).reduce((n, count) => n + count, 0)
+        assert.equal(toNative, 0)
+        assert.equal(fromNative, 0)
+        const microphones = [rows[0].copies[1], rows[4].copies[0]]
+        if (hold >= 1000) assert(microphones.every(n => n > 0))
+        recovery.pending = { holdMs: hold, microphones, toNative, fromNative }
+      }
       progress('operator route confirmation')
-      assert.equal(await operator('connected'), group.length)
+      await activate(group.length)
       if (desk) desk.proof.nativeVerified = serial
-      await each('start')
+      if (staged) await operator('keyframes', [1, 3, 5, 7])
+      else await each('start')
       send({ confirmed: true })
-      return { gathered, buffered, sources }
+      return { gathered, buffered, sources, recovery }
     }
     const { gathered, buffered } = await connect(first, initial, 1, delayed)
     let sources = first.sources, exclusion
@@ -203,14 +245,14 @@ export async function mixedPresenterPair(children) {
       assert(replacement.digest !== first.digest && replacement.lease.expires <= first.lease.expires)
       const old = new Set(rtpReceiverLayout(sources).slots.map(slot => slot.id))
       assert(rtpReceiverLayout(replacement.sources).slots.every(slot => !old.has(slot.id)))
-      const refreshed = await connect(replacement, initial.slice(0, 3), 2, false)
+      const refreshed = await connect(replacement, initial.slice(0, 3), 2, false, start)
       sources = refreshed.sources
       const confirmedMs = Math.round(performance.now() - start)
       // Measure while Android starts producing its replacement camera.
       // Holding its first page reply would introduce an artificial stall.
       exclusion = verifyExclusion(incoming, prior, await incoming(), epoch, desk.proof)
       exclusion.catch(() => {}) // Awaited with the first replacement sample.
-      desk.proof.survivors = { baseline, cleared, confirmedMs, gathered: refreshed.gathered }
+      desk.proof.survivors = { baseline, cleared, confirmedMs, gathered: refreshed.gathered, ...refreshed.recovery }
     }
     const confirmAdverts = mic => wait('adverts', row => row.length === 10 &&
       row.every((value, i) => value === (i === 8 ? mic : 'live')))

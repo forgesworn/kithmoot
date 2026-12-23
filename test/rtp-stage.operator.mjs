@@ -145,7 +145,7 @@ async function open({ offers, sources, lease, galleryLimit = 9 }) {
   assert(galleryLimit === 9 || galleryLimit === 4)
   const size = sources.length
   assert([2, 3, 4, 5, 6, 8, 12].includes(size) && !routes.length && peers.length <= size && !audience)
-  assert(offers.length === size || (size === 3 && peers.length === 2 && offers.length === 2))
+  assert(offers.length === size || (size === 3 && (peers.length === 0 || peers.length === 2) && offers.length === 2))
   assert(offers.every(o => o.digest === lease.digest))
   const generation = audience = new RtpOperatorCall(getPublicKey(secret), lease, sources, control.signal,
     () => { void close() })
@@ -363,6 +363,7 @@ function run(method, arg) {
     case 'permit': return audience.renew(arg)
     case 'extend': return extend(arg)
     case 'rotate': return rotate(arg)
+    case 'activate':
     case 'connected':
       for (const [index, pc] of peers.entries()) {
         const pair = pc.iceTransports[0].getSelectedCandidatePair()
@@ -378,6 +379,20 @@ function run(method, arg) {
           'Operator has not moved to the new allocation')
         assert.equal(pc.connectionState, 'connected')
         assert(pc.iceTransports[0].connection.canSendApplicationData(), 'Waiting for operator consent')
+      }
+      // Only the private controller can grant routing after the clients
+      // verify the answers. Observing connected pairs never grants it.
+      if (method === 'activate') {
+        assert(audience?.live && peers.length && subscriptions.length === peers.length)
+        assert(Array.isArray(arg.labels) && arg.labels.length === peers.length)
+        for (let i = 0; i < peers.length; i++) {
+          assert(arg.digest === bindings[i].digest && arg.labels[i] === bindings[i].label)
+        }
+        for (let i = 0; i < peers.length; i++) {
+          if (bindings[i].active) continue
+          assert(subscriptions[i].activate(arg.digest, arg.labels[i]))
+          bindings[i].active = true
+        }
       }
       return peers.length
     case 'renewed':

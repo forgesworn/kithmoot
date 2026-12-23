@@ -332,7 +332,9 @@ try {
     if (staged) {
       const continuing = onPages(first)
       await until('sample', connected, 'retained relay pairs', continuing)
-      assert.equal(await operator('connected'), first.length)
+      assert.equal(await operator('activate', {
+        digest, labels: routes.slice(0, first.length).map(s => s[0].sender),
+      }), first.length)
       await continuing('start')
       phaseMs.continuingStart = elapsed()
       const extra = await exchange('extend', await preparing[2])
@@ -351,7 +353,7 @@ try {
       if (staged) observeMics(rows)
       return connected(rows)
     }, 'browser relay pairs')
-    const relayPairs = await operator('connected')
+    const relayPairs = await operator('activate', { digest, labels: routes.map(s => s[0].sender) })
     assert.equal(relayPairs, count)
     const connectedMs = elapsed()
     if (staged) {

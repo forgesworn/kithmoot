@@ -141,7 +141,7 @@ try {
     send({ answers: await operator('open', command) })
     assert.equal(JSON.parse(await read()).verified, true)
     mark('operator route confirmation')
-    assert.equal(await operator('connected'), 3)
+    assert.equal(await operator('activate', { digest, labels: routes.map(s => s[0].sender) }), 3)
     send({ confirmed: true })
     for (let phase = 0; phase < 5; phase++) {
       mark('verify route and page ' + phase)

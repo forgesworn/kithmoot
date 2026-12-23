@@ -24,6 +24,7 @@ export class RtpOperatorCall {
   readonly #gates: ReturnType<typeof rtpReceiverLayout>['subscriptions']
   readonly #pending = new Set<number>()
   readonly #bound = new Set<number>()
+  readonly #active = new Set<number>()
   readonly slots: readonly Readonly<ReturnType<typeof rtpReceiverLayout>['slots'][number]>[]
   #closed = false
   #expires = 0
@@ -73,8 +74,8 @@ export class RtpOperatorCall {
 
   /** Only a trusted controller can assign this connection to an index.
    * Check the client's offer before entering the WebRTC implementation.
-   * The returned operation grants no routing rights until the negotiated
-   * answer has also passed, while this exact approval is still live. */
+   * A matched answer only reserves the port. The trusted controller must
+   * also confirm endpoint verification and a selected relay pair. */
   prepare(index: number, digest: string, label: string, offer: string, previous: readonly string[] = []) {
     if (!this.live || !Number.isSafeInteger(index) || index < 0 || index >= this.#labels.length ||
         digest !== this.#digest || this.#labels[index] !== label || this.#bound.has(index) ||
@@ -93,7 +94,7 @@ export class RtpOperatorCall {
         // A relay renewal keeps every MID, role and direction. The
         // transport checks the fresh ICE identity and selected pair.
         restart: (next: string) => {
-          if (!this.live || restarting) throw Error('Unavailable forwarding restart')
+          if (!this.live || !this.#active.has(index) || restarting) throw Error('Unavailable forwarding restart')
           checkOperatorDescription(next, directions, retired, false, layout)
           restarting = true
           let done = false
@@ -118,13 +119,21 @@ export class RtpOperatorCall {
     const gate = this.#gates[index]
     return Object.freeze({
       limit: gate.limit,
-      allows: (id: string) => this.live && gate.allows(id),
+      // This is an internal capability, never a peer RPC. Page selection
+      // can be prepared while verification is pending, without traffic.
+      activate: (digest: string, label: string) => {
+        if (!this.live || this.#digest !== digest || this.#labels[index] !== label ||
+            this.#active.has(index)) return false
+        this.#active.add(index)
+        return true
+      },
+      allows: (id: string) => this.live && this.#active.has(index) && gate.allows(id),
       select: (sequence: number, ids: readonly string[]) => this.live && gate.select(sequence, ids),
       forward: (position: number, write: (viewer: number) => void) => {
-        if (!this.live || !Number.isSafeInteger(position)) return
+        if (!this.live || !this.#active.has(index) || !Number.isSafeInteger(position)) return
         const slot = this.slots[position]
         if (!slot || slot.owner !== index) return
-        for (const viewer of this.#bound) {
+        for (const viewer of this.#active) {
           if (viewer !== index && this.#gates[viewer].allows(slot.id) && this.live) write(viewer)
         }
       },
@@ -138,6 +147,7 @@ export class RtpOperatorCall {
     this.control.removeEventListener('abort', this.#expire)
     this.#pending.clear()
     this.#bound.clear()
+    this.#active.clear()
     for (const gate of this.#gates) gate.close()
   }
 }
