@@ -13,10 +13,11 @@ export class AudioPressure {
     this.#bad = this.#recovery.length = 0
   }
 
-  sample(played: number, missed: number, reduced: boolean): 'reduce' | 'restore' | undefined {
-    const pressure = hasAudioPressure(played, missed)
+  sample(played: number, missed: number, reduced: boolean, packetPressure = false): 'reduce' | 'restore' | undefined {
+    const pressure = packetPressure || hasAudioPressure(played, missed)
     this.#bad = pressure ? this.#bad + 1 : 0
-    if (reduced && played > 0 && missed >= 0) {
+    if (packetPressure) this.#recovery.length = 0
+    else if (reduced && played > 0 && missed >= 0) {
       this.#recovery.push({ played, missed })
       if (this.#recovery.length > 5) this.#recovery.shift()
     } else this.#recovery.length = 0

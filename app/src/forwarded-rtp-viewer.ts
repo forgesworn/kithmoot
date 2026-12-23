@@ -93,7 +93,8 @@ export class RtpViewer {
       if (!id) continue
       if (seen.has(id)) { streams.delete(id); continue }
       seen.add(id)
-      streams.set(id, { totalSamplesReceived: row.totalSamplesReceived, concealedSamples: row.concealedSamples })
+      streams.set(id, { totalSamplesReceived: row.totalSamplesReceived, concealedSamples: row.concealedSamples,
+        receiver: row.id, packetsReceived: row.packetsReceived, packetsLost: row.packetsLost })
     }
     const changed = this.#budget.sample(streams, ids.size)
     if (changed && this.#budget.visible(this.#page).length !== this.#selected.length) return this.#selection()

@@ -61,3 +61,31 @@ it('preserves a pin first, cuts only this viewer and restores the current page g
     expect(budget.visible([...page].reverse())).toEqual([...page].reverse().slice(0, i))
   }
 })
+
+it('detects sustained transport loss before playout damage without summing the two observations', () => {
+  const budget = new RtpCameraBudget(9)
+  let total = 0, concealed = 0, good = 0, dropped = 0
+  function report(received: number, lost: number, missed = 0, receiver = 'a') {
+    total += 48000
+    concealed += missed * 960
+    good += received
+    dropped += lost
+    return budget.sample(new Map([['track', { totalSamplesReceived: total, concealedSamples: concealed,
+      packetsReceived: good, packetsLost: dropped, receiver }]]))
+  }
+  expect(report(50, 0)).toBe(false)
+  for (let i = 0; i < 5; i++) expect(report(28, 2, 2)).toBe(false)
+  expect(report(40, 10)).toBe(false)
+  expect(report(52, -2)).toBe(false)
+  expect(report(40, 10)).toBe(false)
+  expect(report(40, 10)).toBe(true)
+  expect(budget.visible(['a', 'b'])).toEqual(['a'])
+  expect(report(40, 10)).toBe(false)
+  expect(report(40, 10)).toBe(true)
+  expect(budget.visible(['a', 'b'])).toEqual([])
+  for (let i = 0; i < 4; i++) expect(report(50, 0)).toBe(false)
+  expect(report(50, 0, 0, 'restarted')).toBe(false)
+  for (let i = 0; i < 5; i++) expect(report(50, 0)).toBe(false)
+  expect(report(50, 0)).toBe(true)
+  expect(budget.visible(['a', 'b'])).toEqual(['a'])
+})

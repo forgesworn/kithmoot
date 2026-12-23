@@ -46,6 +46,9 @@ export interface AudioProgress {
   /** Cumulative inbound WebRTC audio samples including concealment. */
   totalSamplesReceived: number
   concealedSamples: number
+  receiver?: string
+  packetsReceived?: number
+  packetsLost?: number
 }
 
 /** Receiver-local feedback. The only value that leaves the device is the
@@ -65,18 +68,26 @@ export class RtpCameraBudget {
   /** Sample once a second. Missing, restarted or idle counters cannot
    * justify restoring camera traffic. Use 20 ms units at 48 kHz. */
   sample(current: ReadonlyMap<string, AudioProgress>, expected = current.size): boolean {
+    let packetPressure = false
     let missed = 0, played = 0, complete = current.size > 0 && current.size === expected && current.size === this.#previous.size
     const next = new Map<string, AudioProgress>()
-    for (const [id, { totalSamplesReceived: total, concealedSamples: concealed }] of current) {
+    for (const [id, { totalSamplesReceived: total, concealedSamples: concealed, receiver, packetsReceived, packetsLost }] of current) {
       if (!Number.isSafeInteger(total) || !Number.isSafeInteger(concealed) || concealed < 0 || total < concealed) {
         complete = false
         continue
       }
-      next.set(id, { totalSamplesReceived: total, concealedSamples: concealed })
+      next.set(id, { totalSamplesReceived: total, concealedSamples: concealed, receiver, packetsReceived, packetsLost })
       const before = this.#previous.get(id)
-      if (!before) { complete = false; continue }
+      if (!before || receiver !== before.receiver) { complete = false; continue }
       const count = total - before.totalSamplesReceived, lost = concealed - before.concealedSamples
       if (count <= 0 || lost < 0 || lost > count) { complete = false; continue }
+      // Sustained transport loss can precede playout damage. Treat it
+      // as an alternative warning, never add it to concealed samples.
+      const valid = (n?: number): n is number => n !== undefined && Number.isSafeInteger(n) && n >= 0
+      if (valid(packetsReceived) && valid(packetsLost) && valid(before.packetsReceived) && valid(before.packetsLost)) {
+        const received = packetsReceived - before.packetsReceived, missing = packetsLost - before.packetsLost
+        if (hasAudioPressure(received, missing)) packetPressure = true
+      }
       const m = lost / 960, p = (count - lost) / 960
       if (played + missed === 0 || (hasAudioPressure(p, m) && !hasAudioPressure(played, missed)) ||
         (hasAudioPressure(p, m) === hasAudioPressure(played, missed) && m * played > missed * p)) {
@@ -85,8 +96,8 @@ export class RtpCameraBudget {
       }
     }
     this.#previous = next
-    if (!complete && !hasAudioPressure(played, missed)) { this.#pressure.reset(); return false }
-    const change = this.#pressure.sample(played, missed, this.#budget < this.limit)
+    if (!complete && !packetPressure && !hasAudioPressure(played, missed)) { this.#pressure.reset(); return false }
+    const change = this.#pressure.sample(played, missed, this.#budget < this.limit, packetPressure)
     const old = this.#budget
     if (change === 'reduce') this.#budget = old > 1 ? 1 : 0
     if (change === 'restore') this.#budget = Math.min(this.limit, old + 1)
