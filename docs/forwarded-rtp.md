@@ -1045,3 +1045,34 @@ A buffered grant is still authenticated again when installed. Device
 timings and host load vary. Repeating a full grant exchange is still
 expensive for large groups. These times stop before any new transport
 can deliver audio. See the [complete observations](evidence/rtp-control-20261223.json).
+
+### Media with authenticated invitations and two presentations
+
+Revision 71911866 used one M1, a packaged Electron 44.9.3 fixture, the
+remaining clients in Chromium 151, a separate local operator process and
+local Spry TURN over UDP. Each controller delayed the last decision and
+required independent client requests, signed answers and a selected relay
+pair for every device. The steady observation precedes paging, deliberate
+loss, both presentation replacements and departure.
+
+| Clients | Steady interval | Remote microphone paths | Longest picture gap | Minimum chart overlap | Operator payload in / out |
+| --- | --- | --- | --- | --- | --- |
+| 3 | 15 s | 6 | 268 ms | 98.2% | 1.029 / 2.057 Mbit/s |
+| 4 | 15 s | 12 | 301 ms | 98.4% | 1.210 / 3.630 Mbit/s |
+| 6 | 15 s | 30 | 267 ms | 98.4% | 1.488 / 7.440 Mbit/s |
+| 6 | 120 s | 30 | 332 ms | 98.0% | 1.304 / 6.520 Mbit/s |
+
+All four passed with zero measured continuous silence during steady sound
+and paging. The last test recorded a 284 ms operator loop pause and up
+to 275 ms between listener audio frames. A playout check alone would miss
+that interruption in delivery. The controller omitted 54 microphone
+packets for one viewer, who reported 52 lost, reduced the camera budget
+to zero and then restored four. The screens stayed selected. Both
+presentation replacements stopped sending on the old tracks. The slowest
+fresh shared sound arrived after 417 ms. Earlier intermittent failures
+remain in the record.
+
+These are [generated-media observations](evidence/rtp-staged-20261223.json).
+They exclude transport overhead and TURN charges. They give no evidence
+of independent networks, a sustained six-device renewal cycle, human
+intelligibility or 32-person media capacity.
