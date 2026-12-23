@@ -59,8 +59,10 @@ six-minute owner link. Its code is in the fragment and is not logged by the
 service. The node stores only the code's digest. A new local pairing command
 invalidates the previous code. The client pairing handlers are in the UI
 review candidates. `status` returns counts; `doctor` checks local service
-identity, DNS, certificate trust, storage, the four STUN transports and the
-relay authentication challenge. It explicitly leaves outside reachability,
+identity, DNS, certificate trust, storage and the relay authentication
+challenge. On UDP, TCP and both TLS listeners the paired Spry service
+must refuse standalone STUN Binding with 403 and no address. Older
+builds that return a mapped address fail the private listener checks. It explicitly leaves outside reachability,
 authenticated relay media and mobile-network acceptance to external checks.
 
 ## Public API behind the TLS front
@@ -637,3 +639,25 @@ TLS gates. A separate Spry occupies 3478/5349 while the node uses 34790/53499
 and 49192:49223. This qualifies the runtime profile and listener coexistence;
 it does not establish Archy's actual app gate, FIPS, UI, public-network or
 physical-phone acceptance.
+
+## Room guests on one private call relay
+
+One paired node can serve several rooms with the same people. Each
+room has its own signed record and sealed Spry grant. A device uses
+a separate key per room. An invitation lets the guest ask the keeper
+for access. The node requires that room's current signed device grant
+before it offers TURN. A login lasts at most five minutes and cannot
+outlive the grant or room. Use an explicit room end for a timed meeting.
+Removing one guest withdraws their access in that room. Closing the room
+also withdraws the remaining registrations after the close finishes.
+These actions leave the other room independent.
+
+To check locally, set E2E_NODE_SPRY_BINARY and E2E_NODE_SHELTER_BINARY
+to checked local spry-node and wok-roomd executables and run
+`npx playwright test test/node-guest-calls.spec.ts --project=chromium --workers=1 --trace off`.
+The fixture uses disposable identities, loopback addresses and a local
+certificate. It checks refusal of standalone address lookups over UDP,
+TCP, TLS and the TLS front on an ephemeral port. It sends WebRTC data
+markers through four allocations on the same node, withdraws a guest,
+admits the guest again, closes one room and lets the other expire.
+It does not exercise the public Internet, physical devices or media.

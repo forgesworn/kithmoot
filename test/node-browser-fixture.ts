@@ -8,6 +8,7 @@ import { createServer as tcpServer, connect } from 'node:net'
 import { createServer as httpsServer } from 'node:https'
 import { request as httpRequest, createServer as httpServer } from 'node:http'
 import { generateSecretKey, getPublicKey, verifyEvent, finalizeEvent } from 'nostr-tools/pure'
+import { createNodeFront } from '../src/node/kithmoot-node/front.js'
 import { NodeLedger } from '../src/node/kithmoot-node/ledger.js'
 import { SpryBackend, ShelterBackend } from '../src/node/kithmoot-node/backends.js'
 import { NodeSupervisor } from '../src/node/kithmoot-node/supervisor.js'
@@ -21,7 +22,7 @@ async function freePort() {
 }
 /** Real supervisor, Spry and Shelter. Only the browser's production host
  * routing is replaced; signatures keep their production HTTPS/WSS audiences. */
-export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?: boolean; recapPilot?: boolean; collectiveRequests?: boolean; relayIp?: string; sourceRelayPort?: number; additionalOrigins?: string[]; turnPorts?: { udpTcp: number; tls: number };
+export async function nodeBrowserFixture(appOrigin: string, options: { pairedFront?: boolean; chatOnly?: boolean; recapPilot?: boolean; collectiveRequests?: boolean; relayIp?: string; sourceRelayPort?: number; additionalOrigins?: string[]; turnPorts?: { udpTcp: number; tls: number };
   relayPortCount?: number; aggregateBytesPerSecond?: number;
   /** Room limit for both the ledger and Shelter. Omitted keeps their shared default of 32. */
   maxRooms?: number; /** First allocation port; lets two fixtures coexist. Default 49400. */ relayPortFirst?: number;
@@ -36,11 +37,13 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
   const directory = mkdtempSync(join(tmpdir(), 'kithmoot-node-browser-')), children: ChildProcess[] = []
   const sockets = new Set<Duplex>(), key = generateSecretKey(), serviceKey = getPublicKey(key), origin = 'https://node.example'
   let ledger: NodeLedger | undefined, supervisor: NodeSupervisor | undefined, http: ReturnType<typeof nodeHttp> | undefined
+  let front: ReturnType<typeof createNodeFront> | undefined
   let credentials: ReturnType<typeof httpServer> | undefined
   let bridge: ReturnType<typeof httpsServer> | undefined, heartbeat: ReturnType<typeof setInterval> | undefined
   const close = async () => {
     clearInterval(heartbeat)
     for (const socket of sockets) socket.destroy()
+    if (front?.server.listening) await front.close()
     await supervisor?.stop().catch(() => {})
     await Promise.all([credentials && new Promise<void>(r => { credentials!.close(() => r()); credentials!.closeAllConnections() }), http && new Promise<void>(r => { http!.close(() => r()); http!.closeAllConnections() }), bridge && new Promise<void>(r => { bridge!.close(() => r()); bridge!.closeAllConnections() })])
     for (const child of children) if (child.exitCode === null) {
@@ -97,6 +100,15 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
     http = nodeHttp(supervisor, { origin, origins: [appOrigin, ...(options.additionalOrigins ?? [])], serviceKey, turnPorts }); await new Promise<void>(r => http!.listen(0, '127.0.0.1', r))
     const address = http.address(); if (!address || typeof address === 'string') throw Error('http listener')
     const desk = `http://127.0.0.1:${address.port}`
+    let frontPort: number | undefined
+    if (options.pairedFront) {
+      front = createNodeFront({ host: 'node.example', deskPort: address.port, spryPort, shelterPort: relayPort, turnPorts,
+        relayIp: options.relayIp ?? '127.0.0.1' }, { cert: readFileSync(cert), key: readFileSync(tlsKey) })
+      await new Promise<void>((resolve, reject) => front!.server.once('error', reject).listen(0, '127.0.0.1', resolve))
+      const listener = front.server.address()
+      if (!listener || typeof listener === 'string') throw Error('Missing local TLS front')
+      frontPort = listener.port
+    }
     if (options.chatOnly) {
       credentials = httpServer(async (request, response) => {
         try {
@@ -155,7 +167,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
     // stderr, with fixture secrets removed.
     const diagnostics = () => ({ directory, spryPort, pids: children.map(child => child.pid), stderr: startupErrors.map(text =>
       text.replaceAll(turnSecret, '[fixture secret]').replaceAll(Buffer.from(key).toString('hex'), '[fixture key]')) })
-    return { chatOnly: !!options.chatOnly, relayMetrics, diagnostics, desk, calls: `http://127.0.0.1:${spryPort}`, websocket: `wss://localhost:${tls.port}/events`, supervisor, ledger, relay, close,
+    return { frontPort, chatOnly: !!options.chatOnly, relayMetrics, diagnostics, desk, calls: `http://127.0.0.1:${spryPort}`, websocket: `wss://localhost:${tls.port}/events`, supervisor, ledger, relay, close,
       native: { origin, port: tls.port, certificate: readFileSync(cert, 'utf8') },
       pairing() { const pair = preparePairing(supervisor!); return '#kithmoot-node=' + Buffer.from(JSON.stringify({ v: 1, node: origin, code: pair.code, expiresAt: pair.expiresAt })).toString('base64url') } }
   } catch (error) { await close(); throw error }
