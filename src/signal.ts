@@ -183,6 +183,28 @@ export function wrapSignal(body: SignalBody, opts: WrapOptions): Event {
   return wrapPayload(body, opts)
 }
 
+interface RtpChallenge extends Omit<RtpPlan, 'room' | 'members'> {
+  type: 'fleetwing-challenge-v1'
+  roomId: string
+  nodeId: string
+  participant: string
+  sid: string
+  join: string
+  roles: readonly TrackRole[]
+}
+
+export function wrapRtpChallenge(body: RtpChallenge, opts: WrapOptions) {
+  return wrapPayload(body, opts)
+}
+
+export function unwrapRtpChallenge(wrap: Event, opts: UnwrapOptions) {
+  return readPayload(wrap, opts, raw => {
+    const body = raw as RtpChallenge
+    if (body?.type !== 'fleetwing-challenge-v1' || Object.keys(body).length !== 12) return null
+    return body
+  }, true)
+}
+
 interface RtpReady extends Omit<RtpPlan, 'room' | 'members'> {
   type: 'fleetwing-ready-v1'
   roomId: string
@@ -227,7 +249,7 @@ export function unwrapRtpDecision(wrap: Event, opts: UnwrapOptions) {
   }, true)
 }
 
-function wrapPayload(body: SignalBody | ForwardedSignal | RtpDecision | RtpReady, opts: WrapOptions): Event {
+function wrapPayload(body: SignalBody | ForwardedSignal | RtpDecision | RtpReady | RtpChallenge, opts: WrapOptions): Event {
   // One captured instant for both layers. Sampling twice can straddle a Unix
   // second: the outer event then appears newer than the signed inner signal,
   // which makes boundary staleness checks nondeterministic.

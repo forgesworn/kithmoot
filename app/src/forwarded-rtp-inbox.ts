@@ -7,7 +7,7 @@ import type { RelayPoolClient, MonitoredSubscription } from '../../src/relay-poo
 import { readRtpDecision } from '../../src/realtime/rtp-decision.js'
 import { SLOT_ORDER } from '../../src/peer-slots.js'
 import type { RtpEndpoint } from '../../src/realtime/rtp-admission.js'
-import { requestRtpSlots } from '../../src/realtime/rtp-readiness.js'
+import { readRtpChallenge, requestRtpSlots } from '../../src/realtime/rtp-readiness.js'
 import { SignedRtpCall } from './forwarded-rtp-call.js'
 
 type Active = ReturnType<SignedRtpCall['open']>
@@ -46,6 +46,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
   let subscription: MonitoredSubscription | undefined, off: (() => void) | undefined
   let current: Active | undefined, counters = empty()
   let queued: { serial: number; expires: number; event: Event } | undefined
+  let invitation: ReturnType<typeof readRtpChallenge> = null
   let requested: { serial: number; nonce: string; epoch: number; tracks: RtpEndpoint['tracks']; until: number } | undefined
   let connected = false
   // No more than one encrypted envelope per current remote device.
@@ -64,6 +65,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     // rolled back by reconnecting before the handover finishes.
     if (queued) state.serial = Math.max(state.serial, queued.serial)
     queued = undefined
+    invitation = null
     requested = undefined
     state.active = false
     signal.removeEventListener('abort', close)
@@ -124,7 +126,11 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       // Even an unsolicited newer decision retires the old senders. It
       // cannot authorise tracks the local user did not ask to publish.
       if (!requested || plan.serial !== requested.serial) {
-        if (requested && plan.serial < requested.serial) return
+        if (requested && plan.serial < requested.serial) {
+          state.serial = plan.serial
+          current?.close()
+          return
+        }
         state.serial = plan.serial
         queued = requested = undefined
         early.clear()
@@ -135,6 +141,11 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       current?.close()
       activate()
       return
+    }
+    if (!requested && !queued) {
+      const next = readRtpChallenge(node!, event, secret, { call: call!, operator, epoch: room.epoch, device: room.device,
+        participant: room.participant, sid: room.sid, join: join! }, Math.max(state.serial, invitation?.serial ?? 0))
+      if (next) { invitation = next; return }
     }
     if (current && !current.signal.aborted) return grant(current, event)
     const opened = unwrapForwardedSignal(event, { recipientSk: secret, roomId: room.roomId })
@@ -169,15 +180,18 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     if (!live()) throw Error('Inactive node subscription')
     return {
       signal: lifetime.signal, close,
-      status: () => ({ ...counters, serial: state.serial, buffered: early.size }),
-      async request(serial: number, nonce: string, tracks: RtpEndpoint['tracks']) {
-        if (!live() || !connected || requested || queued || serial <= state.serial)
-          throw Error('Unavailable RTP request')
-        const epoch = room.epoch
+      status: () => ({ ...counters, serial: state.serial, invited: invitation?.serial, buffered: early.size }),
+      async request(tracks: RtpEndpoint['tracks']) {
         const snapshot = { ...tracks }
+        if (!live() || !connected || requested || queued || !invitation || invitation.serial <= state.serial ||
+            invitation.epoch !== room.epoch || Math.abs(Math.floor(Date.now() / 1000) - invitation.createdAt) > 20 ||
+            Object.keys(snapshot).some(role => !invitation!.roles.includes(role as keyof typeof snapshot)))
+          throw Error('Unavailable RTP request')
+        const { serial, nonce, epoch } = invitation
         const event = requestRtpSlots(node, { room: room.roomId, call, operator, serial, nonce, epoch },
           { device: room.device, participant: room.participant, sid: room.sid, join,
             profile: 'signed-rtp-v1', tracks: snapshot }, secret)
+        invitation = null
         requested = { serial, nonce, epoch, tracks: snapshot, until: performance.now() + 20_000 }
         try {
           await relay.publish(event)

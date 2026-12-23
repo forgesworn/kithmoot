@@ -4,13 +4,11 @@ import { randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { WebSocketServer } from 'ws'
 import { verifyEvent } from 'nostr-tools/pure'
-import { KINDS } from '../dist/src/kinds.js'
 import { matchFilters } from 'nostr-tools/filter'
 
 export async function localNodeRelay(node, devices, port = 0) {
   const server = new WebSocketServer({ host: '127.0.0.1', port, maxPayload: 256 * 1024 })
   const subscriptions = new Map(), admitted = new Set()
-  const requests = []
   let logins = 0
   server.on('connection', socket => {
     const challenge = randomBytes(24).toString('hex')
@@ -41,11 +39,6 @@ export async function localNodeRelay(node, devices, port = 0) {
         } else if (method === 'CLOSE') active.delete(arg)
         else if (method === 'EVENT') {
           if (!verifyEvent(arg)) return socket.close()
-          // The fixture keeper receives only its addressed encrypted events.
-          if (arg.kind === KINDS.SIGNAL_WRAP && arg.tags.some(t => t[0] === 'p' && t[1] === node.authority)) {
-            if (requests.length >= 32) return socket.close()
-            requests.push(arg)
-          }
           for (const [recipient, subs] of subscriptions) for (const [id, rules] of subs)
             if (matchFilters(rules, arg)) recipient.send(JSON.stringify(['EVENT', id, arg]))
           send(['OK', arg.id, true, ''])
@@ -54,7 +47,7 @@ export async function localNodeRelay(node, devices, port = 0) {
     })
   })
   await once(server, 'listening')
-  return { requests: () => requests.splice(0), url: 'ws://127.0.0.1:' + server.address().port, count: () => admitted.size, logins: () => logins, async close() {
+  return { url: 'ws://127.0.0.1:' + server.address().port, count: () => admitted.size, logins: () => logins, async close() {
     for (const socket of server.clients) socket.terminate()
     await new Promise(resolve => server.close(resolve))
   } }

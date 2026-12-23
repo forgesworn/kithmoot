@@ -1,7 +1,7 @@
 import { getPublicKey, type Event } from 'nostr-tools/pure'
 import { readNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import { SLOT_ORDER } from '../peer-slots.js'
-import { unwrapRtpReady, wrapRtpReady } from '../signal.js'
+import { unwrapRtpChallenge, unwrapRtpReady, wrapRtpChallenge, wrapRtpReady } from '../signal.js'
 import type { TrackRole } from '../types.js'
 import type { RtpEndpoint, RtpPlan } from './rtp-admission.js'
 
@@ -38,6 +38,46 @@ function clean(endpoint: RtpEndpoint, operator: string): RtpEndpoint {
     approved[role] = id
   }
   return Object.freeze({ device, participant, sid, join, profile, tracks: Object.freeze(approved) })
+}
+
+function checkInvite(m: RtpPermission, operator: string) {
+  if (!hex(m.device, 64) || !hex(m.participant, 64) || operator === m.device || operator === m.participant ||
+      !hex(m.sid, 8) || !hex(m.join, 32) || !Array.isArray(m.roles) || !m.roles.length ||
+      m.roles.length > 4 || new Set(m.roles).size !== m.roles.length || m.roles.some(r => !SLOT_ORDER.includes(r)) ||
+      (m.roles.includes('screen-audio') && !m.roles.includes('screen'))) throw Error('Invalid call invitation')
+}
+
+/** One invitation per current join. Do not include the other recipients,
+ * call credentials or any media secret. A role is a ceiling on local choice. */
+export function sealRtpChallenges(node: NodeRoomRecord, round: RtpRound, allowed: readonly RtpPermission[],
+    authority: Uint8Array) {
+  checkRound(node, round, Math.floor(Date.now() / 1000))
+  if (getPublicKey(authority) !== node.authority || allowed.length < 2 || allowed.length > 32 ||
+      new Set(allowed.map(m => m.device)).size !== allowed.length) throw Error('Invalid invitation roster')
+  const { call, epoch, operator, serial, nonce } = round
+  return allowed.map(m => {
+    checkInvite(m, operator)
+    const { participant, sid, join, roles } = m
+    return wrapRtpChallenge({ type: 'fleetwing-challenge-v1', roomId: node.room, nodeId: node.event.id,
+      call, epoch, operator, serial, nonce, participant, sid, join, roles },
+    { senderSk: authority, recipientPubkey: m.device, expiresAt: node.endsAt })
+  })
+}
+
+export function readRtpChallenge(node: NodeRoomRecord, event: Event, secret: Uint8Array,
+    local: Omit<RtpPermission, 'roles'> & Pick<RtpRound, 'operator' | 'epoch' | 'call'>,
+    previous: number, now = Math.floor(Date.now() / 1000)) {
+  try {
+    const inner = unwrapRtpChallenge(event, { recipientSk: secret, roomId: node.room, now })
+    if (!inner || inner.from !== node.authority || local.device !== getPublicKey(secret)) return null
+    const { roomId, nodeId, call, epoch, operator, participant, sid, join, roles, serial, nonce } = inner.body
+    if (nodeId !== node.event.id || call !== local.call || epoch !== local.epoch || operator !== local.operator ||
+        participant !== local.participant || sid !== local.sid || join !== local.join ||
+        !Number.isSafeInteger(previous) || previous < 0 || serial <= previous) return null
+    checkRound(node, { room: roomId, call, epoch, operator, serial, nonce }, now)
+    checkInvite({ device: local.device, participant, sid, join, roles }, operator)
+    return Object.freeze({ serial, nonce, roles: Object.freeze(roles), epoch, createdAt: inner.createdAt })
+  } catch { return null }
 }
 
 /** No capture rights are implied. Only a keeper-issued decision may
@@ -80,7 +120,9 @@ export function collectRtpRequests(node: NodeRoomRecord, round: RtpRound, allowe
     }
     ready.set(inner.from, endpoint)
   }
-  const members = allowed.map(({ device, participant, sid, join, roles }) => {
+  const members = allowed.map(row => {
+    checkInvite(row, operator)
+    const { device, participant, sid, join, roles } = row
     const m = ready.get(device)
     if (!m || m.participant !== participant || m.sid !== sid || m.join !== join ||
         Object.keys(m.tracks).some(role => !roles.includes(role as TrackRole))) throw Error('RTP request not permitted')

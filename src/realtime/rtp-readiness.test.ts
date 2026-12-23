@@ -4,7 +4,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { afterEach, expect, it, vi } from 'vitest'
 import { unwrapSignalEvent, unwrapForwardedSignal, unwrapRtpReady, wrapRtpReady } from '../signal.js'
 import { signRtpPlan, type RtpEndpoint } from './rtp-admission.js'
-import { collectRtpRequests, requestRtpSlots, type RtpPermission, type RtpRound } from './rtp-readiness.js'
+import { collectRtpRequests, requestRtpSlots, readRtpChallenge, sealRtpChallenges, type RtpPermission, type RtpRound } from './rtp-readiness.js'
 
 const { event, permit, plan } = JSON.parse(readFileSync('test/fixtures/forwarded-rtp-admission.json', 'utf8'))
 const now = permit.issued
@@ -76,4 +76,25 @@ it('rejects reused publications, screen sound without video and excess presenter
     const requests = [wraps[0], wraps[1], send(2, { tracks })]
     expect(() => collectRtpRequests(node, round, allowed, requests, keeper)).toThrow()
   }
+})
+
+it('accepts only current invitations from the room keeper addressed to this device and join', () => {
+  const { keys, allowed } = fixture(32)
+  const prompts = sealRtpChallenges(node, round, allowed, keeper)
+  expect(prompts).toHaveLength(32)
+  const prompt = prompts[0]
+  const local = { ...allowed[0], ...round }
+  expect(unwrapSignalEvent(prompt, { roomId: node.room, recipientSk: keys[0], now })).toBeNull()
+  expect(readRtpChallenge(node, prompt, keys[0], local, 0)).toMatchObject({
+    serial: 1, nonce: round.nonce, epoch: 0, roles: allowed[0].roles,
+  })
+  expect(readRtpChallenge(node, prompt, keys[1], local, 0)).toBeNull()
+  expect(readRtpChallenge(node, prompt, keys[0], local, 1)).toBeNull()
+  expect(readRtpChallenge(node, prompt, keys[0], local, 0, now + 21)).toBeNull()
+  for (const change of [{ join: id(999) }, { epoch: 1 }, { operator: getPublicKey(keys[1]) },
+    { sid: '000000ff' }, { call: id(801) }, { participant: allowed[1].participant }])
+    expect(readRtpChallenge(node, prompt, keys[0], { ...local, ...change }, 0)).toBeNull()
+  expect(() => sealRtpChallenges(node, round, allowed, keys[0])).toThrow()
+  allowed[0].roles = ['screen-audio']
+  expect(() => sealRtpChallenges(node, round, allowed, keeper)).toThrow()
 })

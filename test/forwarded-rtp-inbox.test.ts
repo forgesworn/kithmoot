@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { initSync } from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
+import { watchRtpRequests } from '../app/src/forwarded-rtp-keeper.js'
+import { sealRtpChallenges, requestRtpSlots } from '../src/realtime/rtp-readiness.js'
 import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
 import { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
 import { signRtpPlan, type RtpPlan } from '../src/realtime/rtp-admission.js'
@@ -64,7 +66,7 @@ async function fixture(agent = false) {
   const relay = relays[0], unsubscribe = vi.fn()
   let push: (event: Event) => void, phase: (status: SubscriptionRelayPhase) => void
   relay.subscribeMonitored = (filters, deliver, monitor) => {
-    expect(filters[0]['#p']).toEqual([local.device])
+    expect([local.device, node.authority]).toContain(filters[0]['#p']?.[0])
     push = deliver
     phase = name => monitor.onRelay!({ url: node.relay, phase: name, eventsSeen: 0 })
     return { unsubscribe, retry: vi.fn() }
@@ -73,12 +75,17 @@ async function fixture(agent = false) {
   const options = { ...route, onOpen: (group: typeof opened[number]) => { opened.push(group) } }
   const start = (key = keys[0], socket = relay) => watchNodeRtp(local, node, socket, key, options)
   const complete = () => phase('complete')
+  function invite(p: RtpPlan) {
+    push(sealRtpChallenges(node, p, p.members.map(m => ({ ...m, roles: ['mic', 'camera'] })), authoritySk)[0])
+  }
+  function request(sub: Awaited<ReturnType<typeof watchNodeRtp>>, p: RtpPlan) {
+    invite(p)
+    return sub.request(p.members[0].tracks)
+  }
+  const collect = () => watchRtpRequests(local, node, relay, owner.signal)
+  const proposal = (i: number) => requestRtpSlots(node, plan(1), plan(1).members[i], keys[i])
   return { owner, route, keys, node, remote, opened, start, complete, plan, sign, decide, unsubscribe,
-    send: (event: Event) => push(event), phase: (name: SubscriptionRelayPhase) => phase(name) }
-}
-
-function request(sub: Awaited<ReturnType<typeof watchNodeRtp>>, plan: RtpPlan) {
-  return sub.request(plan.serial, plan.nonce, plan.members[0].tracks)
+    request, invite, collect, proposal, send: (event: Event) => push(event), phase: (name: SubscriptionRelayPhase) => phase(name) }
 }
 
 it('holds early sealed grants until the keeper and monitored node both confirm the join', async () => {
@@ -92,7 +99,7 @@ it('holds early sealed grants until the keeper and monitored node both confirm t
   expect(f.opened).toHaveLength(0)
   f.complete()
   const sub = await pending
-  await request(sub, plan)
+  await f.request(sub, plan)
   f.send(f.decide(plan))
   expect(sub.status()).toMatchObject({ accepted: 1, rejected: 0, buffered: 0, serial: 1 })
   const [group] = f.opened
@@ -119,13 +126,13 @@ it('requires a higher serial and an explicit handover, retaining the serial afte
   const sub = await pending
   await expect(f.start()).rejects.toThrow('Already')
   const one = f.plan(1), two = f.plan(2)
-  await request(sub, one)
+  await f.request(sub, one)
   f.send(f.decide(one))
   const unrelated = f.plan(5)
   unrelated.members[0].join = id(1234)
   f.send(f.decide(unrelated))
   expect(f.opened[0].verify()).toBe(true)
-  await request(sub, two)
+  await f.request(sub, two)
   f.send(f.decide(two))
   expect(f.opened[0].signal.aborted).toBe(true)
   expect(f.opened).toHaveLength(1)
@@ -140,7 +147,7 @@ it('requires a higher serial and an explicit handover, retaining the serial afte
   const again = await resumed
   f.send(f.decide(two))
   expect(f.opened).toHaveLength(2)
-  await request(again, f.plan(3))
+  await f.request(again, f.plan(3))
   f.send(f.decide(f.plan(3)))
   expect(f.opened).toHaveLength(3)
   f.owner.abort()
@@ -156,7 +163,7 @@ it('refuses a swapped socket, another device key, and unapproved operator', asyn
   const pending = f.start()
   f.complete()
   const sub = await pending
-  await request(sub, f.plan(1))
+  await f.request(sub, f.plan(1))
   f.send(f.decide({ ...f.plan(1), operator: getPublicKey(generateSecretKey()) }))
   expect(sub.signal.aborted).toBe(true)
   expect(f.opened).toHaveLength(0)
@@ -192,9 +199,9 @@ it('remembers a pending replacement across loss of the old subscription', async 
   const first = f.start()
   f.complete()
   const active = await first
-  await request(active, f.plan(1))
+  await f.request(active, f.plan(1))
   f.send(f.decide(f.plan(1)))
-  await request(active, f.plan(3))
+  await f.request(active, f.plan(3))
   f.send(f.decide(f.plan(3)))
   f.phase('disconnected')
   const second = f.start()
@@ -204,7 +211,7 @@ it('remembers a pending replacement across loss of the old subscription', async 
   expect(sub.status().serial).toBe(3)
   expect(f.opened).toHaveLength(1)
   expect(f.opened[0].signal.aborted).toBe(true)
-  await request(sub, f.plan(4))
+  await f.request(sub, f.plan(4))
   f.send(f.decide(f.plan(4)))
   expect(f.opened).toHaveLength(2)
 })
@@ -215,8 +222,8 @@ it.each(['nonce', 'extra track', 'changed id', 'missing role'])('refuses a signe
   f.complete()
   const sub = await pending
   const plan = f.plan(1)
-  await request(sub, plan)
-  await expect(request(sub, plan)).rejects.toThrow()
+  await f.request(sub, plan)
+  await expect(f.request(sub, plan)).rejects.toThrow()
   if (change === 'nonce') plan.nonce = id(500)
   if (change === 'extra track') plan.members[0].tracks.screen = id(500)
   if (change === 'changed id') plan.members[0].tracks.camera = id(500)
@@ -232,13 +239,53 @@ it('consumes unsolicited decisions without opening or resurrecting a sender', as
   f.complete()
   const sub = await pending
   f.send(f.decide(f.plan(1)))
-  await expect(request(sub, f.plan(1))).rejects.toThrow()
+  await expect(f.request(sub, f.plan(1))).rejects.toThrow()
   expect(f.opened).toHaveLength(0)
-  await request(sub, f.plan(2))
+  await f.request(sub, f.plan(2))
   f.send(f.decide(f.plan(2)))
   f.send(f.decide(f.plan(3)))
   expect(f.opened).toHaveLength(1)
   expect(f.opened[0].signal.aborted).toBe(true)
   sub.next()
   expect(f.opened).toHaveLength(1)
+})
+
+it('requires a private invitation before asking for any role and refuses an unapproved share', async () => {
+  const f = await fixture()
+  const first = f.start()
+  f.complete()
+  const sub = await first
+  await expect(sub.request({ mic: id(7) })).rejects.toThrow()
+  f.invite(f.plan(1))
+  await expect(sub.request({ screen: id(7) })).rejects.toThrow()
+  expect(f.opened).toHaveLength(0)
+})
+
+it('takes one sealed request per device through the admitted room listener', async () => {
+  const f = await fixture()
+  const pending = f.collect()
+  f.complete()
+  const window = await pending
+  const before = window.take()
+  const [a, b] = [f.proposal(0), f.proposal(1)]
+  f.send(a)
+  f.send(a)
+  f.send(b)
+  expect((await before).map(v => v.id)).toEqual([a.id, b.id])
+  await expect(window.take()).rejects.toThrow()
+  expect(f.unsubscribe).toHaveBeenCalledOnce()
+})
+
+it.each(['route', 'roster', 'subscription'])('drops pending keeper events on a %s change', async reason => {
+  const f = await fixture()
+  const pending = f.collect()
+  f.complete()
+  const window = await pending
+  f.send(f.proposal(1))
+  const rejected = expect(window.take()).rejects.toThrow()
+  if (reason === 'route') f.owner.abort()
+  if (reason === 'roster') await f.remote.setCall(null)
+  if (reason === 'subscription') f.phase('disconnected')
+  await rejected
+  expect(f.unsubscribe).toHaveBeenCalledOnce()
 })

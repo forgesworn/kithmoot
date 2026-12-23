@@ -183,9 +183,12 @@ try {
     const issued = Math.floor(Date.now() / 1000)
     await wait('present', counts => counts.every(n => n === count), 'current room roster')
     const round = { room, call: callId, epoch, serial, nonce: hex(16), operator: operatorKey }
-    await Promise.all(clients.map((page, i) => call(page, 'request', { serial, nonce: round.nonce, presenter: i < 2 })))
-    const audience = trialAudience(node, round, joined.map(m => m.device), await call(clients[0], 'roster'),
-      joined, signalling, authoritySk)
+    const keeper = trialAudience(node, round, joined.map(m => m.device), await call(clients[0], 'roster'),
+      joined, authoritySk)
+    await call(clients[0], 'distribute', keeper.challenges)
+    await wait('status', rows => rows.every(v => v.invited === serial), 'signed invitations')
+    await Promise.all(clients.map((page, i) => call(page, 'request', { presenter: i < 2 })))
+    const audience = keeper.collect(await call(clients[0], 'declarations'))
     const permit = signRtpPlan(node, audience, authoritySk, issued, issued + 210)
     const decisions = sealRtpDecisions(node, audience, permit, authoritySk)
     const { digest, lease, sources: routes } = projectRtpRoutes(node, audience, permit, issued)
@@ -765,7 +768,7 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {

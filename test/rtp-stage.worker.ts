@@ -8,6 +8,7 @@ import { RoomSession } from '../src/session.js'
 import { localIdentity } from '../src/identity.js'
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import { publishNodeRtpGrants } from '../app/src/forwarded-rtp-node.js'
+import { watchRtpRequests } from '../app/src/forwarded-rtp-keeper.js'
 import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
 import { RtpFramePipes, type RtpFrameTransformer } from '../app/src/forwarded-rtp-transforms.js'
 import type { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
@@ -18,6 +19,7 @@ import { newPublication, type Publication } from '../src/realtime/wire.js'
 const secret = generateSecretKey()
 const local = getPublicKey(secret)
 let inbox: Awaited<ReturnType<typeof watchNodeRtp>>, operator: string, pinnedNode: NodeRoomRecord
+let collecting: Awaited<ReturnType<typeof watchRtpRequests>> | undefined
 const route = new AbortController()
 let room: RoomSession, relay: ReturnType<typeof nodeRoomTransport>
 let loginPayload: string, websocketImplementation: typeof WebSocket
@@ -176,19 +178,20 @@ self.onmessage = async ({ data }) => {
       }
       case 'request': {
         const id = () => newPublication(local).id
-        const { presenter, nonce, serial } = data.arg
-        await inbox.request(serial, nonce, { mic: id(), camera: id(), ...(presenter && { screen: id(), 'screen-audio': id() }) })
+        const { presenter } = data.arg
+        await inbox.request({ mic: id(), camera: id(), ...(presenter && { screen: id(), 'screen-audio': id() }) })
         return self.postMessage(true)
       }
       case 'roster': {
-        room.assertNodeRtpTrial(pinnedNode, relay)
-        const call = room.call!.id
-        return self.postMessage(room.participants().filter(v => v.call?.id === call).flatMap(v =>
-          v.call!.devices.map(device => {
-            if (v.agent || !v.devices.includes(device) || v.callProfiles?.[device] !== 2 ||
-              !v.fleetwingDevices?.includes(device)) throw Error('Unsupported call participant')
-            return { device, participant: v.participant, sid: v.sids?.[device], join: v.callJoins?.[device] }
-          })))
+        if (collecting) throw Error('Keeper is already waiting')
+        collecting = await watchRtpRequests(room, pinnedNode, relay, route.signal)
+        return self.postMessage(collecting.roster)
+      }
+      case 'declarations': {
+        if (!collecting) throw Error('Missing request window')
+        const events = await collecting.take()
+        collecting = undefined
+        return self.postMessage(events)
       }
       case 'distribute':
         room.assertNodeRtpTrial(pinnedNode)

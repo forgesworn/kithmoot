@@ -531,8 +531,9 @@ Object.assign(window, { trial: {
     generationHz = (options.serial - 1) * 750
     return rpc('next', options)
   },
-  request: (args: { presenter: boolean; nonce: string; serial: number }) => rpc('request', args),
+  request: (args: { presenter: boolean }) => rpc('request', args),
   roster: () => rpc('roster'),
+  declarations: () => rpc('declarations'),
   distribute: (wraps: NostrEvent[]) => rpc('distribute', wraps),
   async layout() {
     slots.push(...await rpc('layout') as typeof slots)

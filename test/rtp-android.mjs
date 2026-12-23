@@ -85,12 +85,12 @@ try {
       turnPorts: { udpTcp: port, tls: port === 5349 ? 5350 : 5349 }, origin: 'https://forwarded.example', now: issued })
     const node = readNodeRoom(event, issued)
     assert(node)
-    const call = hex(16), challenge = hex(16)
+    const call = hex(16)
     mark('private approval')
-    send({ mixed: !!mixedPair, operator: operatorKey, event, call, challenge, invitation, authority: node.authority,
+    send({ mixed: !!mixedPair, operator: operatorKey, event, call, invitation, authority: node.authority,
       logins: logins.map(({ username, credential }) => ({ username, credential })) })
     const { devices } = JSON.parse(await read())
-    if (mixedPair) return mixedPair({ devices, node, invitation, call, challenge, operator, operatorKey, issue, authoritySk,
+    if (mixedPair) return mixedPair({ devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
       read, send, progress: mark, samples })
     assert(devices.length === 3 && new Set(devices).size === 3)
     const signalling = await localNodeRelay(node, devices)

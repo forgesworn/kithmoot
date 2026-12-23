@@ -61,7 +61,7 @@ export async function mixedPresenterPair(children) {
     throw Error('Mixed client timeout ' + method)
   }
 
-  return async function run({ devices, node, invitation, call, challenge, operator, operatorKey, issue, authoritySk,
+  return async function run({ devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
     read, send, progress, samples }) {
     assert.equal(devices.length, 1)
     progress('mixed roster')
@@ -77,12 +77,17 @@ export async function mixedPresenterPair(children) {
       return execute(page, 'identity', { node, grant, call, operatorKey, url: signalling.url,
         invitation, pairedTone: false, token: randomBytes(32).toString('base64url') })
     }))
-    assert.equal(JSON.parse(await read()).requested, true)
+    assert.equal(JSON.parse(await read()).listening, true)
     await wait('present', n => n === 3)
     assert.equal(signalling.count(), 3)
-    const round = { room: node.room, call, epoch: 0, serial: 1, nonce: challenge, operator: operatorKey }
-    await all('request', { serial: 1, nonce: challenge, presenter: true })
-    const plan = trialAudience(node, round, ids, await execute(pages[0], 'roster'), joined, signalling, authoritySk)
+    const round = { room: node.room, call, epoch: 0, serial: 1, nonce: hex(16), operator: operatorKey }
+    const keeper = trialAudience(node, round, ids, await execute(pages[0], 'roster'), joined, authoritySk)
+    await execute(pages[0], 'distribute', keeper.challenges)
+    send({ challenged: true })
+    await wait('status', row => row.invited === 1)
+    await all('request', { presenter: true })
+    assert.equal(JSON.parse(await read()).requested, true)
+    const plan = keeper.collect(await execute(pages[0], 'declarations'))
     const { members } = plan
     const now = Math.floor(Date.now() / 1000)
     const permit = signRtpPlan(node, plan, authoritySk, now, now + 180)
@@ -262,7 +267,7 @@ export async function mixedPresenterPair(children) {
     assert((await all('close')).every(Boolean))
     send({ complete: true })
     return { fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
-      delayed, buffered, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
+      privateRequests: true, delayed, buffered, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
       publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, samples: samples.slice(0, 3) }
   }
 }
