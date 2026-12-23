@@ -23,13 +23,13 @@ const credentialBody = {
 }
 
 describe('resolveNodeIceServers', () => {
-  it('never restores Google when the configured issuer is unavailable', async () => {
+  it('adds no discovery provider when the configured issuer is unavailable', async () => {
     const { fn } = fakeFetch(() => new Response('', { status: 503 }))
     expect(await resolveNodeIceServers({ origin: 'https://caller.example', turnEndpoint: '/turn', fetchImpl: fn }))
-      .toEqual({ iceUrls: ['stun:stun.cloudflare.com:3478'] })
+      .toEqual({ iceUrls: [] })
   })
 
-  it('asks no credential service when no endpoint is named, and uses the public STUN stand-in, not the origin', async () => {
+  it('asks no credential or discovery service when no endpoint is named', async () => {
     const { fn, calls } = fakeFetch(() => new Response(JSON.stringify(credentialBody), { status: 200 }))
     const result = await resolveNodeIceServers({ origin: 'https://kithmoot.example/j/', fetchImpl: fn })
     expect(calls).toHaveLength(0)
@@ -59,7 +59,7 @@ describe('resolveNodeIceServers', () => {
     expect(headers === undefined || new Headers(headers).get('origin') === null).toBe(true)
   })
 
-  it('falls back to the public STUN stand-in, not the origin, when /turn answers with something unusable', async () => {
+  it('adds no STUN service when /turn returns an unusable credential', async () => {
     const { fn } = fakeFetch(() => new Response('not found', { status: 404 }))
     const result = await resolveNodeIceServers({ origin: 'https://kithmoot.example/j/', turnEndpoint: '/turn', fetchImpl: fn })
     expect(result).toEqual({ iceUrls: [...DEFAULT_STUN_URLS] })

@@ -1,28 +1,9 @@
 import { test, expect } from '@playwright/test'
 import { createRoom, joinWithMedia, newDeviceContext, open, join, openCallSettings } from './browser.js'
 
-/**
- * Regression test for the fix in docs/decisions.md, 13 September 2026:
- * KithMoot's web client no longer hands out Google's public STUN server as
- * its ICE default.
- *
- * This drives the real built app (see app/src/ice-defaults.test.ts for a
- * unit test of the derivation logic on its own) and reads back the actual
- * `RTCConfiguration` every `RTCPeerConnection` in the page was constructed
- * with, via `getConfiguration()` - not a copy of what the app meant to
- * pass, the thing the browser's WebRTC stack actually got.
- *
- * Runs against the local build (playwright.config.ts's webServer: a local
- * `vite preview` and a local test relay), not the live deployment -
- * test/turn-relay.spec.ts is the one that needs a real `/turn` endpoint and
- * real infrastructure, and stays out of scope here. On `localhost` this
- * app's own origin-STUN guess also correctly resolves to nothing (see
- * `originStunGuess` in ice-defaults.ts, and the "for localhost development"
- * clause in its comment), so the meaningful assertion is simply that no
- * `RTCPeerConnection` anywhere in the page was ever handed a Google host -
- * not that it was handed some other concrete server instead.
- */
-test('a default room hands its RTCPeerConnections no Google host', async ({ browser, baseURL }) => {
+// Inspect what both live PeerConnections actually received on a local
+// build with no working issuer. Unit tests cover HTTPS and legacy links.
+test('a default room supplies no implicit STUN or TURN service', async ({ browser, baseURL }) => {
   test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
 
   const contextA = await newDeviceContext(browser, baseURL!)
@@ -57,8 +38,7 @@ test('a default room hands its RTCPeerConnections no Google host', async ({ brow
           ),
         ),
       )
-      const googleUrls = iceServerUrls.filter((u) => u.toLowerCase().includes('google'))
-      expect(googleUrls, `device ${label} was handed a Google ICE server: ${googleUrls.join(', ')} (full list: ${iceServerUrls.join(', ') || '(none)'})`).toEqual([])
+      expect(iceServerUrls, `Unexpected discovery or relay on device ${label}`).toEqual([])
     }
   } finally {
     await contextA.close()
@@ -199,7 +179,7 @@ test('a STUN server saved in Calls › Advanced is the only STUN its own calls u
     const status = pageB.locator('#callStunStatus')
     // No example in the field: it would look like a value. The example is in the note.
     await expect(field).not.toHaveAttribute('placeholder', /.+/)
-    await expect(status).toHaveText("Using Cloudflare's public STUN server.")
+    await expect(status).toHaveText("No separate STUN server set.")
 
     // A relay address is refused here, said why, and nothing is saved.
     await field.fill('turn:relay.example:3478')
@@ -236,7 +216,7 @@ test('a STUN server saved in Calls › Advanced is the only STUN its own calls u
     await expect(field).toHaveValue('stun:home.example:3478')
     await field.fill('')
     await field.press('Enter')
-    await expect(status).toHaveText("Using Cloudflare's public STUN server.")
+    await expect(status).toHaveText("No separate STUN server set.")
     expect(await pageB.evaluate(() => localStorage.getItem('kithmoot.call-stun.v1'))).toBeNull()
   } finally {
     await contextA.close()

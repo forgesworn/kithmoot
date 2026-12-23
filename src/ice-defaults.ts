@@ -1,36 +1,11 @@
 /**
- * KithMoot's ICE default: a public STUN server run by somebody else, and no
- * host outside what the room itself named.
+ * Web, packaged desktop and Node clients have no built-in third-party
+ * discovery service. A chosen room or device may supply its own ICE
+ * servers. A successful deployment TURN login can also supply STUN
+ * on the same listener. An absent login adds no discovery hosts.
  *
- * A room names its own STUN and TURN servers in its join URL, the way it
- * names its relays (see encodeRoomUrl and decodeExtras in
- * app/src/main.ts). This module is only what stands in for a room that
- * never set its own.
- *
- * Until 2026-09-13 that stand-in was `stun:stun.l.google.com:19302`. It was
- * then derived from the origin that served the app, which on the public
- * host meant ForgeSworn's own STUN server. On 2026-10-23 the fallback moved
- * to Cloudflare. The 2026-11-01 calls change restored the publisher's default
- * TURN service and also added Google to this fallback. On 2026-11-02 the
- * fallback returns to Cloudflare only, retaining default TURN; see
- * docs/decisions.md. Any STUN server learns the IP address and timing of a
- * call attempt, so the choice is named on the privacy page.
- *
- * A deployment that mints its own TURN credential still uses its own
- * servers: when its `/turn` answers, STUN is derived from the minted TURN
- * URL (stunFromTurnUrl; coturn answers STUN on the same listener) and the
- * stand-in is not used. Localhost and plain http get nothing at all, where
- * host candidates already connect two processes on one machine, and tests
- * stay off the network.
- *
- * This module has no runtime dependency of its own - no DOM, no Node
- * builtin - so both callers that actually fetch a TURN credential share it:
- * `resolveIceServers` in app/src/main.ts (the browser, reading
- * `location`), and `resolveNodeIceServers` in src/node/ice-resolve.ts (a
- * long-running agent or keeper, reading the room link's or `--base`'s
- * origin instead of `location`, since a Node process has neither). Kept
- * here, in the shared library, rather than under app/src, precisely
- * because both need it.
+ * Relay-only rooms have separate approval and transport checks.
+ * Empty discovery settings alone do not enforce relay-only routing.
  */
 
 /**
@@ -41,18 +16,14 @@
  * had not named its own servers - so a link carrying only this one URL is
  * indistinguishable from "this room never named its own ICE servers", and
  * isDefaultIceUrls below treats it exactly the same way: as the default,
- * upgraded to the current stand-in rather than kept as Google's server. A room that had deliberately and only ever named Google's STUN
+ * with no automatic fallback. A room that had deliberately and only ever named Google's STUN
  * server by itself cannot be told apart from that old default, and is
  * upgraded the same way - see docs/decisions.md, 2026-09-13.
  */
 export const LEGACY_DEFAULT_ICE_URLS: string[] = ['stun:stun.l.google.com:19302']
 
-/**
- * The public STUN server a room on the defaults uses: Cloudflare's, which
- * needs no account. It tells a device its own public address and carries
- * no content. Named on the privacy page; see the module comment above.
- */
-export const DEFAULT_STUN_URLS: readonly string[] = Object.freeze(['stun:stun.cloudflare.com:3478'])
+/** A failed issuer must never silently contact an unrelated service. */
+export const DEFAULT_STUN_URLS: readonly string[] = Object.freeze([])
 
 /**
  * This app's own ICE default: no host named at all. A room that has never
@@ -88,8 +59,7 @@ export function isLoopbackHostname(hostname: string): boolean {
  * `stun:example.com:3478`. coturn answers a STUN Binding request on
  * exactly the listener it answers a TURN Allocate on, so a URL already
  * known to work for this room's minted TURN credential is a safer guess
- * for STUN than a bare hostname guess would be (see originStunGuess,
- * below, for that guess). Any `?transport=...` suffix is TURN-only and is
+ * for STUN than a bare hostname guess would be. Any `?transport=...` suffix is TURN-only and is
  * dropped.
  *
  * A `turns:` URL is deliberately not converted into `stuns:`. STUN over
@@ -123,21 +93,9 @@ export function browserDefaultTurnUrls(urls: string[]): string[] {
 }
 
 /**
- * The STUN stand-in for a room on the ICE defaults (see isDefaultIceUrls)
- * when no TURN credential could be minted to derive one from with
- * stunFromTurnUrl: the public host has no `/turn`, or a deployment runs
- * without one. Returns DEFAULT_STUN_URLS, somebody else's server, never a
- * guess at a server on the origin itself. The publisher's default TURN
- * service remains available through `/turn`; this is the fallback when it
- * cannot supply a credential (docs/decisions.md, 2026-11-02).
- *
- * A loopback origin gets nothing, on purpose: two processes on the same
- * machine connect on host candidates alone, and naming a public STUN host
- * for `localhost` would send local development and every test to an
- * outside server. A non-https origin gets nothing either: it cannot hold a
- * camera or microphone outside localhost, so it cannot make a call.
+ * Keep the existing resolver interface for deployed clients. No origin
+ * implies permission to contact a separate STUN provider.
  */
-export function originStunGuess(origin: { protocol: string; hostname: string }): string[] {
-  if (origin.protocol !== 'https:' || isLoopbackHostname(origin.hostname)) return []
+export function originStunGuess(_origin: { protocol: string; hostname: string }): string[] {
   return [...DEFAULT_STUN_URLS]
 }

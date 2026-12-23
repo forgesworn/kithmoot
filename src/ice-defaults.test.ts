@@ -46,19 +46,19 @@ describe('browserDefaultTurnUrls', () => {
 })
 
 describe('originStunGuess', () => {
-  it("names only Cloudflare's public STUN server for a non-loopback https origin", () => {
-    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.example' })).toEqual(['stun:stun.cloudflare.com:3478'])
-    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.forgesworn.dev' })).toEqual(['stun:stun.cloudflare.com:3478'])
+  it("leaves discovery empty even for a non-loopback https origin", () => {
+    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.example' })).toEqual([])
+    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.forgesworn.dev' })).toEqual([])
   })
 
-  it('names no ForgeSworn host', () => {
-    for (const url of DEFAULT_STUN_URLS) expect(url).not.toMatch(/forgesworn/i)
+  it('has no implicit discovery provider', () => {
+    expect(DEFAULT_STUN_URLS).toEqual([])
   })
 
   it('returns a fresh list each time, so a caller cannot change the default', () => {
     const first = originStunGuess({ protocol: 'https:', hostname: 'kithmoot.example' })
     first.push('stun:changed.example:3478')
-    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.example' })).toEqual(['stun:stun.cloudflare.com:3478'])
+    expect(originStunGuess({ protocol: 'https:', hostname: 'kithmoot.example' })).toEqual([])
     expect(Object.isFrozen(DEFAULT_STUN_URLS)).toBe(true)
   })
 
