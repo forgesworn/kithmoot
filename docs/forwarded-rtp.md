@@ -919,3 +919,32 @@ was zero in the ten-second steady interval and during paging. The longest
 picture gap was 267 ms. Minimum chart overlap was 98.4%. During departure
 and return, the continuing listeners each measured 157 ms of quiet.
 Replacement media checks completed at 451 and 785 ms respectively.
+
+### Relay proof at both ends of a slot
+
+S57 used simultaneous initial 67-second logins with intermediate
+108-second logins on the M4. All six sides of the three connections
+completed 11 renewals. Continuous quiet was 32 ms at the fifth
+checkpoint. The 600-second run failed at the steady picture check.
+A camera and a presentation both reached 533 ms at the packaged
+listener. The other Chromium listener reached 532 ms on that camera.
+None of the ten incoming picture paths reported packet loss. The
+500 ms limit still applies. No paging or withdrawal result was collected.
+The event times of the longest display stalls were unavailable.
+
+The operator now validates the requested directions and order of a
+single relay-only bundle before WebRTC sees an offer. It checks its own
+answer before admitting the port. Delayed answers cannot bind after
+withdrawal. A retained connection must preserve exactly its inactive
+media sections and a credential renewal cannot change the slot map.
+In S58 on the M1 all six sides renewed once. Over 74 seconds continuous
+quiet was zero in steady playback and paging and the longest picture
+gap was 321 ms. Chart overlap reached at least 98.3%. Departure and
+return each still interrupted listening, up to 264 and 245 ms.
+
+The subsequent worker also binds the approved digest, publication and
+direction when installing each encoded transform. Duplicate or stale
+bindings, a failed send transform or unexpected stream closure withdraw
+the audience on that client. Receiver errors discard the affected frame.
+The generated sound diagnostic stays in the fixture. The build, type
+checks and 37 focused suites passed with 707 tests and three skips.
