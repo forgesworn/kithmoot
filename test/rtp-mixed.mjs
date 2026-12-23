@@ -137,6 +137,9 @@ export async function mixedPresenterPair(children) {
     assert.equal(JSON.parse(await read()).verified, true)
     progress('operator route confirmation')
     assert.equal(await operator('connected'), 3)
+    await all('start')
+    const confirmAdverts = mic => wait('adverts', row => row.length === 10 &&
+      row.every((value, i) => value === (i === 8 ? mic : 'live')))
     send({ confirmed: true })
     const cameras = sources.slice(0, 2).map(rows => rows[0].video.id)
     let references
@@ -148,7 +151,7 @@ export async function mixedPresenterPair(children) {
       assert.equal(await operator('connected'), 3)
       if (phase) await operator('select', { viewer: 2, seq: page.seq, ids: page.ids })
       else {
-        await all('start')
+        await confirmAdverts('live')
         references = Object.assign({}, ...await all('references'))
         assert.deepEqual(Object.keys(references), ['3', '7'])
       }
@@ -260,6 +263,7 @@ export async function mixedPresenterPair(children) {
     const recovered = performance.now()
     progress('independent Android role release')
     assert.equal(JSON.parse(await read()).released, true)
+    await confirmAdverts('muted')
     const beforeMute = await operator('snapshot')
     send({ ready: true })
     const { mutedFrames } = JSON.parse(await read())
@@ -271,7 +275,9 @@ export async function mixedPresenterPair(children) {
       roles.cameraPackets.every(n => n > 0) && roles.incomingSound.every(n => n > 0), 'Audio role withdrawal')
     send({ recorded: true })
     const { resumedFrames } = JSON.parse(await read())
+    await confirmAdverts('live')
     const resumed = await operator('snapshot')
+    roles.adverts = ['live', 'muted', 'live']
     roles.resumedFrames = resumedFrames
     roles.resumedPackets = [0, 1].map(i => resumed[8].copies[i] - afterMute[8].copies[i])
     assert(resumedFrames > 0 && roles.resumedPackets.every(n => n > 0), 'Audio role recovery')
