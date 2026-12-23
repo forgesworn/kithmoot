@@ -453,6 +453,8 @@ try {
         if (owner === client) continue
         const hidden = client === viewer && remote.includes(i) && !selected.includes(i)
         if (hidden) {
+          assert.equal(row.media[i].attached, false, 'Hidden camera still attached')
+          assert.equal(row.media[i].visible, 0, 'Hidden camera still visible')
           assert.equal(forwarded[i].copies[client], copies[i][client])
           continue
         }

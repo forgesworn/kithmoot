@@ -3,12 +3,18 @@ import type { RtpEndpointSlot } from './forwarded-rtp-layout.js'
 
 export type RtpViewSlot = Pick<RtpEndpointSlot, 'id' | 'local' | 'sibling' | 'screen' | 'video'>
 
+/** Create a fresh sink for the selected camera. Synchronously detach
+ * and clear its picture on abort. The receiver belongs to the call. */
+export type MountCamera = (index: number, track: MediaStreamTrack, signal: AbortSignal) => void
+
 /** Private controls for one approved viewer. Send only the selected
  * camera publication IDs to the operator. Playback gains, sibling flags,
  * pins and audio counters remain local. No implicit microphone playback. */
 export class RtpViewer {
   readonly #audio = new Map<string, string>()
-  readonly #cameras = new Set<string>()
+  readonly #cameras = new Map<string, { index: number; track: MediaStreamTrack }>()
+  readonly #mounted = new Map<string, AbortController>()
+  #changing = false
   readonly #screens = new Set<string>()
   readonly #budget: RtpCameraBudget
   readonly #limit: number
@@ -19,7 +25,7 @@ export class RtpViewer {
   #closed = false
 
   constructor(slots: readonly RtpViewSlot[], links: readonly RTCRtpTransceiver[], limit: number,
-      signal: AbortSignal) {
+      signal: AbortSignal, private readonly mountCamera?: MountCamera) {
     if (signal.aborted || slots.length !== links.length || !slots.length || slots.length > 68 ||
         !Number.isSafeInteger(limit) || limit < 1 || limit > 9) throw Error('Invalid viewer layout')
     this.#limit = limit
@@ -35,7 +41,8 @@ export class RtpViewer {
       mids.add(mid)
       if (local) continue
       if (!link.receiver.transform) throw Error('Missing receiver transform')
-      if (video) (screen ? this.#screens : this.#cameras).add(id)
+      if (video && screen) this.#screens.add(id)
+      else if (video) this.#cameras.set(id, { index: i, track: link.receiver.track })
       else if (sibling === false) this.#audio.set(id, mid)
     }
     signal.addEventListener('abort', this.#close, { once: true })
@@ -43,6 +50,8 @@ export class RtpViewer {
 
   #close = () => {
     this.#closed = true
+    for (const mount of this.#mounted.values()) mount.abort()
+    this.#mounted.clear()
     this.#gains.clear()
     this.#cameras.clear()
     this.#audio.clear()
@@ -68,13 +77,35 @@ export class RtpViewer {
   visible(id: string) { return this.#screens.has(id) || this.#selected.includes(id) }
 
   #selection() {
-    const ids = this.#selected = this.#budget.visible(this.#page)
-    return { sequence: ++this.#sequence, ids: ids.slice() }
+    if (this.#changing) throw Error('Camera page change in progress')
+    this.#changing = true
+    try {
+      const ids = this.#selected = this.#budget.visible(this.#page)
+      // Clear old pictures before subscribing to replacements. Keep
+      // shared tiles attached when a partial reduction retains a pin.
+      for (const [id, mount] of this.#mounted) if (!ids.includes(id)) {
+        this.#mounted.delete(id)
+        mount.abort()
+      }
+      if (this.mountCamera) for (const id of ids) {
+        if (this.#closed) throw Error('Viewer withdrawn')
+        if (this.#mounted.has(id)) continue
+        const mount = new AbortController()
+        const { index, track } = this.#cameras.get(id)!
+        this.#mounted.set(id, mount)
+        this.mountCamera(index, track, mount.signal)
+      }
+      if (this.#closed) throw Error('Viewer withdrawn')
+      return { sequence: ++this.#sequence, ids: ids.slice() }
+    } catch (error) {
+      this.#close()
+      throw error
+    } finally { this.#changing = false }
   }
 
   /** The caller puts any pin first. Page changes never reset pressure. */
   page(ids: readonly string[]) {
-    if (this.#closed || ids.length > this.#limit || new Set(ids).size !== ids.length ||
+    if (this.#closed || this.#changing || ids.length > this.#limit || new Set(ids).size !== ids.length ||
         ids.some(id => !this.#cameras.has(id))) throw Error('Invalid viewer camera page')
     this.#page = ids.slice()
     return this.#selection()
@@ -83,7 +114,7 @@ export class RtpViewer {
   /** Sample the currently played audio roughly once a second. A missing
    * or ambiguous receiver must never count as clean speech. */
   sample(stats: RTCStatsReport) {
-    if (this.#closed) return
+    if (this.#closed || this.#changing) return
     const streams = new Map<string, AudioProgress>()
     const ids = new Map([...this.#gains.keys()].map(id => [this.#audio.get(id)!, id]))
     const seen = new Set<string>()

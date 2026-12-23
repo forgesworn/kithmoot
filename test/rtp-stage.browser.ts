@@ -222,7 +222,7 @@ async function readObserver(reset: boolean) {
     signalMs: Math.round((result.samples - result.quiet) / 48), quietMs: result.longestMs }
 }
 
-function sink(index: number, track: MediaStreamTrack) {
+function sink(index: number, track: MediaStreamTrack, camera?: AbortSignal) {
   const stream = new MediaStream([track])
   if (slots[index].video) {
     const tile = document.createElement('video')
@@ -232,17 +232,30 @@ function sink(index: number, track: MediaStreamTrack) {
     tile.srcObject = stream
     document.body.appendChild(tile)
     displays.set(index, tile)
+    // Do not reveal a cached frame on a newly visible receiver.
+    if (camera) tile.style.visibility = 'hidden'
     const timing = { last: 0, longest: 0 }
     pictures.set(index, timing)
     function present(now: number) {
+      if (camera?.aborted) return
+      if (camera && timing.last) tile.style.visibility = 'visible'
       if (timing.last) timing.longest = Math.max(timing.longest, now - timing.last)
       timing.last = now
       callback = tile.requestVideoFrameCallback(present)
     }
     let callback = tile.requestVideoFrameCallback(present)
-    clean.push(() => tile.cancelVideoFrameCallback(callback))
-    void tile.play().catch(fail)
-    clean.push(() => { tile.srcObject = null; tile.remove() })
+    const detach = () => {
+      tile.cancelVideoFrameCallback(callback)
+      tile.srcObject = null
+      tile.remove()
+      if (displays.get(index) === tile) {
+        displays.delete(index)
+        pictures.delete(index)
+      }
+    }
+    if (camera) camera.addEventListener('abort', detach, { once: true })
+    else clean.push(detach)
+    void tile.play().catch(() => { if (!camera?.aborted && tile.isConnected) fail() })
   } else {
     observe(index, stream)
     // Chrome needs a media element to pull the incoming WebRTC stream.
@@ -409,11 +422,11 @@ async function start() {
     signal: capture.signal, current: () => admitted === group && !failure, retire: fail,
     allows: (role, track) => slots.some((s, i) => s.local && rtpSlotRole(s) === role && generated.get(i) === track),
   })
-  viewer = new RtpViewer(slots, links, 9, capture.signal)
+  viewer = new RtpViewer(slots, links, 9, capture.signal, sink)
   viewer.monitor(true, new Map(slots.filter(s => !s.local && !s.video).map(s => [s.id, 1])))
   viewer.page(slots.filter(s => !s.local && s.video && !s.screen).slice(0, 9).map(s => s.id))
   for (const [i, slot] of slots.entries()) {
-    if (slot.local || !(slot.video ? viewer.visible(slot.id) : viewer.gain(slot.id) > 0)) continue
+    if (slot.local || !(slot.video ? slot.screen && viewer.visible(slot.id) : viewer.gain(slot.id) > 0)) continue
     sink(i, links[i].receiver.track)
   }
   await Promise.all(slots.flatMap((s, i) => s.local && rtpSlotRole(s) !== 'screen-audio' ? [publish(i)] : []))
@@ -458,7 +471,7 @@ async function sample() {
     const pictureGapMs = timing && Math.round(Math.max(timing.longest, performance.now() - timing.last))
     return { ...counts[i], lost: rx?.packetsLost, concealed: rx?.concealedSamples, total: rx?.totalSamplesReceived,
       decoded: rx?.framesDecoded, keys: rx?.keyFramesDecoded, audible, quiet, pictureGapMs,
-      visible: q ? q.totalVideoFrames - q.droppedVideoFrames : 0, width: tile?.videoWidth }
+      attached: !!tile?.srcObject, visible: q && tile?.style.visibility !== 'hidden' ? q.totalVideoFrames - q.droppedVideoFrames : 0, width: tile?.videoWidth }
   })
   return { state: pc.connectionState, relay, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
 }
@@ -516,7 +529,7 @@ Object.assign(window, { trial: {
   prepare: () => rpc('prepare'),
   retired: () => !!retired && (handoff ? handoff.state === 'empty' : pc.connectionState === 'closed') && context.state === 'closed' &&
     [...generated.values()].every(track => track.readyState === 'ended') &&
-    [...displays.values()].every(tile => tile.srcObject === null),
+    !displays.size && !pictures.size,
   async arm(index: number) {
     if (slots[index].local || slots[index].screen || slots[index].video) throw Error('Expected a remote mic')
     if (!observer) {

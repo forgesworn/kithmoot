@@ -85,3 +85,57 @@ it('requires unique live mappings and a transform for each incoming track', () =
   slots[3] = { ...slots[3], id: slots[1].id }
   expect(open).toThrow()
 })
+
+it('releases hidden cameras before attaching replacements and clears every sink on withdrawal', () => {
+  const { slots, links, cameras, life } = setup()
+  const active = new Set<string>()
+  const attached: string[] = []
+  const order: string[] = []
+  const view = new RtpViewer(slots, links, 9, life.signal, (i, track, signal) => {
+    expect(track).toBe(links[i].receiver.track)
+    const name = slots[i].id
+    order.push('+' + name)
+    active.add(name)
+    attached.push(name)
+    signal.addEventListener('abort', () => {
+      order.push('-' + name)
+      active.delete(name)
+    })
+  })
+  const [pin, first, next] = cameras
+  view.page([pin, first])
+  view.page([next, pin])
+  expect(order).toEqual(['+' + pin, '+' + first, '-' + first, '+' + next])
+  view.page([pin, first])
+  expect(attached).toEqual([pin, first, next, first])
+  view.page([])
+  expect(active.size).toBe(0)
+  expect(view.visible(id(3)) && view.visible(id(7))).toBe(true)
+  for (let i = 0; i < cameras.length; i += 9) {
+    const ids = cameras.slice(i, i + 9)
+    view.page(ids)
+    expect(active).toEqual(new Set(ids))
+  }
+  life.abort()
+  expect(active.size).toBe(0)
+  expect(() => view.page([pin])).toThrow()
+})
+
+it('clears a partially attached page if rendering fails or approval is lost during attachment', () => {
+  for (const abort of [false, true]) {
+    const { slots, links, cameras, life } = setup()
+    const mounted: AbortSignal[] = []
+    const view = new RtpViewer(slots, links, 9, life.signal, (_, __, signal) => {
+      mounted.push(signal)
+      if (mounted.length === 2) {
+        if (abort) life.abort()
+        else throw Error('Sink unavailable')
+      }
+    })
+    expect(() => view.page(cameras.slice(0, 3))).toThrow()
+    expect(mounted).toHaveLength(2)
+    expect(mounted.every(s => s.aborted)).toBe(true)
+    expect(view.visible(cameras[0])).toBe(false)
+    expect(() => view.page([])).toThrow()
+  }
+})
