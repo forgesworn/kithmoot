@@ -675,3 +675,14 @@ in-flight packets to drain, all four remaining microphone paths and
 all ten video paths must still advance. Restoring the microphone must
 restore both missing paths. A pass covers generated media on one
 emulator and has no bearing on independent hardware capacity.
+
+### Returning viewer and keyframes
+
+S38 adds a keyframe request to the two continuing participants when
+the returning relay connects. It also observes their microphones during
+that connection. In this ten-second Chromium run, continuing microphones
+were observed 324 ms after the return request. All relay pairs connected
+by 509 ms and all fresh sound and pictures were present by 662 ms. The
+two listeners still experienced 264 and 269 ms of continuous quiet on
+return. S34 had a longer time to all media and shorter audio interruptions.
+These two single observations cannot establish a consistent gain.
