@@ -49,6 +49,9 @@ if (audience) {
     'The audience needs a forwarded stage, PCM and an absolute path to the loopback Sapflow binary');
 }
 const ingressPort = producerPort(process.env, counts, stage, audience);
+const signedStage = process.env.REALTIME_STAGE_SIGNED === '1';
+if (process.env.REALTIME_STAGE_SIGNED !== undefined)
+  assert(signedStage && stage && !profiles && !audience, 'Use signed media only for a standalone generated stage on the local relay');
 const traceGallery = process.env.REALTIME_TRACE_AUDIO === 'gallery';
 if (traceGallery) assert(stage?.cameras > 1 && counts.every(n => stage.cameras < n - 1), 'Select a paged stage to trace gallery audio');
 const tracePresenters = traceGallery || process.env.REALTIME_TRACE_AUDIO === 'presenters';
@@ -342,6 +345,10 @@ try {
   assert.equal(operatorSha256, backend.bundleSha256, 'The operator must match its guarded backend receipt');
   results.artifacts = { sources: manifest.sources, assets: manifest.assets, backend,
     fixtureSha256: await digest(join(prepared, 'fixture.mjs')), operatorSha256 };
+  if (signedStage) {
+    execFileSync(process.execPath, ['scripts/check-fleetwing.mjs'], { cwd: root, stdio: 'pipe' });
+    results.artifacts.fleetwingSha256 = await digest(join(root, 'app/src/vendor/fleetwing/forgesworn_sframe_bg.wasm'));
+  }
   if (audience) {
     // This standalone HLS origin is independent of the realtime WASM pin.
     results.artifacts.sapflowOriginSha256 = await digest(process.env.KITHMOOT_SAPFLOW_BIN);
@@ -362,6 +369,7 @@ try {
       const pathname = new URL(req.url, 'http://localhost').pathname;
       if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><button id="share">Prepare protected share</button><script type="module" src="/fixture.mjs"></script>'); return; }
       const files = { '/fixture.mjs': join(prepared, 'fixture.mjs') };
+      if (signedStage) files['/fleetwing.wasm'] = join(root, 'app/src/vendor/fleetwing/forgesworn_sframe_bg.wasm');
       if (audience) {
         files['/programme.mjs'] = join(output, 'programme.mjs');
         files['/voice-worklet.js'] = join(root, 'dist/src/programme-worklet.js');
@@ -445,7 +453,7 @@ try {
         const page = shareHost ? await addFixtureFrame(host, i) : host;
         pages.push(page);
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
-        descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
+        descriptions.push(await call(page, 'boot', { signed: signedStage, base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
           namespace, index: i, audioOnly, audience: !!audience, deferOutbound: diagnoseOperator, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
           audioPlayout, maxSources: count - 1 + shareCount,
           ice: await profile('browser-' + i) }));
@@ -464,6 +472,24 @@ try {
         descriptions[presenter] = await call(page, 'describe');
       }
       const clients = descriptions.map(d => d[0].sender), a = randomBytes(32), b = randomBytes(32);
+      if (signedStage) {
+        const audience = { room: randomBytes(32).toString('hex'), call: randomBytes(16).toString('hex'),
+          epoch: 1, generation: randomBytes(16).toString('hex'),
+          members: clients.map(device => ({ device, join: randomBytes(16).toString('hex') })) };
+        const started = performance.now();
+        const listeners = await Promise.all(pages.map(page => call(page, 'listenGrants', { audience, sources: descriptions })));
+        assert(listeners.every(Boolean), 'Missing signed stage subscriptions');
+        const subscribed = performance.now();
+        const sent = await Promise.all(pages.map(page => call(page, 'publishGrants')));
+        assert(sent.every(n => n === count - 1), 'Missing grant publications');
+        await until(async () => {
+          const statuses = await Promise.all(pages.map(page => call(page, 'grantStatus')));
+          assert(statuses.every(s => s.rejected === 0), 'Unexpected grant rejection');
+          return statuses.every(s => s.accepted === count - 1);
+        }, 15000, 'Missing grant delivery');
+        group.signedStage = { profile: 'KRF2', envelopes: count * (count - 1),
+          subscriptionMs: subscribed - started, exchangeMs: performance.now() - subscribed };
+      }
       if (!meshBaseline) first = await operator(a, clients, namespace, `ws://127.0.0.1:${relayPort}`, 'operator-a');
       const publication = ({ from, role }) => descriptions[from].find(s => s.role === role).audio.id;
       if (traceAudio) await operatorSnapshot(first, routes.map(r => ({
@@ -578,6 +604,7 @@ try {
       const monitored = monitor && monitor.finish(group.measurement.decodedVideoFrames, durationMs);
       if (monitored) {
         if (audioPlayout === 'pcm') group.measurement.render = monitored.render;
+        if (!audience && audioPlayout === 'pcm') group.measurement.severeAudio = monitored.severeAudio;
         if (final.every(row => row.pictureRequests)) {
           const count = key => final.reduce((total, row, i) => total + row.pictureRequests[key] - baseline[i].pictureRequests[key], 0);
           group.measurement.pictureRequests = { messages: count('messages'), publications: count('publications') };
@@ -593,6 +620,12 @@ try {
         if (oneListener) group.measurement.wireAudio = audioCadence(baseline, samples, durationMs, wireCounts);
       }
       await endSample;
+      if (signedStage) {
+        const checks = await Promise.all(pages.map(page => call(page, 'grantStatus')));
+        assert(checks.every(s => s.sentMedia > 0 && s.receivedMedia > 0 && !s.invalidMedia && !s.rejected),
+          'Missing or mismatched KRF2 media');
+        group.signedStage.verifiedEndpoints = checks.length;
+      }
       if (traceAudio) {
         await collectFlight();
         if (tracePresenters) assert(group.audioContinuity.every(p => p.complete > 0 && !p.truncated), 'Missing or incomplete audio continuity trace');
@@ -714,6 +747,10 @@ try {
       }
       group.cleanup = await Promise.all(pages.map(page => call(page, 'shutdown')));
       assert(group.cleanup.every(row => row.callerTracksPreserved));
+      if (signedStage) {
+        assert(group.cleanup.every(row => row.withdrawn), 'Signed group withdrawal failed to stop media');
+        group.signedStage.withdrawnEndpoints = group.cleanup.length;
+      }
       group.operatorShutdown = [await stop(first), await stop(second)]; first = second = undefined;
       assert(group.operatorShutdown.every(r => !r.forced && r.code === 0 && r.stderrBytes === 0), 'Operators must shut down cleanly and quietly without a forced kill');
       assert(group.operatorShutdown.every(r => r.absent || r.stdoutBytes === Buffer.byteLength('Realtime operator ready\n')),

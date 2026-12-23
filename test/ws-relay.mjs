@@ -245,7 +245,7 @@ wss.on('connection', (socket) => {
 })
 
 http.listen(port, host, () => {
-  console.log(`kithmoot test relay listening on ws://${host}:${port}`)
+  console.log(`kithmoot test relay listening on ws://${host}:${http.address().port}`)
 })
 
 for (const signal of ['SIGINT', 'SIGTERM']) {

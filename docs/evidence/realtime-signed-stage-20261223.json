@@ -1,0 +1,1414 @@
+{
+  "date": "2026-12-23",
+  "scope": "Generated SDK media only. Direct ICE. The M1 ran the operator. Chromium contexts ran together on the M4 Max except in runs marked M1. No ordinary room, TURN, broadcast or physical playback.",
+  "protectedSharesWithAudio": 2,
+  "stageVideo": "320x180 VP8 at 12 fps",
+  "audio": "20 ms Opus, PCM worklet, adaptive forwarding",
+  "traces": "Four presenter paths. Peak milliseconds in order of browser send, operator receipt, operator send, browser receipt, decoder submission and decoder output. Intervals on individual clocks, including setup through measurement. Page counts are separate. Reordered and notSubmitted refer to reordered arrivals.",
+  "grantChecks": [
+    {
+      "chromium": "151.0.7922.34",
+      "contexts": 32,
+      "initial": {
+        "envelopes": 992,
+        "markers": 68,
+        "verified": 2108,
+        "subscriptionMs": 195,
+        "exchangeMs": 4766
+      },
+      "afterReplacement": {
+        "envelopes": 992,
+        "markers": 68,
+        "verified": 2108,
+        "subscriptionMs": 126,
+        "exchangeMs": 3755
+      }
+    },
+    {
+      "chromium": "151.0.7922.34",
+      "contexts": 32,
+      "initial": {
+        "envelopes": 992,
+        "markers": 68,
+        "verified": 2108,
+        "subscriptionMs": 198,
+        "exchangeMs": 4740
+      },
+      "afterReplacement": {
+        "envelopes": 992,
+        "markers": 68,
+        "verified": 2108,
+        "subscriptionMs": 113,
+        "exchangeMs": 2961
+      }
+    }
+  ],
+  "fixtures": {
+    "before": {
+      "fixtureSha256": "930807044df9fade0b76584c4c27a701198bde0df7033404278b6c9199ae562d"
+    },
+    "beforeWithPageTrace": {
+      "fixtureSha256": "c514491d44fb0722c0b5ea014e23b8f912eb8565e6eb9add3b6ff918d63e6653"
+    },
+    "ordered": {
+      "fixtureSha256": "bbe8af4395d58903c562892ac6953591c581e303ff6e0e6045f397b11a4db450"
+    },
+    "signed": {
+      "fixtureSha256": "ff40d14dd4a5050ccc9ad06036df0ae16459c739b3cd73470da8c68bb2b88bff",
+      "fleetwingSha256": "e7359c22719380f075627cdff697235d6ea7b4469ead70d4dc0f01c557e6ed38"
+    },
+    "withdrawal": {
+      "fixtureSha256": "d43458d4bc91075d3d9eeb839c5e2dd88ab6b7d053c98f94c55ce7370df385de",
+      "fleetwingSha256": "e7359c22719380f075627cdff697235d6ea7b4469ead70d4dc0f01c557e6ed38"
+    },
+    "repeatWithWithdrawal": {
+      "fixtureSha256": "a2cb1f1553517ef82925dad9fc9836919d06907188a13bed1a135da3b98ac91e",
+      "fleetwingSha256": "e7359c22719380f075627cdff697235d6ea7b4469ead70d4dc0f01c557e6ed38"
+    },
+    "withPauseTrace": {
+      "fixtureSha256": "69006869531f91107dad1a8dd483292be4339ea25cc948dd55365ea916ea9106",
+      "fleetwingSha256": "e7359c22719380f075627cdff697235d6ea7b4469ead70d4dc0f01c557e6ed38"
+    }
+  },
+  "runs": [
+    {
+      "fixture": "before",
+      "clients": 6,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF1",
+      "passed": true,
+      "requestedMs": 20000,
+      "measuredMs": 21566,
+      "audio": {
+        "directions": 40,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 29,
+        "gapsOver20ms": 70,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.52
+      },
+      "video": {
+        "cameras": 24,
+        "hidden": 6,
+        "screens": 10,
+        "minFramesPerSecond": 12.01,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorMaxTimerSlipMs": 11,
+      "traceThroughMeasurement": {
+        "reordered": 24,
+        "notSubmitted": 24,
+        "receivedWithoutSubmission": 24,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          118,
+          113,
+          124,
+          124,
+          124
+        ]
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 429,
+        "audioAndShares": 228,
+        "restored": 502
+      }
+    },
+    {
+      "fixture": "before",
+      "clients": 8,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF1",
+      "passed": false,
+      "failure": "Audio gap during a page change",
+      "pageFailure": {
+        "step": "restored",
+        "affectedSources": 6
+      },
+      "requestedMs": 18000,
+      "measuredMs": 19480,
+      "audio": {
+        "directions": 70,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 4,
+        "gapsOver20ms": 35,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.74
+      },
+      "video": {
+        "cameras": 32,
+        "hidden": 24,
+        "screens": 14,
+        "minFramesPerSecond": 12.01,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorMaxTimerSlipMs": 32,
+      "traceThroughMeasurement": {
+        "reordered": 12,
+        "notSubmitted": 12,
+        "receivedWithoutSubmission": 12,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          122,
+          120,
+          132,
+          132,
+          132
+        ]
+      },
+      "independentHideAndResume": true
+    },
+    {
+      "fixture": "beforeWithPageTrace",
+      "clients": 8,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF1",
+      "passed": true,
+      "requestedMs": 18000,
+      "measuredMs": 19571,
+      "audio": {
+        "directions": 70,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 21,
+        "gapsOver20ms": 2,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.72
+      },
+      "video": {
+        "cameras": 32,
+        "hidden": 24,
+        "screens": 14,
+        "minFramesPerSecond": 12.01,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorMaxTimerSlipMs": 10,
+      "traceThroughMeasurement": {
+        "reordered": 5,
+        "notSubmitted": 5,
+        "receivedWithoutSubmission": 5,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          28,
+          119,
+          118,
+          145,
+          145,
+          146
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          119,
+          119,
+          142,
+          142,
+          142
+        ]
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 409,
+        "audioAndShares": 257,
+        "restored": 428
+      }
+    },
+    {
+      "fixture": "beforeWithPageTrace",
+      "clients": 12,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF1",
+      "passed": true,
+      "requestedMs": 26000,
+      "measuredMs": 29000,
+      "audio": {
+        "directions": 154,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 225,
+        "gapsOver20ms": 190,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.52
+      },
+      "video": {
+        "cameras": 48,
+        "hidden": 84,
+        "screens": 22,
+        "minFramesPerSecond": 12.0,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorMaxTimerSlipMs": 12,
+      "traceThroughMeasurement": {
+        "reordered": 13,
+        "notSubmitted": 13,
+        "receivedWithoutSubmission": 13,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          28,
+          120,
+          115,
+          150,
+          150,
+          150
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          122,
+          117,
+          133,
+          133,
+          133
+        ]
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 549,
+        "audioAndShares": 318,
+        "restored": 428
+      }
+    },
+    {
+      "fixture": "ordered",
+      "clients": 6,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF1",
+      "passed": true,
+      "requestedMs": 20000,
+      "measuredMs": 21595,
+      "audio": {
+        "directions": 40,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 0,
+        "gapsOver20ms": 0,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.83
+      },
+      "video": {
+        "cameras": 24,
+        "hidden": 6,
+        "screens": 10,
+        "minFramesPerSecond": 12.04,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorMaxTimerSlipMs": 19,
+      "traceThroughMeasurement": {
+        "reordered": 3,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          119,
+          115,
+          127,
+          127,
+          127
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          118,
+          115,
+          118,
+          118,
+          118
+        ]
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 405,
+        "audioAndShares": 238,
+        "restored": 488
+      }
+    },
+    {
+      "fixture": "ordered",
+      "clients": 8,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF1",
+      "passed": true,
+      "requestedMs": 18000,
+      "measuredMs": 20309,
+      "audio": {
+        "directions": 70,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 15,
+        "gapsOver20ms": 71,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.58
+      },
+      "video": {
+        "cameras": 32,
+        "hidden": 24,
+        "screens": 14,
+        "minFramesPerSecond": 12.01,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorMaxTimerSlipMs": 16,
+      "traceThroughMeasurement": {
+        "reordered": 16,
+        "notSubmitted": 16,
+        "receivedWithoutSubmission": 16,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          26,
+          124,
+          123,
+          139,
+          139,
+          139
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          117,
+          116,
+          123,
+          123,
+          123
+        ]
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 458,
+        "audioAndShares": 78,
+        "restored": 438
+      }
+    },
+    {
+      "fixture": "ordered",
+      "clients": 12,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF1",
+      "passed": true,
+      "requestedMs": 26000,
+      "measuredMs": 29970,
+      "audio": {
+        "directions": 154,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 154,
+        "gapsOver20ms": 100,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.65
+      },
+      "video": {
+        "cameras": 48,
+        "hidden": 84,
+        "screens": 22,
+        "minFramesPerSecond": 12.01,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorMaxTimerSlipMs": 12,
+      "traceThroughMeasurement": {
+        "reordered": 15,
+        "notSubmitted": 4,
+        "receivedWithoutSubmission": 4,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          125,
+          123,
+          159,
+          159,
+          159
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          26,
+          119,
+          117,
+          141,
+          141,
+          141
+        ]
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 449,
+        "audioAndShares": 91,
+        "restored": 427
+      }
+    },
+    {
+      "fixture": "signed",
+      "clients": 6,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF2",
+      "passed": true,
+      "grants": {
+        "envelopes": 30,
+        "subscriptionMs": 1829,
+        "exchangeMs": 209,
+        "verifiedEndpoints": 6
+      },
+      "requestedMs": 20000,
+      "measuredMs": 21665,
+      "audio": {
+        "directions": 40,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 14,
+        "gapsOver20ms": 7,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.76
+      },
+      "video": {
+        "cameras": 24,
+        "hidden": 6,
+        "screens": 10,
+        "minFramesPerSecond": 12.05,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorMaxTimerSlipMs": 19,
+      "traceThroughMeasurement": {
+        "reordered": 17,
+        "notSubmitted": 2,
+        "receivedWithoutSubmission": 2,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          28,
+          120,
+          119,
+          140,
+          140,
+          141
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 15,
+        "notSubmitted": 13,
+        "receivedWithoutSubmission": 13,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          117,
+          116,
+          132,
+          132,
+          133
+        ]
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 321,
+        "audioAndShares": 248,
+        "restored": 629
+      }
+    },
+    {
+      "fixture": "signed",
+      "clients": 8,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF2",
+      "passed": true,
+      "grants": {
+        "envelopes": 56,
+        "subscriptionMs": 383,
+        "exchangeMs": 222,
+        "verifiedEndpoints": 8
+      },
+      "requestedMs": 18000,
+      "measuredMs": 19777,
+      "audio": {
+        "directions": 70,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 36,
+        "gapsOver20ms": 2,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.71
+      },
+      "video": {
+        "cameras": 32,
+        "hidden": 24,
+        "screens": 14,
+        "minFramesPerSecond": 11.98,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "operatorMaxTimerSlipMs": 13,
+      "traceThroughMeasurement": {
+        "reordered": 3,
+        "notSubmitted": 3,
+        "receivedWithoutSubmission": 3,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          28,
+          124,
+          122,
+          144,
+          144,
+          144
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 5,
+        "notSubmitted": 3,
+        "receivedWithoutSubmission": 3,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          120,
+          116,
+          136,
+          136,
+          136
+        ]
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 652,
+        "audioAndShares": 82,
+        "restored": 448
+      }
+    },
+    {
+      "fixture": "signed",
+      "clients": 12,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF2",
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "grants": {
+        "envelopes": 132,
+        "subscriptionMs": 533,
+        "exchangeMs": 340,
+        "verifiedEndpoints": 12
+      },
+      "requestedMs": 26000,
+      "measuredMs": 29996,
+      "audio": {
+        "directions": 154,
+        "stalledWindows": 0,
+        "late": 380,
+        "decoderQueue": 0,
+        "playoutQueue": 840,
+        "gapsOver20ms": 333,
+        "gapsOver150ms": 26,
+        "micGapsOver150ms": 22,
+        "shareGapsOver150ms": 4,
+        "minFramesPerSecond": 48.54
+      },
+      "video": {
+        "cameras": 48,
+        "hidden": 84,
+        "screens": 22,
+        "minFramesPerSecond": 11.77,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "longGapsByListenerFromContinuedToFailure": [
+        0,
+        0,
+        13,
+        13,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0,
+        0
+      ],
+      "operatorMaxTimerSlipMs": 10,
+      "traceThroughMeasurement": {
+        "reordered": 34,
+        "notSubmitted": 5,
+        "receivedWithoutSubmission": 5,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          28,
+          120,
+          120,
+          159,
+          159,
+          159
+        ]
+      }
+    },
+    {
+      "fixture": "withdrawal",
+      "clients": 6,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF2",
+      "passed": false,
+      "failure": "A stage worklet output stopped",
+      "grants": {
+        "envelopes": 30,
+        "subscriptionMs": 449,
+        "exchangeMs": 241,
+        "verifiedEndpoints": 6
+      },
+      "requestedMs": 20000,
+      "measuredMs": 21958,
+      "audio": {
+        "directions": 40,
+        "stalledWindows": 21,
+        "late": 3279,
+        "decoderQueue": 62,
+        "playoutQueue": 655,
+        "gapsOver20ms": 278,
+        "gapsOver150ms": 134,
+        "micGapsOver150ms": 106,
+        "shareGapsOver150ms": 28,
+        "minFramesPerSecond": 44.68
+      },
+      "video": {
+        "cameras": 24,
+        "hidden": 6,
+        "screens": 10,
+        "minFramesPerSecond": 11.52,
+        "frozen": 1,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 1
+      },
+      "severeWindows": 5,
+      "examples": [
+        {
+          "fromMs": 17927,
+          "toMs": 18462,
+          "listeners": 6,
+          "paths": 40,
+          "maxCameraIntervalMs": 55
+        },
+        {
+          "fromMs": 18462,
+          "toMs": 19018,
+          "listeners": 5,
+          "paths": 19,
+          "maxCameraIntervalMs": 57
+        },
+        {
+          "fromMs": 19018,
+          "toMs": 19782,
+          "listeners": 6,
+          "paths": 40,
+          "maxCameraIntervalMs": 57
+        },
+        {
+          "fromMs": 19782,
+          "toMs": 20326,
+          "listeners": 6,
+          "paths": 22,
+          "maxCameraIntervalMs": 55
+        },
+        {
+          "fromMs": 20882,
+          "toMs": 21419,
+          "listeners": 5,
+          "paths": 13,
+          "maxCameraIntervalMs": 55
+        }
+      ],
+      "operatorMaxTimerSlipMs": 10,
+      "traceThroughMeasurement": {
+        "reordered": 13,
+        "notSubmitted": 9,
+        "receivedWithoutSubmission": 373,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          28,
+          433,
+          434,
+          488,
+          1404,
+          1405
+        ]
+      }
+    },
+    {
+      "fixture": "withdrawal",
+      "clients": 6,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF2",
+      "passed": false,
+      "failure": "Audio gap during a page change",
+      "pageFailure": {
+        "step": "restored",
+        "affectedSources": 4
+      },
+      "grants": {
+        "envelopes": 30,
+        "subscriptionMs": 500,
+        "exchangeMs": 208,
+        "verifiedEndpoints": 6
+      },
+      "requestedMs": 20000,
+      "measuredMs": 21700,
+      "audio": {
+        "directions": 40,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 1,
+        "gapsOver20ms": 0,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.86
+      },
+      "video": {
+        "cameras": 24,
+        "hidden": 6,
+        "screens": 10,
+        "minFramesPerSecond": 11.98,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "severeWindows": 0,
+      "operatorMaxTimerSlipMs": 9,
+      "traceThroughMeasurement": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          28,
+          118,
+          119,
+          134,
+          134,
+          134
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 36,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          444,
+          447,
+          485,
+          613,
+          613
+        ]
+      },
+      "independentHideAndResume": true
+    },
+    {
+      "fixture": "withdrawal",
+      "clients": 6,
+      "camerasPerViewer": 4,
+      "browserHost": "M1",
+      "profile": "KRF2",
+      "passed": true,
+      "grants": {
+        "envelopes": 30,
+        "subscriptionMs": 25,
+        "exchangeMs": 163,
+        "verifiedEndpoints": 6,
+        "withdrawnEndpoints": 6
+      },
+      "requestedMs": 20000,
+      "measuredMs": 20873,
+      "audio": {
+        "directions": 40,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 0,
+        "gapsOver20ms": 0,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.92
+      },
+      "video": {
+        "cameras": 24,
+        "hidden": 6,
+        "screens": 10,
+        "minFramesPerSecond": 12.03,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "severeWindows": 0,
+      "operatorMaxTimerSlipMs": 31,
+      "traceThroughMeasurement": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          29,
+          74,
+          77,
+          77,
+          77,
+          77
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          55,
+          72,
+          75,
+          75,
+          75,
+          75
+        ]
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 324,
+        "audioAndShares": 182,
+        "restored": 321
+      }
+    },
+    {
+      "fixture": "repeatWithWithdrawal",
+      "clients": 8,
+      "camerasPerViewer": 4,
+      "browserHost": "M4 Max",
+      "profile": "KRF2",
+      "passed": false,
+      "failure": "A stage worklet output stopped",
+      "grants": {
+        "envelopes": 56,
+        "subscriptionMs": 574,
+        "exchangeMs": 287,
+        "verifiedEndpoints": 8
+      },
+      "requestedMs": 18000,
+      "measuredMs": 25333,
+      "audio": {
+        "directions": 70,
+        "stalledWindows": 204,
+        "late": 23402,
+        "decoderQueue": 8,
+        "playoutQueue": 3088,
+        "gapsOver20ms": 798,
+        "gapsOver150ms": 263,
+        "micGapsOver150ms": 219,
+        "shareGapsOver150ms": 44,
+        "minFramesPerSecond": 33.0
+      },
+      "video": {
+        "cameras": 32,
+        "hidden": 24,
+        "screens": 14,
+        "minFramesPerSecond": 11.21,
+        "frozen": 5,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 3
+      },
+      "severeWindows": 8,
+      "examples": [
+        {
+          "fromMs": 2333,
+          "toMs": 2941,
+          "listeners": 3,
+          "paths": 3,
+          "maxCameraIntervalMs": 57
+        },
+        {
+          "fromMs": 2941,
+          "toMs": 3495,
+          "listeners": 8,
+          "paths": 67,
+          "maxCameraIntervalMs": 56
+        },
+        {
+          "fromMs": 12802,
+          "toMs": 13786,
+          "listeners": 7,
+          "paths": 22,
+          "maxCameraIntervalMs": 58
+        },
+        {
+          "fromMs": 13786,
+          "toMs": 14726,
+          "listeners": 3,
+          "paths": 14,
+          "maxCameraIntervalMs": 56
+        },
+        {
+          "fromMs": 14726,
+          "toMs": 15695,
+          "listeners": 8,
+          "paths": 54,
+          "maxCameraIntervalMs": 59
+        },
+        {
+          "fromMs": 15695,
+          "toMs": 17652,
+          "listeners": 7,
+          "paths": 20,
+          "maxCameraIntervalMs": 58
+        },
+        {
+          "fromMs": 17652,
+          "toMs": 19359,
+          "listeners": 3,
+          "paths": 6,
+          "maxCameraIntervalMs": 59
+        },
+        {
+          "fromMs": 19359,
+          "toMs": 20255,
+          "listeners": 8,
+          "paths": 70,
+          "maxCameraIntervalMs": 57
+        }
+      ],
+      "operatorMaxTimerSlipMs": 35,
+      "traceThroughMeasurement": {
+        "reordered": 15,
+        "notSubmitted": 8,
+        "receivedWithoutSubmission": 1353,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          28,
+          257,
+          257,
+          656,
+          3740,
+          3740
+        ]
+      }
+    },
+    {
+      "fixture": "repeatWithWithdrawal",
+      "clients": 6,
+      "camerasPerViewer": 2,
+      "browserHost": "M4 Max",
+      "profile": "KRF2",
+      "passed": true,
+      "grants": {
+        "envelopes": 30,
+        "subscriptionMs": 302,
+        "exchangeMs": 225,
+        "verifiedEndpoints": 6,
+        "withdrawnEndpoints": 6
+      },
+      "requestedMs": 20000,
+      "measuredMs": 21400,
+      "audio": {
+        "directions": 40,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 25,
+        "gapsOver20ms": 9,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.67
+      },
+      "video": {
+        "cameras": 12,
+        "hidden": 18,
+        "screens": 10,
+        "minFramesPerSecond": 12.01,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "severeWindows": 0,
+      "operatorMaxTimerSlipMs": 11,
+      "traceThroughMeasurement": {
+        "reordered": 9,
+        "notSubmitted": 4,
+        "receivedWithoutSubmission": 4,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          131,
+          127,
+          170,
+          170,
+          170
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 5,
+        "notSubmitted": 2,
+        "receivedWithoutSubmission": 2,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          117,
+          116,
+          141,
+          141,
+          142
+        ]
+      },
+      "audioPriority": {
+        "audioPaths": 7,
+        "shares": 2,
+        "lateFrames": 370,
+        "refusedBlocks": 1,
+        "renderGapSamples": 428606,
+        "pausedPackets": 0,
+        "resumedFrames": 2
+      },
+      "playoutPriority": {
+        "audioPaths": 7,
+        "shares": 2,
+        "lateFrames": 0,
+        "refusedBlocks": 154,
+        "renderGapSamples": 108397,
+        "pausedPackets": 0,
+        "resumedFrames": 2
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 481,
+        "audioAndShares": 151,
+        "restored": 548
+      }
+    },
+    {
+      "fixture": "repeatWithWithdrawal",
+      "clients": 8,
+      "camerasPerViewer": 2,
+      "browserHost": "M4 Max",
+      "profile": "KRF2",
+      "passed": true,
+      "grants": {
+        "envelopes": 56,
+        "subscriptionMs": 618,
+        "exchangeMs": 218,
+        "verifiedEndpoints": 8,
+        "withdrawnEndpoints": 8
+      },
+      "requestedMs": 18000,
+      "measuredMs": 19765,
+      "audio": {
+        "directions": 70,
+        "stalledWindows": 0,
+        "late": 0,
+        "decoderQueue": 0,
+        "playoutQueue": 106,
+        "gapsOver20ms": 16,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 49.33
+      },
+      "video": {
+        "cameras": 16,
+        "hidden": 40,
+        "screens": 14,
+        "minFramesPerSecond": 11.94,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "severeWindows": 0,
+      "operatorMaxTimerSlipMs": 18,
+      "traceThroughMeasurement": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          132,
+          128,
+          179,
+          179,
+          179
+        ]
+      },
+      "traceDuringPaging": {
+        "reordered": 0,
+        "notSubmitted": 0,
+        "receivedWithoutSubmission": 0,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          131,
+          129,
+          136,
+          136,
+          136
+        ]
+      },
+      "audioPriority": {
+        "audioPaths": 9,
+        "shares": 2,
+        "lateFrames": 697,
+        "refusedBlocks": 0,
+        "renderGapSamples": 828821,
+        "pausedPackets": 0,
+        "resumedFrames": 2
+      },
+      "playoutPriority": {
+        "audioPaths": 9,
+        "shares": 2,
+        "lateFrames": 0,
+        "refusedBlocks": 222,
+        "renderGapSamples": 149230,
+        "pausedPackets": 0,
+        "resumedFrames": 2
+      },
+      "independentHideAndResume": true,
+      "pageFreshMs": {
+        "next": 252,
+        "audioAndShares": 173,
+        "restored": 472
+      }
+    },
+    {
+      "fixture": "repeatWithWithdrawal",
+      "clients": 12,
+      "camerasPerViewer": 2,
+      "browserHost": "M4 Max",
+      "profile": "KRF2",
+      "passed": false,
+      "failure": "Unexpected, uncovered, missing or frozen stage video",
+      "grants": {
+        "envelopes": 132,
+        "subscriptionMs": 683,
+        "exchangeMs": 672,
+        "verifiedEndpoints": 12
+      },
+      "requestedMs": 26000,
+      "measuredMs": 30511,
+      "audio": {
+        "directions": 154,
+        "stalledWindows": 0,
+        "late": 5,
+        "decoderQueue": 5,
+        "playoutQueue": 3412,
+        "gapsOver20ms": 1334,
+        "gapsOver150ms": 0,
+        "micGapsOver150ms": 0,
+        "shareGapsOver150ms": 0,
+        "minFramesPerSecond": 47.88
+      },
+      "video": {
+        "cameras": 24,
+        "hidden": 108,
+        "screens": 22,
+        "minFramesPerSecond": 9.14,
+        "frozen": 1,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0,
+        "slowestCameraFrames": 279,
+        "nextCameraFrames": 363,
+        "slowestShareFrames": 363
+      },
+      "severeWindows": 0,
+      "operatorMaxTimerSlipMs": 19,
+      "traceThroughMeasurement": {
+        "reordered": 33,
+        "notSubmitted": 29,
+        "receivedWithoutSubmission": 29,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          28,
+          143,
+          139,
+          195,
+          196,
+          196
+        ]
+      }
+    },
+    {
+      "fixture": "withPauseTrace",
+      "clients": 12,
+      "camerasPerViewer": 2,
+      "browserHost": "M4 Max",
+      "profile": "KRF2",
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "grants": {
+        "envelopes": 132,
+        "subscriptionMs": 677,
+        "exchangeMs": 417,
+        "verifiedEndpoints": 12
+      },
+      "requestedMs": 26000,
+      "measuredMs": 31319,
+      "audio": {
+        "directions": 154,
+        "stalledWindows": 0,
+        "late": 296,
+        "decoderQueue": 27,
+        "playoutQueue": 3947,
+        "gapsOver20ms": 1317,
+        "gapsOver150ms": 38,
+        "micGapsOver150ms": 28,
+        "shareGapsOver150ms": 10,
+        "minFramesPerSecond": 47.89
+      },
+      "video": {
+        "cameras": 24,
+        "hidden": 108,
+        "screens": 22,
+        "minFramesPerSecond": 9.51,
+        "frozen": 16,
+        "frozenScreens": 11,
+        "pauseRequested": 2,
+        "frozenDuringRequest": 2,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 11
+      },
+      "severeWindows": 1,
+      "examples": [
+        {
+          "fromMs": 28869,
+          "toMs": 29478,
+          "listeners": 9,
+          "paths": 38,
+          "maxCameraIntervalMs": 56
+        }
+      ],
+      "operatorMaxTimerSlipMs": 19,
+      "traceThroughMeasurement": {
+        "reordered": 19,
+        "notSubmitted": 19,
+        "receivedWithoutSubmission": 33,
+        "submittedWithoutDecode": 0,
+        "peakIntervalMs": [
+          27,
+          162,
+          157,
+          184,
+          184,
+          186
+        ]
+      }
+    }
+  ],
+  "common": {
+    "runtime": {
+      "node": "v24.21.0",
+      "chromium": "151.0.7922.34",
+      "platform": "darwin",
+      "arch": "arm64"
+    },
+    "assets": {
+      "transport.mjs": "12aab4905d237c039fdc8dc1215b62c7874fb8a3efba5579dce3cdd03e9a17d4",
+      "sapflow.mjs": "0a58de02f863c58d91b9beb52358318bd8dd1f485bae63f6a48ea6411b3b8c92",
+      "sapflow_realtime_bg.wasm": "3630befcd25cd83b454bf7e1775bdd00239e38abdd93056b81006029f1987be3"
+    },
+    "sources": {
+      "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+      "relayswarm": "1c45e1e100b3fb801bcf29af852027e1997492cd"
+    },
+    "operatorSha256": "e760dc6857c198e544ed96df73eb586b04e3bcd8e4e8df99212a7b7f5a2bc8e9",
+    "audioOperatorSha256": "d9205f688b2f8a2db0e06c1adb58bd68d7bba0c62369ef488e68542bb9574baa"
+  }
+}

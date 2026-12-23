@@ -114,10 +114,15 @@ export class ForwardedFleetwing implements SignedMediaGroup {
 
   /** Compare the whole batch with the independently approved publications.
    * Discard only newly staged receivers if any record fails. */
-  acceptWrapped(event: Event, recipientSk: Uint8Array, expected: PublishedTracks, now?: number): boolean {
+  acceptWrapped(event: Event, recipientSk: Uint8Array,
+    approved: PublishedTracks | ((publisher: string) => PublishedTracks | undefined), now?: number): boolean {
     if (this.signal.aborted || getPublicKey(recipientSk) !== this.local) return false
     const opened = unwrapForwardedSignal(event, { recipientSk, roomId: this.#room, now })
-    if (!opened || this.#bundled.has(opened.from) || Object.keys(opened.body.grants).length !== Object.keys(expected).length) return false
+    if (!opened || opened.from === this.local || !this.#devices.has(opened.from) || this.#bundled.has(opened.from)) return false
+    // The wrapped event has an ephemeral outer key. Resolve the track map
+    // only after the device signing the inner event has been identified.
+    const expected = typeof approved === 'function' ? approved(opened.from) : approved
+    if (!expected || Object.keys(opened.body.grants).length !== Object.keys(expected).length) return false
     const added: { id: string; role: TrackRole }[] = []
     try {
       for (const [name, record] of Object.entries(opened.body.grants)) {

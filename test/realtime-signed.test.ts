@@ -169,8 +169,19 @@ it('wraps all roles once per admitted recipient and refuses a stale or partial g
     expect(listener.acceptWrapped(forged, keys[1], tracks)).toBe(false)
     expect(listener.acceptWrapped(event, keys[1], { ...tracks, 'screen-audio': newPublication(devices[0]) })).toBe(false)
     expect(() => listener.receiver(tracks.mic, 'mic')).toThrow()
-    expect(listener.acceptWrapped(event, keys[1], tracks)).toBe(true)
-    expect(listener.acceptWrapped(event, keys[1], tracks)).toBe(false)
+    const lookups: string[] = []
+    const approved = (from: string) => {
+      lookups.push(from)
+      return from === devices[0] ? tracks : undefined
+    }
+    expect(listener.acceptWrapped(wraps.get(devices[2])!, keys[1], approved)).toBe(false)
+    const outside = wrapForwardedSignal(context.room, grants, { senderSk: generateSecretKey(), recipientPubkey: devices[1] })
+    expect(listener.acceptWrapped(outside, keys[1], approved)).toBe(false)
+    expect(lookups).toEqual([])
+    expect(listener.acceptWrapped(forged, keys[1], approved)).toBe(false)
+    expect(listener.acceptWrapped(event, keys[1], approved)).toBe(true)
+    expect(listener.acceptWrapped(event, keys[1], approved)).toBe(false)
+    expect(lookups).toEqual([devices[2], devices[0]])
     for (const role of SLOT_ORDER) {
       const meta = Uint8Array.of(1, 2, 3)
       const sealed = source.sender(tracks[role], role).seal(meta, meta)

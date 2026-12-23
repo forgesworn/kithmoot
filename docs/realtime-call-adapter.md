@@ -493,9 +493,9 @@ Camera pages showed 9, 9, 9 and 4 cameras, then 9 on return. Both 720p
 presentations advanced. Neither run recorded a drop, rejection or audio
 gap over 150 ms. This was one receiver with generated samples. The
 `test/realtime-signed.test.ts` checks separately cover role, generation,
-offline removal, joining, replay and mismatched profiles. These tests
-leave room admission, delivery over a real relay, Android playback
-and a full multi-device signed call open.
+offline removal, joining, replay and mismatched profiles. The
+[signed stage](#signed-stage-and-grant-exchange-on-23-december-2026)
+below checks delivery to every member through a local WebSocket relay.
 
 The following full-browser trials require the prepared native backend.
 These are selectable workloads. See the measured results below before
@@ -647,6 +647,110 @@ and ends with the last decoded sequence at the end of the step. The other
 machines match these same sequences. Timing cannot be assigned to a step
 that has no decoder progress. Traces contain aggregate timings and counts.
 The independent worklet gap check still decides the playback result.
+
+#### Signed stage and grant exchange on 23 December 2026
+
+Two separate checks use generated keys and the pinned Fleetwing Wasm.
+The controller supplies a synthetic authorised membership and track list.
+Each browser resolves the expected tracks by the authenticated publisher
+inside the envelope. Grant events travel through the local test relay to recipients.
+The media operator receives opaque publication IDs and encrypted media. No camera,
+microphone, display or physical audio output is used.
+
+Run `node test/realtime-grants-check.mjs` for the 32-device exchange.
+Each isolated Chromium context opens a loopback WebSocket subscription,
+then publishes one signed, encrypted bundle per other device. A round
+ends only after each recipient accepts 31 bundles and opens one signed
+marker per remote track. Each page withdraws its group. The controller
+then replaces one page and repeats with a fresh generation and fresh
+publication IDs. The other 31 devices keep their identities.
+
+Two runs each delivered 992 bundles per round. After subscription, first
+delivery to the whole group took 4.77 and 4.74 seconds. The replacement
+rounds took 3.76 and 2.96 seconds. Each round verified 2,108 copies of
+68 markers across the 32 contexts. Only the bundles travelled through
+the test relay. The controller passed the markers in memory. This checks
+the grant exchange independently of codecs and sustained media.
+
+For a signed audio and video trial with the prepared backend, run
+
+```sh
+REALTIME_STAGE_SIGNED=1 REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=6 \
+  REALTIME_STAGE_CAMERAS=4 REALTIME_STAGE_SECONDS=20 REALTIME_TRACE_AUDIO=gallery \
+  npm run test:realtime
+```
+
+Use the split browser settings above to move all clients to another Mac.
+The fixture requires direct ICE, a local test relay and a standalone
+stage. It checks the signed media format at both ends of every client
+link. Each client signs and encrypts its generated streams once. Each
+listener opens signed frames before decoding. At teardown, withdrawing
+the group must close the adapter and its link before explicit cleanup.
+The four-camera setting tests paging on one listener. With two cameras
+the same listener also undergoes two deliberate faults after paging.
+
+The [measurements](evidence/realtime-signed-stage-20261223.json) include
+failed runs. The M1 ran the forwarding service. All clients ran in one
+Chromium browser on the M4 Max except for the M1 control. The generated
+stage used 320 by 180 video at 12 fps for cameras and both protected
+presentations. This workload cannot establish screen readability.
+The table counts steady PCM interruptions longer than 150 ms across
+individual paths. A single disruption can affect many paths. Hiding
+one share, restoring it, paging and deliberately impairing a listener
+are separate checks. A zero still allows shorter gaps and refused blocks.
+
+| Signed clients | Cameras per listener | Steady gaps per run | Outcome |
+| --- | ---: | --- | --- |
+| 6 on M4 Max | 4 | 0, 134, 0 | Passed once. Audio stalled in the second run. Four sources failed on the return page in the third. |
+| 8 on M4 Max | 4 | 0, 263 | Passed once. Audio stalled in the repeat. |
+| 12 on M4 Max | 4 | 26 | Two listeners each had 13 long gaps. No frozen video in steady playback. |
+| 6 on M1 | 4 | 0 | Passed, including all six local withdrawals. |
+| 6 on M4 Max | 2 | 0 | Passed both deliberate faults, then all six withdrawals. |
+| 8 on M4 Max | 2 | 0 | Passed both deliberate faults, then all eight withdrawals. |
+| 12 on M4 Max | 2 | 0, 38 | A picture froze in the first run. The repeat failed both audio and video. |
+
+At six and eight the two-camera trials each passed one short steady
+interval, independent share hiding and three page changes. Subsequently
+the test delayed incoming audio at one listener in 440 ms batches, then
+separately made the PCM output refuse blocks. In both cases the second
+camera stopped consuming downlink while the leading picture, both shares
+and another listener's view continued. It resumed on the original link.
+The steady counts exclude these deliberate faults.
+
+At twelve the slowest camera delivered 279 frames in the first
+two-camera trial. Every other visible camera and share delivered at
+least 363. That build did not track pause requests. On repeat, two
+of 16 frozen paths overlapped a local camera pause request at both ends
+of a sampling window. Eleven of the 16 were screen paths. A request
+alone cannot establish delivery to the operator. The original freeze
+check counts all 16. All 38 long audio gaps in the repeat were recorded
+in one observation window across nine listeners, with 28 microphone
+gaps and ten share audio gaps.
+
+In the six-client stall, all 40 paths reported a long gap in one
+observation window. The longest interval between camera callbacks in
+that window was 55 ms. The four presenter paths had browser sends at
+most 28 ms apart and operator receipts up to 433 ms apart. In the
+eight-client stall, the largest gap between browser receipts was
+656 ms. The longest gap between decoder submissions was 3.74 seconds.
+Across the four traces, 1,353 received packets never reached submission.
+Every submitted packet in the comparable range produced decoder output.
+All 70 paths together recorded 23,402 late drops in steady playback.
+Repeated late arrivals can prevent fresh speech from reaching a decoder
+even while traffic continues. These measurements leave the cause of the
+delivery delay unresolved.
+
+Earlier `KRF1` runs in the same file tested the bounded audio reorder
+queue. Before the change all 24 reordered arrivals on the four traced
+paths in the six-client run missed submission. After the change 3 of 3,
+0 of 16 and 11 of 15 reached submission at six, eight and twelve clients
+respectively. Twelve also passed once before the change. Network
+conditions varied. The queue can use spare playback time for small
+arrival inversions. It cannot cover a prolonged interruption.
+
+These trials leave live room admission, automatic membership changes,
+the private TURN route, independent devices, Android and sustained
+32-way media open. They do not change ordinary room calls.
 
 #### Finding pauses in generated stage audio
 

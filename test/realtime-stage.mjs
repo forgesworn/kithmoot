@@ -62,6 +62,7 @@ export function stageSources(descriptions, listener, cameras, producer) {
 // Count affected sources once, even if the same source freezes repeatedly.
 export function stageVideo(plan) {
   const frozen = new Set(), unexpected = new Set();
+  const frozenScreens = new Set(), requested = new Set(), frozenDuringRequest = new Set();
   let redCentre = 0, missingEdge = 0;
   return {
     observe(previous, rows) {
@@ -78,8 +79,15 @@ export function stageVideo(plan) {
             if (media.pixels[0] >= 80) redCentre++;
             if (!(media.pixels[5] > 130)) missingEdge++;
           }
+          // A request is evidence of local pressure only. Keep every
+          // non-advancing path in the original strict freeze check.
+          if (media.pauseRequested) requested.add(path);
           if (rows[i].adapter.decoders[j].videoFrames <= previous[i].adapter.decoders[j].videoFrames
-            || media.videoTime <= previous[i].media[j].videoTime) frozen.add(path);
+            || media.videoTime <= previous[i].media[j].videoTime) {
+            frozen.add(path);
+            if (source.role === 'screen') frozenScreens.add(path);
+            if (media.pauseRequested && previous[i].media[j].pauseRequested) frozenDuringRequest.add(path);
+          }
         }
       }
     },
@@ -98,6 +106,7 @@ export function stageVideo(plan) {
         }
       }
       return { cameras, hidden, screens, minFramesPerSecond: slowest, frozen: frozen.size,
+        frozenScreens: frozenScreens.size, pauseRequested: requested.size, frozenDuringRequest: frozenDuringRequest.size,
         unexpected: unexpected.size, redCentre, missingEdge };
     },
   };
@@ -253,18 +262,18 @@ export function stageMonitor(plan, clients, secondary, baseline, producer, pcm) 
           }
         }
         const over20ms = all.microphones.gapsOver20ms + all.shares.gapsOver20ms;
+        const over150ms = all.microphones.gapsOver150ms + all.shares.gapsOver150ms;
+        if (over150ms) {
+          severeAudio.windows++;
+          if (severeAudio.examples.length < 12) {
+            severeAudio.examples.push(severeAudioWindow(plan, clients, previous, rows, fromMs, toMs));
+          }
+        }
         if (producer !== undefined && over20ms) {
           const input = stageRender([plan[producer]], [previous[producer]], [[rows[producer]]]);
           const producerOver150ms = input.microphones.gapsOver150ms + input.shares.gapsOver150ms;
           if (cadence && producerOver150ms > 0 && producerCadence.examples.length < 12) {
             producerCadence.examples.push({ fromMs, toMs, previous: previous[producer].producerCadence, current: cadence });
-          }
-          const over150ms = all.microphones.gapsOver150ms + all.shares.gapsOver150ms;
-          if (over150ms) {
-            severeAudio.windows++;
-            if (severeAudio.examples.length < 12) {
-              severeAudio.examples.push(severeAudioWindow(plan, clients, previous, rows, fromMs, toMs));
-            }
           }
           gapWindows.push({ fromMs, toMs, over20ms, over150ms,
             producerOver20ms: input.microphones.gapsOver20ms + input.shares.gapsOver20ms,

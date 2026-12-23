@@ -183,7 +183,7 @@ describe('forwarded stage measurements', () => {
     expect(() => monitor.observe(row(21, NaN, 60), 10500)).toThrow('Missing producer audio timing')
   })
 
-  it('separates affected paths from repeat gaps and relates them to browser work without exposing identities', () => {
+  it.each([1, undefined])('relates affected paths to browser work without exposing identities (producer %s)', producer => {
     const clients = ['private-presenter', 'private-producer', 'private-speaker']
     const plan = clients.map(listener => clients.flatMap((sender, i) => sender === listener ? []
       : [{ sender, role: 'camera' }, ...(i === 0 ? [{ sender, role: 'screen' }] : [])]))
@@ -197,7 +197,7 @@ describe('forwarded stage measurements', () => {
       })) },
     }))
     const before = [[1, 1], [1, 1, 1], [1, 1, 1]]
-    const monitor = stageMonitor(plan, clients, () => false, rows(before, [800, 50, 50]), 1, true)
+    const monitor = stageMonitor(plan, clients, () => false, rows(before, [800, 50, 50]), producer, true)
     monitor.observe(rows(before, [212, 51, 52]), 500)
     const after = [[1, 1], [3, 2, 2], [2, 1, 1]]
     monitor.observe(rows(after, [50, 305, 60]), 1010)
@@ -263,6 +263,18 @@ describe('forwarded stage measurements', () => {
     expect(report.producerInputs[1]).toMatchObject({ firstGapOver20ms: { fromMs: 0, toMs: 500 }, late: 7200 })
     expect(report.stalledDirectionsPerWindow).toHaveLength(7200)
     expect(report.stalledDirectionsPerWindow.slice(0, 2)).toEqual([2, 0])
+  })
+
+  it('keeps camera freezes during a requested pause separate from frozen shares without waiving either', () => {
+    const video = stageVideo([[{ role: 'camera', video: true }, { role: 'screen', video: true }]])
+    const sample = (pauseRequested: boolean) => [{
+      media: [{ videoTime: 1, pauseRequested }, { videoTime: 1, pixels: [0, 0, 0, 255, 0, 200] }],
+      adapter: { decoders: [{ videoFrames: 4 }, { videoFrames: 4 }] },
+    }]
+    video.observe(sample(false), sample(true))
+    expect(video.finish([[0, 0]], 500)).toMatchObject({ frozen: 2, frozenScreens: 1, pauseRequested: 1, frozenDuringRequest: 0 })
+    video.observe(sample(true), sample(true))
+    expect(video.finish([[0, 0]], 1000)).toMatchObject({ frozen: 2, frozenScreens: 1, pauseRequested: 1, frozenDuringRequest: 1 })
   })
 
   it('catches temporary freezes, off-page video, a red centre and a missing visible edge independently', () => {
