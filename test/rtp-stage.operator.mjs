@@ -157,7 +157,14 @@ async function rotate({ index, offer }) {
   await pc.setRemoteDescription(remote)
   await pc.setLocalDescription(await pc.createAnswer())
   const answer = bundledAnswer(pc, { sdp: offer }).sdp
-  return { answer, proof: signRtpAnswer(secret, digest, label, offer, answer) }
+  const proof = signRtpAnswer(secret, digest, label, offer, answer)
+  // Werift skips connect() for a live DTLS session. A new ICE
+  // generation still needs its own checks. Start them independently
+  // of the response so the client can apply the answer and nominate.
+  // Only the ICE implementation may establish consent.
+  assert(pc.iceTransports[0] === transport && transport.state === 'completed')
+  void transport.start().catch(() => pc.close())
+  return { answer, proof }
 }
 
 // Record only timing and booleans. A relay may receive media while its
@@ -168,8 +175,9 @@ function sampleOutput() {
   for (const [i, peer] of peers.entries()) {
     const ice = peer.iceTransports[0], state = ice.state, ready = ice.connection.canSendApplicationData()
     const prev = transmit[i].at(-1)
-    if (transmit[i].length < 32 && (prev?.state !== state || prev.ready !== ready))
-      transmit[i].push({ ms: Math.round(performance.now() - started), state, ready })
+    const selected = !!ice.getSelectedCandidatePair()
+    if (transmit[i].length < 64 && (prev?.state !== state || prev.ready !== ready || prev.selected !== selected))
+      transmit[i].push({ ms: Math.round(performance.now() - started), state, selected, ready })
   }
 }
 const snapshot = () => routes.map(r => r.state)
@@ -248,6 +256,7 @@ function run(method, arg) {
         const pair = pc.iceTransports[0].getSelectedCandidatePair()
         assert(pair && [pair.local, pair.remote].every(c => c.candidate.includes(' typ relay')), 'Missing operator relay pair')
         assert.equal(pc.connectionState, 'connected')
+        assert(pc.iceTransports[0].connection.canSendApplicationData(), 'Waiting for operator consent')
       }
       return peers.length
     case 'select': {
