@@ -143,7 +143,37 @@ async function extend({ offer, ice, digest }) {
   return { answer: response, proof }
 }
 
-async function rotate({ index, offer }) {
+// Local Werift 0.24.4 trial only. restart() normally retains and offers
+// the previous TURN protocols. To measure a real allocation change we
+// need to close those clients, then require a different local candidate.
+// This uses library internals and only supports the loopback UDP fixture.
+// Leave all ICE checks, nomination and consent to the ICE agent.
+async function replaceOperatorLogin(transport, ice) {
+  const connection = transport.connection
+  const { options, turnServer, protocols } = connection
+  assert(options.forceTurn && turnServer?.[0] === '127.0.0.1' && options.turnTransport === 'udp')
+  assert(ice.urls === 'turn:127.0.0.1:' + turnServer[1] + '?transport=udp')
+  assert(ice.username && ice.username !== options.turnUsername && ice.credential && ice.credential !== options.turnPassword)
+  const expires = user => Number(user.split(':')[0])
+  assert(expires(options.turnUsername) > Date.now() / 1000 && expires(ice.username) > expires(options.turnUsername))
+  assert(protocols.length === 1 && protocols[0].turn && protocols[0].localCandidate?.type === 'relay')
+  const old = protocols[0].localCandidate.port
+  assert(Number.isInteger(old))
+  transport.restart()
+  assert(!connection.canSendApplicationData() && !connection.nominated)
+  await protocols[0].close()
+  protocols.shift()
+  options.turnUsername = ice.username
+  options.turnPassword = ice.credential
+  return () => {
+    const current = connection.localCandidates
+    assert(current.length === 1 && protocols.length === 1 && current[0] === protocols[0].localCandidate)
+    assert(current[0].type === 'relay' && current[0].port !== old && current[0].ufrag === connection.localUsername)
+    return current[0]
+  }
+}
+
+async function rotate({ index, offer, ice }) {
   const pc = peers[index]
   assert(pc && pc.signalingState === 'stable')
   const { digest, label } = bindings[index]
@@ -155,9 +185,11 @@ async function rotate({ index, offer }) {
   assert.equal(pc.iceTransports.length, 1)
   const [transport] = pc.iceTransports
   assert(usernames.size === 1 && !usernames.has(transport.connection.remoteUsername))
-  if (pc.getTransceivers().some(t => t.direction === 'inactive')) transport.restart()
+  const fresh = ice && await replaceOperatorLogin(transport, ice)
+  if (!fresh && pc.getTransceivers().some(t => t.direction === 'inactive')) transport.restart()
   await pc.setRemoteDescription(remote)
   await pc.setLocalDescription(await pc.createAnswer())
+  if (fresh) bindings[index].renewed = fresh()
   const answer = bundledAnswer(pc, { sdp: offer }).sdp
   const proof = signRtpAnswer(secret, digest, label, offer, answer)
   // Werift skips connect() for a live DTLS session. A new ICE
@@ -263,10 +295,14 @@ function run(method, arg) {
             ? candidate[7] : 'unknown'
           assert(kind === 'relay', 'Unexpected ' + side + ' candidate at ' + index + ' (' + kind + ')')
         }
+        const renewed = bindings[index].renewed
+        if (renewed) assert(pc.iceTransports[0].connection.nominated?.localCandidate === renewed,
+          'Operator has not moved to the new allocation')
         assert.equal(pc.connectionState, 'connected')
         assert(pc.iceTransports[0].connection.canSendApplicationData(), 'Waiting for operator consent')
       }
       return peers.length
+    case 'renewed': return bindings.filter(b => b.renewed).length
     case 'select': {
       const { viewer, seq, ids } = arg
       const gate = subscriptions[viewer]

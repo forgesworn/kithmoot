@@ -48,6 +48,8 @@ const after = process.env.RTP_POST_ROTATE === '1'
 if (retain) assert(rejoin && !split)
 if (after) assert(retain && !rotate && seconds <= 10)
 const renewalTrial = rotate || after
+const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
+if (operatorRotation) assert(rotate && !after && !split && seconds >= (soak ? 840 : 68 + 46 * (rotate - 1)))
 if (rotate) assert(!split && seconds >= 12 + 46 * (rotate - 1) && size === 3)
 const maxWait = 15000
 const children = [], pages = [], checkpoints = []
@@ -116,7 +118,8 @@ try {
       return login(hex(12), false, !soak && issued < rotate ? 106 : 300)
     })
     await page.exposeFunction('trialRestart', async offer => {
-      const reply = await operator('rotate', { index, offer })
+      const ice = operatorRotation && await login(hex(12), false, !soak && issued < rotate ? 106 : 300)
+      const reply = await operator('rotate', { index, offer, ice })
       restarts[index]++
       return reply
     })
@@ -171,7 +174,7 @@ try {
     // Keep every login with its intended endpoint.
     const logins = clients.map((_, i) => retain && serial > 1 && i < 2 ? [null, null] : Promise.all([
       login(hex(12), !!split && i === size - 1, !soak && rotate && serial === 1 ? 67 : after && serial === 1 && i < 2 ? 105 : 300),
-      login(hex(12), false, soak ? 1200 : 300),
+      login(hex(12), false, operatorRotation && serial === 1 && !soak ? 67 : soak && !operatorRotation ? 1200 : 300),
     ]))
     const issuedLogins = Promise.all(logins)
     await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
@@ -322,6 +325,7 @@ try {
   const rotation = rotate ? await all('rotation') : undefined
   if (rotate) {
     assert.deepEqual(restarts, pages.map(() => rotate))
+    assert.equal(await operator('renewed'), operatorRotation ? size : 0)
     assert.deepEqual(rotation, pages.map(() => ({ rotations: rotate, refreshed: rotate, failure: false })))
     assert.equal(await operator('connected'), size)
   }
@@ -692,7 +696,7 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    retain, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
