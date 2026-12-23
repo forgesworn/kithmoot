@@ -1,0 +1,1234 @@
+{
+  "date": "2026-12-23",
+  "scope": "Generated calls across an M1 and an M4. Distinct browser processes. The M1 hosts a packaged Electron fixture, forwarding process, local signalling, Spry and local Chromium. The M4 runs the remaining Chromium processes. Transport to TURN is UDP locally and TCP via the same private port forwarding connection remotely. No independent network, personal devices or real capture.",
+  "method": [
+    "One delayed approval, separate signer for every device, two charts and separate sound. Full control and reply time is included in the 500 ms target. Samples only measure synthetic inputs.",
+    "Series 3 uses a second controller command before checking for replacement sound. From series 4, each receiver starts measuring at the restart command. Its signed arrival and tone times are measured locally. Wall time covers the request and reply from the controller. First operator time starts with the preceding reset. Do not subtract timestamps across machines."
+  ],
+  "trials": [
+    {
+      "series": 3,
+      "revision": "b669695e8ebf5fab3059657f1f04d88c7462abbd",
+      "clients": 3,
+      "remoteClients": 1,
+      "outcome": "pass",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "seconds": 15,
+      "relayPairs": 3,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "tcp"
+      ],
+      "roomLogins": 6,
+      "signedAnswers": 3,
+      "privateRequests": true,
+      "publications": 10,
+      "remoteDirections": 20,
+      "minRenderMs": 15200,
+      "longestQuietMs": 0,
+      "pageQuietMs": 0,
+      "maxPictureGapMs": 268,
+      "minChartScore": 0.981,
+      "pagesSeen": [
+        1,
+        1,
+        1,
+        0,
+        1
+      ],
+      "retirementMs": 68,
+      "gaps": {
+        "source": 37,
+        "operator": 112,
+        "listener": 120,
+        "operatorLoop": 13,
+        "controllerLoop": 28
+      },
+      "audioRestartObservedMs": [
+        178,
+        130
+      ],
+      "restartDetails": [
+        {
+          "controlMs": 15,
+          "markersMs": [
+            {
+              "signalMs": 120,
+              "toneMs": 120,
+              "bothMs": 120
+            },
+            {
+              "signalMs": 56,
+              "toneMs": 56,
+              "bothMs": 56
+            }
+          ],
+          "operatorLoopMs": 12,
+          "controllerLoopMs": 12
+        },
+        {
+          "controlMs": 14,
+          "markersMs": [
+            {
+              "signalMs": 40,
+              "toneMs": 65,
+              "bothMs": 65
+            },
+            {
+              "signalMs": 94,
+              "toneMs": 105,
+              "bothMs": 105
+            }
+          ],
+          "operatorLoopMs": 12,
+          "controllerLoopMs": 12
+        }
+      ],
+      "replacements": [
+        {
+          "encoded": {
+            "lastPacketMs": -1629,
+            "silentBefore": false,
+            "firstPacketMs": 19,
+            "firstSoundMs": 19,
+            "firstToneMs": 19,
+            "changes": [
+              [
+                19,
+                31
+              ]
+            ],
+            "frames": 23,
+            "toneFrames": 23,
+            "sizes": [
+              259,
+              174,
+              172,
+              172,
+              170,
+              171,
+              169,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 3,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 437,
+          "minScore": 0.96,
+          "audioMs": 449,
+          "quietMs": 0,
+          "controlMs": 13,
+          "markersMs": [
+            {
+              "signalMs": 376,
+              "toneMs": 376,
+              "bothMs": 376
+            },
+            {
+              "signalMs": 418,
+              "toneMs": 418,
+              "bothMs": 418
+            }
+          ],
+          "restartLoopMs": 13,
+          "controllerLoopMs": 12
+        },
+        {
+          "encoded": {
+            "lastPacketMs": -1602,
+            "silentBefore": false,
+            "firstPacketMs": 19,
+            "firstSoundMs": 19,
+            "firstToneMs": 19,
+            "changes": [
+              [
+                19,
+                31
+              ]
+            ],
+            "frames": 13,
+            "toneFrames": 13,
+            "sizes": [
+              257,
+              187,
+              181,
+              179,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 7,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 385,
+          "minScore": 0.938,
+          "audioMs": 252,
+          "quietMs": 0,
+          "controlMs": 17,
+          "markersMs": [
+            {
+              "signalMs": 69,
+              "toneMs": 69,
+              "bothMs": 69
+            },
+            {
+              "signalMs": 158,
+              "toneMs": 158,
+              "bothMs": 158
+            }
+          ],
+          "restartLoopMs": 12,
+          "controllerLoopMs": 12
+        }
+      ],
+      "pressure": {
+        "initialLoad": 2.1787109375,
+        "peakLoad": 3.50048828125,
+        "longestTimerMs": 1003
+      },
+      "payload": {
+        "operatorPauses": [],
+        "elapsedMs": 15184,
+        "cpuMs": 2119,
+        "rssMiB": 124,
+        "operatorLoopMs": 13,
+        "controllerPauses": [],
+        "bytesIn": 1927324,
+        "bytesOut": 3854648,
+        "uploads": [
+          845655,
+          814633,
+          267036
+        ]
+      },
+      "impairment": {
+        "packetsOmitted": 49,
+        "reportedLost": 48,
+        "concealedSamples": 45946,
+        "updates": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "series": 3,
+      "revision": "b669695e8ebf5fab3059657f1f04d88c7462abbd",
+      "clients": 4,
+      "remoteClients": 2,
+      "outcome": "media failure",
+      "reason": "Presentation sound recovery took more than 500 ms.",
+      "pressure": {
+        "initialLoad": 3.2626953125,
+        "peakLoad": 3.51611328125,
+        "longestTimerMs": 1003
+      },
+      "replacement": {
+        "encoded": {
+          "lastPacketMs": -1544,
+          "silentBefore": false,
+          "firstPacketMs": 19,
+          "firstSoundMs": 19,
+          "firstToneMs": 19,
+          "changes": [
+            [
+              19,
+              31
+            ]
+          ],
+          "frames": 27,
+          "toneFrames": 27,
+          "sizes": [
+            259,
+            174,
+            172,
+            172,
+            170,
+            171,
+            169,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161,
+            161
+          ]
+        },
+        "index": 3,
+        "stoppedVideoPackets": 0,
+        "stoppedAudioPackets": 0,
+        "pictureMs": 444,
+        "minScore": 0.911,
+        "audioMs": 521,
+        "quietMs": 0,
+        "controlMs": 19,
+        "markersMs": [
+          {
+            "signalMs": 392,
+            "toneMs": 392,
+            "bothMs": 392
+          },
+          {
+            "signalMs": 427,
+            "toneMs": 427,
+            "bothMs": 427
+          },
+          {
+            "signalMs": 431,
+            "toneMs": 431,
+            "bothMs": 431
+          }
+        ],
+        "restartLoopMs": 12,
+        "controllerLoopMs": 12
+      }
+    },
+    {
+      "series": 4,
+      "revision": "8a333ee49f9eefc1094f6bb336bc881004ed70f2",
+      "clients": 3,
+      "remoteClients": 1,
+      "outcome": "pass",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "seconds": 15,
+      "relayPairs": 3,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "tcp"
+      ],
+      "roomLogins": 6,
+      "signedAnswers": 3,
+      "privateRequests": true,
+      "publications": 10,
+      "remoteDirections": 20,
+      "minRenderMs": 15248,
+      "longestQuietMs": 0,
+      "pageQuietMs": 0,
+      "maxPictureGapMs": 268,
+      "minChartScore": 0.98,
+      "pagesSeen": [
+        1,
+        1,
+        1,
+        0,
+        1
+      ],
+      "retirementMs": 75,
+      "gaps": {
+        "source": 33,
+        "operator": 113,
+        "listener": 120,
+        "operatorLoop": 24,
+        "controllerLoop": 32
+      },
+      "audioRestartObservedMs": [
+        141,
+        169
+      ],
+      "restartDetails": [
+        {
+          "controlMs": 1,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 79,
+              "signalMs": 50,
+              "toneMs": 76,
+              "bothMs": 76
+            },
+            {
+              "client": 2,
+              "wallMs": 141,
+              "signalMs": 112,
+              "toneMs": 127,
+              "bothMs": 127
+            }
+          ],
+          "operatorLoopMs": 12,
+          "controllerLoopMs": 12
+        },
+        {
+          "controlMs": 2,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 73,
+              "signalMs": 58,
+              "toneMs": 71,
+              "bothMs": 71
+            },
+            {
+              "client": 2,
+              "wallMs": 169,
+              "signalMs": 145,
+              "toneMs": 157,
+              "bothMs": 157
+            }
+          ],
+          "operatorLoopMs": 12,
+          "controllerLoopMs": 12
+        }
+      ],
+      "replacements": [
+        {
+          "encoded": {
+            "lastPacketMs": -1824,
+            "silentBefore": false,
+            "firstPacketMs": 21,
+            "firstSoundMs": 21,
+            "firstToneMs": 21,
+            "changes": [
+              [
+                21,
+                31
+              ]
+            ],
+            "frames": 26,
+            "toneFrames": 26,
+            "sizes": [
+              259,
+              174,
+              172,
+              172,
+              170,
+              171,
+              169,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 3,
+          "firstOperatorMs": 23,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 499,
+          "minScore": 0.96,
+          "audioMs": 496,
+          "quietMs": 0,
+          "controlMs": 2,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 403,
+              "signalMs": 402,
+              "toneMs": 402,
+              "bothMs": 402,
+              "firstSignedMs": 22
+            },
+            {
+              "client": 2,
+              "wallMs": 496,
+              "signalMs": 435,
+              "toneMs": 435,
+              "bothMs": 435,
+              "firstSignedMs": 19
+            }
+          ],
+          "restartLoopMs": 16,
+          "controllerLoopMs": 13
+        },
+        {
+          "encoded": {
+            "lastPacketMs": -1577,
+            "silentBefore": false,
+            "firstPacketMs": 18,
+            "firstSoundMs": 18,
+            "firstToneMs": 18,
+            "changes": [
+              [
+                18,
+                31
+              ]
+            ],
+            "frames": 15,
+            "toneFrames": 15,
+            "sizes": [
+              257,
+              186,
+              181,
+              180,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 7,
+          "firstOperatorMs": 19,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 377,
+          "minScore": 0.936,
+          "audioMs": 180,
+          "quietMs": 0,
+          "controlMs": 2,
+          "markersMs": [
+            {
+              "client": 0,
+              "wallMs": 86,
+              "signalMs": 84,
+              "toneMs": 84,
+              "bothMs": 84,
+              "firstSignedMs": 19
+            },
+            {
+              "client": 2,
+              "wallMs": 180,
+              "signalMs": 160,
+              "toneMs": 160,
+              "bothMs": 160,
+              "firstSignedMs": 13
+            }
+          ],
+          "restartLoopMs": 13,
+          "controllerLoopMs": 12
+        }
+      ],
+      "pressure": {
+        "initialLoad": 3.3837890625,
+        "peakLoad": 3.81884765625,
+        "longestTimerMs": 1003
+      },
+      "payload": {
+        "operatorPauses": [],
+        "elapsedMs": 15232,
+        "cpuMs": 2020,
+        "rssMiB": 128,
+        "operatorLoopMs": 24,
+        "controllerPauses": [],
+        "bytesIn": 1940198,
+        "bytesOut": 3880396,
+        "uploads": [
+          850559,
+          822627,
+          267012
+        ]
+      },
+      "impairment": {
+        "packetsOmitted": 48,
+        "reportedLost": 48,
+        "concealedSamples": 35348,
+        "updates": [
+          0,
+          1
+        ]
+      }
+    },
+    {
+      "series": 4,
+      "revision": "8a333ee49f9eefc1094f6bb336bc881004ed70f2",
+      "clients": 4,
+      "remoteClients": 2,
+      "outcome": "pass",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "seconds": 15,
+      "relayPairs": 4,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "tcp",
+        "tcp"
+      ],
+      "roomLogins": 8,
+      "signedAnswers": 4,
+      "privateRequests": true,
+      "publications": 12,
+      "remoteDirections": 36,
+      "minRenderMs": 15195,
+      "longestQuietMs": 0,
+      "pageQuietMs": 0,
+      "maxPictureGapMs": 270,
+      "minChartScore": 0.981,
+      "pagesSeen": [
+        2,
+        1,
+        2,
+        1,
+        0,
+        1,
+        2
+      ],
+      "retirementMs": 59,
+      "gaps": {
+        "source": 34,
+        "operator": 119,
+        "listener": 123,
+        "operatorLoop": 18,
+        "controllerLoop": 34
+      },
+      "audioRestartObservedMs": [
+        122,
+        143
+      ],
+      "restartDetails": [
+        {
+          "controlMs": 2,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 78,
+              "signalMs": 53,
+              "toneMs": 76,
+              "bothMs": 76
+            },
+            {
+              "client": 2,
+              "wallMs": 122,
+              "signalMs": 81,
+              "toneMs": 107,
+              "bothMs": 107
+            },
+            {
+              "client": 3,
+              "wallMs": 121,
+              "signalMs": 81,
+              "toneMs": 96,
+              "bothMs": 96
+            }
+          ],
+          "operatorLoopMs": 11,
+          "controllerLoopMs": 12
+        },
+        {
+          "controlMs": 2,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 143,
+              "signalMs": 116,
+              "toneMs": 142,
+              "bothMs": 142
+            },
+            {
+              "client": 2,
+              "wallMs": 121,
+              "signalMs": 97,
+              "toneMs": 110,
+              "bothMs": 110
+            },
+            {
+              "client": 3,
+              "wallMs": 122,
+              "signalMs": 94,
+              "toneMs": 109,
+              "bothMs": 109
+            }
+          ],
+          "operatorLoopMs": 12,
+          "controllerLoopMs": 12
+        }
+      ],
+      "replacements": [
+        {
+          "encoded": {
+            "lastPacketMs": -1597,
+            "silentBefore": false,
+            "firstPacketMs": 19,
+            "firstSoundMs": 19,
+            "firstToneMs": 19,
+            "changes": [
+              [
+                19,
+                31
+              ]
+            ],
+            "frames": 24,
+            "toneFrames": 24,
+            "sizes": [
+              259,
+              174,
+              172,
+              172,
+              170,
+              171,
+              169,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 3,
+          "firstOperatorMs": 20,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 414,
+          "minScore": 0.944,
+          "audioMs": 453,
+          "quietMs": 0,
+          "controlMs": 2,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 394,
+              "signalMs": 392,
+              "toneMs": 392,
+              "bothMs": 392,
+              "firstSignedMs": 19
+            },
+            {
+              "client": 2,
+              "wallMs": 442,
+              "signalMs": 427,
+              "toneMs": 427,
+              "bothMs": 427,
+              "firstSignedMs": 17
+            },
+            {
+              "client": 3,
+              "wallMs": 453,
+              "signalMs": 436,
+              "toneMs": 436,
+              "bothMs": 436,
+              "firstSignedMs": 16
+            }
+          ],
+          "restartLoopMs": 13,
+          "controllerLoopMs": 12
+        },
+        {
+          "encoded": {
+            "lastPacketMs": -1696,
+            "silentBefore": false,
+            "firstPacketMs": 16,
+            "firstSoundMs": 16,
+            "firstToneMs": 16,
+            "changes": [
+              [
+                16,
+                31
+              ]
+            ],
+            "frames": 9,
+            "toneFrames": 9,
+            "sizes": [
+              257,
+              187,
+              181,
+              179,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 7,
+          "firstOperatorMs": 18,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 420,
+          "minScore": 0.936,
+          "audioMs": 170,
+          "quietMs": 0,
+          "controlMs": 2,
+          "markersMs": [
+            {
+              "client": 0,
+              "wallMs": 90,
+              "signalMs": 89,
+              "toneMs": 89,
+              "bothMs": 89,
+              "firstSignedMs": 17
+            },
+            {
+              "client": 2,
+              "wallMs": 170,
+              "signalMs": 155,
+              "toneMs": 155,
+              "bothMs": 155,
+              "firstSignedMs": 16
+            },
+            {
+              "client": 3,
+              "wallMs": 163,
+              "signalMs": 148,
+              "toneMs": 148,
+              "bothMs": 148,
+              "firstSignedMs": 15
+            }
+          ],
+          "restartLoopMs": 11,
+          "controllerLoopMs": 12
+        }
+      ],
+      "pressure": {
+        "initialLoad": 4.8740234375,
+        "peakLoad": 5.267578125,
+        "longestTimerMs": 1002
+      },
+      "payload": {
+        "operatorPauses": [],
+        "elapsedMs": 15177,
+        "cpuMs": 2856,
+        "rssMiB": 144,
+        "operatorLoopMs": 18,
+        "controllerPauses": [],
+        "bytesIn": 2273389,
+        "bytesOut": 6820167,
+        "uploads": [
+          833023,
+          824634,
+          266937,
+          348795
+        ]
+      },
+      "impairment": {
+        "packetsOmitted": 54,
+        "reportedLost": 54,
+        "concealedSamples": 51076,
+        "updates": [
+          1,
+          0,
+          1,
+          2
+        ]
+      }
+    },
+    {
+      "series": 4,
+      "revision": "8a333ee49f9eefc1094f6bb336bc881004ed70f2",
+      "clients": 6,
+      "remoteClients": 3,
+      "outcome": "pass",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "seconds": 15,
+      "relayPairs": 6,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "tcp",
+        "tcp",
+        "tcp"
+      ],
+      "roomLogins": 12,
+      "signedAnswers": 6,
+      "privateRequests": true,
+      "publications": 16,
+      "remoteDirections": 80,
+      "minRenderMs": 15248,
+      "longestQuietMs": 0,
+      "pageQuietMs": 0,
+      "maxPictureGapMs": 270,
+      "minChartScore": 0.978,
+      "pagesSeen": [
+        4,
+        1,
+        4,
+        1,
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "retirementMs": 56,
+      "gaps": {
+        "source": 39,
+        "operator": 120,
+        "listener": 129,
+        "operatorLoop": 21,
+        "controllerLoop": 53
+      },
+      "audioRestartObservedMs": [
+        148,
+        135
+      ],
+      "restartDetails": [
+        {
+          "controlMs": 4,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 140,
+              "signalMs": 137,
+              "toneMs": 137,
+              "bothMs": 137
+            },
+            {
+              "client": 2,
+              "wallMs": 69,
+              "signalMs": 66,
+              "toneMs": 66,
+              "bothMs": 66
+            },
+            {
+              "client": 3,
+              "wallMs": 139,
+              "signalMs": 127,
+              "toneMs": 127,
+              "bothMs": 127
+            },
+            {
+              "client": 4,
+              "wallMs": 137,
+              "signalMs": 122,
+              "toneMs": 122,
+              "bothMs": 122
+            },
+            {
+              "client": 5,
+              "wallMs": 148,
+              "signalMs": 131,
+              "toneMs": 131,
+              "bothMs": 131
+            }
+          ],
+          "operatorLoopMs": 12,
+          "controllerLoopMs": 12
+        },
+        {
+          "controlMs": 2,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 78,
+              "signalMs": 64,
+              "toneMs": 76,
+              "bothMs": 76
+            },
+            {
+              "client": 2,
+              "wallMs": 80,
+              "signalMs": 63,
+              "toneMs": 77,
+              "bothMs": 77
+            },
+            {
+              "client": 3,
+              "wallMs": 131,
+              "signalMs": 104,
+              "toneMs": 116,
+              "bothMs": 116
+            },
+            {
+              "client": 4,
+              "wallMs": 135,
+              "signalMs": 107,
+              "toneMs": 119,
+              "bothMs": 119
+            },
+            {
+              "client": 5,
+              "wallMs": 130,
+              "signalMs": 112,
+              "toneMs": 112,
+              "bothMs": 112
+            }
+          ],
+          "operatorLoopMs": 18,
+          "controllerLoopMs": 12
+        }
+      ],
+      "replacements": [
+        {
+          "encoded": {
+            "lastPacketMs": -1631,
+            "silentBefore": false,
+            "firstPacketMs": 18,
+            "firstSoundMs": 18,
+            "firstToneMs": 18,
+            "changes": [
+              [
+                18,
+                31
+              ]
+            ],
+            "frames": 26,
+            "toneFrames": 26,
+            "sizes": [
+              259,
+              174,
+              172,
+              172,
+              170,
+              171,
+              169,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 3,
+          "firstOperatorMs": 19,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 478,
+          "minScore": 0.956,
+          "audioMs": 493,
+          "quietMs": 0,
+          "controlMs": 2,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 465,
+              "signalMs": 463,
+              "toneMs": 463,
+              "bothMs": 463,
+              "firstSignedMs": 19
+            },
+            {
+              "client": 2,
+              "wallMs": 453,
+              "signalMs": 451,
+              "toneMs": 451,
+              "bothMs": 451,
+              "firstSignedMs": 19
+            },
+            {
+              "client": 3,
+              "wallMs": 469,
+              "signalMs": 456,
+              "toneMs": 456,
+              "bothMs": 456,
+              "firstSignedMs": 23
+            },
+            {
+              "client": 4,
+              "wallMs": 493,
+              "signalMs": 470,
+              "toneMs": 470,
+              "bothMs": 470,
+              "firstSignedMs": 22
+            },
+            {
+              "client": 5,
+              "wallMs": 493,
+              "signalMs": 470,
+              "toneMs": 470,
+              "bothMs": 470,
+              "firstSignedMs": 22
+            }
+          ],
+          "restartLoopMs": 18,
+          "controllerLoopMs": 12
+        },
+        {
+          "encoded": {
+            "lastPacketMs": -1854,
+            "silentBefore": false,
+            "firstPacketMs": 18,
+            "firstSoundMs": 18,
+            "firstToneMs": 18,
+            "changes": [
+              [
+                18,
+                31
+              ]
+            ],
+            "frames": 20,
+            "toneFrames": 20,
+            "sizes": [
+              257,
+              187,
+              181,
+              179,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 7,
+          "firstOperatorMs": 31,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 450,
+          "minScore": 0.938,
+          "audioMs": 352,
+          "quietMs": 0,
+          "controlMs": 2,
+          "markersMs": [
+            {
+              "client": 0,
+              "wallMs": 89,
+              "signalMs": 87,
+              "toneMs": 87,
+              "bothMs": 87,
+              "firstSignedMs": 30
+            },
+            {
+              "client": 2,
+              "wallMs": 95,
+              "signalMs": 93,
+              "toneMs": 93,
+              "bothMs": 93,
+              "firstSignedMs": 30
+            },
+            {
+              "client": 3,
+              "wallMs": 351,
+              "signalMs": 227,
+              "toneMs": 227,
+              "bothMs": 227,
+              "firstSignedMs": 41
+            },
+            {
+              "client": 4,
+              "wallMs": 351,
+              "signalMs": 242,
+              "toneMs": 242,
+              "bothMs": 242,
+              "firstSignedMs": 41
+            },
+            {
+              "client": 5,
+              "wallMs": 352,
+              "signalMs": 241,
+              "toneMs": 241,
+              "bothMs": 241,
+              "firstSignedMs": 41
+            }
+          ],
+          "restartLoopMs": 21,
+          "controllerLoopMs": 14
+        }
+      ],
+      "pressure": {
+        "initialLoad": 4.3369140625,
+        "peakLoad": 5.93505859375,
+        "longestTimerMs": 1003
+      },
+      "payload": {
+        "operatorPauses": [],
+        "elapsedMs": 15233,
+        "cpuMs": 4647,
+        "rssMiB": 170,
+        "operatorLoopMs": 21,
+        "controllerPauses": [],
+        "bytesIn": 2814628,
+        "bytesOut": 14073140,
+        "uploads": [
+          825832,
+          832181,
+          269397,
+          349264,
+          267896,
+          270058
+        ]
+      },
+      "impairment": {
+        "packetsOmitted": 58,
+        "reportedLost": 58,
+        "concealedSamples": 56062,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      }
+    }
+  ]
+}

@@ -1093,3 +1093,38 @@ departure and return interrupted sound by 152 ms and 157 ms respectively.
 Replacement media was observed after 444 ms and 745 ms. This single
 successful run does not resolve the earlier failure at the seventh
 checkpoint, the later accelerated failures or ordinary call behaviour.
+
+### Splitting the clients between the M1 and M4
+
+The split test also accepts a `browsers` array in place of the single
+`browser` endpoint in `RTP_SPLIT_CLIENT`. Supply distinct temporary
+loopback Playwright servers for up to half the clients. Use
+`RTP_SEPARATE_BROWSERS=1` for separate local processes too. The M1
+ran the controller, Spry, the operator, a packaged Electron presenter
+and the remaining local Chromium clients. The M4 ran one, two and three
+Chromium processes as the total grew from three to four to six. The
+M4 clients used TURN over TCP on the private test link. The local
+clients used UDP. The three M4 clients still share one network path.
+
+In series 3, three clients passed. At four, replacement of the first
+presentation sound took 521 ms to confirm. The sender generated the new
+tone at 19 ms. The receiver checks observed it at up to 431 ms from
+their separate check command. The overall controller time exceeded
+the 500 ms limit. Microphone playback continued. This stopped the series
+before six.
+
+In series 4, the restart command starts receiver observation immediately.
+The 500 ms rule still includes the slowest acknowledgement. Three,
+four and six clients passed the 15-second steady phase and the subsequent
+paging, loss, sound and presentation replacements. All 30 remote
+microphones at six progressed. The operator omitted 58 packets on one
+path. The impaired viewer restored all four selected cameras.
+
+The slowest replacement sound took 496 ms, 453 ms and 493 ms across
+the three runs respectively. For the six-client first replacement,
+the sender produced the new tone at 18 ms, and the operator received
+its first packet at 19 ms after its measurement reset. Each listener
+accepted a signed frame by 23 ms of its local command. Each first
+detected the new tone at 451–470 ms. These clocks have independent
+origins. The late tone is also present on the local receivers.
+See the [two-host observations](evidence/rtp-two-host-20261223.json).
