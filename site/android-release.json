@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.266",
-  "versionCode": 289,
+  "versionName": "0.6.267",
+  "versionCode": 290,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 88454720,
-  "apkSha256": "90db3538ae17f3016a4b910b0c67b71a91cbeb1e4c09d63e4a97ffad62f31b3c",
+  "apkBytes": 93240775,
+  "apkSha256": "287c981e9bc838c27a5228cc18480e465c37d3eeae4fbfbd2b9e175745d8ae15",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.266-production.apk",
+  "downloadFilename": "kithmoot-0.6.267-production.apk",
   "releaseNotes": [
-    "Ordinary rooms now use hybrid FIPS 203 ML-KEM-768 and NIP-44 encryption (pq1) to resist harvest-now, decrypt-later attacks.",
-    "Invitations, 0-RTT admission and automatic rekeys carry post-quantum keys while staying compatible with existing devices.",
-    "Room details and Privacy settings show post-quantum protection status for each active ordinary room."
+    "Type :brb for Back soon or start a name with a colon to find emoji, stickers and GIFs. Pick one and send when ready.",
+    "Choose Edit favourites in Artwork options to pin emoji as quick reactions on this device.",
+    "Browse Emoji 18, 17 more Pride hearts, 12 new stickers and five new animated GIFs. Searches stay on this device."
   ],
-  "applyWhenIdle": true,
-  "published": "2026-12-23T00:35:42Z"
+  "applyWhenIdle": false,
+  "published": "2026-12-23T16:05:39Z"
 }
