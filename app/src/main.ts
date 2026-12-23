@@ -1,4 +1,5 @@
 import { prepareLinuxAppAudio } from './linux-app-audio.js'
+import { joinedChat } from './session-chat.js'
 import { WindowShares } from './window-shares.js'
 import { WindowSharePanel } from './window-share-panel.js'
 import { selectWaylandWindow } from './wayland-window-capture.js'
@@ -3974,7 +3975,7 @@ function askToLetIn(request: InvitationRequest & { expiresAt?: number }, kind: K
 function whenRoomJoined(roomId: string, signal: AbortSignal, until: number): Promise<boolean> {
   const joined = () => [session, dockedCall?.session].some(s => {
     if (!s || s.roomId !== roomId || s.closed) return false
-    try { s.chat; return true } catch { return false }
+    return joinedChat(s) !== undefined
   })
   return new Promise(resolve => {
     const finish = (value: boolean) => { clearInterval(timer); signal.removeEventListener('abort', stop); resolve(value) }
@@ -17893,7 +17894,7 @@ const autoFilledChat = new WeakSet<ChatLog>()
 let chatScrollIntentUntil = 0
 function pageBackFromArchive(onlyToFill = false): void {
   if (conversationSearch.readingSaved || document.querySelector('dialog[open]')) return
-  const log = savedReader?.log ?? (currentChannel === undefined ? session?.chat : channelLogs.get(currentChannel))
+  const log = savedReader?.log ?? (currentChannel === undefined ? joinedChat(session) : channelLogs.get(currentChannel))
   if (!log?.hasOlder) return
   const el = $('chatLog')
   if ($('roomArea').hidden || el.clientHeight === 0) return
@@ -17930,8 +17931,10 @@ function scheduleReseed(s: RoomSession, pool: ManagedRelayPool, quiet: boolean, 
   const alive = (): boolean => !pool.closed && (session === s || dockedCall?.session === s)
   setTimeout(() => {
     if (!alive()) return
+    const mainChat = joinedChat(s)
+    if (!mainChat) return
     const since = nowSeconds() - CHAT_RETENTION_SECONDS
-    const logs = [s.chat, ...[AGENT_CHANNEL, TRANSCRIPT_CHANNEL, MINUTES_CHANNEL, CONTROL_CHANNEL].map(name => s.channel(name))]
+    const logs = [mainChat, ...[AGENT_CHANNEL, TRANSCRIPT_CHANNEL, MINUTES_CHANNEL, CONTROL_CHANNEL].map(name => s.channel(name))]
     const targets: ReseedTarget[] = [
       ...(quiet ? [] : logs.map(log => ({ kind: KINDS.CHAT, d: log.stream, since, limit: MAX_CHAT_MESSAGES,
         accept: (event: NostrEvent) => log.acceptsRetainedEvent(event) }))),
@@ -17955,8 +17958,7 @@ function updateConversationSearch(): void {
     } : undefined
   const tabs: Array<[string | undefined, string]> = savedReader ? [[undefined, 'Chat']] : conversationTabs()
   conversationSearch.update(tabs.map(([channel, label]) => {
-    let log: ChatLog | undefined
-    try { log = savedReader?.log ?? (channel === undefined ? session?.chat : channelLogs.get(channel)) } catch { /* Chat is still opening. */ }
+    const log = savedReader?.log ?? (channel === undefined ? joinedChat(session) : channelLogs.get(channel))
     return { channel, label, log, node, nodeAllowed: runtime?.allowed, messages: log?.messages() ?? [] }
   }), currentChannel, message => {
     if (message.participant === meParticipant) return message.name ? `${message.name} (you)` : 'You'
@@ -17988,8 +17990,9 @@ function repaintSearchContext(): void {
 
 function repaintActiveChat(): void {
   const s = session
-  if (!s) return
-  const log = currentChannel === undefined ? s.chat : channelLogs.get(currentChannel)
+  const mainChat = joinedChat(s)
+  if (!mainChat) return
+  const log = currentChannel === undefined ? mainChat : channelLogs.get(currentChannel)
   renderChat(log ? log.messages() : [])
   renderDmLookalikeBanner()
 }
@@ -18013,12 +18016,12 @@ function activeChat(): NonNullable<typeof session>['chat'] | undefined {
   if (savedReader) return savedReader.log
   const s = session
   if (!s) return undefined
-  if (currentChannel === undefined) return s.chat
+  if (currentChannel === undefined) return joinedChat(s)
   return followNamedConversation(currentChannel)
 }
 
 function followNamedConversation(name: string): ReturnType<RoomSession['channel']> | undefined {
-  if (!session) return undefined
+  if (!session || !joinedChat(session)) return undefined
   const owner = session
   let log = channelLogs.get(name)
   if (!log) {
@@ -18337,7 +18340,7 @@ function conversationMessages(name: string | undefined): ChatMessage[] {
   if (name !== undefined) return channelLogs.get(name)?.messages() ?? []
   // A room that is still joining has no chat yet, and the chats list beside
   // it counts unread on a timer, so a count taken then is nothing, not a throw.
-  try { return session?.chat.messages() ?? [] } catch { return [] }
+  return joinedChat(session)?.messages() ?? []
 }
 
 function unreadMessageIds(name: string | undefined): Set<string> {
@@ -18418,7 +18421,8 @@ function readVisibleConversation(): void {
   // A room can resize while admission is still establishing its chat log.
   if (joining) return
   const changed = markConversationRead()
-  if (session && currentChannel === undefined) noteChatRead(session.chat.messages())
+  const chat = currentChannel === undefined ? joinedChat(session) : undefined
+  if (chat) noteChatRead(chat.messages())
   if (changed) renderConversationNav()
 }
 
@@ -18582,7 +18586,7 @@ function renderChannels(): void {
       // A dot beside a conversation that has something in it. Nothing beside
       // one that does not, so an eye running down this list for the first
       // time goes to the places where somebody has actually said something.
-      const said = name === undefined ? (session?.chat.messages().length ?? 0) : (channelCounts.get(name) ?? 0)
+      const said = name === undefined ? (joinedChat(session)?.messages().length ?? 0) : (channelCounts.get(name) ?? 0)
       if (said > 0) {
         const dot = document.createElement('span')
         dot.className = 'tabDot'
@@ -18658,7 +18662,7 @@ function introLines(): DocumentFragment {
     run.append(p)
   }
 
-  const said = name === undefined ? (session?.chat.messages().length ?? 0) : (channelCounts.get(name) ?? 0)
+  const said = name === undefined ? (joinedChat(session)?.messages().length ?? 0) : (channelCounts.get(name) ?? 0)
   const empty =
     name === undefined
       ? ' Write a message below to start the conversation.'
@@ -19731,7 +19735,7 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
     }
     const reactions = reactionIndex.for(original)
     const react = (emoji: string): boolean => {
-      const chat = activeChat() ?? session?.chat
+      const chat = activeChat() ?? joinedChat(session)
       if (!chat || !meParticipant) return false
       try {
         const reaction = toggleReaction(chat.messages(), original, meParticipant, emoji)
@@ -22797,21 +22801,20 @@ function noteChatRead(messages: ChatMessage[]): void {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return
   notifier.seen()
-  if (!session) return
-  try {
-    noteChatRead(session.chat.messages())
-  } catch {
-    // Not joined yet: there is no chat to have read.
-  }
+  const chat = joinedChat(session)
+  if (chat) noteChatRead(chat.messages())
 })
 window.addEventListener('focus', () => {
   notifier.seen()
   if (joining) return
   if (markConversationRead()) renderConversationNav()
-  if (session) noteChatRead(session.chat.messages())
+  const chat = joinedChat(session)
+  if (chat) noteChatRead(chat.messages())
 })
 $('chatLog').addEventListener('scroll', () => {
-  if (session && !joining && currentChannel === undefined) noteChatRead(session.chat.messages())
+  if (joining || currentChannel !== undefined) return
+  const chat = joinedChat(session)
+  if (chat) noteChatRead(chat.messages())
 })
 
 // ---------------------------------------------------------------------------
@@ -24923,7 +24926,8 @@ function resumeDockedCall(): void {
   chatScroll.resume(draftRoomKey())
   restoreConversation()
   repaintActiveChat()
-  noteChatRead(s.chat.messages())
+  const chat = joinedChat(s)
+  if (chat) noteChatRead(chat.messages())
   renderCallTabNotice()
 }
 
@@ -31781,7 +31785,7 @@ function mentionsInDraft(text: string): string[] {
 }
 
 async function retractMessage(original: ChatMessage): Promise<void> {
-  const chat = activeChat() ?? session?.chat
+  const chat = activeChat() ?? joinedChat(session)
   const channel = currentChannel
   if (!chat) return
   if (!await confirmRoomAction({ title: 'Retract this message?', message: 'It will be marked retracted. People who already received it may still have a copy.', confirmLabel: 'Retract message', danger: true })) return
@@ -31874,7 +31878,8 @@ $('chatForm').addEventListener('submit', async (event) => {
     draftChanged(draft)
     return
   }
-  const log = activeChat() ?? session.chat
+  const log = activeChat() ?? joinedChat(session)
+  if (!log) return
   const sendOpts: SendOptions = attachments.length ? { attachments } : {}
   if (artwork.length) sendOpts.artwork = artwork
   const mentions = mentionsInDraft(typed)
@@ -33814,7 +33819,7 @@ async function checkDiagnostics(symptom: Symptom, target: DiagnosticTarget, sign
     if (!live) return [routeResult]
     const pending = pendingSends.items(live.roomId)
     const id = target.message ?? (target.failed ? undefined : pending.at(-1)?.id ??
-      [...(activeChat() ?? live.chat).messages()].reverse().find(message => message.participant === live.participant)?.id)
+      [...(activeChat() ?? joinedChat(live))?.messages() ?? []].reverse().find(message => message.participant === live.participant)?.id)
     if (id) target.message = id
     const item = pending.find(message => message.id === id)
     const deliveryRecord = id ? delivery.get(live.roomId, id) : undefined
