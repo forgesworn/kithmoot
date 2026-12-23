@@ -17,6 +17,14 @@ import { build } from 'esbuild'
 import { MediaStreamTrack, RTCPeerConnection } from 'werift'
 
 const host = '127.0.0.1'
+// A second host may supply the last browser over private loopback-only
+// port forwards. Only this browser needs the TURN/TCP client transport.
+const split = process.env.RTP_SPLIT_CLIENT && JSON.parse(process.env.RTP_SPLIT_CLIENT)
+if (split) {
+  assert(/^ws:\/\/127\.0\.0\.1:\d+\/[a-zA-Z0-9_-]+$/.test(split.browser))
+  const ports = [split.turn, split.signal, split.web]
+  assert(new Set(ports).size === 3 && ports.every(n => Number.isInteger(n) && n >= 1024 && n <= 65535))
+}
 const binary = process.env.E2E_SPRY_RELAY_BINARY ?? ''
 assert(isAbsolute(binary), 'Set E2E_SPRY_RELAY_BINARY to the local spry-turn executable')
 const size = Number(process.env.RTP_CLIENTS ?? 3)
@@ -27,7 +35,7 @@ assert(Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120)
 const maxWait = 15000
 const children = [], pages = [], peers = [], stops = []
 const desktop = process.env.RTP_ELECTRON_BINARY
-let browser, electron, electronVersion, profile
+let browser, remoteBrowser, electron, electronVersion, profile
 function child(exe, args, env) {
   const proc = spawn(exe, args, { env, stdio: ['pipe', 'pipe', 'pipe'] })
   const closed = once(proc, 'close')
@@ -41,13 +49,13 @@ function child(exe, args, env) {
 }
 async function spry() {
   const env = { SPRY_TURN_SECRET: hex(32) }
-  const proc = child(binary, ['serve', '--listen', host + ':0', '--allow-loopback-peers', '--exit-on-stdin-close',
+  const proc = child(binary, ['serve', '--listen', host + ':' + (split?.turn ?? 0), '--allow-loopback-peers', '--exit-on-stdin-close',
     '--realm', 'rtp.test'], env)
   const [line] = await once(createInterface({ input: proc.stderr }), 'line', { signal: AbortSignal.timeout(6000) })
   const port = /ready \(UDP\/TCP 127\.0\.0\.1:(\d+)\)/.exec(String(line))?.[1]
   assert(port, 'Local Spry did not start')
-  return label => ({
-    urls: 'turn:' + host + ':' + port + '?transport=udp',
+  return (label, tcp = false) => ({
+    urls: 'turn:' + host + ':' + port + '?transport=' + (tcp ? 'tcp' : 'udp'),
     ...JSON.parse(execFileSync(binary, ['credential', '--ttl', '600', '--label', label], { env, encoding: 'utf8' })),
   })
 }
@@ -145,11 +153,11 @@ const http = createServer((req, res) => {
 
 try {
   const login = await spry()
-  const signalling = child(process.execPath, ['test/ws-relay.mjs'], { RELAY_HOST: host, RELAY_PORT: '0', RELAY_OK_DELAY_MS: '0' })
+  const signalling = child(process.execPath, ['test/ws-relay.mjs'], { RELAY_HOST: host, RELAY_PORT: String(split?.signal ?? 0), RELAY_OK_DELAY_MS: '0' })
   const [line] = await once(createInterface({ input: signalling.stdout }), 'line', { signal: AbortSignal.timeout(5000) })
   const url = String(line).trim().split(' ').pop()
   assert.match(url, /^ws:\/\/127\.0\.0\.1:\d+$/)
-  http.listen(0, host)
+  http.listen(split?.web ?? 0, host)
   await once(http, 'listening')
   browser = await chromium.launch({ args: ['--disable-audio-output', '--autoplay-policy=no-user-gesture-required'] })
   const origin = 'http://' + host + ':' + http.address().port
@@ -165,7 +173,11 @@ try {
       page = await electron.firstWindow()
       await page.waitForURL(origin + '/')
     } else {
-      page = await browser.newPage()
+      if (split && i === size - 1) {
+        remoteBrowser = await chromium.connect(split.browser, { timeout: 8000 })
+        assert.equal(remoteBrowser.version(), browser.version())
+        page = await remoteBrowser.newPage()
+      } else page = await browser.newPage()
       await page.goto(origin)
     }
     page.on('pageerror', e => console.error('Browser failure', e.message))
@@ -192,7 +204,7 @@ try {
   await all('publish')
   await until('status', values => values.every(v => v.accepted === size - 1 && !v.rejected), 'addressed grants')
   const answers = await Promise.all(pages.map(async (page, i) =>
-    answer(await call(page, 'offer', login('browser-' + i)), login('operator-' + i), i, slots)))
+    answer(await call(page, 'offer', login('browser-' + i, !!split && i === size - 1)), login('operator-' + i), i, slots)))
   const cameras = slots.flatMap((slot, i) => slot.video && !slot.screen ? [i] : [])
   const subscriptions = pages.map((_, index) => {
     const gate = new RtpSubscriptions(sources.filter((_, i) => i !== index).flat(), size - 1)
@@ -239,6 +251,8 @@ try {
   const minRenderMs = Math.round(Math.min(...checks.map(c => c.samples)) / 48)
   assert(minRenderMs >= seconds * 950 && longestQuietMs <= 150,
     'Audio discontinuity ' + JSON.stringify({ minRenderMs, longestQuietMs, gaps, timings }))
+  const relayProtocols = end.map(row => row.relayProtocol)
+  assert.deepEqual(relayProtocols, pages.map((_, i) => split && i === size - 1 ? 'tcp' : 'udp'))
   let maxPictureGapMs = 0
   for (const [client, row] of end.entries()) {
     assert(row.relay && row.state === 'connected')
@@ -371,13 +385,13 @@ try {
   assert(subscriptions.every(s => slots.every(slot => !s.allows(slot.id))))
   assert((await all('close')).every(Boolean))
   console.log(JSON.stringify({ chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs: peers.length,
+    clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs: peers.length, relayProtocols,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests: routes.map(r => r.state.requests), withdrawn: size, retirementMs }))
 } finally {
   for (const stop of stops) stop.unSubscribe()
   http.close()
-  const closed = await Promise.allSettled([browser?.close(), electron?.close(), ...peers.map(p => p.close()), ...children.map(stop => stop())])
+  const closed = await Promise.allSettled([browser?.close(), remoteBrowser?.close(), electron?.close(), ...peers.map(p => p.close()), ...children.map(stop => stop())])
   if (profile) await rm(profile, { recursive: true, force: true })
   assert(closed.every(r => r.status === 'fulfilled'), 'Fixture cleanup failed')
 }

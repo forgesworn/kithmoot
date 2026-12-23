@@ -277,7 +277,7 @@ async function sample() {
       decoded: rx?.framesDecoded, keys: rx?.keyFramesDecoded, audible, quiet, pictureGapMs,
       visible: q ? q.totalVideoFrames - q.droppedVideoFrames : 0, width: tile?.videoWidth }
   })
-  return { state: pc.connectionState, relay, media }
+  return { state: pc.connectionState, relay, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
 }
 
 Object.assign(window, { trial: {
