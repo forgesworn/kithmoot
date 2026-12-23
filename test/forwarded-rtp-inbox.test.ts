@@ -177,3 +177,22 @@ it('keeps automated room entries outside the trial', async () => {
   const f = await fixture(true)
   await expect(f.start()).rejects.toThrow('Exclusive')
 })
+
+it('remembers a pending replacement across loss of the old subscription', async () => {
+  const f = await fixture()
+  const first = f.start()
+  f.complete()
+  await first
+  f.send(f.decide(f.plan(1)))
+  f.send(f.decide(f.plan(3)))
+  f.phase('disconnected')
+  const second = f.start()
+  f.complete()
+  const sub = await second
+  f.send(f.decide(f.plan(2)))
+  expect(sub.status().serial).toBe(3)
+  expect(f.opened).toHaveLength(1)
+  expect(f.opened[0].signal.aborted).toBe(true)
+  f.send(f.decide(f.plan(4)))
+  expect(f.opened).toHaveLength(2)
+})

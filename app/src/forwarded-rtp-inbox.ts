@@ -118,7 +118,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     if (current && !current.signal.aborted) return grant(current, event)
     const opened = unwrapForwardedSignal(event, { recipientSk: secret, roomId: room.roomId })
     if (!opened || opened.from === room.device || !room.participants().some(v =>
-      !v.agent && v.call?.id === call && v.call.devices.includes(opened.from) &&
+      !v.agent && v.call && v.call.id === call && v.call.devices.includes(opened.from) &&
       v.callJoins?.[opened.from] && v.callProfiles?.[opened.from] === 2 && v.fleetwingDevices?.includes(opened.from))) return
     const previous = early.get(opened.from)
     if (previous ? previous.at >= opened.createdAt : early.size >= 31) return
