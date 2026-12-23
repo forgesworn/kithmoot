@@ -686,3 +686,31 @@ by 509 ms and all fresh sound and pictures were present by 662 ms. The
 two listeners still experienced 264 and 269 ms of continuous quiet on
 return. S34 had a longer time to all media and shorter audio interruptions.
 These two single observations cannot establish a consistent gain.
+
+### Shared routing and mixed presenters
+
+The keeper projects the verified private decision into ordered routes.
+The operator accepts publication IDs and opaque sender labels for this
+generation. Its layout checks at most 32 endpoints and two screen
+sources. Each receiver can select up to nine remote cameras. The
+operator keeps screen video, screen audio and microphones independent of
+camera selection. A routing label alone grants no access. The trial
+uses a private control pipe between the test coordinator and operator.
+Ordinary rooms still need an approved service and authenticated control.
+
+The 32-seat routing test covers 992 microphone directions, 62 screen
+pictures, 62 screen sounds and four pages per viewer. It exercises no
+codecs or network. S39 in the [handoff ledger](evidence/realtime-native-rtp-handoff-20261223.json)
+used the same routing code with three Chromium sessions. Continuous
+quiet was zero during the measured steady interval and paging. The
+longest picture gap was 236 ms. Worst continuing listener quiet reached
+179 ms on departure and 189 ms on return.
+
+To run a mixed test, use the packaged test presenter above. Keep
+`RTP_ELECTRON_BINARY` and `E2E_SPRY_RELAY_BINARY` set, export
+`RTP_ANDROID_MIXED=1` and follow the emulator instructions in Android
+`docs/fleetwing-calls.md`. The Android repository retains the mixed
+ledger. The two presenters supply the expected text masks through the
+fixture's private control connection. Only generated charts are used.
+The operator receives no chart images, masks, sample reports, stable
+room identifiers or grant material.
