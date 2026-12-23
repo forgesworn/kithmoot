@@ -24,7 +24,7 @@ test('the app exposes witness preparation only in development preview and retain
   })
   await context.route('**/*', route => new URL(route.request().url()).origin === new URL(baseURL!).origin ? route.continue() : route.abort())
   const mlsRequests: string[] = []
-  page.on('request', request => { if (request.url().includes('/vmls-wasm/')) mlsRequests.push(request.url()) })
+  page.on('request', request => { if (request.url().includes('/vmls-wasm')) mlsRequests.push(request.url()) })
   await page.goto(baseURL! + '?signin=nostr')
   await page.getByRole('button', { name: /Browser extension/ }).click()
   await expect(page.locator('#homeSignIn')).toBeHidden()
@@ -36,6 +36,7 @@ test('the app exposes witness preparation only in development preview and retain
     await expect(page.locator('#mlsGrantDevelopment')).toHaveCount(0)
     await expect(page.locator('#mlsWitnessSettingsOpen')).toBeHidden()
     await expect(page.locator('#mlsWitnessSettings')).toHaveCount(0)
+    await expect(page.locator('#mlsDeviceSwitch')).not.toBeChecked()
     expect(mlsRequests).toEqual([])
     expect(pageErrors).toEqual([])
     return

@@ -3980,6 +3980,14 @@ button.replyQuote:focus-visible { outline: 2px solid var(--focus); outline-offse
    The words stay reachable through each chip's title. */
 @media (max-width: 480px) { .laneNote { display: none; } }
 .msg.mentionsMe .bubble { box-shadow: inset 3px 0 0 var(--accent); }
+#composerTimerNote {
+  flex: 1 0 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-1);
+  overflow-wrap: anywhere;
+}
 .composerContext {
   flex-basis: 100%;
   display: grid;

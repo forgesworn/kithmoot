@@ -14,6 +14,8 @@ test('owner sets disappearing messages, peer receives timer notice with honest l
     await open(peer, link, 'Rowan')
     await join(peer)
 
+    await expect(owner.locator('#composerTimerNote')).toBeHidden()
+
     // Owner opens Privacy and connection in Room info and enables 5-minute disappearing messages.
     await openRoomInfoPage(owner, 'Privacy and connection')
     const ownerDetails = owner.locator('#roomMessageTimerSettings')
@@ -27,6 +29,17 @@ test('owner sets disappearing messages, peer receives timer notice with honest l
     await owner.keyboard.press('Escape')
     await expect(owner.locator('#composerTimerNote')).toBeVisible()
     await expect(owner.locator('#composerTimerNote')).toContainText('Disappearing messages: 5 minutes')
+    const [noteBox, inputBox, sendBox] = await Promise.all([
+      owner.locator('#composerTimerNote').boundingBox(),
+      owner.locator('#chatInput').boundingBox(),
+      owner.locator('#chatForm button[type="submit"]').boundingBox(),
+    ])
+    expect(noteBox).not.toBeNull()
+    expect(inputBox).not.toBeNull()
+    expect(sendBox).not.toBeNull()
+    expect(noteBox!.y + noteBox!.height).toBeLessThanOrEqual(inputBox!.y + 2)
+    expect(inputBox!.width).toBeGreaterThanOrEqual(100)
+    expect(Math.abs((sendBox!.y + sendBox!.height / 2) - (inputBox!.y + inputBox!.height / 2))).toBeLessThan(24)
 
     // Peer automatically receives the signed message-timer control update and sees the banner.
     await expect(peer.locator('#composerTimerNote')).toBeVisible()
