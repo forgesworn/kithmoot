@@ -334,12 +334,38 @@ export async function mixedPresenterPair(children) {
     roles.resumedFrames = resumedFrames
     roles.resumedPackets = [0, 1].map(i => resumed[8].copies[i] - afterMute[8].copies[i])
     assert(resumedFrames > 0 && roles.resumedPackets.every(n => n > 0), 'Audio role recovery')
+    const liveWithdrawal = process.env.RTP_LIVE_WITHDRAWAL === '1'
+    if (liveWithdrawal) {
+      assert(desk, 'Live guest removal requires a paired node')
+      progress('withdraw Android while streaming')
+      await desk.withdraw(2)
+      send({ recorded: true, liveWithdrawal })
+      // Let in-flight packets drain before comparing both directions. The
+      // Android test keeps its lease locally valid and the operator keeps
+      // sending. The private relay must enforce the signed withdrawal.
+      assert.equal(JSON.parse(await read()).watching, true)
+      const before = await operator('snapshot')
+      const start = performance.now()
+      send({ ready: true })
+      const { incomingAdvanced, incomingTracks } = JSON.parse(await read())
+      const after = await operator('snapshot')
+      const elapsedMs = Math.round(performance.now() - start)
+      const input = after.map((row, i) => row.input - before[i].input)
+      const attempted = after.slice(0, 8).map((row, i) => row.copies[2] - before[i].copies[2])
+      assert(elapsedMs >= 1100 && incomingTracks === 8 && incomingAdvanced === 0)
+      assert(input.slice(0, 8).every(n => n > 0) && attempted.every(n => n > 0), 'Missing continuing source')
+      assert.deepEqual(input.slice(8), [0, 0])
+      desk.proof.liveWithdrawal = { elapsedMs, incomingTracks, incomingAdvanced, input, attempted }
+    }
     send({ recorded: true })
     progress('mixed withdrawal')
     assert.equal(JSON.parse(await read()).retired, true)
+    // A withdrawn device cannot be relied on to signal its departure.
+    // Explicitly end the remaining test call after the transport check.
+    if (liveWithdrawal) await execute(pages[0], 'depart')
     await wait('retired', Boolean)
     if (desk) {
-      await desk.withdraw(2)
+      if (!liveWithdrawal) await desk.withdraw(2)
       assert.equal(desk.proof.memberLogins, 2)
       assert.equal(desk.proof.operatorLogins, 3)
       send({ withdrawn: true })
