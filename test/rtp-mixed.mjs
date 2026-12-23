@@ -224,9 +224,28 @@ export async function mixedPresenterPair(children) {
       assert.deepEqual(firstPage.ids, sources.flatMap((s, i) => i === 2 ? [] : [s[0].video.id]))
       await operator('select', { viewer: 2, seq: firstPage.seq, ids: firstPage.ids })
       send({ selected: true })
-      const baseline = JSON.parse(await read())
-      assert(baseline.signed.length === 12 && baseline.signed.every(n => n > 0))
-      assert(baseline.decoded.length === 5 && baseline.decoded.every(n => n > 0) && baseline.sounds === 5)
+      let baseline = JSON.parse(await read())
+      const initialFeedback = []
+      // Three approved cameras followed by both approved presentations.
+      // Never use an endpoint-supplied slot number directly.
+      const pictures = [1, 5, 11, 3, 7]
+      while (baseline.missingInitial !== undefined) {
+        const wanted = baseline.missingInitial
+        assert(initialFeedback.length < 3 && Array.isArray(wanted) &&
+          wanted.length > 0 && wanted.length <= pictures.length && new Set(wanted).size === wanted.length &&
+          wanted.every(i => Number.isSafeInteger(i) && i >= 0 && i < pictures.length))
+        assert.equal(await operator('connected'), 4)
+        const current = await operator('snapshot')
+        initialFeedback.push({ wanted, copies: pictures.map(i => current[i].copies[2]) })
+        await operator('keyframes', wanted.map(i => pictures[i]))
+        send({ requested: true })
+        baseline = JSON.parse(await read())
+      }
+      const { signed, decoded, sounds } = baseline
+      assert(signed.length === 12 && signed.every(n => n > 0) &&
+        decoded.length === 5 && decoded.every(n => n > 0) && sounds === 5,
+        'Missing initial media ' + JSON.stringify({ signed, decoded, sounds, initialFeedback }))
+      baseline.initialFeedback = initialFeedback
       const incoming = () => execute(guest, 'incoming')
       const prior = await incoming()
       assert(!prior.closed && prior.state === 'connected' && prior.transports === 1)
