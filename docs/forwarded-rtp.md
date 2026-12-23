@@ -1596,3 +1596,23 @@ microphones were audible within 647 ms and all media returned by
 recovery in a packaged test shell on one machine. It leaves the ordinary
 room path, independent hardware, live capture and physical Android
 recovery unverified.
+
+### Waiting for fresh room adverts
+
+[Attempt 27](evidence/rtp-room-removal-20261223.json) used web 9bb221a4 and
+six Chromium processes on the M1. During removal, a continuing device can
+still see room track references from the old group. The web media owner
+now excludes the previous device references when it receives a replacement
+epoch. It still requires a current decision, authenticated route and live
+room roles.
+
+The 20-second steady sample and paging recorded no quiet across 40
+generated sound paths. All 30 remote camera views appeared. One listener
+reported 40 losses for 40 omissions, reduced its cameras to one and then
+zero and recovered in steps to four. The guest renewal returned HTTP 403.
+Its connection closed during observation and stayed closed for the
+remaining 1,182 ms. All 96 old directions were cleared. Five listeners
+measured 827 to 883 ms of quiet during the change. All continuing
+microphones were audible by 1,140 ms and media returned by 1,393 ms.
+The lowest recovered chart overlap was 95.8%. This is another local
+fixture result. It leaves the same independent-device checks open.
