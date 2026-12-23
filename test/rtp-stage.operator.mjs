@@ -434,13 +434,15 @@ function run(method, arg) {
       return routes[0].state.omitted
     case 'dropInitialPicture': {
       // Mixed three-client fixture only. Nothing is buffered or replayed.
-      assert(peers.length === 3 && slots[7].owner === 1 && slots[7].screen && slots[7].video)
-      const state = routes[7].state
-      if (arg === true) {
+      const { slot, drop } = arg
+      assert(peers.length === 3 && (slot === 5 || slot === 7))
+      assert(slots[slot].owner === 1 && slots[slot].video && slots[slot].screen === (slot === 7))
+      const state = routes[slot].state
+      if (drop === true) {
         assert(!bindings[2].active && !state.copies[2] && state.dropInitialPicture === undefined)
         state.droppedPicturePackets = 0
-      } else assert(arg === false && state.dropInitialPicture === true)
-      state.dropInitialPicture = arg
+      } else assert(drop === false && state.dropInitialPicture === true)
+      state.dropInitialPicture = drop
       return state.droppedPicturePackets
     }
     case 'keyframes':

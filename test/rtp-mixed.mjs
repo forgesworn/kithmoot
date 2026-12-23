@@ -74,7 +74,8 @@ export async function mixedPresenterPair(children) {
       await guest.waitForFunction(() => !!window.trial, undefined, { timeout: 10000 })
     }
     const dropPicture = process.env.RTP_DROP_INITIAL_PICTURE === '1'
-    assert(!dropPicture || guest)
+    const dropCamera = process.env.RTP_DROP_INITIAL_CAMERA === '1'
+    assert(!(dropPicture || dropCamera) || guest)
     const initial = [...pages, null, ...guest ? [guest] : []]
     const web = initial.filter(Boolean)
     const ids = await Promise.all(initial.map(page => page ? execute(page, 'device') : devices[0]))
@@ -221,7 +222,8 @@ export async function mixedPresenterPair(children) {
         recovery.pending = { holdMs: hold, microphones, toNative, fromNative }
       }
       progress('operator route confirmation')
-      if (staged && dropPicture) assert.equal(await operator('dropInitialPicture', true), 0)
+      if (staged && dropPicture) assert.equal(await operator('dropInitialPicture', { slot: 7, drop: true }), 0)
+      if (staged && dropCamera) assert.equal(await operator('dropInitialPicture', { slot: 5, drop: true }), 0)
       await activate(group.length)
       if (desk) desk.proof.nativeVerified = serial
       if (staged) await operator('keyframes', [1, 3, 5, 7])
@@ -329,27 +331,34 @@ export async function mixedPresenterPair(children) {
       const before = await all('sample')
       const measuring = performance.now()
       const pictureFeedback = !!guest && phase === 0
-      let omittedPicturePackets = 0
+      let omittedPicturePackets = 0, omittedCameraPackets = 0
+      // Screen positions remain 0 and 1. Admit requests only for the
+      // two shares and cameras the listener has actually selected.
+      const visible = [3, 7, ...[1, 5].filter((_, i) => page.ids.includes(cameras[i]))]
       const feedback = []
       send({ ready: true, charts: [references[3], references[7]], pictureFeedback })
       let response = JSON.parse(await read())
       while (response.missingPictures !== undefined) {
         const wanted = response.missingPictures
         assert(pictureFeedback && feedback.length < 3 && Array.isArray(wanted) &&
-          wanted.length > 0 && wanted.length <= 2 && new Set(wanted).size === wanted.length &&
-          wanted.every(i => i === 0 || i === 1))
+          wanted.length > 0 && wanted.length <= visible.length && new Set(wanted).size === wanted.length &&
+          wanted.every(i => Number.isSafeInteger(i) && i >= 0 && i < visible.length))
         assert.equal(await operator('connected'), 3)
         const current = await operator('snapshot')
         const sent = i => current[i].copies[2] - start[i].copies[2]
         feedback.push({ wanted, afterMs: Math.round(performance.now() - measuring),
-          sounds: [0, 2, 4, 6].map(sent), pictures: [3, 7].map(sent) })
+          sounds: [0, 2, 4, 6].map(sent), pictures: [3, 7].map(sent), cameras: [1, 5].map(sent) })
         if (dropPicture && wanted.includes(1) && !omittedPicturePackets) {
           assert(sent(7) === 0 && sent(3) > 0 && [0, 2, 4, 6].every(i => sent(i) > 0))
-          omittedPicturePackets = await operator('dropInitialPicture', false)
+          omittedPicturePackets = await operator('dropInitialPicture', { slot: 7, drop: false })
           assert(omittedPicturePackets > 0)
         }
-        // The client can ask only for these two already approved shares.
-        await operator('keyframes', wanted.map(i => i === 0 ? 3 : 7))
+        if (dropCamera && wanted.includes(3) && !omittedCameraPackets) {
+          assert(sent(5) === 0 && sent(1) > 0 && [0, 2, 4, 6].every(i => sent(i) > 0))
+          omittedCameraPackets = await operator('dropInitialPicture', { slot: 5, drop: false })
+          assert(omittedCameraPackets > 0)
+        }
+        await operator('keyframes', wanted.map(i => visible[i]))
         send({ requested: true })
         response = JSON.parse(await read())
       }
@@ -386,7 +395,8 @@ export async function mixedPresenterPair(children) {
       const overlap = (await all('charts', references)).flat().map(n => Math.floor(n * 1000))
       const pictureRequests = [3, 7].map(i => end[i].requests - start[i].requests)
       samples.push({ sample, copies, browsers, overlap, phaseMs, routesConfirmed, pictureRequests,
-        feedback, omittedPicturePackets })
+        feedback, omittedPicturePackets, omittedCameraPackets })
+      if (dropCamera && !phase) assert(omittedCameraPackets > 0)
       if (dropPicture && !phase) assert(omittedPicturePackets > 0)
       assert.deepEqual(sample.pairStatus, ['CONFIRMED', 'CONFIRMED'])
       assert(routesConfirmed, 'Operator routes unconfirmed at end of page')
