@@ -12,6 +12,11 @@ let pc: RTCPeerConnection, device: string, context: AudioContext
 type Settings = { pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
 let settings: Settings, lifetime: AbortController | undefined
 let failure = false
+let steadyStart = 0
+const events: { ms: number; name: string }[] = []
+function note(name: string) {
+  if (steadyStart && events.length < 64) events.push({ ms: Math.round(performance.now() - steadyStart), name })
+}
 let rotations = 0, refreshed = 0, phase = 'waiting'
 declare global {
   interface Window {
@@ -270,8 +275,8 @@ async function pinnedPeer(ice: RTCIceServer) {
   }), { signal: owner.signal, retire: () => { owner.abort(); fail() } }, {
     rotation: window.trialRestart && {
       ...binding, exchange: offer => window.trialRestart!(offer),
-      proven: () => { rotations++ },
-      progress: stage => { phase = stage },
+      proven: () => { rotations++; note('selected') },
+      progress: stage => { phase = stage; note(stage) },
     },
     async fetcher(url, init) {
       if (url !== node.origin + '/v1/credentials' || init?.body !== JSON.stringify({ grant: token }) ||
@@ -283,6 +288,7 @@ async function pinnedPeer(ice: RTCIceServer) {
           throw Error('Missing fresh fixture login')
         ice = fresh
         refreshed++
+        note('refreshed')
       }
       const expiresAt = Number(ice.username!.split(':')[0])
       supplied = true
@@ -301,6 +307,7 @@ async function offer(ice: RTCIceServer) {
   await context.resume()
   await context.audioWorklet.addModule('/silence.js')
   pc = await pinnedPeer(ice)
+  pc.addEventListener('iceconnectionstatechange', () => note(pc.iceConnectionState))
   if (typeof RTCRtpScriptTransform !== 'function' || !('transform' in RTCRtpSender.prototype) ||
       !('transform' in RTCRtpReceiver.prototype)) throw Error('Encoded transforms unavailable')
   const positions = new Map<RTCRtpTransceiver, number>()
@@ -422,6 +429,7 @@ async function sample() {
 
 Object.assign(window, { trial: {
   device: () => rpc('device'),
+  timeline: () => events,
   rotation: () => ({ rotations, refreshed, failure }),
   async identity(options: Settings) {
     settings = options
@@ -545,6 +553,8 @@ Object.assign(window, { trial: {
   },
   async continuity(method: string) {
     if (method === 'reset') {
+      steadyStart = performance.now()
+      events.length = 0
       await rpc('reset')
       for (const timing of pictures.values()) { timing.last = performance.now(); timing.longest = 0 }
     }

@@ -111,27 +111,45 @@ async function rotate({ index, offer }) {
   return { answer, proof: signRtpAnswer(secret, digest, label, offer, answer) }
 }
 
+// Record only timing and booleans. A relay may receive media while its
+// outbound path is waiting for an ICE pair or consent.
+let watch
+let transmit = []
+function sampleOutput() {
+  for (const [i, peer] of peers.entries()) {
+    const ice = peer.iceTransports[0], state = ice.state, ready = ice.connection.canSendApplicationData()
+    const prev = transmit[i].at(-1)
+    if (transmit[i].length < 32 && (prev?.state !== state || prev.ready !== ready))
+      transmit[i].push({ ms: Math.round(performance.now() - started), state, ready })
+  }
+}
 const snapshot = () => routes.map(r => r.state)
 function reset() {
   loop.reset()
   loop.enable()
   cpu = process.cpuUsage()
   started = performance.now()
+  clearInterval(watch)
+  transmit = peers.map(() => [])
+  sampleOutput()
+  watch = setInterval(sampleOutput, 25)
   for (const { state } of routes) {
     state.gap = state.last = state.bytesIn = state.bytesOut = 0
   }
 }
 function measure() {
+  clearInterval(watch)
   loop.disable()
   const elapsedMs = Math.round(performance.now() - started)
   const { user, system } = process.cpuUsage(cpu)
   return {
-    elapsedMs, cpuMs: Math.round((user + system) / 1000), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
+    transmit, elapsedMs, cpuMs: Math.round((user + system) / 1000), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
     operatorLoopMs: Math.round(loop.max / 1e6), states: snapshot(),
   }
 }
 
 async function clear() {
+  clearInterval(watch)
   loop.disable()
   for (const subscription of subscriptions) subscription.close()
   assert(subscriptions.every(s => slots.every(slot => !s.allows(slot.id))))

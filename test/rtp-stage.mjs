@@ -315,17 +315,18 @@ try {
   if (!rejoin) authoritySk.fill(0)
   await delay(seconds * 500)
   loop.disable()
-  const { states, ...operatorStats } = await operator('measure')
+  const timeline = await all('timeline')
+  const { states, transmit, ...operatorStats } = await operator('measure')
   const payload = { ...operatorStats, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
     bytesOut: states.reduce((n, s) => n + s.bytesOut, 0), uploads: pages.map((_, i) =>
       states.reduce((n, s, j) => n + (slots[j].owner === i ? s.bytesIn : 0), 0)) }
   assert.equal(payload.bytesOut, payload.bytesIn * (size - 1))
   const checks = (await all('continuity', 'report')).flatMap((rows, client) => rows.map(r => ({ ...r, client })))
   const end = await all('sample')
-  const timings = checks.map(({ index, client, longestMs }) => {
+  const timings = checks.map(({ index, client, longestMs, endMs }) => {
     const m = end[client].media[index], previous = start[client].media[index]
     return { index, client, sourceGapMs: end[slots[index].owner].media[index].gapMs,
-      operatorGapMs: Math.round(states[index].gap), listenerGapMs: m.gapMs, longestMs,
+      operatorGapMs: Math.round(states[index].gap), listenerGapMs: m.gapMs, listenerEndMs: m.atMs, longestMs, endMs,
       lost: m.lost - previous.lost, concealed: m.concealed - previous.concealed }
   })
   const peak = key => Math.max(...timings.map(t => t[key]))
@@ -336,7 +337,7 @@ try {
   const longestQuietMs = Math.max(...checks.map(c => c.longestMs))
   const minRenderMs = Math.round(Math.min(...checks.map(c => c.samples)) / 48)
   assert(minRenderMs >= seconds * 950 && longestQuietMs <= 150,
-    'Audio discontinuity ' + JSON.stringify({ minRenderMs, longestQuietMs, gaps, timings }))
+    'Audio discontinuity ' + JSON.stringify({ minRenderMs, longestQuietMs, gaps, timings, timeline, transmit }))
   const rotation = rotate ? await all('rotation') : undefined
   if (rotate) {
     assert.deepEqual(restarts, pages.map(() => rotate))
@@ -673,7 +674,7 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    rotation, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    rotation, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } finally {
