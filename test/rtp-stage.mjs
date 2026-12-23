@@ -59,6 +59,12 @@ const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
 if (rapid) assert(seconds === 600 && operatorRotation)
 const nextTtl = issued => issued >= rotate ? 300 : rapid ? 108 : soak ? 300 : 106
 if (extended) assert(operatorRotation)
+// Compare simultaneous renewals with distinct initial expiry times.
+// All ordinary refresh, proof and expiry checks still run. Never extend
+// the normal 300 s lease. The short trial uses disposable 67-71 s logins.
+const stagger = process.env.RTP_STAGGER === '1'
+if (stagger) assert(soak && operatorRotation)
+const initialTtl = i => !soak || rapid ? 67 + (stagger ? 2 * i : 0) : 300 - (stagger ? 2 * (size - i - 1) : 0)
 if (operatorRotation) assert(rotate && !after && !split && (soak || seconds >= 68 + 46 * (rotate - 1)))
 if (rotate) assert(!split && seconds >= 12 + 46 * (rotate - 1) && size === 3)
 const maxWait = 15000
@@ -194,8 +200,8 @@ try {
     // The local test issuer is independent of the private grant exchange.
     // Keep every login with its intended endpoint.
     const logins = clients.map((_, i) => retain && serial > 1 && i < 2 ? [null, null] : Promise.all([
-      login(hex(12), !!split && i === size - 1, (!soak || rapid) && rotate && serial === 1 ? 67 : after && serial === 1 && i < 2 ? 105 : 300),
-      login(hex(12), false, operatorRotation && serial === 1 && (!soak || rapid) ? 67 : soak && !operatorRotation ? 1200 : 300),
+      login(hex(12), !!split && i === size - 1, rotate && serial === 1 ? initialTtl(i) : after && serial === 1 && i < 2 ? 105 : 300),
+      login(hex(12), false, operatorRotation && serial === 1 ? initialTtl(i) : soak && !operatorRotation ? 1200 : 300),
     ]))
     const issuedLogins = Promise.all(logins)
     if (delayed) {
@@ -397,11 +403,20 @@ try {
       else assert(m.audible, 'Missing audio marker')
     }
   }
-  if (maxPictureGapMs > 500) console.error(JSON.stringify({ pictures: end.flatMap((row, client) =>
-    row.media.flatMap((m, i) => !slots[i].video || slots[i].owner === client ? [] :
-      [{ i, client, gap: m.pictureGapMs, received: m.gapMs, sent: end[slots[i].owner].media[i].gapMs, atMs: end[slots[i].owner].media[i].atMs,
-        operator: Math.round(states[i].gap), lost: m.lost - start[client].media[i].lost,
-        visible: m.visible - start[client].media[i].visible, keys: m.keys, decoded: m.decoded }])) }))
+  // Per-layer maxima can come from different times. Include the end of
+  // each gap and the actual renewal timeline, without addresses or SDP.
+  const pictures = end.flatMap((row, client) => row.media.flatMap((m, i) => {
+    const { owner, video, screen } = slots[i]
+    if (!video || owner === client) return []
+    const source = end[owner].media[i]
+    return [{ i, client, owner, screen, gap: m.pictureGapMs, displayEndMs: m.pictureEndMs,
+      received: m.gapMs, receiverEndMs: m.atMs, sent: source.gapMs, senderEndMs: source.atMs,
+      operator: Math.round(states[i].gap), operatorEndMs: states[i].gapEndMs,
+      lost: m.lost - start[client].media[i].lost, visible: m.visible - start[client].media[i].visible,
+      keys: m.keys, decoded: m.decoded }]
+  }))
+  if (maxPictureGapMs > 500) console.error(JSON.stringify({ pictures, timeline, transmit, longestQuietMs,
+    rotation, stagger, controllerPauses, operatorPauses: operatorStats.operatorPauses }))
   assert(maxPictureGapMs <= 500, 'Picture stalled for ' + maxPictureGapMs + ' ms')
   const references = Object.assign({}, ...await all('references'))
   assert.equal(Object.keys(references).length, 2)
@@ -756,7 +771,7 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    delayed, pressure, rapid, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {

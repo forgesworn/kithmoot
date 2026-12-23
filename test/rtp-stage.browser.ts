@@ -95,7 +95,7 @@ const slots: RtpViewSlot[] = []
 const generated = new Map<number, MediaStreamTrack>()
 const clean: (() => void)[] = []
 const displays = new Map<number, HTMLVideoElement>()
-const pictures = new Map<number, { last: number; longest: number }>()
+const pictures = new Map<number, { last: number; longest: number; end: number }>()
 const probes = new Map<number, AudioWorkletNode>()
 const meters = new Map<number, AnalyserNode>()
 const transmitters = new Map<number, (active: boolean) => void>()
@@ -235,12 +235,15 @@ function sink(index: number, track: MediaStreamTrack, camera?: AbortSignal) {
     displays.set(index, tile)
     // Do not reveal a cached frame on a newly visible receiver.
     if (camera) tile.style.visibility = 'hidden'
-    const timing = { last: 0, longest: 0 }
+    const timing = { last: 0, longest: 0, end: 0 }
     pictures.set(index, timing)
     function present(now: number) {
       if (camera?.aborted) return
       if (camera && timing.last) tile.style.visibility = 'visible'
-      if (timing.last) timing.longest = Math.max(timing.longest, now - timing.last)
+      if (timing.last && now - timing.last > timing.longest) {
+        timing.longest = now - timing.last
+        timing.end = Math.round(now - steadyStart)
+      }
       timing.last = now
       callback = tile.requestVideoFrameCallback(present)
     }
@@ -470,9 +473,11 @@ async function sample() {
     const q = tile?.getVideoPlaybackQuality()
     const rx = !slot.local && [...stats.values()].find(s => s.type === 'inbound-rtp' && s.mid === links[i].mid)
     const timing = pictures.get(i)
-    const pictureGapMs = timing && Math.round(Math.max(timing.longest, performance.now() - timing.last))
+    const now = performance.now()
+    const pictureGapMs = timing && Math.round(Math.max(timing.longest, now - timing.last))
+    const pictureEndMs = timing && (now - timing.last > timing.longest ? Math.round(now - steadyStart) : timing.end)
     return { ...counts[i], lost: rx?.packetsLost, concealed: rx?.concealedSamples, total: rx?.totalSamplesReceived,
-      decoded: rx?.framesDecoded, keys: rx?.keyFramesDecoded, audible, quiet, pictureGapMs,
+      decoded: rx?.framesDecoded, keys: rx?.keyFramesDecoded, audible, quiet, pictureGapMs, pictureEndMs,
       attached: !!tile?.srcObject, visible: q && tile?.style.visibility !== 'hidden' ? q.totalVideoFrames - q.droppedVideoFrames : 0, width: tile?.videoWidth }
   })
   return { state: pc.connectionState, relay, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
@@ -622,7 +627,7 @@ Object.assign(window, { trial: {
       steadyStart = performance.now()
       events.length = 0
       await rpc('reset')
-      for (const timing of pictures.values()) { timing.last = performance.now(); timing.longest = 0 }
+      for (const timing of pictures.values()) { timing.last = performance.now(); timing.longest = timing.end = 0 }
     }
     return Promise.all([...probes.entries()].map(([index, probe]) => new Promise((resolve, reject) => {
       const timer = setTimeout(() => reject(Error('Missing audio worklet report')), 1500)
