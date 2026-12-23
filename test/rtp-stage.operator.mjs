@@ -13,22 +13,17 @@ import { RtpOperatorCall } from '../dist/src/realtime/rtp-operator.js'
 assert(process.send, 'Start via rtp-stage.mjs')
 const secret = generateSecretKey()
 const peers = [], stops = []
+const negotiated = new WeakMap()
 const control = new AbortController()
 let audience
 const loop = monitorEventLoopDelay({ resolution: 10 })
 let media = [], bindings = [], subscriptions = [], slots = [], routes = [], started, cpu
-function relayOnly(description) {
-  const candidates = description.sdp.split(/\r?\n/).filter(l => l.startsWith('a=candidate:'))
-  assert(candidates.length && candidates.every(c => c.includes(' typ relay')), 'Expected exclusively relay candidates')
-  return { type: description.type, sdp: description.sdp }
-}
-
 // Werift serialises every inactive section with port zero. Rejecting
 // the live BUNDLE tag also rejects the added slots in Chromium. Keep
 // offered inactive slots in the bundle with no send or receive rights.
 // Never reopen a rejected section or alter a candidate or DTLS identity.
 function bundledAnswer(pc, offer) {
-  const description = relayOnly(pc.localDescription)
+  const description = pc.localDescription
   const original = offer.sdp.split(/(?=^m=)/m)
   const parts = description.sdp.split(/(?=^m=)/m)
   assert.equal(parts.length, original.length)
@@ -41,10 +36,13 @@ function bundledAnswer(pc, offer) {
 
 async function answer(offer, ice, index, slots) {
   assert.equal(!!ice, !peers[index])
+  assert.equal(offer.type, 'offer')
+  const { digest, label } = bindings[index]
+  const finish = audience.prepare(index, digest, label, offer.sdp, negotiated.get(peers[index]))
   const pc = peers[index] ?? new RTCPeerConnection({ iceTransportPolicy: 'relay', bundlePolicy: 'max-bundle', iceUseIpv6: false,
     iceServers: [{ urls: 'stun:127.0.0.1:9' }, ice] })
   peers[index] = pc
-  await pc.setRemoteDescription(relayOnly(offer))
+  await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp })
   const all = pc.getTransceivers()
   const transceivers = media[index] = all.filter(t => t.offerDirection !== 'inactive')
   for (const t of all) if (t.offerDirection === 'inactive') {
@@ -63,7 +61,10 @@ async function answer(offer, ice, index, slots) {
     if (direction === 'sendonly') await t.sender.replaceTrack(new MediaStreamTrack({ kind: t.kind }))
   }
   await pc.setLocalDescription(await pc.createAnswer())
-  return bundledAnswer(pc, offer)
+  const result = bundledAnswer(pc, offer)
+  const port = finish(result.sdp)
+  negotiated.set(pc, port.layout)
+  return { result, port }
 }
 
 function route(slots, subscriptions) {
@@ -112,9 +113,7 @@ function route(slots, subscriptions) {
   })
 }
 
-function approvePort(index) {
-  const { digest, label } = bindings[index]
-  const gate = audience.bind(index, digest, label)
+function approvePort(index, gate) {
   // The small fixture starts with every remote camera on one page.
   const first = slots.filter(s => s.video && !s.screen && s.owner !== index).slice(0, gate.limit)
   assert(gate.select(1, first.map(s => s.id)))
@@ -132,9 +131,9 @@ async function open({ offers, sources, lease }) {
   bindings = sources.map(list => ({ digest: lease.digest, label: list[0].sender }))
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
   assert(generation === audience && generation.live)
-  for (let i = 0; i < answers.length; i++) approvePort(i)
+  for (let i = 0; i < answers.length; i++) approvePort(i, answers[i].port)
   routes = route(slots.filter(s => s.owner < peers.length), subscriptions)
-  return answers.map((answer, i) => ({
+  return answers.map(({ result: answer }, i) => ({
     answer,
     proof: signRtpAnswer(secret, offers[i].digest, sources[i][0].sender, offers[i].offer.sdp, answer.sdp),
   }))
@@ -147,9 +146,9 @@ async function extend({ offer, ice, digest }) {
   const i = peers.length
   assert(i === 2 && bindings.length === 3 && digest === bindings[i].digest && ice)
   const generation = audience
-  const response = await answer(offer, ice, i, slots)
+  const { result: response, port } = await answer(offer, ice, i, slots)
   assert(generation === audience && generation.live)
-  approvePort(i)
+  approvePort(i, port)
   const proof = signRtpAnswer(secret, digest, bindings[i].label, offer.sdp, response.sdp)
   assert.equal(subscriptions.length, peers.length)
   for (const stop of stops.splice(0)) stop.unSubscribe()
@@ -191,7 +190,8 @@ async function rotate({ index, offer, ice }) {
   const pc = peers[index]
   assert(pc && pc.signalingState === 'stable')
   const { digest, label } = bindings[index]
-  const remote = relayOnly({ type: 'offer', sdp: offer })
+  const finish = subscriptions[index].restart(offer)
+  const remote = { type: 'offer', sdp: offer }
   // With any inactive section Werift treats a new username as ICE
   // renomination. The signed restart requires new credentials on both
   // sides of the one bundle, including after an audience change.
@@ -211,6 +211,7 @@ async function rotate({ index, offer, ice }) {
     bound.replacements = (bound.replacements ?? 0) + 1
   }
   const answer = bundledAnswer(pc, { sdp: offer }).sdp
+  finish(answer)
   const proof = signRtpAnswer(secret, digest, label, offer, answer)
   // Werift skips connect() for a live DTLS session. A new ICE
   // generation still needs its own checks. Start them independently

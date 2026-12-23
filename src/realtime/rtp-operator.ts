@@ -1,3 +1,4 @@
+import { checkOperatorDescription } from './rtp-layout.js'
 import type { SourceBinding } from './adapter.js'
 import { rtpReceiverLayout } from './rtp-routing.js'
 
@@ -21,6 +22,7 @@ export class RtpOperatorCall {
   readonly #digest: string
   readonly #labels: readonly string[]
   readonly #gates: ReturnType<typeof rtpReceiverLayout>['subscriptions']
+  readonly #pending = new Set<number>()
   readonly #bound = new Set<number>()
   readonly slots: readonly Readonly<ReturnType<typeof rtpReceiverLayout>['slots'][number]>[]
   #closed = false
@@ -69,12 +71,49 @@ export class RtpOperatorCall {
   /** Only a later approval of the same generation can extend a route. */
   renew(lease: RtpRouteLease) { return this.live && this.#arm(lease) }
 
-  /** Call once per approved, authenticated connection, never in response
-   * to an arbitrary sender label in RTP, a page request or an offer. */
-  bind(index: number, digest: string, label: string) {
+  /** Only a trusted controller can assign this connection to an index.
+   * Check the client's offer before entering the WebRTC implementation.
+   * The returned operation grants no routing rights until the negotiated
+   * answer has also passed, while this exact approval is still live. */
+  prepare(index: number, digest: string, label: string, offer: string, previous: readonly string[] = []) {
     if (!this.live || !Number.isSafeInteger(index) || index < 0 || index >= this.#labels.length ||
-        digest !== this.#digest || this.#labels[index] !== label || this.#bound.has(index))
-      throw Error('Unapproved forwarding endpoint')
+        digest !== this.#digest || this.#labels[index] !== label || this.#bound.has(index) ||
+        this.#pending.has(index)) throw Error('Unapproved forwarding endpoint')
+    const directions = this.slots.map(s => ({ video: s.video, local: s.owner === index }))
+    const retired = previous.slice()
+    const layout = checkOperatorDescription(offer, directions, retired, false)
+    this.#pending.add(index)
+    return (answer: string) => {
+      if (!this.live || !this.#pending.delete(index)) throw Error('Expired forwarding offer')
+      checkOperatorDescription(answer, directions, retired, true, layout)
+      const port = this.#bind(index)
+      let restarting = false
+      return Object.freeze({
+        ...port, layout,
+        // A relay renewal keeps every MID, role and direction. The
+        // transport checks the fresh ICE identity and selected pair.
+        restart: (next: string) => {
+          if (!this.live || restarting) throw Error('Unavailable forwarding restart')
+          checkOperatorDescription(next, directions, retired, false, layout)
+          restarting = true
+          let done = false
+          return (response: string) => {
+            if (!this.live || done) throw Error('Expired forwarding restart')
+            done = true
+            try {
+              checkOperatorDescription(response, directions, retired, true, layout)
+              restarting = false
+            } catch (error) {
+              this.#expire()
+              throw error
+            }
+          }
+        },
+      })
+    }
+  }
+
+  #bind(index: number) {
     this.#bound.add(index)
     const gate = this.#gates[index]
     return Object.freeze({
@@ -97,6 +136,7 @@ export class RtpOperatorCall {
     this.#closed = true
     clearTimeout(this.#timer)
     this.control.removeEventListener('abort', this.#expire)
+    this.#pending.clear()
     this.#bound.clear()
     for (const gate of this.#gates) gate.close()
   }

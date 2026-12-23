@@ -2,8 +2,11 @@ import type { Event } from 'nostr-tools/pure'
 import { readNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import type { TrackRole } from '../../src/types.js'
 import { readRtpPlan, rtpRoutingLabel, verifyRtpAnswer, type RtpPlan, type RtpPermit } from '../../src/realtime/rtp-admission.js'
+import { relayOnly } from '../../src/realtime/rtp-layout.js'
 import { matchesRtpLayout, rtpEndpointSlots } from './forwarded-rtp-layout.js'
 import { openApprovedRtp, type RtpRoom } from './forwarded-rtp-room.js'
+
+export { relayOnly }
 
 export interface ApprovedRtpRoute {
   /** Supplied by the authenticated transport, never by the signed plan. */
@@ -14,17 +17,6 @@ export interface ApprovedRtpRoute {
 
 const clock = { now: () => Date.now(), monotonic: () => performance.now() }
 const denied = (): never => { throw Error('RTP admission unavailable') }
-
-/** Trial exchanges complete, non-trickle descriptions. Check both sides
- * before allowing the answer into WebRTC, including operator-signed SDP. */
-export function relayOnly(sdp: string): boolean {
-  if (typeof sdp !== 'string' || sdp.length > 1_048_576) return false
-  const candidates = sdp.split(/[\r\n]+/).map(s => s.trim()).filter(s => /^a=candidate:/i.test(s))
-  return candidates.length > 0 && candidates.every(s => {
-    const fields = s.split(/\s+/)
-    return fields[6] === 'typ' && fields[7] === 'relay'
-  })
-}
 
 /** One object for the entire local join, including temporary route loss.
  * An unchanged approval can be renewed without replacing media. All other

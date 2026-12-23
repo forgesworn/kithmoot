@@ -15,13 +15,31 @@ function projection(size = 32) {
     return [source('camera', 100), ...(i < 2 ? [source('screen', 200)] : [])]
   })
 }
+function descriptions(call: RtpOperatorCall, index: number, retired: readonly string[] = []) {
+  const lines = [
+    ...retired.map(entry => ({ kind: entry.split(':')[0], mid: entry.split(':')[1], local: undefined })),
+    ...call.slots.map((s, i) => ({ kind: s.video ? 'video' : 'audio', mid: 'n' + i, local: s.owner === index })),
+  ]
+  function build(answer: boolean) {
+    return ['v=0', 'a=group:BUNDLE ' + lines.map(m => m.mid).join(' '),
+      ...lines.flatMap(({ kind, mid, local }) => [
+        'm=' + kind + ' 9 UDP/TLS/RTP/SAVPF 96', 'a=mid:' + mid,
+        'a=' + (local === undefined ? 'inactive' : local !== answer ? 'sendonly' : 'recvonly'),
+      ]), 'a=candidate:1 1 udp 10 192.0.2.1 10000 typ relay', ''].join('\r\n')
+  }
+  return { offer: build(false), answer: build(true) }
+}
+
 function fixture(size = 3) {
   const control = new AbortController(), retire = vi.fn()
   let wall = 100_000, elapsed = 0
   const time = { now: () => wall, monotonic: () => elapsed }
   const sources = projection(size)
   const call = new RtpOperatorCall(pin, lease, sources, control.signal, retire, time)
-  const bind = (i: number) => call.bind(i, digest, label(i))
+  const bind = (i: number) => {
+    const { offer, answer } = descriptions(call, i)
+    return call.prepare(i, digest, label(i), offer)(answer)
+  }
   return { call, time, sources, bind, control, retire, set: (w: number, m: number) => { wall = w; elapsed = m } }
 }
 
@@ -61,8 +79,8 @@ it('accepts no label substitution, duplicate, unauthorised upload, late join or 
   const writer = vi.fn()
   try {
     const a = bind(0)
-    expect(() => call.bind(1, digest, label(2))).toThrow()
-    expect(() => call.bind(1, pin, label(1))).toThrow()
+    expect(() => call.prepare(1, digest, label(2), descriptions(call, 1).offer)).toThrow()
+    expect(() => call.prepare(1, pin, label(1), descriptions(call, 1).offer)).toThrow()
     expect(() => bind(0)).toThrow()
     expect(() => bind(3)).toThrow()
     a.forward(0, writer)
@@ -121,4 +139,68 @@ it('retires an idle audience on the deadline, including after a renewal', () => 
     expect(call.live).toBe(false)
     expect(retire).toHaveBeenCalledTimes(1)
   } finally { vi.useRealTimers() }
+})
+
+it('checks offers before allocation and excludes a pending or cancelled port from delivery', () => {
+  const { call, bind, control } = fixture()
+  const write = vi.fn()
+  try {
+    const first = bind(0)
+    const { offer, answer } = descriptions(call, 1)
+    const start = (s: string) => call.prepare(1, digest, label(1), s)
+    for (const bad of [offer.replace('typ relay', 'typ host'), offer.replace('m=audio', 'm=video'),
+      offer.replace('recvonly', 'sendonly'), answer, offer.replace('BUNDLE n0 n1', 'BUNDLE n1 n0'),
+      offer + 'a=candidate:2 1 udp 10 192.0.2.2 10000 typ host typ relay\r\n'])
+      expect(() => start(bad)).toThrow()
+    const firstAttempt = start(offer)
+    expect(() => start(offer)).toThrow()
+    first.forward(0, write)
+    expect(() => firstAttempt(answer.replace('typ relay', 'typ host'))).toThrow()
+    expect(() => firstAttempt(answer)).toThrow()
+    first.forward(0, write)
+    expect(write).not.toHaveBeenCalled()
+    const pending = start(offer)
+    control.abort()
+    expect(() => pending(answer)).toThrow()
+    expect(() => bind(2)).toThrow()
+  } finally { call.close() }
+})
+
+it('binds an empty retained transport only with its exact inactive prefix and stable renewal layout', () => {
+  const { call, retire } = fixture()
+  try {
+    const old = ['audio:0', 'video:1']
+    const { offer, answer } = descriptions(call, 0, old)
+    const start = (s: string) => call.prepare(0, digest, label(0), s, old)
+    expect(() => start(offer.replace('inactive', 'recvonly'))).toThrow()
+    expect(() => start(offer.replace('m=audio', 'm=video'))).toThrow()
+    expect(() => start(offer.replace('BUNDLE 0', 'BUNDLE x').replace('mid:0', 'mid:x'))).toThrow()
+    expect(() => start(descriptions(call, 0).offer)).toThrow()
+    const finish = start(offer)
+    old.length = 0
+    const port = finish(answer)
+    expect(() => finish(answer)).toThrow()
+    expect(Object.isFrozen(port.layout)).toBe(true)
+    expect(port.layout.slice(0, 2)).toEqual(['audio:0', 'video:1'])
+    expect(() => port.restart(offer.replace('n0 n1', 'x n1').replace('mid:n0', 'mid:x'))).toThrow()
+    const restart = port.restart(offer)
+    expect(() => port.restart(offer)).toThrow()
+    restart(answer)
+    expect(() => restart(answer)).toThrow()
+    expect(call.live).toBe(true)
+    expect(() => port.restart(offer)(answer.replace('inactive', 'sendonly'))).toThrow()
+    expect(retire).toHaveBeenCalledOnce()
+    expect(call.live).toBe(false)
+  } finally { call.close() }
+})
+
+it('refuses a restart answer if the lease expired during negotiation', () => {
+  const { call, bind, set, retire } = fixture()
+  try {
+    const { offer, answer } = descriptions(call, 0)
+    const finish = bind(0).restart(offer)
+    set(110000, 10000)
+    expect(() => finish(answer)).toThrow()
+    expect(retire).toHaveBeenCalledOnce()
+  } finally { call.close() }
 })
