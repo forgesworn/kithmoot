@@ -47,6 +47,7 @@ const pictures = new Map<number, { last: number; longest: number }>()
 const probes = new Map<number, AudioWorkletNode>()
 const meters = new Map<number, AnalyserNode>()
 const transmitters = new Map<number, (active: boolean) => void>()
+let pairedTone = false
 const restarts = new Map<number, number>()
 const tone = (index: number) => 375 + index * 75 + (restarts.get(index) ?? 0) * 1875
 const painters = new Map<number, number>()
@@ -116,16 +117,25 @@ function source(index: number) {
   const gain = context.createGain(), dest = context.createMediaStreamDestination()
   gain.gain.value = .08
   gain.connect(dest)
-  let oscillator: OscillatorNode | undefined
+  const oscillators: OscillatorNode[] = []
   const setInput = (active: boolean) => {
-    oscillator?.disconnect()
-    oscillator?.stop()
-    oscillator = undefined
-    if (active) {
-      oscillator = context.createOscillator()
-      oscillator.frequency.value = tone(index)
-      oscillator.connect(gain)
+    for (const oscillator of oscillators.splice(0)) {
+      oscillator.disconnect()
+      oscillator.stop()
+    }
+    if (!active) return
+    const frequencies = [tone(index)]
+    // A second, quieter reference on this one restart tests whether a
+    // receiver has fresh sound before it can also resolve the upper tone.
+    if (pairedTone && tone(index) === 4275) frequencies.push(1725)
+    for (const hz of frequencies) {
+      const oscillator = context.createOscillator()
+      oscillator.frequency.value = hz
+      const level = context.createGain()
+      level.gain.value = hz === 1725 ? .5 : 1
+      oscillator.connect(level).connect(gain)
       oscillator.start()
+      oscillators.push(oscillator)
     }
   }
   transmitters.set(index, setInput)
@@ -265,7 +275,9 @@ function marker(i: number) {
   meter.getFloatFrequencyData(bins)
   const peak = Math.max(...bins)
   const detected = bins.indexOf(peak) * context.sampleRate / meter.fftSize
-  return { quiet: peak < -55, audible: peak > -55 && Math.abs(detected - tone(i)) < 35 }
+  const bin = Math.round(1725 * meter.fftSize / context.sampleRate)
+  const low = Math.max(bins[bin - 1], bins[bin], bins[bin + 1]) > -55
+  return { quiet: peak < -55, low, audible: peak > -55 && Math.abs(detected - tone(i)) < 35 }
 }
 
 let cameraBudget: RtpCameraBudget | undefined
@@ -306,7 +318,8 @@ async function sample() {
 }
 
 Object.assign(window, { trial: {
-  async identity(options: unknown) {
+  async identity(options: { pairedTone: boolean }) {
+    pairedTone = options.pairedTone
     const member = await rpc('identity', options) as { device: string }
     device = member.device
     return member
@@ -362,8 +375,12 @@ Object.assign(window, { trial: {
   start: () => Promise.all(slots.flatMap((s, i) => s.local ? [publish(i)] : [])),
   async freshMarker({ index, other }: { index: number; other: number }) {
     const start = performance.now()
+    let lowMs: number | undefined
     while (performance.now() - start < 2500) {
-      if (marker(index).audible && marker(other).audible) return Math.round(performance.now() - start)
+      const result = marker(index)
+      const ms = Math.round(performance.now() - start)
+      if (pairedTone && tone(index) === 4275 && result.low) lowMs ??= ms
+      if (result.audible && marker(other).audible) return lowMs === undefined ? ms : { lowMs, highMs: ms }
       await new Promise(resolve => setTimeout(resolve, 10))
     }
     throw Error('No fresh audio marker')

@@ -35,6 +35,7 @@ assert(Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120)
 const maxWait = 15000
 const children = [], pages = [], peers = [], stops = []
 const desktop = process.env.RTP_ELECTRON_BINARY
+const pairedTone = process.env.RTP_DUAL_TONE === '1'
 const impair = process.env.RTP_IMPAIR_VIEWER === '1'
 let browser, remoteBrowser, electron, electronVersion, profile
 function child(exe, args, env) {
@@ -189,7 +190,7 @@ try {
     pages.push(page)
   }
   const callId = hex(16)
-  const joined = await all('identity', { url, invitation: hex(32), call: callId })
+  const joined = await all('identity', { url, invitation: hex(32), call: callId, pairedTone })
   await until('present', counts => counts.every(n => n === size), 'current room roster')
   const sources = await Promise.all(pages.map((page, i) => call(page, 'describe', i < 2)))
   const { room, epoch } = joined[0]
@@ -506,7 +507,7 @@ try {
   console.log(JSON.stringify({ chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs: peers.length, relayProtocols,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
-    incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests: routes.map(r => r.state.requests), withdrawn: size, retirementMs, replacements }))
+    incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests: routes.map(r => r.state.requests), withdrawn: size, retirementMs, replacements, pairedTone }))
 } finally {
   for (const stop of stops) stop.unSubscribe()
   http.close()
