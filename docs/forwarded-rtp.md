@@ -1709,3 +1709,9 @@ failed the 150 ms steady sound limit before any deliberate impairment.
 The worst stream had 373 ms of quiet and zero reported lost packets.
 A 583 ms pause in the operator loop overlapped that gap. These are
 single-host observations. Neither run establishes independent capacity.
+
+The three-client repeat in attempt 37 also queued a first-page request
+on a retired index. Both that request and the delayed suspension at a
+reused index were refused. The longest quiet was 328 ms during removal
+and 400 ms during readmission. All media resumed after 750 and 1,037 ms
+respectively. The control channel in this test runs locally.
