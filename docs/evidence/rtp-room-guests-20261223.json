@@ -1123,6 +1123,196 @@
         "bytesOut": 2840816
       },
       "revision": "452dd624"
+    },
+    {
+      "attempt": 35,
+      "host": "M1",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 3,
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": null,
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 4,
+        "operatorLogins": 4,
+        "removals": 1,
+        "readmissions": 1
+      },
+      "separate": false,
+      "pressure": {
+        "initialLoad": 8.06787109375,
+        "peakLoad": 9.18310546875,
+        "longestTimerMs": 1002
+      },
+      "authenticatedDevices": 3,
+      "roomLogins": 12,
+      "signedAnswers": 3,
+      "relayPairs": 3,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 10,
+      "seconds": 10,
+      "minRenderMs": 10165,
+      "gaps": {
+        "source": 38,
+        "operator": 47,
+        "listener": 46,
+        "operatorLoop": 26,
+        "controllerLoop": 48
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 253,
+      "minChartScore": 0.988,
+      "galleryLimit": 9,
+      "visitedCameras": 6,
+      "pageQuietMs": 0,
+      "impairment": {
+        "packetsOmitted": 46,
+        "reportedLost": 46,
+        "concealedSamples": 39138,
+        "updates": [
+          0,
+          1
+        ],
+        "automatic": true,
+        "observations": [
+          23,
+          23,
+          23
+        ],
+        "changes": [
+          {
+            "viewer": 2,
+            "seq": 5,
+            "count": 0,
+            "ms": 17007
+          },
+          {
+            "viewer": 2,
+            "seq": 6,
+            "count": 1,
+            "ms": 23008
+          }
+        ]
+      },
+      "retirementMs": 81,
+      "transitions": [
+        {
+          "count": 2,
+          "cleared": 30,
+          "transports": [
+            1,
+            1
+          ],
+          "phaseMs": {
+            "setup": 84,
+            "approved": 182,
+            "delivered": 226,
+            "grants": 243,
+            "offers": 258,
+            "answers": 270
+          },
+          "listeners": [
+            {
+              "renderMs": 1739,
+              "wallMs": 1749,
+              "signalMs": 1443,
+              "quietMs": 296
+            },
+            {
+              "renderMs": 1739,
+              "wallMs": 1750,
+              "signalMs": 1443,
+              "quietMs": 296
+            }
+          ],
+          "stoppedMs": 81,
+          "signedAnswers": 2,
+          "relayPairs": 2,
+          "connectedMs": 280,
+          "continuingMicsMs": 368,
+          "mediaMs": 635,
+          "renderMs": 1104,
+          "quietMs": 0,
+          "minChartScore": 0.959
+        },
+        {
+          "count": 3,
+          "cleared": 36,
+          "transports": [
+            1,
+            1,
+            2
+          ],
+          "phaseMs": {
+            "setup": 40,
+            "approved": 140,
+            "delivered": 215,
+            "grants": 234,
+            "offers": 261,
+            "answers": 276,
+            "continuingStart": 336
+          },
+          "listeners": [
+            {
+              "renderMs": 2251,
+              "wallMs": 2251,
+              "signalMs": 1939,
+              "quietMs": 312
+            },
+            {
+              "renderMs": 2251,
+              "wallMs": 2251,
+              "signalMs": 1949,
+              "quietMs": 301
+            }
+          ],
+          "stoppedMs": 39,
+          "signedAnswers": 3,
+          "relayPairs": 3,
+          "connectedMs": 598,
+          "continuingMicsMs": 414,
+          "mediaMs": 1135,
+          "renderMs": 1099,
+          "quietMs": 8,
+          "minChartScore": 0.963
+        }
+      ],
+      "soundDirections": 10,
+      "detachMs": [
+        107,
+        104
+      ],
+      "payload": {
+        "elapsedMs": 10176,
+        "cpuMs": 1678,
+        "bytesIn": 1392364,
+        "bytesOut": 2784728
+      },
+      "revision": "ac1dc68b",
+      "beforeFirstPage": {
+        "holdMs": 1000,
+        "sound": 10,
+        "shares": 4,
+        "cameraPackets": 0
+      },
+      "pinPage": false,
+      "pagesSeen": [
+        1,
+        1,
+        1,
+        0,
+        1
+      ],
+      "groupPageMs": [],
+      "stalePageRefused": true
     }
   ]
 }

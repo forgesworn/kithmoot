@@ -1676,3 +1676,36 @@ During the drop, forwarding to Android must advance on the first picture
 and all four sound publications. The test still requires both 720p charts,
 moving pointers and native relay proof at both ends of the page interval.
 All control messages here use the isolated fixture channel.
+
+### First camera request and guest changes
+
+Every confirmed viewer starts with sound and both authorised presentations.
+Its own camera page determines which remote cameras the operator forwards.
+Paging uses the signed order, excludes the local device and keeps an optional
+pin first. A one-tile pinned page shows just that camera. Reduced pages drop
+cameras from the end, retaining the pin until the camera budget reaches zero.
+The pin, page number and layout stay local. The controller binds each
+selection to the original approval digest and temporary viewer label. Even
+a delayed request to suspend all cameras must fail after replacement.
+This fixture uses an isolated control channel. A deployed operator must
+authenticate that channel and bind each request to its sending viewer.
+
+Add `RTP_PAGE_HOLD_MS=1000 RTP_PIN_PAGE=1 RTP_REMOVE_MEMBER=1` to the
+six-client paired command above. The hold checks traffic on every sound
+and presentation path before any camera packet is sent to a viewer.
+Attempt 33 compared packet counters from startup against the steady
+selection. Attempt 34 aligns packet and payload measurement windows.
+Six clients on one M4, including a packaged presenter, showed 40 sound
+paths, ten presentation paths and zero forwarded camera packets during
+the hold. All 30 remote views became visible over the page changes.
+The maximum picture gap was 268 ms. The longest quiet during removal
+was 648 ms. The guest's renewal was refused and its transport closed.
+
+Add just `RTP_PAGE_HOLD_MS=1000` to the three-client readmission
+command. Attempt 35 on M1 rejected a stale suspension across removal
+and readmission. The longest quiet measured during those two changes
+was 296 ms and 312 ms. Attempt 36 on the same host with six processes
+failed the 150 ms steady sound limit before any deliberate impairment.
+The worst stream had 373 ms of quiet and zero reported lost packets.
+A 583 ms pause in the operator loop overlapped that gap. These are
+single-host observations. Neither run establishes independent capacity.

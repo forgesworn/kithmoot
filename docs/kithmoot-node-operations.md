@@ -665,7 +665,10 @@ It does not exercise the public Internet, physical devices or media.
 A second test creates a timed room and an open-ended room using the
 browser room code, one host account and one guest account. It delivers
 the signed invitation requests and encrypted answers in process. Each
-keeper requires a separate approval. The guest requests TURN over TCP
+keeper requires a separate approval. Before admission, with both guest
+connections active and after the last timed meeting ends, the fixture
+also checks that the public credential endpoint returns HTTP 404.
+The guest requests TURN over TCP
 in the timed room and UDP in the persistent room. Chromium reports
 the selected relay protocol on each end before traffic is measured.
 Removing the participant in the timed room leaves the other connection

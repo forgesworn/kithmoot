@@ -178,6 +178,16 @@ test('the keeper admits the same guest account separately in two browser rooms',
   })
   const keepers: Awaited<ReturnType<typeof openNodeKeeperAdmissions>>[] = []
   try {
+    // Exercise the real paired service alongside authenticated allocations.
+    // The optional public Spry profile must remain disabled throughout.
+    async function privateOnly() {
+      const response = await fetch(fixture.calls + '/v1/public/credentials', {
+        method: 'POST', redirect: 'error', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: 1 }),
+      })
+      await response.body?.cancel()
+      expect(response.status).toBe(404)
+    }
+    await privateOnly()
     const options = fixtureRequests(fixture)
     const owner = localIdentity(generateSecretKey()), guest = localIdentity(generateSecretKey())
     const ownerStore = memoryStore(), guestStore = memoryStore()
@@ -224,6 +234,7 @@ test('the keeper admits the same guest account separately in two browser rooms',
     const one = await a.enter('tcp')
     expect(b.keeper.inspect(a.ask.event)).toBeNull()
     const two = await b.enter('udp')
+    await privateOnly()
     expect(one.login.accessExpiresAt).toBe(a.node.endsAt)
     await a.keeper.remove(guest.pubkey)
     expect((await one.access()).state).toBe('removed')
@@ -245,6 +256,7 @@ test('the keeper admits the same guest account separately in two browser rooms',
     expect(await three.check()).toBe(true)
     await expect.poll(now, { timeout: 22000 }).toBeGreaterThanOrEqual(c.node.endsAt!)
     expect((await three.access()).state).toBe('ended')
+    await privateOnly()
     await expect(three.renew()).rejects.toMatchObject({ reason: 'invalid' })
     for (let i = 0; i < 3; i++) {
       expect(await three.check()).toBe(false)
