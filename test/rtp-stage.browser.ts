@@ -1,5 +1,6 @@
 // No physical capture or hardware output. Actual WebRTC Opus and VP8.
 import { shareBitrate } from '../src/share-encoding.js'
+import { RtpCameraBudget, type AudioProgress } from '../src/realtime/rtp-gallery.js'
 import { newPublication } from '../src/realtime/wire.js'
 import type { SourceBinding } from '../src/realtime/adapter.js'
 import type { ForwardedAudience } from '../app/src/forwarded-fleetwing.js'
@@ -260,6 +261,23 @@ function marker(i: number) {
   return { quiet: peak < -55, audible: peak > -55 && Math.abs(detected - tone(i, restarted.has(i))) < 35 }
 }
 
+let cameraBudget: RtpCameraBudget | undefined
+
+async function audioFeedback(page: string[]) {
+  cameraBudget ??= new RtpCameraBudget(page.length)
+  const stats = await pc.getStats()
+  const streams = new Map<string, AudioProgress>()
+  for (const entry of stats.values()) {
+    if (entry.type === 'inbound-rtp' && entry.kind === 'audio') {
+      const { totalSamplesReceived, concealedSamples } = entry
+      if (![totalSamplesReceived, concealedSamples].every(Number.isSafeInteger)) throw Error('Missing audio timing')
+      streams.set(entry.id, { totalSamplesReceived, concealedSamples })
+    }
+  }
+  if (streams.size !== probes.size) throw Error('Missing audio feedback')
+  return cameraBudget.sample(streams) ? cameraBudget.visible(page) : null
+}
+
 async function sample() {
   const counts = await rpc('counts') as { frames: number; rejected: number }[]
   const stats = await pc.getStats()
@@ -286,6 +304,7 @@ Object.assign(window, { trial: {
     device = member.device
     return member
   },
+  audioFeedback,
   present: () => rpc('present'),
   depart: () => rpc('depart'),
   retired: () => !!retired && pc.connectionState === 'closed' && context.state === 'closed' &&

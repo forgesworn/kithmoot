@@ -5,12 +5,13 @@ class ToneContinuity extends AudioWorkletProcessor {
     super()
     this.reset()
     this.port.onmessage = ({ data }) => {
-      this.port.postMessage({ samples: this.samples, quiet: this.quiet, longestMs: Math.round(this.longest * 1000 / sampleRate) })
+      this.port.postMessage({ samples: this.samples, quiet: this.quiet, endMs: Math.round(this.end * 1000 / sampleRate),
+        longestMs: Math.round(this.longest * 1000 / sampleRate) })
       if (data === 'reset') this.reset()
     }
   }
   reset() {
-    this.samples = this.quiet = this.run = this.longest = 0
+    this.end = this.samples = this.quiet = this.run = this.longest = 0
   }
   process(inputs, outputs) {
     const block = inputs[0][0], frames = outputs[0][0].length
@@ -21,7 +22,7 @@ class ToneContinuity extends AudioWorkletProcessor {
     else {
       this.quiet += frames
       this.run += frames
-      this.longest = Math.max(this.longest, this.run)
+      if (this.run > this.longest) { this.longest = this.run; this.end = this.samples }
     }
     return true
   }

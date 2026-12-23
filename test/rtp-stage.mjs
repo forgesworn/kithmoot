@@ -35,6 +35,7 @@ assert(Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120)
 const maxWait = 15000
 const children = [], pages = [], peers = [], stops = []
 const desktop = process.env.RTP_ELECTRON_BINARY
+const impair = process.env.RTP_IMPAIR_VIEWER === '1'
 let browser, remoteBrowser, electron, electronVersion, profile
 function child(exe, args, env) {
   const proc = spawn(exe, args, { env, stdio: ['pipe', 'pipe', 'pipe'] })
@@ -87,7 +88,7 @@ async function answer(offer, ice, index, slots) {
 function route(slots, subscriptions) {
   return slots.map(({ owner, video }, i) => {
     const inbound = peers[owner].getTransceivers()[i].receiver
-    const state = { last: 0, gap: 0, input: 0, requests: 0, copies: peers.map(() => 0) }
+    const state = { last: 0, gap: 0, input: 0, omitFor: -1, omitted: 0, requests: 0, copies: peers.map(() => 0) }
     let ssrc, requested = -Infinity
     function keyframe() {
       if (!video || ssrc === undefined || performance.now() - requested < 200) return
@@ -109,6 +110,9 @@ function route(slots, subscriptions) {
       ssrc = packet.header.ssrc
       for (const [index, output] of outputs.entries()) {
         if (!output || !subscriptions[index].allows(slots[i].id)) continue
+        // Controlled fault only on the generated first microphone and
+        // only for the chosen viewer during the impairment phase.
+        if (index === state.omitFor && state.input % 10 < 2) { state.omitted++; continue }
         // Werift rewrites the header in place for each receiver. Never reuse
         // a sibling's header or pass the publisher's extension metadata on.
         const copy = packet.clone()
@@ -286,13 +290,21 @@ try {
   })
   // Change only one viewer's page. Verify suppression at the forwarder,
   // recovery on decoded pictures, and continuous sound across changes.
+  const pageStart = await all('sample')
+  const steps = []
+  const mark = step => steps.push({ step, ms: Math.round(performance.now() - pagingAt) })
+  const pagingAt = performance.now()
   await all('continuity', 'reset')
+  loop.reset()
+  loop.enable()
+  for (const r of routes) { r.state.gap = 0; r.state.last = 0 }
   const viewer = size - 1, gate = subscriptions[viewer]
   const remote = cameras.filter(i => slots[i].owner !== viewer)
   const pageSize = Math.min(4, remote.length - 1)
   const pagesSeen = [], recoveryMs = []
   let seq = 1
   async function show(selected) {
+    mark('cameras-' + selected.length)
     const ids = selected.map(i => slots[i].id)
     const newlyVisible = selected.filter(i => !gate.allows(slots[i].id))
     const before = await all('sample')
@@ -333,27 +345,76 @@ try {
   for (let i = pageSize; i < remote.length; i += pageSize) await show(remote.slice(i, i + pageSize))
   await show(first)
 
-  // Feed a synthetic concealment trace to one viewer. The subscription
-  // changes, media and playout observations use the real WebRTC path.
-  const budget = new RtpCameraBudget(pageSize)
-  let totalSamplesReceived = 0, concealedSamples = 0
-  async function report(missed) {
-    totalSamplesReceived += 48000
-    concealedSamples += missed * 960
-    if (budget.sample(new Map([['mic', { totalSamplesReceived, concealedSamples }]]))) {
-      const visible = budget.visible(first.map(i => slots[i].id))
-      await show(first.filter(i => visible.includes(slots[i].id)))
+  let impairment
+  if (impair) {
+    const mic = routes[0].state
+    const start = (await call(pages[viewer], 'sample')).media[0]
+    const updates = []
+    const ids = first.map(i => slots[i].id)
+    async function feedback() {
+      const next = await call(pages[viewer], 'audioFeedback', ids)
+      if (next === null) return
+      assert.deepEqual(next, ids.slice(0, next.length))
+      await show(first.slice(0, next.length))
+      updates.push(next.length)
     }
+    await feedback()
+    mark('loss-start')
+    mic.omitFor = viewer
+    try {
+      for (let i = 0; i < 8 && updates.at(-1) !== 0; i++) {
+        await delay(1000)
+        await feedback()
+      }
+    } finally { mic.omitFor = -1; mark('loss-end') }
+    const cut = (await call(pages[viewer], 'sample')).media[0]
+    assert(mic.omitted > 0 && cut.concealed > start.concealed, 'Missing audio concealment')
+    assert.deepEqual(updates, pageSize === 1 ? [0] : [1, 0], 'Missing audio-first camera reductions')
+    for (let i = 0; i < pageSize * 5 + 6 && updates.at(-1) !== pageSize; i++) {
+      await delay(1000)
+      await feedback()
+    }
+    assert.equal(updates.at(-1), pageSize, 'Camera page did not recover')
+    impairment = { packetsOmitted: mic.omitted, reportedLost: cut.lost - start.lost,
+      concealedSamples: cut.concealed - start.concealed, updates }
+  } else {
+    // Feed a synthetic concealment trace to one viewer. The subscription
+    // changes, media and playout observations use the real WebRTC path.
+    const budget = new RtpCameraBudget(pageSize)
+    let totalSamplesReceived = 0, concealedSamples = 0
+    async function report(missed) {
+      totalSamplesReceived += 48000
+      concealedSamples += missed * 960
+      if (budget.sample(new Map([['mic', { totalSamplesReceived, concealedSamples }]]))) {
+        const visible = budget.visible(first.map(i => slots[i].id))
+        await show(first.filter(i => visible.includes(slots[i].id)))
+      }
+    }
+    await report(0)
+    for (let i = 0; i < (pageSize > 1 ? 4 : 2); i++) await report(6)
+    assert.equal(pagesSeen.at(-1), 0)
+    for (let i = 0; i < pageSize * 5; i++) await report(0)
+    assert.equal(pagesSeen.at(-1), pageSize)
   }
-  await report(0)
-  for (let i = 0; i < (pageSize > 1 ? 4 : 2); i++) await report(6)
-  assert.equal(pagesSeen.at(-1), 0)
-  for (let i = 0; i < pageSize * 5; i++) await report(0)
-  assert.equal(pagesSeen.at(-1), pageSize)
-  const pageAudio = (await all('continuity', 'report')).flat()
+  const pageAudio = (await all('continuity', 'report')).flatMap((rows, client) => rows.map(r => ({ ...r, client })))
+  loop.disable()
+  const pageOperatorLoopMs = Math.round(loop.max / 1e6)
   assert.equal(pageAudio.length, checks.length)
   const pageQuietMs = Math.max(...pageAudio.map(a => a.longestMs))
-  assert(pageQuietMs <= 150, 'Speech interruption while paging: ' + pageQuietMs)
+  const pageRenderMs = Math.round(Math.min(...pageAudio.map(a => a.samples)) / 48)
+  const pageWallMs = Math.round(performance.now() - pagingAt)
+  if (pageQuietMs > 150 || pageRenderMs < pageWallMs * .95) {
+    const after = await all('sample')
+    const failed = pageAudio.filter(a => a.longestMs > 150 || a.samples / 48 < pageWallMs * .95)
+      .map(({ index, client, longestMs, endMs }) => {
+        const m = after[client].media[index], prev = pageStart[client].media[index]
+        return { index, client, longestMs, endMs, sourceGapMs: after[slots[index].owner].media[index].gapMs,
+          operatorGapMs: Math.round(routes[index].state.gap), listenerGapMs: m.gapMs,
+          lost: m.lost - prev.lost, concealed: m.concealed - prev.concealed }
+      })
+    assert.fail('Speech interruption while paging: ' + JSON.stringify({ pageQuietMs, pageRenderMs,
+      pageWallMs, pageOperatorLoopMs, impairment, steps, failed }))
+  }
   // Check stop/restart of share sound and voice independently on the
   // original transceivers. In-flight media may drain before silence.
   const recoveries = [], restartDetails = []
@@ -386,7 +447,7 @@ try {
   assert((await all('close')).every(Boolean))
   console.log(JSON.stringify({ chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs: peers.length, relayProtocols,
-    seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs,
+    seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests: routes.map(r => r.state.requests), withdrawn: size, retirementMs }))
 } finally {
   for (const stop of stops) stop.unSubscribe()
