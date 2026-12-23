@@ -275,6 +275,15 @@ export async function mixedPresenterPair(children) {
       const before = await all('sample')
       const measuring = performance.now()
       send({ ready: true, charts: [references[3], references[7]] })
+      if (guest && !phase) {
+        // Activation can precede Android attaching the new sinks. Refresh
+        // both shares during the existing warm-up, after the first choice.
+        // The operator limits requests per source, including receiver PLIs.
+        for (let i = 0; i < 3; i++) {
+          await delay(220)
+          await operator('keyframes', [3, 7])
+        }
+      }
       const { sample } = JSON.parse(await read())
       const phaseMs = Math.round(performance.now() - measuring)
       const routesConfirmed = await operator('connected').then(n => n === 3, () => false)
@@ -306,8 +315,10 @@ export async function mixedPresenterPair(children) {
         return { relay: row.relay, remote }
       })
       const overlap = (await all('charts', references)).flat().map(n => Math.floor(n * 1000))
-      samples.push({ sample, copies, browsers, overlap, phaseMs, routesConfirmed })
+      const pictureRequests = [3, 7].map(i => end[i].requests - start[i].requests)
+      samples.push({ sample, copies, browsers, overlap, phaseMs, routesConfirmed, pictureRequests })
       assert(routesConfirmed, 'Operator routes unconfirmed at end of page')
+      assert.deepEqual(sample.relayConfirmed, [true, true], 'Android relay pair unconfirmed during page')
       assert(overlap.length === 2 && overlap.every(n => n >= 900), 'Browser chart overlap below 90 percent')
       assert(sample.charts.length === 2 && sample.charts.every(c =>
         c.hdFrames >= 3 && c.overlapPermille >= 900 && c.pointerPositions >= 3), 'Android chart or pointer stopped')
