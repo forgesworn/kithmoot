@@ -2,7 +2,9 @@
 // harness only maps the signed service origin to its loopback listeners.
 import { strict as assert } from 'node:assert'
 import { randomBytes } from 'node:crypto'
-import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { once } from 'node:events'
+import { WebSocket, WebSocketServer } from 'ws'
+import { generateSecretKey, getPublicKey, verifyEvent } from 'nostr-tools/pure'
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { nodeBrowserFixture } from '../dist/test/node-browser-fixture.js'
 import { claimKithmootNode, enrolNodeRoom, parseKithmootNodePairingLink, postNodeGrant } from '../dist/src/kithmoot-node.js'
@@ -13,9 +15,64 @@ import { probeNodeUdp } from '../dist/src/node/kithmoot-node/doctor.js'
 
 const now = () => Math.floor(Date.now() / 1000)
 
-export async function pairedRoom({ room, authoritySk, children, pages }) {
+// Keep the fixture page loopback-only. The TLS front and Shelter own the
+// authentication result and event delivery. Observe only accepted logins.
+async function nodeEvents(fixture, devices, node) {
+  const server = new WebSocketServer({ host: '127.0.0.1', port: 0, maxPayload: 256 * 1024 })
+  const admitted = new Map()
+  let logins = 0
+  function frame(bytes) {
+    try {
+      const value = JSON.parse(bytes.toString())
+      if (Array.isArray(value)) return value
+    } catch { /* Terminate a malformed fixture connection. */ }
+  }
+  server.on('connection', socket => {
+    const upstream = new WebSocket('wss://127.0.0.1:' + fixture.frontPort + '/events', {
+      ca: fixture.native.certificate, servername: 'node.example', headers: { Host: 'node.example' },
+      maxPayload: 256 * 1024, handshakeTimeout: 6000,
+    })
+    let proof
+    socket.on('error', () => upstream.terminate())
+    socket.on('close', () => upstream.terminate())
+    upstream.on('error', () => socket.terminate())
+    upstream.on('close', () => socket.terminate())
+    socket.on('message', (bytes, binary) => {
+      if (binary || upstream.readyState !== WebSocket.OPEN) return socket.terminate()
+      const message = frame(bytes)
+      if (!message) return socket.terminate()
+      const [method, event] = message
+      if (method === 'AUTH') {
+        if (proof || !devices.includes(event?.pubkey) || !verifyEvent(event) || event.kind !== 22242 ||
+          !event.tags.some(([tag, value]) => tag === 'room' && value === node.room)) return socket.terminate()
+        proof = { id: event.id, device: event.pubkey }
+      }
+      upstream.send(bytes, { binary: false })
+    })
+    upstream.on('message', (bytes, binary) => {
+      if (binary || socket.readyState !== WebSocket.OPEN) return upstream.terminate()
+      const message = frame(bytes)
+      if (!message) return upstream.terminate()
+      const [method, id, ok] = message
+      if (proof && method === 'OK' && id === proof.id && ok === true) {
+        admitted.set(proof.device, (admitted.get(proof.device) ?? 0) + 1)
+        logins++
+        proof = undefined
+      }
+      socket.send(bytes, { binary: false })
+    })
+  })
+  await once(server, 'listening')
+  return { url: 'ws://127.0.0.1:' + server.address().port, count: () => admitted.size,
+    logins: device => device ? admitted.get(device) ?? 0 : logins, async close() {
+    for (const socket of server.clients) socket.terminate()
+    await new Promise(resolve => server.close(resolve))
+  } }
+}
+
+export async function pairedRoom({ room, authoritySk, children, pages, events }) {
   const turnPorts = { udpTcp: 34893, tls: 53597 }
-  const fixture = await nodeBrowserFixture('https://app.example', { turnPorts, relayPortFirst: 49920,
+  const fixture = await nodeBrowserFixture('https://app.example', { turnPorts, pairedFront: events, relayPortFirst: 49920,
     relayPortCount: 64, aggregateBytesPerSecond: 12000000 })
   children.push(fixture.close)
   assert(await probeNodeUdp('127.0.0.1', turnPorts.udpTcp, 2000, 'declined'), 'Expected paired Spry without standalone STUN')
@@ -33,7 +90,7 @@ export async function pairedRoom({ room, authoritySk, children, pages }) {
   await enrolNodeRoom(pair, node, owner, { fetcher })
   const relay = node.turnUrls.find(u => u.startsWith('turn:') && u.endsWith('transport=udp'))
   const urls = relay.replace('node.example', '127.0.0.1')
-  const proof = { privateBinding: true, turnOnlyOperator: false, memberLogins: 0, operatorLogins: 0, removals: 0, readmissions: 0 }
+  const proof = { nodeEvents: events, privateBinding: true, turnOnlyOperator: false, memberLogins: 0, operatorLogins: 0, removals: 0, readmissions: 0 }
   const members = new Map()
   async function register(device, scopes) {
     const grant = buildGrant({ authoritySk, roomId: room, device, server: new URL(node.origin).hostname,
@@ -95,5 +152,5 @@ export async function pairedRoom({ room, authoritySk, children, pages }) {
     assert(member && !member.removed)
     return [{ urls, grant: member.grant }, await operatorLogin()]
   }
-  return { node, admit, logins, withdraw, proof }
+  return { node, admit, logins, withdraw, proof, signalling: devices => nodeEvents(fixture, devices, node) }
 }

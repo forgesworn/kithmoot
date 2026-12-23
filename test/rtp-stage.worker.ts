@@ -179,6 +179,9 @@ self.onmessage = async ({ data }) => {
         slots.length = gaps.length = 0
         if (!room.call) {
           inbox.close()
+          // A fresh room grant can arrive after the node closed the old
+          // socket. Re-authenticate before publishing the returning join.
+          if (data.arg.readmitted) relay.reconnect?.()
           await room.setCall({ id: data.arg.call, since: Math.floor(Date.now() / 1000) })
           await watch()
         } else inbox.next()

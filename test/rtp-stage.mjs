@@ -48,6 +48,8 @@ if (split) {
   assert(new Set(ports).size === ports.length && ports.every(n => Number.isInteger(n) && n >= 1024 && n <= 65535))
 }
 const paired = process.env.RTP_PAIRED_NODE === '1'
+const events = process.env.RTP_NODE_EVENTS === '1'
+if (events) assert(paired, 'Node signalling needs the paired fixture')
 const binary = (paired ? process.env.E2E_NODE_SPRY_BINARY : process.env.E2E_SPRY_RELAY_BINARY) ?? ''
 assert(isAbsolute(binary), 'Set the local Spry executable for this mode')
 const size = Number(process.env.RTP_CLIENTS ?? 3)
@@ -205,14 +207,14 @@ try {
   const invitation = hex(32)
   const issued = Math.floor(Date.now() / 1000)
   const id = deriveRoom(Buffer.from(invitation, 'hex')).roomId
-  const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({ room: id, authoritySk, children, pages })
+  const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({ room: id, authoritySk, children, pages, events })
   const node = desk ? desk.node : readNodeRoom(signNodeRoom({ authoritySk,
     room: id, serviceKey: getPublicKey(generateSecretKey()),
     origin: 'https://forwarded.example', now: issued }), issued)
   assert(node)
   const devices = await all('device')
   assert.equal(new Set(devices).size, size)
-  const signalling = await localNodeRelay(node, devices, split?.signal)
+  const signalling = events ? await desk.signalling(devices) : await localNodeRelay(node, devices, split?.signal)
   children.push(signalling.close)
   const joined = await Promise.all(pages.map(async (page, i) => {
     const access = desk ? await desk.admit(i, devices[i]) : { token: randomBytes(32).toString('base64url'),
@@ -231,7 +233,13 @@ try {
     const elapsed = () => Math.round(performance.now() - since)
     const phaseMs = { setup: elapsed() }
     const issued = Math.floor(Date.now() / 1000)
-    await wait('present', counts => counts.every(n => n === count), 'current room roster')
+    let roster = []
+    try {
+      await wait('present', counts => { roster = counts; return counts.every(n => n === count) }, 'current room roster')
+    } catch (error) {
+      console.error('Room join', JSON.stringify({ serial, roster, logins: signalling.logins() }))
+      throw error
+    }
     const round = { room, call: callId, epoch, serial, nonce: hex(16), operator: operatorKey }
     const keeper = trialAudience(node, round, joined.map(m => m.device), await call(clients[0], 'roster'),
       joined, authoritySk)
@@ -270,8 +278,15 @@ try {
     if (delayed) await call(clients.at(-1), 'publish')
     else await all('publish')
     await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
-    assert.equal(signalling.logins(), size * 2 + (serial === 1 ? 0 : serial === 2 ? 2 : 5),
+    // After a real removal, the returning member must authenticate a
+    // fresh signalling connection in addition to the grant publisher.
+    const expectedLogins = size * 2 + (serial === 1 ? 0 : serial === 2 ? 2 : 5)
+    assert.equal(signalling.logins(), expectedLogins + Number(events && serial === 3),
       'Expected one authenticated grant connection per publisher')
+    if (events) for (const [index, device] of devices.entries()) {
+      const total = index === 2 && serial === 2 ? 2 : serial + 1
+      assert.equal(signalling.logins(device), total, 'Expected each participant to authenticate independently')
+    }
     phaseMs.grants = elapsed()
     const credentials = await issuedLogins
     const staged = retain && serial === 3
@@ -942,7 +957,7 @@ try {
         if (retain) await ongoing('prepare')
       }
       const since = count === 2 ? atDeparture : performance.now()
-      const options = { call: callId, serial: count }
+      const options = { call: callId, serial: count, readmitted: events && count === 3 }
       const returning = count === 3 ? await call(pages[2], 'next', options) : undefined
       if (returning) {
         assert.equal(returning.device, joined[2].device)
