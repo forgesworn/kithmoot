@@ -1,3 +1,4 @@
+import { AudioFrameOrder } from './audio-order.js'
 import { createRealtimeEncoder, createRealtimeDecoder, DEFAULT_REALTIME_CODEC_CONFIG, type RealtimeCodecConfig } from './codec.js'
 import { FrameSealer, FrameOpener, fragmentPacket, datagramPublication, type Publication, type CompressedFrame } from './wire.js'
 import type { SignedSender, SignedReceiver } from './wire.js'
@@ -58,7 +59,7 @@ export class RealtimeCallAdapter {
   #encoders: Encoder[] = []
   #decoders: Decoder[] = []
   #sealers = new Map<string, { sealer: FrameSealer; stream: number; encoder: Encoder | null }>()
-  #receivers = new Map<string, { opener: FrameOpener; decoder: Decoder; kind: 'video' | 'audio'; sequence: number; videoOrder?: VideoFrameOrder }>()
+  #receivers = new Map<string, { opener: FrameOpener; decoder: Decoder; kind: 'video' | 'audio'; audioOrder?: AudioFrameOrder; videoOrder?: VideoFrameOrder }>()
   #playbackContext: AudioContext | undefined
   #timer: ReturnType<typeof setInterval> | undefined
   #closed = false
@@ -115,9 +116,10 @@ export class RealtimeCallAdapter {
         const verifier = this.group?.receiver(publication, roleOf(source, publication))
         if (this.group && typeof verifier?.open !== 'function') throw new Error('Missing signed receiver')
         this.#receivers.set(publication.id, { opener: new FrameOpener(publication, this.options.roomKey, this.#now, verifier), decoder,
-          kind: video ? 'video' : 'audio', sequence: -1, ...(video ? { videoOrder: new VideoFrameOrder({ now: this.#now,
+          kind: video ? 'video' : 'audio', ...(video ? { videoOrder: new VideoFrameOrder({ now: this.#now,
             onFrame: frame => decoder.push(frame), onDiscontinuity: () => decoder.discontinuity('video'),
-            onKeyFrameRequired: () => this.#requestKeyframe(publication.id) }) } : {}) })
+            onKeyFrameRequired: () => this.#requestKeyframe(publication.id) }) }
+            : { audioOrder: new AudioFrameOrder(frame => decoder.push(frame), this.#now, pcm?.leadMs) }) })
       }
       this.options.onRemoteStream(source, decoder.stream)
       if (this.#closed) throw new Error('Realtime call stopped')
@@ -182,7 +184,7 @@ export class RealtimeCallAdapter {
         }
       }
     }
-    for (const receiver of this.#receivers.values()) { receiver.opener.tick(); receiver.videoOrder?.tick() }
+    for (const receiver of this.#receivers.values()) { receiver.opener.tick(); receiver.videoOrder?.tick(); receiver.audioOrder?.tick() }
   }
   receive(datagram: Uint8Array): void {
     if (this.#closed) return
@@ -194,7 +196,7 @@ export class RealtimeCallAdapter {
     if (frame && frame.kind === receiver.kind) {
       this.#counters.receivedFrames++
       if (frame.kind === 'video') receiver.videoOrder!.push({ ...frame, kind: 'video' })
-      else if (frame.sequence > receiver.sequence && receiver.decoder.push(frame)) receiver.sequence = frame.sequence
+      else receiver.audioOrder!.push(frame)
     }
   }
   /** Only remote bindings and playback controls leave the adapter. A hidden
@@ -224,11 +226,12 @@ export class RealtimeCallAdapter {
     while (this.#queue.pop(this.#now())) { this.#counters.droppedFrames++ }
     if (old) {
       for (const decoder of this.#decoders) decoder.discontinuity('audio')
-      for (const receiver of this.#receivers.values()) receiver.videoOrder?.reset()
+      for (const receiver of this.#receivers.values()) { receiver.videoOrder?.reset(); receiver.audioOrder?.reset() }
     }
     this.requestKeyFrame()
   }
   snapshot() { return { ...this.#counters, closed: this.#closed, encoders: this.#encoders.map(e => e.stats()), decoders: this.#decoders.map(d => d.stats()),
+    audioOrdering: [...this.#receivers.values()].flatMap(receiver => receiver.audioOrder ? [receiver.audioOrder.stats()] : []),
     videoOrdering: [...this.#receivers.values()].flatMap(receiver => receiver.videoOrder ? [receiver.videoOrder.stats()] : []) } }
   close(): void {
     if (this.#closed) return
@@ -241,7 +244,7 @@ export class RealtimeCallAdapter {
     this.#playbackContext = undefined
     this.#link = null
     for (const state of this.#sealers.values()) state.sealer.close()
-    for (const receiver of this.#receivers.values()) { receiver.videoOrder?.close(); receiver.opener.close() }
+    for (const receiver of this.#receivers.values()) { receiver.videoOrder?.close(); receiver.audioOrder?.close(); receiver.opener.close() }
     this.#receivers.clear(); this.#sealers.clear(); this.#requestedKeys.clear()
   }
 }

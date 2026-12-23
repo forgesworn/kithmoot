@@ -255,6 +255,27 @@ describe('realtime adapter authenticated reception', () => {
     await expect(create({ ...options, remote: remote.map(s => ({ ...s, role: 'camera' })) })).rejects.toThrow(/Invalid realtime call/)
   })
 
+  it('recovers a microphone packet overtaken in transit using only queued playout time', async () => {
+    const f = fixture()
+    const input = { leadMs: () => 90, reset: vi.fn(), push: vi.fn(), close: vi.fn() }
+    const adapter = await create({ ...f.options, audioMixer: { attachPcm: async () => input } })
+    const sealer = new FrameSealer(remoteAudio, ROOM_KEY)
+    try {
+      const packets = Array.from({ length: 5 }, (_, i) =>
+        fragmentPacket(sealer.seal({ ...compressed('audio'), timestampUs: i * 20000 }).packet)[0])
+      const sequences = () => f.decoders[0].push.mock.calls.map(([frame]) => frame.sequence)
+      adapter.receive(packets[0])
+      adapter.receive(packets[2])
+      adapter.receive(packets[3])
+      expect(sequences()).toEqual([0])
+      f.setNow(138)
+      adapter.receive(packets[1])
+      adapter.receive(packets[2])
+      adapter.receive(packets[4])
+      expect(sequences()).toEqual([0, 1, 2, 3, 4])
+    } finally { sealer.close() }
+  })
+
   it('does not request a video keyframe when an authenticated audio frame is rejected by the decoder', async () => {
     const f = fixture(), adapter = await create(f.options), sealer = new FrameSealer(remoteAudio, ROOM_KEY)
     f.decoders[0].push.mockReturnValue(false)

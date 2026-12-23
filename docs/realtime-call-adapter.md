@@ -64,6 +64,16 @@ delta never advances the delivered cursor past that keyframe. Lost chains
 are fenced and request recovery rather than feeding incomplete dependencies
 to a decoder.
 
+A PCM listener can recover audio that arrives just out of order. After
+authentication the adapter can hold up to three 20 ms packets per source,
+at most 1,500 bytes each. It reserves 20 ms of scheduled sound for decoding
+and handoff. Only the excess can be spent waiting, up to 40 ms from the
+first overtaking packet. Expiry is serviced on arrival and the existing
+5 ms adapter tick, which can run late under load. The first packet, in-order
+sound and playback without spare PCM time go straight to the decoder.
+Forwarder replacement and withdrawal discard the pending packets. The
+adapter reports pending, recovered and skipped counts per audio publication.
+
 The sender pairs each 20 ms Opus packet with its input capture time.
 It keeps up to three times in submission order and discards output
 older than 200 ms at publication. An encoder can count samples across
@@ -627,6 +637,16 @@ had gaps even on paths confined to the M1. The slowest operator tick took
 gaps before the operator received audio despite regular browser sends.
 Probe the route, native queues and scheduling separately. Keep playback
 and video checks independent of operator packet counters.
+
+For a paged stage set `REALTIME_TRACE_AUDIO=gallery` to follow both
+presenters' microphones and screen sound to the listener changing pages.
+`audioContinuity` covers the usual stage run. `galleryContinuity` adds
+one summary per source and page, retaining completed steps on failure.
+Each step starts with the last decoded sequence at the previous sample
+and ends with the last decoded sequence at the end of the step. The other
+machines match these same sequences. Timing cannot be assigned to a step
+that has no decoder progress. Traces contain aggregate timings and counts.
+The independent worklet gap check still decides the playback result.
 
 #### Finding pauses in generated stage audio
 

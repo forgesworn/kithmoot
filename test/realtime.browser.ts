@@ -44,9 +44,10 @@ async function selectCameras(indices: number[]) {
   return connection!.selectCameras(ids)
 }
 function stageProgress() {
+  const at = incomingFlights?.length ? performance.timeOrigin + performance.now() : undefined
   const decoders = adapter!.snapshot().decoders
   return received.map(({ source }, index) => ({
-    decodingVideo: decoders[index]!.videoDecoderActive,
+    at, decodingVideo: decoders[index]!.videoDecoderActive,
     wire: source.video ? incomingPictures.get(source.video.id) ?? 0 : 0,
     rendered: decoders[index]!.pcmRender?.renderedSamples ?? 0,
     longGaps: decoders[index]!.pcmRender?.gapsOver150ms ?? 0,

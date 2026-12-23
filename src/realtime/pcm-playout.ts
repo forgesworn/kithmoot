@@ -28,6 +28,8 @@ export interface PcmRenderStats {
 }
 
 export interface RealtimePcmInput {
+  /** Milliseconds already scheduled ahead of the local audio clock. */
+  leadMs?(): number
   renderStats?(): Readonly<PcmRenderStats>
   push(frames: number, copy: (samples: Float32Array<ArrayBuffer>) => void): boolean
   reset(): void
@@ -205,6 +207,8 @@ export async function createPcmPlayout(context: AudioContext, capacity: number, 
       if (!failed) node.port.postMessage([{ slot: index, epoch: ++slot.epoch, clear: true }])
     }
     return {
+      leadMs: () => closed || detached || failed || !slot.pending ? 0 :
+        Math.max(0, (nextFrame - Math.ceil(context.currentTime * SAMPLE_RATE)) / (SAMPLE_RATE / 1000)),
       renderStats: () => ({ ...stats }),
       push(frames, copy) {
         if (closed || failed || detached) throw new Error('Conference audio input stopped')

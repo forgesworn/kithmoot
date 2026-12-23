@@ -13,7 +13,7 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
-import { continuitySummary, flightSummary } from './realtime-flight.mjs';
+import { continuitySummary, flightSummary, galleryContinuity } from './realtime-flight.mjs';
 import { stageProfile, producerPort, stageSources, stageMonitor, operatorTimerSummary } from './realtime-stage.mjs';
 import { assertShareDetail, assertAudienceTiming, audienceProfile, withViewers } from './realtime-viewers.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
@@ -49,7 +49,9 @@ if (audience) {
     'The audience needs a forwarded stage, PCM and an absolute path to the loopback Sapflow binary');
 }
 const ingressPort = producerPort(process.env, counts, stage, audience);
-const tracePresenters = process.env.REALTIME_TRACE_AUDIO === 'presenters';
+const traceGallery = process.env.REALTIME_TRACE_AUDIO === 'gallery';
+if (traceGallery) assert(stage?.cameras > 1 && counts.every(n => stage.cameras < n - 1), 'Select a paged stage to trace gallery audio');
+const tracePresenters = traceGallery || process.env.REALTIME_TRACE_AUDIO === 'presenters';
 const traceAudio = tracePresenters || process.env.REALTIME_TRACE_AUDIO === '1';
 if (traceAudio) {
   assert(stage && !profiles, 'Audio timing requires a generated stage with direct ICE');
@@ -118,7 +120,7 @@ async function until(fn, timeout = 45000, message = 'Realtime qualification time
 }
 // After the ordinary media checks impair one non-presenter only. Observe
 // the same second camera on a separate link as a control.
-async function exerciseGallery(pages, expected, target) {
+async function exerciseGallery(pages, expected, target, windows) {
   const listener = pages[target], sources = expected[target];
   const first = [], hidden = [], screens = [];
   sources.forEach((source, index) => {
@@ -146,6 +148,7 @@ async function exerciseGallery(pages, expected, target) {
     const settled = await read();
     await new Promise(resolve => setTimeout(resolve, 1000));
     const end = await read();
+    if (windows) windows.push({ step, start: before[0].at, end: end[0].at });
     for (const [i, row] of end.entries()) {
       assert(row.audio > settled[i].audio, 'Audio stopped during a page change');
       if (audioPlayout === 'pcm') {
@@ -390,10 +393,12 @@ try {
   for (const count of counts) {
     const namespace = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex'), pages = [], descriptions = [];
     let first, second;
+    // Keep paging and deliberate link faults off the producer and both presenters.
+    const target = audience || stage?.second >= 2 ? count - 2 : 1;
     const routes = tracePresenters
-      ? [0, count - 1].flatMap(from => ['camera', 'screen'].map((role, slot) => ({ from, to: count - 1 - from, role, slot })))
+      ? [0, count - 1].flatMap(from => ['camera', 'screen'].map((role, slot) => ({ from, to: traceGallery ? target : count - 1 - from, role, slot })))
       : traceAudio ? [{ from: 0, to: 1, role: 'camera', slot: 0 }] : [];
-    const collectFlight = async () => {
+    const collectFlight = async windows => {
       const endpoints = [...new Set(routes.flatMap(r => [r.from, r.to]))];
       const [relay, browsers] = await Promise.all([
         operatorSnapshot(first, 'read'),
@@ -402,20 +407,21 @@ try {
       const reports = routes.map((route, i) => {
         const { from, to, role, slot } = route;
         const source = browsers[endpoints.indexOf(from)].sent[slot];
-        const listener = browsers[endpoints.indexOf(to)].received[slot];
+        const listener = browsers[endpoints.indexOf(to)].received[traceGallery ? i : slot];
+        if (windows) return { from: from + 1, to: to + 1, role, steps: windows.map(({ step, start, end }) =>
+          ({ step, trace: galleryContinuity(source, relay[i], listener, start, end) })) };
         if (!tracePresenters) group.audioFlight = flightSummary(source, relay[i], listener);
         return { from: from + 1, to: to + 1, audio: role === 'camera' ? 'microphone' : 'presentation',
           ...continuitySummary(source, relay[i], listener) };
       });
-      group.audioContinuity = reports;
+      if (windows) group.galleryContinuity = reports;
+      else group.audioContinuity = reports;
     };
     const protectedPopups = [];
     const presenters = stage ? [0, count - 1] : count === 4 && !audioOnly ? [0] : [];
     const shareCount = presenters.length;
     const cameras = stage?.cameras ?? count - 1;
     const producer = audience ? 1 : undefined;
-    // Keep paging and deliberate link faults off the producer and both presenters.
-    const target = audience || stage?.second >= 2 ? count - 2 : 1;
     const secondary = index => index >= count - (stage?.second ?? 0);
     const group = { participants: count, playbackEndpoints: oneListener ? 1 : count,
       ...(stage && { stage: { stageAudioBatchMs: stage.stageAudioBatchMs, camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(producer),
@@ -659,7 +665,15 @@ try {
         await protectedPopups[0].getByRole('button', { name: 'Show my share', exact: true }).click();
         await sharesVisible(false);
         group.independentShareHideResume = true;
-        if (cameras > 1 && cameras < count - 1) group.gallery = await exerciseGallery(pages, expected, target);
+        if (cameras > 1 && cameras < count - 1) {
+          const windows = traceGallery ? [] : undefined;
+          try { group.gallery = await exerciseGallery(pages, expected, target, windows); }
+          finally {
+            if (windows?.length) await collectFlight(windows).catch(() => { group.galleryContinuity = null; });
+          }
+          if (windows) assert(group.galleryContinuity?.every(r => r.steps.length === 3 &&
+            r.steps.every(s => s.trace?.complete > 0 && !s.trace.truncated)), 'Incomplete audio timing for a page change');
+        }
         if (cameras === 2) {
           group.audioPriority = await exerciseAudioPriority(pages, expected, target);
           if (audioPlayout === 'pcm') group.playoutPriority = await exerciseAudioPriority(pages, expected, target, true);

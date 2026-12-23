@@ -236,6 +236,24 @@ describe('conference audio mixer', () => {
     expect(worklet.port.close).toHaveBeenCalledOnce()
   })
 
+  it('reports only current scheduled audio for an attached PCM input', async () => {
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
+    try {
+      const input = await mixer.attachPcm('voice')
+      expect(input.leadMs!()).toBe(0)
+      expect(input.push(960, samples => samples.fill(.1))).toBe(true)
+      const first = input.leadMs!()
+      expect(first).toBeGreaterThanOrEqual(40)
+      b.contexts[0].currentTime += .01
+      expect(input.leadMs!()).toBeCloseTo(first - 10, 1)
+      input.reset()
+      expect(input.leadMs!()).toBe(0)
+      input.push(960, () => {})
+      input.close()
+      expect(input.leadMs!()).toBe(0)
+    } finally { mixer.close() }
+  })
+
   it('retains per-slot queue credits across resets and resumes when the processor releases them', async () => {
     const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
     const first = await mixer.attachPcm('first'), [worklet] = b.worklets

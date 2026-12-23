@@ -146,7 +146,7 @@ export async function createRealtimeAudioMixer(options: RealtimeAudioMixerOption
         }).catch(() => { throw new Error(REALTIME_AUDIO_MIXER_UNAVAILABLE) }))
         validateInput(id, gain)
         const { source, binding } = addInput(id, gain, level => playout.attach(level, mode))
-        return { push: source.push, reset: source.reset, renderStats: source.renderStats, close() {
+        return { push: source.push, reset: source.reset, leadMs: source.leadMs, renderStats: source.renderStats, close() {
           if (inputs.get(id) === binding) detach(id)
         } }
       },

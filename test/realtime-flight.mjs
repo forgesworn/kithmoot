@@ -124,3 +124,18 @@ export function continuitySummary(source, operator, listener) {
     decodedOver80: interruptions(80), decodedOver150: interruptions(150),
   }
 }
+
+// Bound a page change by the last decoded packet at each end on the
+// listener's clock. Retain the predecessor so the first gap counts. Match
+// the same sequences elsewhere without comparing clocks across machines.
+export function galleryContinuity(source, operator, listener, start, end) {
+  if (!Number.isFinite(start) || !Number.isFinite(end) || end < start) return null
+  let first = -1, last = -1
+  for (const [seq, row] of listener.rows) {
+    if (row.decoded <= start) first = Math.max(first, seq)
+    if (row.decoded <= end) last = Math.max(last, seq)
+  }
+  if (first < 0 || last <= first) return null
+  const select = probe => ({ overflow: probe.overflow, rows: probe.rows.filter(([seq]) => first <= seq && seq <= last) })
+  return continuitySummary(select(source), select(operator), select(listener))
+}
