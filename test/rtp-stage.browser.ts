@@ -619,9 +619,9 @@ Object.assign(window, { trial: {
   removed: (participant: string) => rpc('removed', participant),
   async incoming() {
     const stats = await pc.getStats()
-    let count = 0
-    stats.forEach(s => { if (s.type === 'inbound-rtp') count += s.packetsReceived })
-    return count
+    const received = [...stats.values()].filter(s => s.type === 'inbound-rtp')
+      .map(s => [s.mid, s.packetsReceived]).sort()
+    return { received, transports: transportCount, state: pc.connectionState, closed: pc.signalingState === 'closed' }
   },
   depart: () => rpc('depart'),
   transports: () => transportCount,

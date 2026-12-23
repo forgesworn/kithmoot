@@ -937,6 +937,12 @@ try {
   }))
   if (rejoin || forced) await arm()
   if (retain) await onPages(pages.slice(0, 2))('prepare')
+  const guest = () => call(pages[2], 'incoming')
+  const prior = forced ? await guest() : undefined
+  if (forced) {
+    assert(!prior.closed && prior.state === 'connected' && prior.transports === 1)
+    assert(prior.received.length === 8 && prior.received.every(([, n]) => n > 0), 'Missing guest baseline')
+  }
   const atDeparture = performance.now()
   const survivors = onPages(pages.slice(0, 2))
   if (forced) {
@@ -990,7 +996,7 @@ try {
         ids.add(slot.id)
       }
       const each = onPages(pages.slice(0, count))
-      const excludedPackets = forced ? await call(pages[2], 'incoming') : undefined
+      const excluded = forced ? await guest() : undefined
       await each('continuity', 'reset')
       await delay(1100)
       const audio = (await each('continuity', 'report')).flat()
@@ -1016,10 +1022,22 @@ try {
       assert.equal(scores.length, 2 * (count - 1))
       const minChartScore = Math.floor(Math.min(...scores) * 1000) / 1000
       if (forced) {
-        assert(excludedPackets > 0, 'Missing previous receiver evidence')
-        assert.equal(await call(pages[2], 'incoming'), excludedPackets, 'Guest still receiving media')
+        const end = await guest()
+        for (const check of [excluded, end]) {
+          assert.equal(check.transports, 1)
+          if (check.closed) assert.equal(check.state, 'closed')
+          else assert(check.received.length === 8 && check.received.every(([mid, n], i) =>
+            mid === prior.received[i][0] && n >= prior.received[i][1]), 'Missing guest receiver evidence')
+        }
+        if (excluded.closed) assert(end.closed)
+        else {
+          assert(!end.closed, 'Guest closed during receiver measurement')
+          assert.deepEqual(end.received, excluded.received, 'Guest still receiving media')
+          desk.proof.removedPacketsDuringSample = 0
+        }
         desk.proof.replacementEpoch = continuing[0].epoch
-        desk.proof.removedPacketsDuringSample = 0
+        desk.proof.guestTracksBefore = prior.received.length
+        desk.proof.guestTransportAfter = end.state
       } else if (!returning) assert(await call(pages[2], 'retired'))
       const { signedAnswers, relayPairs, connectedMs, continuingMicsMs, mediaMs } = group
       assert(Number.isFinite(continuingMicsMs))
