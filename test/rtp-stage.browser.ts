@@ -413,13 +413,18 @@ async function start() {
   capture = new AbortController()
   sources = await openRtpSources(pc, slots, links, {
     signal: capture.signal, current: () => admitted === group && !failure, retire: fail,
+    async presence(live) {
+      if (await rpc('capture', { live, digest: group.digest }) !== true) throw Error('Inactive source generation')
+    },
     allows: (role, track) => (role !== 'mic' || !!audioRoles?.microphoneOwner) && slots.some((s, i) => s.local && rtpSlotRole(s) === role && generated.get(i) === track),
   })
   viewer = new RtpViewer(slots, links, 9, capture.signal, sink)
   monitor(audioRoles)
   viewer.page(slots.filter(s => !s.local && s.video && !s.screen).slice(0, 9).map(s => s.id))
   for (const [i, slot] of slots.entries()) {
-    if (slot.local || !(slot.video ? slot.screen && viewer.visible(slot.id) : viewer.gain(slot.id) > 0)) continue
+    // The receiver stays disabled until the room advert declares it live.
+    // Attach the meter first so it also observes starts after a delayed join.
+    if (slot.local || (slot.video && !(slot.screen && viewer.visible(slot.id)))) continue
     sink(i, links[i].receiver.track)
   }
   await Promise.all(slots.flatMap((s, i) => s.local && rtpSlotRole(s) !== 'screen-audio' ? [publish(i)] : []))
@@ -633,6 +638,7 @@ Object.assign(window, { trial: {
     handoff = undefined
   },
   start,
+  adverts: () => rpc('adverts'),
   async startSoundSample(index: number) {
     baseline.set(index, await soundCounters(index))
   },

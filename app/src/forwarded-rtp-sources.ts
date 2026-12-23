@@ -1,11 +1,28 @@
 import { shareBitrate } from '../../src/share-encoding.js'
-import type { TrackRole } from '../../src/types.js'
+import type { TrackAdvert, TrackRole } from '../../src/types.js'
 import type { RtpEndpointSlot } from './forwarded-rtp-layout.js'
 
 type Slot = Pick<RtpEndpointSlot, 'local' | 'video' | 'screen'>
 export const rtpSlotRole = (slot: Slot): TrackRole => slot.screen
   ? slot.video ? 'screen' : 'screen-audio'
   : slot.video ? 'camera' : 'mic'
+
+/** Room presence uses independent public references. Stopping a share
+ * removes both its picture and its sound. A muted microphone keeps its
+ * own reference so that other devices can still show the mute state. */
+export function rtpSourceAdverts(references: readonly TrackAdvert[], live: readonly TrackRole[]): TrackAdvert[] {
+  const allowed = new Set(references.map(t => t.role))
+  const active = new Set(live)
+  if (allowed.size !== references.length || active.size !== live.length ||
+      live.some(role => !allowed.has(role)) || (active.has('screen-audio') && !active.has('screen')))
+    throw Error('Invalid RTP source roles')
+  const tracks: TrackAdvert[] = []
+  for (const { role, trackId } of references) {
+    if (active.has(role)) tracks.push({ role, trackId })
+    else if (role === 'mic') tracks.push({ role, trackId, muted: true })
+  }
+  return tracks
+}
 
 /** Reserve the sender without enabling its encoder. Only the owner of an
  * admitted source may turn it on. Keep speech ahead of camera motion. */
@@ -21,6 +38,8 @@ interface RtpSourceAuthority {
   current(): boolean
   /** Live capture consent, including mic ownership and separate sound consent. */
   allows(role: TrackRole, track: MediaStreamTrack): boolean
+  /** Reflect attached sources in room presence, scoped to this generation. */
+  presence(live: readonly TrackRole[]): Promise<void>
   retire(): void
 }
 
@@ -36,12 +55,30 @@ export async function openRtpSources(
   const local = new Map<TrackRole, { link: RTCRtpTransceiver; slot: Slot }>()
   const owned = new Map<TrackRole, Owned>()
   const pending = new Map<TrackRole, Promise<void>>()
+  const live = new Set<TrackRole>()
   let closed = false
+  let published = Promise.resolve()
+  let previous = ''
+  function announce() {
+    // Send the latest snapshot after any in-flight change. A pending
+    // presence write must never delay disabling a native sender.
+    published = published.then(async () => {
+      if (closed || signal.aborted) return
+      if (!authority.current()) throw Error('Inactive RTP presence')
+      const snapshot = [...live].sort()
+      const key = snapshot.join(',')
+      if (key === previous) return
+      previous = key
+      await authority.presence(snapshot)
+    }).catch(error => { fail(); throw error })
+    return published
+  }
 
   function release(role: TrackRole) {
     const source = owned.get(role)
     if (!source) return
     owned.delete(role)
+    live.delete(role)
     source.track.removeEventListener('ended', source.ended)
     source.track.enabled = false
     source.track.stop()
@@ -111,7 +148,7 @@ export async function openRtpSources(
       for (const encoding of params.encodings) encoding.active = false
       await sender.setParameters(params)
     })
-    return Promise.all([sound, stopped]).then(() => {})
+    return Promise.all([sound, stopped, announce()]).then(() => {})
   }
 
   function allowed(role: TrackRole, track: MediaStreamTrack): boolean {
@@ -153,8 +190,9 @@ export async function openRtpSources(
       Object.assign(params.encodings[0], rtpSenderEncoding(slot), { active: true })
       if (role === 'screen') params.degradationPreference = 'maintain-resolution'
       await sender.setParameters(params)
-      current()
+      if (current()) live.add(role)
     })
+    await announce()
     if (closed || owned.get(role) !== source) throw Error('RTP source stopped')
   }
 

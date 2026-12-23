@@ -1,5 +1,5 @@
 import { expect, it, vi } from 'vitest'
-import { openRtpSources, rtpSenderEncoding } from '../app/src/forwarded-rtp-sources.js'
+import { openRtpSources, rtpSenderEncoding, rtpSourceAdverts } from '../app/src/forwarded-rtp-sources.js'
 import type { TrackRole } from '../src/types.js'
 
 const slots = [
@@ -18,6 +18,7 @@ function fixture() {
   const life = new AbortController()
   const consent = new Set<TrackRole>(['mic', 'camera', 'screen'])
   const authority = { current: () => !life.signal.aborted, signal: life.signal,
+    presence: vi.fn(async (_live: readonly TrackRole[]) => {}),
     allows: (role: TrackRole) => consent.has(role), retire: vi.fn(() => life.abort()) }
   const links = slots.map((s, i) => {
     let params = { encodings: [rtpSenderEncoding(s)] }
@@ -128,4 +129,58 @@ it('retires all sources if a native sender cannot honour a stop', async () => {
   await expect(sources.stop('camera')).rejects.toThrow()
   expect(life.signal.aborted).toBe(true)
   expect(mic.readyState).toBe('ended')
+})
+
+it('projects only the currently attached roles onto independent presence references', async () => {
+  const { open, authority, consent } = fixture()
+  const sources = await open()
+  const references = (['mic', 'camera', 'screen-audio', 'screen'] as const).map(role => ({ role, trackId: 'ref-' + role }))
+  const declared = () => rtpSourceAdverts(references, authority.presence.mock.calls.at(-1)?.[0] ?? [])
+  const muted = { ...references[0], muted: true }
+  expect(declared()).toEqual([muted])
+  await sources.start('mic', track())
+  const screen = track(true)
+  await sources.start('screen', screen)
+  consent.add('screen-audio')
+  await sources.start('screen-audio', track())
+  expect(declared()).toEqual([references[0], references[2], references[3]])
+  await sources.stop('screen-audio')
+  expect(declared()).toEqual([references[0], references[3]])
+  await sources.start('screen-audio', track())
+  screen.dispatchEvent(new Event('ended'))
+  await vi.waitFor(() => expect(declared()).toEqual([references[0]]))
+  consent.delete('mic')
+  await sources.recheck()
+  expect(declared()).toEqual([muted])
+  expect(() => rtpSourceAdverts(references, ['screen-audio'])).toThrow()
+  expect(() => rtpSourceAdverts(references.slice(0, 1), ['camera'])).toThrow()
+  expect(() => rtpSourceAdverts(references, ['mic', 'mic'])).toThrow()
+})
+
+it('detaches while a previous advert is in flight and discards a pending camera start after withdrawal', async () => {
+  const { authority, open, life, links } = fixture()
+  const sources = await open()
+  const entered = Promise.withResolvers<void>(), proceed = Promise.withResolvers<void>()
+  authority.presence.mockImplementationOnce(async () => { entered.resolve(); await proceed.promise })
+  const mic = track()
+  const starting = sources.start('mic', mic)
+  await entered.promise
+  const stopping = sources.stop('mic')
+  const camera = sources.start('camera', track(true))
+  expect(mic.readyState).toBe('ended')
+  await vi.waitFor(() => expect(links[0].sender.track).toBeNull())
+  life.abort()
+  proceed.resolve()
+  await Promise.all([stopping, expect(starting).rejects.toThrow('stopped'), expect(camera).rejects.toThrow('stopped')])
+  expect(authority.presence.mock.calls).toEqual([[['mic']]])
+})
+
+it('retires all capture when room presence cannot be updated', async () => {
+  const { authority, open, life } = fixture()
+  const sources = await open(), mic = track(), camera = track(true)
+  await sources.start('camera', camera)
+  authority.presence.mockRejectedValueOnce(Error('Unavailable'))
+  await expect(sources.start('mic', mic)).rejects.toThrow('Unavailable')
+  expect(life.signal.aborted).toBe(true)
+  expect([mic.readyState, camera.readyState]).toEqual(['ended', 'ended'])
 })

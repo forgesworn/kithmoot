@@ -13,7 +13,8 @@ import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
 import { RtpFramePipes, type RtpFrameTransformer } from '../app/src/forwarded-rtp-transforms.js'
 import type { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
 import init from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
-import type { TrackRole } from '../src/types.js'
+import type { SingularRole, TrackAdvert, TrackRole } from '../src/types.js'
+import { rtpSourceAdverts } from '../app/src/forwarded-rtp-sources.js'
 import { newPublication, type Publication } from '../src/realtime/wire.js'
 
 const secret = generateSecretKey()
@@ -24,8 +25,8 @@ const route = new AbortController()
 let room: RoomSession, relay: ReturnType<typeof nodeRoomTransport>
 let loginPayload: string, websocketImplementation: typeof WebSocket
 let plannedChange = false
-let adverts: { role: TrackRole; trackId: string }[] = []
-let micClaim = 0
+let references: TrackAdvert[] = [], adverts: TrackAdvert[] = []
+let claims: Partial<Record<SingularRole, number>> = {}
 async function join({ url, invitation, call, node, operatorKey, token }: {
   url: string; invitation: string; call: string; node: NodeRoomRecord; operatorKey: string; token: string
 }) {
@@ -70,6 +71,10 @@ function listen(current: ReturnType<SignedRtpCall['open']>) {
     let hold = false
     try {
       room.assertNodeRtpTrial(pinnedNode)
+      if (group === current && joined === room.callJoin && room.call?.id === call && room.epoch === epoch) {
+        adverts = rtpSourceAdverts(references, [])
+        void room.advertise(adverts, claims).catch(() => route.abort())
+      }
       const members = room.participants().filter(v => v.call?.id === call).flatMap(v => v.call!.devices)
       hold = plannedChange && !inbox.signal.aborted && !route.signal.aborted && joined === room.callJoin && room.call?.id === call &&
         room.epoch === epoch && members.includes(local) && members.length >= 2 && members.length !== current.members.length
@@ -186,9 +191,10 @@ self.onmessage = async ({ data }) => {
         // room. The private publication IDs stay in the approved call.
         const at = Math.floor(Date.now() / 1000)
         const roles: TrackRole[] = presenter ? ['mic', 'camera', 'screen', 'screen-audio'] : ['mic', 'camera']
-        adverts = roles.map(role => ({ role, trackId: id() }))
-        micClaim = at
-        await room.advertise(adverts, { mic: micClaim, monitor: at })
+        references = roles.map(role => ({ role, trackId: id() }))
+        adverts = rtpSourceAdverts(references, [])
+        claims = { mic: at, monitor: at }
+        await room.advertise(adverts, claims)
         await inbox.request({ mic: id(), camera: id(), ...(presenter && { screen: id(), 'screen-audio': id() }) })
         return self.postMessage(true)
       }
@@ -228,9 +234,32 @@ self.onmessage = async ({ data }) => {
         })
         return
       }
+      case 'capture': {
+        const bound = group
+        if (!bound?.verify() || bound.digest !== data.arg.digest || !Array.isArray(data.arg.live))
+          throw Error('Inactive source generation')
+        const allowed = new Set(bound.slots.filter(s => s.local).map(s => s.role))
+        if (data.arg.live.some((role: TrackRole) => !allowed.has(role)) ||
+            (data.arg.live.includes('mic') && !bound.audioRoles().microphoneOwner))
+          throw Error('Unapproved source')
+        adverts = rtpSourceAdverts(references, data.arg.live)
+        await room.advertise(adverts, claims)
+        return self.postMessage(group === bound && bound.verify())
+      }
+      case 'adverts': {
+        if (!group?.verify()) throw Error('Inactive source generation')
+        const views = room.participants()
+        const privateIds = new Set(group.slots.map(s => s.id))
+        return self.postMessage(group.slots.map(slot => {
+          const rows = views.flatMap(v => v.tracks.filter(t => t.device === slot.sender && t.role === slot.role))
+          if (rows.length > 1 || rows.some(t => privateIds.has(t.trackId))) throw Error('Invalid room advert')
+          return rows.length === 0 ? 'absent' : rows[0].muted ? 'muted' : 'live'
+        }))
+      }
       case 'monitor': {
         if (!group?.verify() || typeof data.arg !== 'boolean') throw Error('Missing approved audio')
-        await room.advertise(adverts, { mic: micClaim, ...(data.arg && { monitor: room.nextRoleClaim('monitor') }) })
+        claims = { mic: claims.mic, ...(data.arg && { monitor: room.nextRoleClaim('monitor') }) }
+        await room.advertise(adverts, claims)
         return self.postMessage(group.audioRoles().monitorOwner === data.arg)
       }
       case 'authenticate':

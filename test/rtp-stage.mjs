@@ -324,6 +324,10 @@ try {
       connectedMs, continuingMicsMs, mediaMs, digest, phaseMs }
   }
   const { start, slots, relayPairs, signedAnswers, permit, audience, digest } = await connect(joined, 1, performance.now())
+  const checkAdverts = (withdrawn = []) => until('adverts', rows => rows.every(row =>
+    row.length === slots.length && row.every((value, i) => value === (!withdrawn.includes(i) ? 'live'
+      : !slots[i].video && !slots[i].screen ? 'muted' : 'absent'))), 'capture reflected in room presence')
+  await checkAdverts()
   const cameras = slots.flatMap((slot, i) => slot.video && !slot.screen ? [i] : [])
   await all('continuity', 'reset')
   await operator('reset')
@@ -598,6 +602,7 @@ try {
     const other = index === 2 ? 0 : 2
     await all('change', { index, active: false })
     await until('sample', rows => rows.slice(1).every(r => r.media[index].quiet && r.media[other].audible), 'independent audio stop')
+    await checkAdverts([index])
     const stopped = (await operator('snapshot'))[index]
     await delay(250)
     const muted = (await operator('snapshot'))[index]
@@ -607,6 +612,7 @@ try {
     loop.enable()
     await operator('reset')
     const { controlMs, markersMs, audioMs } = await restartSound(index, other, 0)
+    await checkAdverts()
     recoveries.push(audioMs)
     loop.disable()
     const measured = await operator('measure')
@@ -638,6 +644,7 @@ try {
     await until('sample', rows => rows.every((r, i) => i === slot.owner || r.media[audio].quiet), 'share audio stop')
     await delay(250)
     const before = await all('sample')
+    await checkAdverts([index, audio])
     const paused = await operator('snapshot')
     await delay(550)
     const after = await all('sample')
@@ -692,6 +699,7 @@ try {
     const restartGap = measured.states[audio].restartGap
     const clockSkewMs = [resumed[audio].clockSkewMs, measured.states[audio].clockSkewMs]
     const result = { encoded, index, audioClockSkewMs, beforeStop, clockSkewMs, firstOperatorMs, restartGap, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
+    await checkAdverts()
     assert(audioMs <= 500 && quietMs <= 150, 'Presentation change affected sound: ' + JSON.stringify(result))
     replacements.push(result)
   }
