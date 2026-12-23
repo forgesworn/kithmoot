@@ -55,7 +55,7 @@ it('keeps a pending peer out of both directions while verified presenters exchan
     expect(() => pending.restart(descriptions(call, 2).offer)).toThrow()
     for (const [i, port] of ports.entries()) {
       const cameras = call.slots.filter(s => s.owner !== i && s.video && !s.screen)
-      expect(port.select(1, cameras.map(s => s.id))).toBe(true)
+      expect(port.select(digest, label(i), 1, cameras.map(s => s.id))).toBe(true)
     }
     const check = (active: number[]) => {
       for (const [i, slot] of call.slots.entries()) {
@@ -84,6 +84,20 @@ it.each(['abort', 'expiry'])('discards an outstanding confirmation on %s', reaso
   } finally { call.close() }
 })
 
+it('ignores delayed suspension from a prior approval or another viewer without consuming its sequence', () => {
+  const { call, bind } = fixture(3)
+  try {
+    const port = bind(2)
+    const camera = call.slots[1].id
+    expect(port.select(digest, label(2), 1, [camera])).toBe(true)
+    expect(port.select(pin, label(2), 2, [])).toBe(false)
+    expect(port.select(digest, label(1), 2, [])).toBe(false)
+    expect(port.allows(camera)).toBe(true)
+    expect(port.select(digest, label(2), 2, [])).toBe(true)
+    expect(port.allows(camera)).toBe(false)
+  } finally { call.close() }
+})
+
 it('starts each confirmed viewer with no camera egress until its own selection', () => {
   const { call, bind } = fixture()
   try {
@@ -97,10 +111,10 @@ it('starts each confirmed viewer with no camera egress until its own selection',
     expect(selected(1)).toEqual([])
     expect(selected(2)).toEqual([1, 2])
     expect(selected(3)).toEqual([1, 2])
-    expect(ports[2].select(1, [call.slots[1].id])).toBe(true)
+    expect(ports[2].select(digest, label(2), 1, [call.slots[1].id])).toBe(true)
     expect(selected(1)).toEqual([2])
-    expect(ports[2].select(2, [])).toBe(true)
-    expect(ports[2].select(1, [call.slots[1].id])).toBe(false)
+    expect(ports[2].select(digest, label(2), 2, [])).toBe(true)
+    expect(ports[2].select(digest, label(2), 1, [call.slots[1].id])).toBe(false)
     expect(selected(1)).toEqual([])
     expect(selected(3)).toEqual([1, 2])
   } finally { call.close() }
@@ -116,8 +130,8 @@ it('binds 32 independent ports and forwards only approved publications across fo
       const visible = ports.map((port, viewer) => {
         const ids = call.slots.filter(s => s.owner !== viewer && s.video && !s.screen)
           .slice(page * 9, (page + 1) * 9).map(s => s.id)
-        expect(port.select(page + 1, ids)).toBe(true)
-        expect(port.select(page + 1, [])).toBe(false)
+        expect(port.select(digest, label(viewer), page + 1, ids)).toBe(true)
+        expect(port.select(digest, label(viewer), page + 1, [])).toBe(false)
         return ids
       })
       for (const [position, slot] of call.slots.entries()) {
@@ -153,13 +167,13 @@ it('accepts no label substitution, duplicate, unauthorised upload, late join or 
     b.forward(0, writer)
     a.forward(1, writer)
     expect(writer).not.toHaveBeenCalled()
-    expect(b.select(1, [id(132)])).toBe(true)
+    expect(b.select(digest, label(1), 1, [id(132)])).toBe(true)
     a.forward(1, writer)
     expect(writer).toHaveBeenCalledWith(1)
     control.abort()
     expect(retire).toHaveBeenCalledTimes(1)
     expect(() => bind(2)).toThrow()
-    expect(b.select(2, [])).toBe(false)
+    expect(b.select(digest, label(1), 2, [])).toBe(false)
     a.forward(0, writer)
     expect(writer).toHaveBeenCalledTimes(1)
   } finally { call.close() }

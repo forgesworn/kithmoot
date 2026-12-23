@@ -410,7 +410,7 @@ function run(method, arg) {
         return b.replacements ?? 0
       })
     case 'select': {
-      const { viewer, seq, ids } = arg
+      const { viewer, digest, label, seq, ids } = arg
       const gate = subscriptions[viewer]
       assert(bindings[viewer].active)
       if (seq === 1) {
@@ -419,8 +419,8 @@ function run(method, arg) {
         }
       }
       const fresh = slots.flatMap(({ id }, i) => ids.includes(id) && !gate.allows(id) ? [i] : [])
-      assert(gate.select(seq, ids))
-      assert(!gate.select(seq - 1, []))
+      if (!gate.select(digest, label, seq, ids)) return false
+      assert(!gate.select(digest, label, seq - 1, []))
       // A signed member may still be connecting its transport.
       for (const i of fresh) routes[i]?.keyframe()
       return { fresh, copies: routes.map(r => r.state.copies) }

@@ -153,13 +153,15 @@ export async function mixedPresenterPair(children) {
         const labels = sources.slice(0, count).map(s => s[0].sender)
         assert.equal(await operator('activate', { digest, labels }), count)
       }
+      const select = (viewer, seq, ids) => operator('select',
+        { viewer, digest, label: sources[viewer][0].sender, seq, ids })
       async function startBrowsers() {
         await Promise.all(group.map(async (page, viewer) => {
           if (!page) return
           const { sequence: seq, ids } = await execute(page, 'start')
           assert.equal(seq, 1)
           assert.deepEqual(ids, sources.flatMap((s, i) => viewer === i ? [] : [s[0].video.id]))
-          await operator('select', { viewer, seq, ids })
+          assert(await select(viewer, seq, ids))
         }))
       }
       async function connectBrowsers(batch) {
@@ -214,15 +216,15 @@ export async function mixedPresenterPair(children) {
       if (staged) await operator('keyframes', [1, 3, 5, 7])
       else await startBrowsers()
       send({ confirmed: true })
-      return { gathered, buffered, sources, recovery }
+      return { gathered, buffered, sources, recovery, select }
     }
-    const { gathered, buffered } = await connect(first, initial, 1, delayed)
-    let sources = first.sources, exclusion
+    const { gathered, buffered, select: firstSelection } = await connect(first, initial, 1, delayed)
+    let sources = first.sources, select = firstSelection, exclusion
     if (guest) {
       const firstPage = JSON.parse(await read())
       assert.equal(firstPage.seq, 1)
       assert.deepEqual(firstPage.ids, sources.flatMap((s, i) => i === 2 ? [] : [s[0].video.id]))
-      await operator('select', { viewer: 2, seq: firstPage.seq, ids: firstPage.ids })
+      assert(await select(2, firstPage.seq, firstPage.ids))
       send({ selected: true })
       let baseline = JSON.parse(await read())
       const initialFeedback = []
@@ -283,6 +285,8 @@ export async function mixedPresenterPair(children) {
       assert(rtpReceiverLayout(replacement.sources).slots.every(slot => !old.has(slot.id)))
       const refreshed = await connect(replacement, initial.slice(0, 3), 2, false, start)
       sources = refreshed.sources
+      select = refreshed.select
+      assert.equal(await firstSelection(2, 10000, []), false, 'Old gallery suspension accepted')
       const confirmedMs = Math.round(performance.now() - start)
       // Measure while Android starts producing its replacement camera.
       // Holding its first page reply would introduce an artificial stall.
@@ -301,7 +305,7 @@ export async function mixedPresenterPair(children) {
       assert.equal(page.seq, phase + 1)
       assert.deepEqual(page.ids, [cameras, cameras.slice(1), pinned][phase], 'Unexpected page')
       assert.equal(await operator('connected'), 3)
-      await operator('select', { viewer: 2, seq: page.seq, ids: page.ids })
+      assert(await select(2, page.seq, page.ids))
       if (!phase) {
         await confirmAdverts('live')
         references = Object.assign({}, ...await all('references'))
@@ -435,7 +439,7 @@ export async function mixedPresenterPair(children) {
           page = report.ids.length
           assert(JSON.stringify(report.ids) === JSON.stringify(pinned.slice(0, page)), 'Invalid automatic page')
           assert.equal(page, [1, 0, 1, 2][pressure.updates.length], 'Unexpected feedback sequence')
-          await operator('select', { viewer: 2, seq: report.seq, ids: report.ids })
+          assert(await select(2, report.seq, report.ids))
           pressure.updates.push(page)
           if (page === 0) {
             pressure.omitted = await operator('fault', -1)

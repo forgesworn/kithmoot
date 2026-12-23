@@ -153,13 +153,13 @@ try {
         for (const [viewer, { ids, seq }] of page.initial.entries()) {
           assert.equal(seq, 1)
           assert.deepEqual(ids, routes.flatMap((s, i) => i === viewer ? [] : [s[0].video.id]))
-          await operator('select', { viewer, seq, ids })
+          assert(await operator('select', { viewer, digest, label: routes[viewer][0].sender, seq, ids }))
         }
       }
       if (phase === 1 || phase === 2) {
         assert.equal(page.seq, phase + 1)
         assert.equal(page.ids.includes(camera), phase === 2)
-        await operator('select', { viewer: 2, seq: page.seq, ids: page.ids })
+        assert(await operator('select', { viewer: 2, digest, label: routes[2][0].sender, seq: page.seq, ids: page.ids }))
       }
       let start = await operator('snapshot')
       const started = performance.now()

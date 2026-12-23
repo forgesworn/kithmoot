@@ -128,7 +128,10 @@ export class RtpOperatorCall {
         return true
       },
       allows: (id: string) => this.live && this.#active.has(index) && gate.allows(id),
-      select: (sequence: number, ids: readonly string[]) => this.live && gate.select(sequence, ids),
+      // An empty selection carries no publication ids. Require the same
+      // approval and viewer even for a delayed request to suspend cameras.
+      select: (digest: string, label: string, sequence: number, ids: readonly string[]) =>
+        this.live && this.#digest === digest && this.#labels[index] === label && gate.select(sequence, ids),
       forward: (position: number, write: (viewer: number) => void) => {
         if (!this.live || !this.#active.has(index) || !Number.isSafeInteger(position)) return
         const slot = this.slots[position]

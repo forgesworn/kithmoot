@@ -330,6 +330,10 @@ try {
         assert(![device, participant, join].some(v => wire.includes(v)), 'Private identity sent to operator')
       return operator(method, data)
     }
+    // Keep the original approval on asynchronous viewer callbacks, even
+    // when a new call has already reused this viewer position.
+    const select = (viewer, seq, ids) => operator('select',
+      { viewer, digest, label: routes[viewer][0].sender, seq, ids })
     async function startViewers(current, offset = 0) {
       const choices = await onPages(current)('start')
       if (serial === 1 && initialHold) {
@@ -345,11 +349,11 @@ try {
         assert.equal(sound, (count + 2) * (count - 1))
         assert.equal(shares, 2 * (count - 1))
       }
-      await Promise.all(choices.map(({ sequence: seq, ids }, i) => {
+      await Promise.all(choices.map(async ({ sequence: seq, ids }, i) => {
         const viewer = i + offset
         assert.equal(seq, 1)
         assert.deepEqual(ids, initialPage(slots, viewer).map(j => slots[j].id))
-        return operator('select', { viewer, seq, ids })
+        assert(await select(viewer, seq, ids))
       }))
     }
     const answers = await exchange('open', command)
@@ -405,9 +409,9 @@ try {
     }, 'signed audio and pictures')
     const mediaMs = Math.round(performance.now() - since)
     return { slots, start, relayPairs, permit, audience, signedAnswers: answers.length,
-      connectedMs, continuingMicsMs, mediaMs, digest, phaseMs }
+      connectedMs, continuingMicsMs, mediaMs, digest, phaseMs, select }
   }
-  const { start, slots, relayPairs, signedAnswers, permit, audience, digest } = await connect(joined, 1, performance.now())
+  const { start, slots, relayPairs, signedAnswers, permit, audience, digest, select } = await connect(joined, 1, performance.now())
   const checkAdverts = (withdrawn = []) => until('adverts', rows => rows.every(row =>
     row.length === slots.length && row.every((value, i) => value === (!withdrawn.includes(i) ? 'live'
       : !slots[i].video && !slots[i].screen ? 'muted' : 'absent'))), 'capture reflected in room presence')
@@ -422,7 +426,8 @@ try {
     await Promise.all(pages.map((page, viewer) => page.exposeFunction('trialSelection', async update => {
       assert.deepEqual(Object.keys(update).sort(), ['ids', 'sequence'])
       const { sequence: seq, ids } = update
-      const result = await operator('select', { viewer, seq, ids })
+      const result = await select(viewer, seq, ids)
+      assert(result)
       latest.set(viewer, { seq, ids, result })
       selections.push({ viewer, seq, count: ids.length, ms: Math.round(performance.now() - controlStart) })
     })))
@@ -432,7 +437,7 @@ try {
     const requested = update ?? await call(pages[viewer], 'cameraPage', navigation ?? ids)
     if (!automatic) {
       assert.deepEqual(requested, { sequence: seq, ids })
-      return operator('select', { viewer, seq, ids })
+      return select(viewer, seq, ids)
     }
     const start = performance.now()
     while ((latest.get(viewer)?.seq ?? 0) < seq && performance.now() - start < 2000) await delay(10)
@@ -1054,6 +1059,7 @@ try {
       const group = await connect(returning ? [...continuing, returning] : continuing, serial, since)
       assert(!digests.has(group.digest))
       digests.add(group.digest)
+      assert.equal(await select(0, 10000, []), false, 'Old gallery suspension accepted')
       for (const slot of group.slots) {
         assert(!ids.has(slot.id))
         ids.add(slot.id)
