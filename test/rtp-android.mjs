@@ -11,6 +11,8 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { signRtpPlan, readRtpPlan, rtpRoutingLabel } from '../dist/src/realtime/rtp-admission.js'
 import { sealRtpDecisions } from '../dist/src/realtime/rtp-decision.js'
+import { deriveRoom } from '../dist/src/room.js'
+import { localNodeRelay } from './rtp-stage.relay.mjs'
 import { rtpLab } from './rtp-stage.lab.mjs'
 
 const serial = process.env.ANDROID_SERIAL ?? ''
@@ -51,7 +53,7 @@ try {
     const [connection] = await once(server, 'connection', { signal: AbortSignal.timeout(25000) })
     socket = connection
     server.close()
-    socket.setTimeout(34000, () => socket.destroy())
+    socket.setTimeout(45000, () => socket.destroy())
     const reader = createInterface({ input: socket })[Symbol.asyncIterator]()
     async function read() {
       const { done, value } = await reader.next()
@@ -61,17 +63,27 @@ try {
     const send = data => socket.write(JSON.stringify(data) + '\n')
     assert(await read() === token, 'Unexpected control connection')
     const issued = Math.floor(Date.now() / 1000)
-    const event = signNodeRoom({ authoritySk, room: hex(32), serviceKey: getPublicKey(generateSecretKey()),
+    const invitation = hex(32)
+    const room = deriveRoom(Buffer.from(invitation, 'hex')).roomId
+    const event = signNodeRoom({ authoritySk, room, serviceKey: getPublicKey(generateSecretKey()),
       turnPorts: { udpTcp: port, tls: port === 5349 ? 5350 : 5349 }, origin: 'https://forwarded.example', now: issued })
     const node = readNodeRoom(event, issued)
     assert(node)
     const call = hex(16)
     progress = 'private approval'
-    send({ operator: operatorKey, event, call, authority: node.authority,
+    send({ operator: operatorKey, event, call, invitation, authority: node.authority,
       logins: logins.map(({ username, credential }) => ({ username, credential })) })
+    const { devices } = JSON.parse(await read())
+    assert(devices.length === 3 && new Set(devices).size === 3)
+    const signalling = await localNodeRelay(node, devices)
+    children.push(signalling.close)
+    progress = 'authenticated Android roster'
+    send({ signalPort: Number(new URL(signalling.url).port) })
     const { members } = JSON.parse(await read())
+    assert.equal(signalling.count(), 3)
+    assert(members.every((m, i) => m.device === devices[i]))
     assert.equal(members.length, 3)
-    const plan = { room: node.room, call, epoch: 1, operator: operatorKey, members, serial: 1, nonce: hex(16) }
+    const plan = { room: node.room, call, epoch: 0, operator: operatorKey, members, serial: 1, nonce: hex(16) }
     const permit = signRtpPlan(node, plan, authoritySk, issued, issued + 180)
     const { digest } = readRtpPlan(node, plan, permit, issued)
     send({ wraps: sealRtpDecisions(node, plan, permit, authoritySk) })
@@ -159,7 +171,7 @@ try {
     const cleared = await operator('clear', 0)
     assert.equal(cleared, 30)
     send({ complete: true })
-    return { fixture: 'Android emulator', peers: 3, relayPairs: 3, gathered, publications: 8, samples, retired, cleared }
+    return { fixture: 'Android emulator', peers: 3, relayPairs: 3, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered, publications: 8, samples, retired, cleared }
   }
 
   const experiment = control()
