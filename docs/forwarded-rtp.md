@@ -1272,3 +1272,27 @@ outgoing. It used 52,613 ms of CPU time, with 262 MiB resident at the
 sample and 63 ms peak event loop delay. The maximum observed time to
 tear down after a departure was 466 ms across the three trials. These
 are lab counts with synthetic media on two machines.
+
+### Twelve with both presenters on the M1
+
+Both twelve-client runs failed the steady speech check. Each had six
+clients per Mac, two presenters and all twelve microphones and cameras
+publishing. The camera limit applies per viewer. The operator accepts
+one upload per track and checks the expected copies for each viewer's
+first page. The later page test would visit each other camera on every
+client, check suppression at the operator and return to page one.
+Neither run reached that test.
+
+| Series | Revision | Cameras per page | Sound paths over 150 ms | Worst quiet | Peak signed source gap | Peak operator loop delay |
+| --- | --- | ---: | ---: | ---: | ---: | ---: |
+| 14 | f91b23fa | 9 | 44 / 154 | 2,011 ms | 61 ms | 529 ms |
+| 15 | c900fb40 | 4 | 38 / 154 | 560 ms | 45 ms | 382 ms |
+
+Every failing path started at one of the two presenting clients. Both
+microphones and both presentation sound tracks were affected. The
+other ten microphones met the quiet threshold. The shorter page reduced
+the worst observed gap in one comparison. It did not resolve the speech
+failure. Series 15 logged operator CPU time of 12,649 ms in 16,919 ms
+of wall time, with 308 MiB resident at the sample. The
+[per-path measurements](evidence/rtp-two-host-20261223.json) include
+loop pauses and audio concealment. Both trials used generated inputs.
