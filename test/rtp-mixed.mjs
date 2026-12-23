@@ -270,27 +270,49 @@ export async function mixedPresenterPair(children) {
       checkAdmissions(1, 'before-removal')
       progress('withdraw fourth guest')
       const start = performance.now()
+      const controllerMs = {}
+      async function mark(name, operation) {
+        const result = await operation
+        controllerMs[name] = Math.round(performance.now() - start)
+        return result
+      }
+      async function presenters() {
+        await mark('withdrawn', desk.withdraw(3))
+        const participant = joined[3].participant
+        const [epoch, denied] = await Promise.all([
+          mark('epoch', execute(pages[0], 'remove', { key: Array.from(authoritySk), participant })),
+          mark('refused', execute(guest, 'checkLogin')),
+        ])
+        assert(denied && desk.proof.lateLoginStatus === 403 && epoch === 1)
+        await mark('removed', wait('removed', Boolean, pages, participant))
+        await mark('retired', wait('retired', Boolean))
+        const [continuing, cleared] = await Promise.all([
+          mark('continuing', all('next', { call, serial: 2, removed: true })),
+          mark('cleared', operator('clear', 0)),
+        ])
+        assert.equal(cleared, 48)
+        assert.deepEqual(continuing, joined.slice(0, 2).map(m => ({ ...m, epoch })))
+        await mark('present', wait('present', n => n === 3))
+        // Native has an existing addressed inbox. The fresh challenge can
+        // wait there while the phone closes the old peer and renews access.
+        // No replacement decision is possible without its signed response.
+        const projection = mark('decision', execute(pages[0], 'recover', Array.from(authoritySk)))
+        projection.catch(() => {}) // Awaited below after the native request.
+        return { epoch, cleared, projection }
+      }
       send({ removing: true })
-      await desk.withdraw(3)
-      const participant = joined[3].participant
-      const [epoch, denied] = await Promise.all([
-        execute(pages[0], 'remove', { key: Array.from(authoritySk), participant }), execute(guest, 'checkLogin'),
+      const [message, { epoch, cleared, projection }] = await Promise.all([
+        mark('nativeReady', read()), presenters(),
       ])
-      assert(denied && desk.proof.lateLoginStatus === 403 && epoch === 1)
-      await wait('removed', Boolean, pages, participant)
-      await wait('retired', Boolean)
-      const [continuing, cleared] = await Promise.all([
-        all('next', { call, serial: 2, removed: true }), operator('clear', 0),
-      ])
-      assert.equal(cleared, 48)
-      assert.deepEqual(continuing, joined.slice(0, 2).map(m => ({ ...m, epoch })))
-      const next = JSON.parse(await read())
+      const next = JSON.parse(message)
       assert(next.listening && next.continuing)
+      const nativeMs = next.nativeMs
+      assert.deepEqual(Object.keys(nativeMs).sort(), ['access', 'committed', 'login', 'release', 'retired', 'roster'])
+      assert(Object.values(nativeMs).every(n => Number.isSafeInteger(n) && n >= 0))
+      assert(nativeMs.retired <= nativeMs.release && nativeMs.release <= nativeMs.roster &&
+        nativeMs.roster <= nativeMs.access && nativeMs.access <= nativeMs.login)
       checkAdmissions(1, 'after-removal')
       progress('Android survivor approval')
-      await wait('present', n => n === 3)
-      const projection = execute(pages[0], 'recover', Array.from(authoritySk))
-      projection.catch(() => {}) // The native readiness arrives concurrently.
       send({ challenged: true })
       assert.equal(JSON.parse(await read()).requested, true)
       const replacement = await projection
@@ -307,7 +329,7 @@ export async function mixedPresenterPair(children) {
       // Holding its first page reply would introduce an artificial stall.
       exclusion = verifyExclusion(incoming, prior, await incoming(), epoch, desk.proof)
       exclusion.catch(() => {}) // Awaited with the first replacement sample.
-      desk.proof.survivors = { baseline, cleared, confirmedMs, gathered: refreshed.gathered, ...refreshed.recovery }
+      desk.proof.survivors = { baseline, controllerMs, nativeMs, cleared, confirmedMs, gathered: refreshed.gathered, ...refreshed.recovery }
     }
     const confirmAdverts = mic => wait('adverts', row => row.length === 10 &&
       row.every((value, i) => value === (i === 8 ? mic : 'live')))
