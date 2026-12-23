@@ -163,7 +163,7 @@ export async function mixedPresenterPair(children) {
       return { gathered, buffered, sources }
     }
     const { gathered, buffered } = await connect(first, initial, 1, delayed)
-    let sources = first.sources
+    let sources = first.sources, exclusion
     if (guest) {
       const baseline = JSON.parse(await read())
       assert(baseline.signed.length === 12 && baseline.signed.every(n => n > 0))
@@ -206,12 +206,11 @@ export async function mixedPresenterPair(children) {
       const refreshed = await connect(replacement, initial.slice(0, 3), 2, false)
       sources = refreshed.sources
       const confirmedMs = Math.round(performance.now() - start)
-      await verifyExclusion(incoming, prior, await incoming(), epoch, desk.proof)
-      const listeners = await all('outage')
-      assert(listeners.every(r => r.signalMs > 500 && Math.abs(r.wallMs - r.renderMs) < r.wallMs * .05),
-        'Incomplete transition observation ' + JSON.stringify(listeners))
-      desk.proof.survivors = { baseline, cleared, confirmedMs, listeners, gathered: refreshed.gathered }
-      await guest.close()
+      // Measure while Android starts producing its replacement camera.
+      // Holding its first page reply would introduce an artificial stall.
+      exclusion = verifyExclusion(incoming, prior, await incoming(), epoch, desk.proof)
+      exclusion.catch(() => {}) // Awaited with the first replacement sample.
+      desk.proof.survivors = { baseline, cleared, confirmedMs, gathered: refreshed.gathered }
     }
     const confirmAdverts = mic => wait('adverts', row => row.length === 10 &&
       row.every((value, i) => value === (i === 8 ? mic : 'live')))
@@ -239,6 +238,14 @@ export async function mixedPresenterPair(children) {
       const routesConfirmed = await operator('connected').then(n => n === 3, () => false)
       const states = await all('sample')
       const end = await operator('snapshot')
+      if (!phase && guest) {
+        await exclusion
+        const listeners = await all('outage')
+        assert(listeners.every(r => r.signalMs > 500 && Math.abs(r.wallMs - r.renderMs) < r.wallMs * .05),
+          'Incomplete transition observation ' + JSON.stringify(listeners))
+        desk.proof.survivors.listeners = listeners
+        await guest.close()
+      }
       const copies = end.map((r, i) => r.copies.map((v, j) => v - start[i].copies[j]))
       const browsers = states.map((row, i) => {
         const remote = row.media.flatMap((m, j) => {
