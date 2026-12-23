@@ -375,12 +375,14 @@ Object.assign(window, { trial: {
   start: () => Promise.all(slots.flatMap((s, i) => s.local ? [publish(i)] : [])),
   async freshMarker({ index, other }: { index: number; other: number }) {
     const start = performance.now()
-    let lowMs: number | undefined
+    let lowMs: number | undefined, signalMs: number | undefined, toneMs: number | undefined
     while (performance.now() - start < 2500) {
       const result = marker(index)
       const ms = Math.round(performance.now() - start)
+      if (!result.quiet) signalMs ??= ms
+      if (result.audible) toneMs ??= ms
       if (pairedTone && tone(index) === 4275 && result.low) lowMs ??= ms
-      if (result.audible && marker(other).audible) return lowMs === undefined ? ms : { lowMs, highMs: ms }
+      if (result.audible && marker(other).audible) return { signalMs, toneMs, lowMs, bothMs: ms }
       await new Promise(resolve => setTimeout(resolve, 10))
     }
     throw Error('No fresh audio marker')

@@ -1,7 +1,7 @@
 // Local-only trial of one signed WebRTC upload per publication. The operator
 // handles ciphertext and the directions of the negotiated slots, never grants.
 import { strict as assert } from 'node:assert'
-import { execFileSync, spawn } from 'node:child_process'
+import { execFileSync, fork, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
@@ -11,10 +11,9 @@ import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
-import { RtpSubscriptions, RtpCameraBudget } from '../dist/src/realtime/rtp-gallery.js'
+import { RtpCameraBudget } from '../dist/src/realtime/rtp-gallery.js'
 import { chromium, _electron } from '@playwright/test'
 import { build } from 'esbuild'
-import { MediaStreamTrack, RTCPeerConnection } from 'werift'
 
 const host = '127.0.0.1'
 // A second host may supply the last browser over private loopback-only
@@ -33,11 +32,11 @@ const hex = n => randomBytes(n).toString('hex')
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 assert(Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120)
 const maxWait = 15000
-const children = [], pages = [], peers = [], stops = []
+const children = [], pages = []
 const desktop = process.env.RTP_ELECTRON_BINARY
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
 const impair = process.env.RTP_IMPAIR_VIEWER === '1'
-let browser, remoteBrowser, electron, electronVersion, profile
+let browser, remoteBrowser, electron, electronVersion, profile, receipt
 function child(exe, args, env) {
   const proc = spawn(exe, args, { env, stdio: ['pipe', 'pipe', 'pipe'] })
   const closed = once(proc, 'close')
@@ -61,78 +60,56 @@ async function spry() {
     ...JSON.parse(execFileSync(binary, ['credential', '--ttl', '600', '--label', label], { env, encoding: 'utf8' })),
   })
 }
-function relayOnly(description) {
-  const candidates = description.sdp.split(/\r?\n/).filter(l => l.startsWith('a=candidate:'))
-  assert(candidates.length && candidates.every(c => c.includes(' typ relay')), 'Expected exclusively relay candidates')
-  return { type: description.type, sdp: description.sdp }
-}
-
-async function answer(offer, ice, index, slots) {
-  const pc = new RTCPeerConnection({ iceTransportPolicy: 'relay', bundlePolicy: 'max-bundle', iceUseIpv6: false,
-    iceServers: [{ urls: 'stun:127.0.0.1:9' }, ice] })
-  peers[index] = pc
-  await pc.setRemoteDescription(relayOnly(offer))
-  const transceivers = pc.getTransceivers()
-  assert.equal(transceivers.length, slots.length)
-  for (const [i, t] of transceivers.entries()) {
-    const { owner, video } = slots[i]
-    const direction = owner === index ? 'recvonly' : 'sendonly'
-    assert.equal(t.kind, video ? 'video' : 'audio')
-    assert.equal(t.offerDirection, direction)
-    t.setDirection(direction)
-    if (direction === 'sendonly') await t.sender.replaceTrack(new MediaStreamTrack({ kind: t.kind }))
-  }
-  await pc.setLocalDescription(await pc.createAnswer())
-  return relayOnly(pc.localDescription)
-}
-
-function route(slots, subscriptions) {
-  return slots.map(({ owner, video }, i) => {
-    const inbound = peers[owner].getTransceivers()[i].receiver
-    const state = { last: 0, gap: 0, input: 0, omitFor: -1, omitted: 0, requests: 0, copies: peers.map(() => 0) }
-    let ssrc, requested = -Infinity
-    function keyframe() {
-      if (!video || ssrc === undefined || performance.now() - requested < 200) return
-      state.requests++
-      requested = performance.now()
-      void inbound.sendRtcpPLI(ssrc).catch(() => {})
-    }
-    const outputs = peers.map((pc, index) => {
-      if (index === owner) return
-      const out = pc.getTransceivers()[i].sender
-      if (video) stops.push(out.onPictureLossIndication.subscribe(keyframe))
-      return out.track
-    })
-    stops.push(inbound.track.onReceiveRtp.subscribe(packet => {
-      const now = performance.now()
-      if (state.last) state.gap = Math.max(state.gap, now - state.last)
-      state.last = now
-      state.input++
-      ssrc = packet.header.ssrc
-      for (const [index, output] of outputs.entries()) {
-        if (!output || !subscriptions[index].allows(slots[i].id)) continue
-        // Controlled fault only on the generated first microphone and
-        // only for the chosen viewer during the impairment phase.
-        if (index === state.omitFor && state.input % 10 < 2) { state.omitted++; continue }
-        // Werift rewrites the header in place for each receiver. Never reuse
-        // a sibling's header or pass the publisher's extension metadata on.
-        const copy = packet.clone()
-        copy.header.extensions = []
-        copy.header.extension = false
-        output.writeRtp(copy)
-        state.copies[index]++
-      }
-    }))
-    return { state, keyframe }
+// The operator has its own event loop and no inherited application environment.
+// Only test control uses IPC. Media stays on the relay-only WebRTC transports.
+function startOperator() {
+  const proc = fork(new URL('./rtp-stage.operator.mjs', import.meta.url), [], { env: {}, execArgv: [] })
+  const closed = once(proc, 'exit')
+  let sequence = 0
+  const pending = new Map()
+  proc.on('message', ({ id, result, error }) => {
+    const done = pending.get(id)
+    if (done) done(result, error)
   })
+  proc.on('disconnect', () => {
+    for (const done of pending.values()) done(null, 'Operator disconnected')
+  })
+  function command(method, arg) {
+    return new Promise((resolve, reject) => {
+      assert(proc.connected, 'Operator unavailable')
+      const id = ++sequence
+      const timer = setTimeout(() => done(null, 'Operator timed out'), maxWait)
+      function done(result, error) {
+        clearTimeout(timer)
+        pending.delete(id)
+        if (error) reject(Error(method + ' failed. ' + error))
+        else resolve(result)
+      }
+      pending.set(id, done)
+      proc.send({ id, method, arg }, err => { if (err) done(null, err.message) })
+    })
+  }
+  children.push(async () => {
+    const timeout = setTimeout(() => proc.kill('SIGKILL'), 4000)
+    try {
+      await command('close')
+    } finally {
+      if (proc.connected) proc.disconnect()
+      const [code] = await closed
+      clearTimeout(timeout)
+      assert.equal(code, 0)
+    }
+  })
+  return command
 }
+
 const call = (page, method, arg) => page.evaluate(({ method, arg }) => window.trial[method](arg), { method, arg })
 const all = (method, arg) => Promise.all(pages.map(page => call(page, method, arg)))
 async function until(method, ok, label) {
   const start = performance.now()
   for (;;) {
     const snapshot = await all(method)
-    if (ok(snapshot)) return snapshot
+    if (await ok(snapshot)) return snapshot
     if (performance.now() - start > maxWait) {
       console.error(JSON.stringify(snapshot))
       throw Error('Timed out waiting for ' + label)
@@ -208,48 +185,49 @@ try {
   await all('listen', { audience, sources })
   await all('publish')
   await until('status', values => values.every(v => v.accepted === size - 1 && !v.rejected), 'addressed grants')
-  const answers = await Promise.all(pages.map(async (page, i) =>
-    answer(await call(page, 'offer', login('browser-' + i, !!split && i === size - 1)), login('operator-' + i), i, slots)))
+  const operator = startOperator()
+  const offers = await Promise.all(pages.map(async (page, i) => ({
+    offer: await call(page, 'offer', login('browser-' + i, !!split && i === size - 1)), ice: login('operator-' + i),
+  })))
+  const answers = await operator('open', { offers, sources })
   const cameras = slots.flatMap((slot, i) => slot.video && !slot.screen ? [i] : [])
-  const subscriptions = pages.map((_, index) => {
-    const gate = new RtpSubscriptions(sources.filter((_, i) => i !== index).flat(), size - 1)
-    assert(gate.select(1, cameras.filter(i => slots[i].owner !== index).map(i => slots[i].id)))
-    return gate
-  })
-  const routes = route(slots, subscriptions)
   await Promise.all(pages.map((page, i) => call(page, 'answer', answers[i])))
   await until('sample', values => values.every(v => v.relay && v.state === 'connected'), 'browser relay pairs')
-  for (const pc of peers) {
-    const pair = pc.iceTransports[0].getSelectedCandidatePair()
-    assert(pair && [pair.local, pair.remote].every(c => c.candidate.includes(' typ relay')), 'Missing operator relay pair')
-  }
-  assert(peers.every(pc => pc.connectionState === 'connected'))
+  const relayPairs = await operator('connected')
+  assert.equal(relayPairs, size)
   await all('start')
   const ready = (state, client) => state.media.every((m, i) => m.frames &&
     (slots[i].owner === client || (slots[i].video ? m.visible > 0 : m.audible)))
-  const start = await until('sample', values => {
+  const start = await until('sample', async values => {
+    const missing = new Set()
     for (const [client, row] of values.entries()) for (const [i, value] of row.media.entries()) {
-      if (slots[i].video && slots[i].owner !== client && value.frames > 3 && !value.visible) routes[i].keyframe()
+      if (slots[i].video && slots[i].owner !== client && value.frames > 3 && !value.visible) missing.add(i)
     }
+    if (missing.size) await operator('keyframes', [...missing])
     return values.every(ready)
   }, 'signed audio and pictures')
   await all('continuity', 'reset')
-  for (const r of routes) r.state.gap = 0
+  await operator('reset')
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
   await delay(seconds * 1000)
   loop.disable()
+  const { states, ...operatorStats } = await operator('measure')
+  const payload = { ...operatorStats, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
+    bytesOut: states.reduce((n, s) => n + s.bytesOut, 0), uploads: pages.map((_, i) =>
+      states.reduce((n, s, j) => n + (slots[j].owner === i ? s.bytesIn : 0), 0)) }
+  assert.equal(payload.bytesOut, payload.bytesIn * (size - 1))
   const checks = (await all('continuity', 'report')).flatMap((rows, client) => rows.map(r => ({ ...r, client })))
   const end = await all('sample')
   const timings = checks.map(({ index, client, longestMs }) => {
     const m = end[client].media[index], previous = start[client].media[index]
     return { index, client, sourceGapMs: end[slots[index].owner].media[index].gapMs,
-      operatorGapMs: Math.round(routes[index].state.gap), listenerGapMs: m.gapMs, longestMs,
+      operatorGapMs: Math.round(states[index].gap), listenerGapMs: m.gapMs, longestMs,
       lost: m.lost - previous.lost, concealed: m.concealed - previous.concealed }
   })
   const peak = key => Math.max(...timings.map(t => t[key]))
   const gaps = { source: peak('sourceGapMs'), operator: peak('operatorGapMs'), listener: peak('listenerGapMs'),
-    operatorLoop: Math.round(loop.max / 1e6) }
+    operatorLoop: operatorStats.operatorLoopMs, controllerLoop: Math.round(loop.max / 1e6) }
 
   assert.equal(checks.length, slots.length / 2 * (size - 1))
   const longestQuietMs = Math.max(...checks.map(c => c.longestMs))
@@ -276,7 +254,7 @@ try {
   if (maxPictureGapMs > 500) console.error(JSON.stringify({ pictures: end.flatMap((row, client) =>
     row.media.flatMap((m, i) => !slots[i].video || slots[i].owner === client ? [] :
       [{ i, client, gap: m.pictureGapMs, received: m.gapMs, sent: end[slots[i].owner].media[i].gapMs, atMs: end[slots[i].owner].media[i].atMs,
-        operator: Math.round(routes[i].state.gap), lost: m.lost - start[client].media[i].lost,
+        operator: Math.round(states[i].gap), lost: m.lost - start[client].media[i].lost,
         visible: m.visible - start[client].media[i].visible, keys: m.keys, decoded: m.decoded }])) }))
   assert(maxPictureGapMs <= 500, 'Picture stalled for ' + maxPictureGapMs + ' ms')
   const references = Object.assign({}, ...await all('references'))
@@ -285,7 +263,7 @@ try {
   assert.equal(scores.length, 2 * (size - 1))
   const minChartScore = Math.floor(Math.min(...scores) * 1000) / 1000
   assert(minChartScore >= .9, 'Text chart overlap below 90%: ' + minChartScore)
-  const traffic = routes.map(({ state }, i) => {
+  const traffic = states.map((state, i) => {
     assert(state.input > 0 && state.copies.every((n, j) => n === (slots[i].owner === j ? 0 : state.input)))
     return state.input
   })
@@ -298,8 +276,8 @@ try {
   await all('continuity', 'reset')
   loop.reset()
   loop.enable()
-  for (const r of routes) { r.state.gap = 0; r.state.last = 0 }
-  const viewer = size - 1, gate = subscriptions[viewer]
+  await operator('reset')
+  const viewer = size - 1
   const remote = cameras.filter(i => slots[i].owner !== viewer)
   const pageSize = Math.min(4, remote.length - 1)
   const pagesSeen = [], recoveryMs = []
@@ -307,33 +285,30 @@ try {
   async function show(selected) {
     mark('cameras-' + selected.length)
     const ids = selected.map(i => slots[i].id)
-    const newlyVisible = selected.filter(i => !gate.allows(slots[i].id))
     const before = await all('sample')
-    assert(gate.select(++seq, ids))
-    assert(!gate.select(seq - 1, []))
-    const copies = routes.map(r => r.state.copies.slice())
     const at = performance.now()
-    for (const i of newlyVisible) routes[i].keyframe()
-    if (newlyVisible.length) {
-      await until('sample', rows => newlyVisible.every(i => {
-        routes[i].keyframe()
-        return rows[viewer].media[i].visible >= before[viewer].media[i].visible + 3
-      }), 'page recovery')
+    const { fresh, copies } = await operator('select', { viewer, seq: ++seq, ids })
+    if (fresh.length) {
+      await until('sample', async rows => {
+        await operator('keyframes', fresh)
+        return fresh.every(i => rows[viewer].media[i].visible >= before[viewer].media[i].visible + 3)
+      }, 'page recovery')
       const elapsed = Math.round(performance.now() - at)
       assert(elapsed <= 2000, 'Page recovery took ' + elapsed + ' ms')
       recoveryMs.push(elapsed)
     }
     await delay(650)
     const after = await all('sample')
+    const forwarded = await operator('snapshot')
     for (const [i, { owner, video }] of slots.entries()) {
       for (const [client, row] of after.entries()) {
         if (owner === client) continue
         const hidden = client === viewer && remote.includes(i) && !selected.includes(i)
         if (hidden) {
-          assert.equal(routes[i].state.copies[client], copies[i][client])
+          assert.equal(forwarded[i].copies[client], copies[i][client])
           continue
         }
-        assert(routes[i].state.copies[client] > copies[i][client])
+        assert(forwarded[i].copies[client] > copies[i][client])
         const m = row.media[i]
         if (video) assert(m.visible > before[client].media[i].visible, 'Visible video stalled during page change')
         else assert(m.audible, 'Audio missing during page change')
@@ -348,7 +323,7 @@ try {
 
   let impairment
   if (impair) {
-    const mic = routes[0].state
+    let packetsOmitted
     const start = (await call(pages[viewer], 'sample')).media[0]
     const updates = []
     const ids = first.map(i => slots[i].id)
@@ -361,22 +336,22 @@ try {
     }
     await feedback()
     mark('loss-start')
-    mic.omitFor = viewer
+    await operator('fault', viewer)
     try {
       for (let i = 0; i < 8 && updates.at(-1) !== 0; i++) {
         await delay(1000)
         await feedback()
       }
-    } finally { mic.omitFor = -1; mark('loss-end') }
+    } finally { packetsOmitted = await operator('fault', -1); mark('loss-end') }
     const cut = (await call(pages[viewer], 'sample')).media[0]
-    assert(mic.omitted > 0 && cut.concealed > start.concealed, 'Missing audio concealment')
+    assert(packetsOmitted > 0 && cut.concealed > start.concealed, 'Missing audio concealment')
     assert.deepEqual(updates, pageSize === 1 ? [0] : [1, 0], 'Missing audio-first camera reductions')
     for (let i = 0; i < pageSize * 5 + 6 && updates.at(-1) !== pageSize; i++) {
       await delay(1000)
       await feedback()
     }
     assert.equal(updates.at(-1), pageSize, 'Camera page did not recover')
-    impairment = { packetsOmitted: mic.omitted, reportedLost: cut.lost - start.lost,
+    impairment = { packetsOmitted, reportedLost: cut.lost - start.lost,
       concealedSamples: cut.concealed - start.concealed, updates }
   } else {
     // Feed a synthetic concealment trace to one viewer. The subscription
@@ -399,7 +374,8 @@ try {
   }
   const pageAudio = (await all('continuity', 'report')).flatMap((rows, client) => rows.map(r => ({ ...r, client })))
   loop.disable()
-  const pageOperatorLoopMs = Math.round(loop.max / 1e6)
+  const pageControllerLoopMs = Math.round(loop.max / 1e6)
+  const { operatorLoopMs: pageOperatorLoopMs, states: pageStates } = await operator('measure')
   assert.equal(pageAudio.length, checks.length)
   const pageQuietMs = Math.max(...pageAudio.map(a => a.longestMs))
   const pageRenderMs = Math.round(Math.min(...pageAudio.map(a => a.samples)) / 48)
@@ -410,11 +386,11 @@ try {
       .map(({ index, client, longestMs, endMs }) => {
         const m = after[client].media[index], prev = pageStart[client].media[index]
         return { index, client, longestMs, endMs, sourceGapMs: after[slots[index].owner].media[index].gapMs,
-          operatorGapMs: Math.round(routes[index].state.gap), listenerGapMs: m.gapMs,
+          operatorGapMs: Math.round(pageStates[index].gap), listenerGapMs: m.gapMs,
           lost: m.lost - prev.lost, concealed: m.concealed - prev.concealed }
       })
     assert.fail('Speech interruption while paging: ' + JSON.stringify({ pageQuietMs, pageRenderMs,
-      pageWallMs, pageOperatorLoopMs, impairment, steps, failed }))
+      pageWallMs, pageControllerLoopMs, pageOperatorLoopMs, impairment, steps, failed }))
   }
   // Check stop/restart of share sound and voice independently on the
   // original transceivers. In-flight media may drain before silence.
@@ -427,6 +403,7 @@ try {
     assert((await all('sample')).slice(1).every(r => r.media[index].quiet && r.media[other].audible))
     loop.reset()
     loop.enable()
+    await operator('reset')
     const unmute = performance.now()
     await all('change', { index, active: true })
     const controlMs = Math.round(performance.now() - unmute)
@@ -435,7 +412,8 @@ try {
     const markersMs = await Promise.all(pages.slice(1).map(page => call(page, 'freshMarker', { index, other })))
     recoveries.push(Math.round(performance.now() - unmute))
     loop.disable()
-    restartDetails.push({ controlMs, markersMs, operatorLoopMs: Math.round(loop.max / 1e6) })
+    restartDetails.push({ controlMs, markersMs, operatorLoopMs: (await operator('measure')).operatorLoopMs,
+      controllerLoopMs: Math.round(loop.max / 1e6) })
   }
   assert(recoveries.every(ms => ms <= 500), 'Audio restart above 500 ms: ' + JSON.stringify({ recoveries, restartDetails }))
   assert((await all('sample')).every(r => r.relay && r.media.every(m => m.rejected === 0)))
@@ -454,10 +432,10 @@ try {
     await until('sample', rows => rows.every((r, i) => i === slot.owner || r.media[audio].quiet), 'share audio stop')
     await delay(250)
     const before = await all('sample')
-    const packets = routes[index].state.input
+    const packets = (await operator('snapshot'))[index].input
     await delay(550)
     const after = await all('sample')
-    assert.equal(routes[index].state.input, packets, 'Stopped presentation still uploading')
+    assert.equal((await operator('snapshot'))[index].input, packets, 'Stopped presentation still uploading')
     for (const [i, row] of after.entries()) {
       if (i !== slot.owner) assert(row.media[audio].quiet)
       if (i !== slots[other].owner) {
@@ -468,19 +446,22 @@ try {
     await call(pages[slot.owner], 'slide', { index, active: true })
     const reference = (await call(pages[slot.owner], 'references'))[index]
     assert(reference && reference !== references[index])
-    const refresh = setInterval(routes[index].keyframe, 220)
+    let refreshFailure
+    const refresh = setInterval(() => operator('keyframes', [index]).catch(e => { refreshFailure = e }), 220)
     let minScore
     try {
-      routes[index].keyframe()
+      await operator('keyframes', [index])
       minScore = Math.min(...await Promise.all(listeners.map(async page => {
         await call(page, 'slide', { index, active: true })
         return call(page, 'freshSlide', { index, reference })
       })))
     } finally { clearInterval(refresh) }
+    if (refreshFailure) throw refreshFailure
     const pictureMs = Math.round(performance.now() - at)
     assert(pictureMs <= 2000 && minScore >= .9, 'Presentation replacement missed target: ' + pictureMs)
     loop.reset()
     loop.enable()
+    await operator('reset')
     const restart = performance.now()
     await all('change', { index: audio, active: true })
     const controlMs = Math.round(performance.now() - restart)
@@ -488,10 +469,11 @@ try {
     const markersMs = await Promise.all(listeners.map(page => call(page, 'freshMarker', { index: audio, other: mic })))
     const audioMs = Math.round(performance.now() - restart)
     loop.disable()
-    const restartLoopMs = Math.round(loop.max / 1e6)
+    const restartLoopMs = (await operator('measure')).operatorLoopMs
+    const controllerLoopMs = Math.round(loop.max / 1e6)
     const uninterrupted = (await all('continuity', 'report')).flat().filter(r => r.index !== audio)
     const quietMs = Math.max(...uninterrupted.map(r => r.longestMs))
-    const result = { index, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs }
+    const result = { index, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
     assert(audioMs <= 500 && quietMs <= 150, 'Presentation change affected sound: ' + JSON.stringify(result))
     replacements.push(result)
   }
@@ -501,23 +483,20 @@ try {
   await call(pages.at(-1), 'depart')
   await until('retired', rows => rows.every(Boolean), 'revocation and playout teardown')
   const retirementMs = Math.round(performance.now() - atDeparture)
-  for (const subscription of subscriptions) subscription.close()
-  assert(subscriptions.every(s => slots.every(slot => !s.allows(slot.id))))
+  const keyframeRequests = (await operator('snapshot')).map(r => r.requests)
+  await operator('close')
   assert((await all('close')).every(Boolean))
-  console.log(JSON.stringify({ chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs: peers.length, relayProtocols,
+  receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
+    clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
-    incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests: routes.map(r => r.state.requests), withdrawn: size, retirementMs, replacements, pairedTone }))
+    incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } finally {
-  for (const stop of stops) stop.unSubscribe()
   http.close()
-  const closed = await Promise.allSettled([browser?.close(), remoteBrowser?.close(), electron?.close(), ...peers.map(p => p.close()), ...children.map(stop => stop())])
+  const closed = await Promise.allSettled([browser?.close(), remoteBrowser?.close(), electron?.close(), ...children.map(stop => stop())])
   if (profile) await rm(profile, { recursive: true, force: true })
   assert(closed.every(r => r.status === 'fulfilled'), 'Fixture cleanup failed')
 }
 
-// Werift can retain a delayed TURN refresh timer after all transports
-// close. Do not leave a test process alive until the login expires.
 await delay(150)
 assert(!process.getActiveResourcesInfo().some(r => r === 'UDPWrap' || r === 'TCPServerWrap'), 'Open fixture socket')
-process.exit(0)
+console.log(JSON.stringify(receipt))
