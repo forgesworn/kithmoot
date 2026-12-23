@@ -1,4 +1,5 @@
 import { getPublicKey, type Event } from 'nostr-tools/pure'
+import type { RtpEndpoint } from '../../src/realtime/rtp-admission.js'
 import type { RoomSession } from '../../src/session.js'
 import type { TrackRole } from '../../src/types.js'
 import { SLOT_ORDER } from '../../src/peer-slots.js'
@@ -6,22 +7,15 @@ import type { Publication } from '../../src/realtime/wire.js'
 import { ForwardedFleetwing, type ForwardedAudience } from './forwarded-fleetwing.js'
 import { forwardedRtp } from './forwarded-rtp.js'
 
-type Room = Pick<RoomSession, 'roomId' | 'device' | 'sid' | 'call' | 'callJoin' | 'epoch' | 'closed' |
-  'awaitingEpoch' | 'participants' | 'onChange'>
+export type RtpRoom = Pick<RoomSession, 'roomId' | 'device' | 'sid' | 'call' | 'callJoin' | 'epoch' | 'closed' |
+  'awaitingEpoch' | 'credentialLapsed' | 'participants' | 'onChange'>
 
 export interface RtpRoomApproval extends ForwardedAudience {
   /** The trusted room controller must revoke on a change to operator, route,
    * permissions or admission. A service advert or roster is insufficient. */
   readonly signal: AbortSignal
   readonly operator: string
-  readonly members: readonly {
-    device: string
-    participant: string
-    sid: string
-    join: string
-    profile: 'signed-rtp-v1'
-    tracks: Partial<Record<TrackRole, string>>
-  }[]
+  readonly members: readonly RtpEndpoint[]
 }
 
 const key = (v: string) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)
@@ -29,7 +23,7 @@ const key = (v: string) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)
 /** Lifetime guard for one independently authorised, relay-only trial.
  * Callers must close the connection and discard queued playout on abort.
  * Neither an operator nor a signal can add roles, devices or capabilities. */
-export function openApprovedRtp(room: Room, approval: RtpRoomApproval,
+export function openApprovedRtp(room: RtpRoom, approval: RtpRoomApproval,
   route: { operator: string; policy: 'relay'; signal: AbortSignal }) {
   const { signal, operator, epoch, call, generation, room: roomId } = approval
   const routeLifetime = route.signal
@@ -58,7 +52,7 @@ export function openApprovedRtp(room: Room, approval: RtpRoomApproval,
   const accepted = new Set<string>()
   const retire = () => group.close()
   const current = () => {
-    if (group.signal.aborted || signal.aborted || routeLifetime.aborted || room.closed || room.awaitingEpoch ||
+    if (group.signal.aborted || signal.aborted || routeLifetime.aborted || room.closed || room.credentialLapsed || room.awaitingEpoch ||
       room.roomId !== roomId || room.epoch !== epoch || room.device !== local || room.call?.id !== call) return false
     const remaining = new Map(members.map(m => [m.device, m]))
     const self = remaining.get(local)

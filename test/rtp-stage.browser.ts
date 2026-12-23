@@ -3,7 +3,7 @@ import { shareBitrate } from '../src/share-encoding.js'
 import { RtpCameraBudget, type AudioProgress } from '../src/realtime/rtp-gallery.js'
 import { newPublication } from '../src/realtime/wire.js'
 import type { SourceBinding } from '../src/realtime/adapter.js'
-import type { ForwardedAudience } from '../app/src/forwarded-fleetwing.js'
+import type { RtpPlan, RtpPermit } from '../src/realtime/rtp-admission.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
 let pc: RTCPeerConnection, device: string, context: AudioContext
@@ -50,7 +50,8 @@ const transmitters = new Map<number, (active: boolean) => void>()
 let pairedTone = false
 const starts = new Map<number, number>()
 const restarts = new Map<number, number>()
-const tone = (index: number, next = 0) => 375 + index * 75 + ((restarts.get(index) ?? 0) + next) * 1875
+let generationHz = 0
+const tone = (index: number, next = 0) => generationHz + 375 + index * 75 + ((restarts.get(index) ?? 0) + next) * 1875
 const painters = new Map<number, number>()
 const chart = (i: number) => 'Row ' + i + '    0123456789    ABCDEFGHIJKLM    sample text at 17px'
 
@@ -147,6 +148,29 @@ function source(index: number) {
   return track
 }
 
+// Independent muted observer. It retains only sample counters over the
+// transition. Retiring a group disconnects the input with the other sinks.
+let observer: { audio: AudioContext; probe: AudioWorkletNode; index: number; since: number } | undefined
+function observe(index: number, stream: MediaStream) {
+  if (!observer || observer.index !== index) return
+  const input = observer.audio.createMediaStreamSource(stream)
+  input.connect(observer.probe)
+  clean.push(() => input.disconnect())
+}
+async function readObserver(reset: boolean) {
+  if (!observer) throw Error('Missing listener')
+  const { probe, since } = observer
+  const result = await new Promise<{ samples: number; longestMs: number; quiet: number }>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('Missing listener observation')), 1500)
+    probe.port.onmessage = e => { clearTimeout(timer); resolve(e.data) }
+    probe.port.postMessage(reset ? 'reset' : 'report')
+  })
+  const now = performance.now()
+  if (reset) observer.since = now
+  return { renderMs: Math.round(result.samples / 48), wallMs: Math.round(now - since),
+    signalMs: Math.round((result.samples - result.quiet) / 48), quietMs: result.longestMs }
+}
+
 function sink(index: number, track: MediaStreamTrack) {
   const stream = new MediaStream([track])
   if (slots[index].video) {
@@ -169,6 +193,7 @@ function sink(index: number, track: MediaStreamTrack) {
     void tile.play().catch(fail)
     clean.push(() => { tile.srcObject = null; tile.remove() })
   } else {
+    observe(index, stream)
     // Chrome needs a media element to pull the incoming WebRTC stream.
     const el = document.createElement('audio')
     el.muted = true
@@ -295,7 +320,8 @@ async function audioFeedback(page: string[]) {
     }
   }
   if (streams.size !== probes.size) throw Error('Missing audio feedback')
-  return cameraBudget.sample(streams) ? cameraBudget.visible(page) : null
+  return { next: cameraBudget.sample(streams) ? cameraBudget.visible(page) : null,
+    totals: [...streams].map(([id, s]) => [stats.get(id)?.mid, s.totalSamplesReceived, s.concealedSamples]) }
 }
 
 async function sample() {
@@ -364,17 +390,57 @@ Object.assign(window, { trial: {
   retired: () => !!retired && pc.connectionState === 'closed' && context.state === 'closed' &&
     [...generated.values()].every(track => track.readyState === 'ended') &&
     [...displays.values()].every(tile => tile.srcObject === null),
+  async arm(index: number) {
+    if (slots[index].local || slots[index].screen || slots[index].video) throw Error('Expected a remote mic')
+    if (!observer) {
+      const audio = new AudioContext({ sampleRate: 48000 })
+      await audio.resume()
+      await audio.audioWorklet.addModule('/silence.js')
+      const probe = new AudioWorkletNode(audio, 'tone-continuity')
+      probe.connect(audio.destination)
+      observer = { audio, probe, index, since: performance.now() }
+      observe(index, new MediaStream([pc.getTransceivers()[index].receiver.track]))
+      await new Promise(resolve => setTimeout(resolve, 300))
+    }
+    const prior = await readObserver(true)
+    if (observer.index !== index || prior.signalMs < 100 || !marker(index).audible)
+      throw Error('Missing original microphone')
+    return true
+  },
+  outage: () => readObserver(false),
+  async next(options: { call: string; serial: number }) {
+    if (failure || !retired) throw Error('Previous media is still active')
+    await retired
+    retired = undefined
+    cameraBudget = undefined
+    slots.length = 0
+    for (const map of [starts, restarts, painters, generated, displays, pictures, probes, meters, transmitters]) map.clear()
+    for (const k of Object.keys(references)) delete references[Number(k)]
+    // A buffered tone from the previous call cannot satisfy the marker.
+    generationHz = (options.serial - 1) * 750
+    return rpc('next', options)
+  },
   describe(presenter: boolean) {
     const pair = (role: string) => ({ sender: device, role, audio: newPublication(device), video: newPublication(device) })
     return [pair('camera'), ...(presenter ? [pair('screen')] : [])]
   },
-  listen(plan: { audience: ForwardedAudience; sources: SourceBinding[][] }) {
+  listen(plan: { audience: RtpPlan; sources: SourceBinding[][]; permit: RtpPermit }) {
     for (const item of plan.sources.flat()) for (const video of [false, true])
       slots.push({ local: item.sender === device, video, screen: item.role === 'screen' })
     return rpc('listen', plan)
   },
   publish: () => rpc('publish'), status: () => rpc('status'),
-  offer, answer: (answer: RTCSessionDescriptionInit) => pc.setRemoteDescription(answer),
+  renew: (permit: RtpPermit) => rpc('renew', permit),
+  offer,
+  async answer({ answer, proof }: { answer: RTCSessionDescriptionInit; proof: string }) {
+    const offer = pc.localDescription
+    if (!offer || offer.type !== 'offer' || answer.type !== 'answer' ||
+      !await rpc('authenticate', { offer: offer.sdp, answer: answer.sdp, proof })) {
+      retire()
+      throw Error('Operator proof required')
+    }
+    await pc.setRemoteDescription(answer)
+  },
   start: () => Promise.all(slots.flatMap((s, i) => s.local ? [publish(i)] : [])),
   async freshMarker({ index, other }: { index: number; other: number }) {
     const start = performance.now()
@@ -416,6 +482,12 @@ Object.assign(window, { trial: {
   sample, async close() {
     const ok = await rpc('withdraw')
     await retired
+    if (observer) {
+      observer.probe.port.close()
+      observer.probe.disconnect()
+      await observer.audio.close()
+      observer = undefined
+    }
     worker.terminate()
     return ok && pc.connectionState === 'closed'
   },

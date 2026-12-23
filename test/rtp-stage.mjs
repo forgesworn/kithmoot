@@ -1,9 +1,14 @@
 // Local-only trial of one signed WebRTC upload per publication. The operator
 // handles ciphertext and the directions of the negotiated slots, never grants.
+import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { deriveRoom } from '../dist/src/room.js'
+import { signRtpPlan, readRtpPlan, rtpRoutingLabel } from '../dist/src/realtime/rtp-admission.js'
 import { strict as assert } from 'node:assert'
-import { execFileSync, fork, spawn } from 'node:child_process'
+import { execFile, execFileSync, fork, spawn } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
+import { promisify } from 'node:util'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { createInterface } from 'node:readline'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
@@ -29,6 +34,8 @@ assert(isAbsolute(binary), 'Set E2E_SPRY_RELAY_BINARY to the local spry-turn exe
 const size = Number(process.env.RTP_CLIENTS ?? 3)
 assert([3, 4, 6].includes(size))
 const hex = n => randomBytes(n).toString('hex')
+const rejoin = process.env.RTP_REJOIN === '1'
+if (rejoin) assert.equal(size, 3)
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 assert(Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120)
 const maxWait = 15000
@@ -56,9 +63,10 @@ async function spry() {
   const [line] = await once(createInterface({ input: proc.stderr }), 'line', { signal: AbortSignal.timeout(6000) })
   const port = /ready \(UDP\/TCP 127\.0\.0\.1:(\d+)\)/.exec(String(line))?.[1]
   assert(port, 'Local Spry did not start')
-  return (label, tcp = false) => ({
+  const issue = promisify(execFile)
+  return async (label, tcp = false) => ({
     urls: 'turn:' + host + ':' + port + '?transport=' + (tcp ? 'tcp' : 'udp'),
-    ...JSON.parse(execFileSync(binary, ['credential', '--ttl', '600', '--label', label], { env, encoding: 'utf8' })),
+    ...JSON.parse((await issue(binary, ['credential', '--ttl', '600', '--label', label], { env, encoding: 'utf8' })).stdout),
   })
 }
 // The operator has its own event loop and no inherited application environment.
@@ -105,17 +113,18 @@ function startOperator() {
 }
 
 const call = (page, method, arg) => page.evaluate(({ method, arg }) => window.trial[method](arg), { method, arg })
-const all = (method, arg) => Promise.all(pages.map(page => call(page, method, arg)))
-async function until(method, ok, label) {
+const onPages = clients => (method, arg) => Promise.all(clients.map(page => call(page, method, arg)))
+const all = onPages(pages)
+async function until(method, ok, label, observe = all) {
   const start = performance.now()
   for (;;) {
-    const snapshot = await all(method)
+    const snapshot = await observe(method)
     if (await ok(snapshot)) return snapshot
     if (performance.now() - start > maxWait) {
       console.error(JSON.stringify(snapshot))
       throw Error('Timed out waiting for ' + label)
     }
-    await delay(method === 'sample' ? 40 : 100)
+    await delay(method === 'sample' ? 40 : 15)
   }
 }
 
@@ -134,6 +143,7 @@ const http = createServer((req, res) => {
   res.writeHead(200, { 'content-type': asset[0], 'cache-control': 'no-store' }).end(asset[1])
 })
 
+const authoritySk = generateSecretKey()
 try {
   const login = await spry()
   const signalling = child(process.execPath, ['test/ws-relay.mjs'], { RELAY_HOST: host, RELAY_PORT: String(split?.signal ?? 0), RELAY_OK_DELAY_MS: '0' })
@@ -168,50 +178,107 @@ try {
     pages.push(page)
   }
   const callId = hex(16)
-  const joined = await all('identity', { url, invitation: hex(32), call: callId, pairedTone })
-  await until('present', counts => counts.every(n => n === size), 'current room roster')
-  const sources = await Promise.all(pages.map((page, i) => call(page, 'describe', i < 2)))
-  const { room, epoch } = joined[0]
-  assert(joined.every(m => m.room === room && m.epoch === epoch))
-  const members = joined.map(({ participant, device, sid, join }, i) => {
-    const tracks = {}
-    for (const source of sources[i]) {
-      tracks[source.role] = source.video.id
-      tracks[source.role === 'camera' ? 'mic' : 'screen-audio'] = source.audio.id
-    }
-    return { participant, device, sid, join, profile: 'signed-rtp-v1', tracks }
-  })
-  const audience = { room, call: callId, epoch, generation: hex(16), members, operator: hex(32) }
-  const slots = sources.flatMap((list, owner) => list.flatMap(s => [false, true].map(video => ({ owner, video, screen: s.role === 'screen', id: (video ? s.video : s.audio).id }))))
-  await all('listen', { audience, sources })
-  await all('publish')
-  await until('status', values => values.every(v => v.accepted === size - 1 && !v.rejected), 'addressed grants')
   const operator = startOperator()
-  const offers = await Promise.all(pages.map(async (page, i) => ({
-    offer: await call(page, 'offer', login('browser-' + i, !!split && i === size - 1)), ice: login('operator-' + i),
-  })))
-  const answers = await operator('open', { offers, sources })
+  const operatorKey = await operator('identity')
+  const invitation = hex(32)
+  const issued = Math.floor(Date.now() / 1000)
+  // Synthetic node policy strictly for checking the signed room binding.
+  // The isolated local fixture still uses loopback signalling and Spry.
+  const node = readNodeRoom(signNodeRoom({ authoritySk,
+    room: deriveRoom(Buffer.from(invitation, 'hex')).roomId, serviceKey: getPublicKey(generateSecretKey()),
+    origin: 'https://forwarded.example', now: issued }), issued)
+  assert(node)
+  const joined = await all('identity', { url, invitation, call: callId, pairedTone, node, operatorKey })
+  const { room, epoch } = joined[0]
+  async function connect(joined, serial, since) {
+    const count = joined.length
+    const clients = pages.slice(0, count)
+    const all = onPages(clients)
+    const wait = (method, ok, label) => until(method, ok, label, all)
+    const elapsed = () => Math.round(performance.now() - since)
+    const phaseMs = { setup: elapsed() }
+    const issued = Math.floor(Date.now() / 1000)
+    await wait('present', counts => counts.every(n => n === count), 'current room roster')
+    const sources = await Promise.all(clients.map((page, i) => call(page, 'describe', i < 2)))
+    assert(joined.every(m => m.room === room && m.epoch === epoch))
+    const members = joined.map(({ participant, device, sid, join }, i) => {
+      const tracks = {}
+      for (const source of sources[i]) {
+        tracks[source.role] = source.video.id
+        tracks[source.role === 'camera' ? 'mic' : 'screen-audio'] = source.audio.id
+      }
+      return { participant, device, sid, join, profile: 'signed-rtp-v1', tracks }
+    })
+    const audience = { room, call: callId, epoch, serial, nonce: hex(16), members, operator: operatorKey }
+    const permit = signRtpPlan(node, audience, authoritySk, issued, issued + 210)
+    const renewal = signRtpPlan(node, audience, authoritySk, issued, issued + 270)
+    if (!rejoin) authoritySk.fill(0)
+    const { digest } = readRtpPlan(node, audience, permit, issued)
+    const slots = sources.flatMap((list, owner) => list.flatMap(s => [false, true].map(video => ({ owner, video, screen: s.role === 'screen', id: (video ? s.video : s.audio).id }))))
+    phaseMs.approved = elapsed()
+    // The local test issuer is independent of the private grant exchange.
+    // Keep every login with its intended endpoint.
+    const logins = clients.map((_, i) => Promise.all([
+      login('browser-' + i, !!split && i === size - 1), login('operator-' + i),
+    ]))
+    const issuedLogins = Promise.all(logins)
+    await Promise.all([issuedLogins, all('listen', { audience, sources, permit })])
+    await all('publish')
+    await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
+    phaseMs.grants = elapsed()
+    const credentials = await issuedLogins
+    const offers = await Promise.all(clients.map(async (page, i) => ({
+      digest, offer: await call(page, 'offer', credentials[i][0]), ice: credentials[i][1],
+    })))
+    phaseMs.offers = elapsed()
+    // Rebuild the public routing view by allowlist. Never pass a private
+    // binding (including the device key on each publication) over IPC.
+    const routes = sources.map((bindings, i) => {
+      const sender = rtpRoutingLabel(digest, joined[i].device, joined[i].join)
+      return bindings.map(({ role, audio, video }) => ({
+        sender, role, audio: { sender, id: audio.id }, video: { sender, id: video.id },
+      }))
+    })
+    const command = { offers, sources: routes }
+    const wire = JSON.stringify(command)
+    for (const { device, participant, join } of joined)
+      assert(![device, participant, join].some(v => wire.includes(v)), 'Private identity sent to operator')
+    const answers = await operator('open', command)
+    phaseMs.answers = elapsed()
+    await Promise.all(clients.map((page, i) => call(page, 'answer', answers[i])))
+    await wait('sample', values => values.every(v => v.relay && v.state === 'connected'), 'browser relay pairs')
+    const relayPairs = await operator('connected')
+    assert.equal(relayPairs, count)
+    const connectedMs = Math.round(performance.now() - since)
+    await all('start')
+    let continuingMicsMs
+    const ready = (state, client) => state.media.every((m, i) => m.frames &&
+      (slots[i].owner === client || (slots[i].video ? m.visible > 0 : m.audible)))
+    const start = await wait('sample', async values => {
+      if (continuingMicsMs === undefined && values.slice(0, 2).every((row, client) =>
+        row.media.every((m, i) => slots[i].video || slots[i].screen || slots[i].owner >= 2 ||
+          slots[i].owner === client || m.audible))) continuingMicsMs = Math.round(performance.now() - since)
+      const missing = new Set()
+      for (const [client, row] of values.entries()) for (const [i, value] of row.media.entries()) {
+        if (slots[i].video && slots[i].owner !== client && value.frames > 3 && !value.visible) missing.add(i)
+      }
+      if (missing.size) await operator('keyframes', [...missing])
+      return values.every(ready)
+    }, 'signed audio and pictures')
+    const mediaMs = Math.round(performance.now() - since)
+    return { slots, start, relayPairs, permit, renewal, signedAnswers: answers.length,
+      connectedMs, continuingMicsMs, mediaMs, digest, phaseMs }
+  }
+  const { start, slots, relayPairs, signedAnswers, permit, renewal, digest } = await connect(joined, 1, performance.now())
   const cameras = slots.flatMap((slot, i) => slot.video && !slot.screen ? [i] : [])
-  await Promise.all(pages.map((page, i) => call(page, 'answer', answers[i])))
-  await until('sample', values => values.every(v => v.relay && v.state === 'connected'), 'browser relay pairs')
-  const relayPairs = await operator('connected')
-  assert.equal(relayPairs, size)
-  await all('start')
-  const ready = (state, client) => state.media.every((m, i) => m.frames &&
-    (slots[i].owner === client || (slots[i].video ? m.visible > 0 : m.audible)))
-  const start = await until('sample', async values => {
-    const missing = new Set()
-    for (const [client, row] of values.entries()) for (const [i, value] of row.media.entries()) {
-      if (slots[i].video && slots[i].owner !== client && value.frames > 3 && !value.visible) missing.add(i)
-    }
-    if (missing.size) await operator('keyframes', [...missing])
-    return values.every(ready)
-  }, 'signed audio and pictures')
   await all('continuity', 'reset')
   await operator('reset')
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
-  await delay(seconds * 1000)
+  await delay(seconds * 500)
+  assert((await all('renew', renewal)).every(Boolean))
+  assert((await all('renew', permit)).every(value => value === false))
+  await delay(seconds * 500)
   loop.disable()
   const { states, ...operatorStats } = await operator('measure')
   const payload = { ...operatorStats, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
@@ -326,10 +393,11 @@ try {
   if (impair) {
     let packetsOmitted
     const start = (await call(pages[viewer], 'sample')).media[0]
-    const updates = []
+    const updates = [], feedbackSamples = []
     const ids = first.map(i => slots[i].id)
     async function feedback() {
-      const next = await call(pages[viewer], 'audioFeedback', ids)
+      const { next, totals } = await call(pages[viewer], 'audioFeedback', ids)
+      feedbackSamples.push({ ms: Math.round(performance.now() - pagingAt), totals })
       if (next === null) return
       assert.deepEqual(next, ids.slice(0, next.length))
       await show(first.slice(0, next.length))
@@ -351,9 +419,9 @@ try {
       await delay(1000)
       await feedback()
     }
-    assert.equal(updates.at(-1), pageSize, 'Camera page did not recover')
+    assert.equal(updates.at(-1), pageSize, 'Camera page did not recover ' + JSON.stringify({ updates, feedbackSamples }))
     impairment = { packetsOmitted, reportedLost: cut.lost - start.lost,
-      concealedSamples: cut.concealed - start.concealed, updates }
+      concealedSamples: cut.concealed - start.concealed, updates, feedbackSamples }
   } else {
     // Feed a synthetic concealment trace to one viewer. The subscription
     // changes, media and playout observations use the real WebRTC path.
@@ -487,18 +555,88 @@ try {
   }
   assert.equal(replacements.length, 2)
   assert((await all('sample')).every(r => r.relay && r.media.every(m => m.rejected === 0)))
+  const arm = () => Promise.all(pages.slice(0, 2).map((page, listener) => {
+    const index = slots.findIndex(s => s.owner === 1 - listener && !s.screen && !s.video)
+    return call(page, 'arm', index)
+  }))
+  if (rejoin) await arm()
   const atDeparture = performance.now()
   await call(pages.at(-1), 'depart')
   await until('retired', rows => rows.every(Boolean), 'revocation and playout teardown')
   const retirementMs = Math.round(performance.now() - atDeparture)
   const keyframeRequests = (await operator('snapshot')).map(r => r.requests)
+  const transitions = []
+  if (rejoin) {
+    const ongoing = onPages(pages.slice(0, 2))
+    const digests = new Set([digest])
+    const ids = new Set(slots.map(s => s.id))
+    for (const count of [2, 3]) {
+      if (count === 3) await arm()
+      const since = count === 2 ? atDeparture : performance.now()
+      const options = { call: callId, serial: count }
+      const returning = count === 3 ? await call(pages[2], 'next', options) : undefined
+      if (returning) {
+        assert.equal(returning.device, joined[2].device)
+        assert.notEqual(returning.join, joined[2].join)
+        await until('retired', rows => rows.every(Boolean), 'previous audience to stop', ongoing)
+      }
+      const stoppedMs = count === 2 ? retirementMs : Math.round(performance.now() - since)
+      const [continuing] = await Promise.all([ongoing('next', options), operator('clear')])
+      assert.deepEqual(continuing, joined.slice(0, 2))
+      const group = await connect(returning ? [...continuing, returning] : continuing, count, since)
+      assert(!digests.has(group.digest))
+      digests.add(group.digest)
+      for (const slot of group.slots) {
+        assert(!ids.has(slot.id))
+        ids.add(slot.id)
+      }
+      const each = onPages(pages.slice(0, count))
+      await each('continuity', 'reset')
+      await delay(1100)
+      const audio = (await each('continuity', 'report')).flat()
+      assert.equal(audio.length, group.slots.length / 2 * (count - 1))
+      const quietMs = Math.max(...audio.map(r => r.longestMs))
+      const renderMs = Math.round(Math.min(...audio.map(r => r.samples)) / 48)
+      const sample = await each('sample')
+      for (const [client, row] of sample.entries()) {
+        assert(row.relay && row.state === 'connected')
+        for (const [i, m] of row.media.entries()) {
+          assert.equal(m.rejected, 0)
+          const before = group.start[client].media[i], slot = group.slots[i]
+          assert(m.frames > before.frames)
+          if (client === slot.owner) continue
+          if (!slot.video) assert(m.audible)
+          else {
+            assert(m.visible > before.visible)
+            if (slot.screen) assert.equal(m.width, 1280)
+          }
+        }
+      }
+      const scores = (await each('charts', Object.assign({}, ...await each('references')))).flat()
+      assert.equal(scores.length, 2 * (count - 1))
+      const minChartScore = Math.floor(Math.min(...scores) * 1000) / 1000
+      if (!returning) assert(await call(pages[2], 'retired'))
+      const { signedAnswers, relayPairs, connectedMs, continuingMicsMs, mediaMs } = group
+      assert(Number.isFinite(continuingMicsMs))
+      const listeners = await ongoing('outage')
+      assert(listeners.every(r => r.signalMs > 500 && Math.abs(r.wallMs - r.renderMs) < r.wallMs * .05),
+        'Incomplete transition observation ' + JSON.stringify(listeners))
+      const observed = { count, phaseMs: group.phaseMs, listeners, stoppedMs, signedAnswers, relayPairs, connectedMs, continuingMicsMs,
+        mediaMs, renderMs, quietMs, minChartScore }
+      assert(quietMs <= 150 && renderMs >= 1045 && minChartScore >= .9, JSON.stringify(observed))
+      transitions.push(observed)
+    }
+    await call(pages[2], 'depart')
+    await until('retired', rows => rows.every(Boolean), 'retirement after return')
+  }
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } finally {
+  authoritySk.fill(0)
   http.close()
   const closed = await Promise.allSettled([browser?.close(), remoteBrowser?.close(), electron?.close(), ...children.map(stop => stop())])
   if (profile) await rm(profile, { recursive: true, force: true })

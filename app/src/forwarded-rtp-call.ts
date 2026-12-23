@@ -1,0 +1,136 @@
+import type { Event } from 'nostr-tools/pure'
+import { readNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
+import type { TrackRole } from '../../src/types.js'
+import { readRtpPlan, rtpRoutingLabel, verifyRtpAnswer, type RtpPlan, type RtpPermit } from '../../src/realtime/rtp-admission.js'
+import { openApprovedRtp, type RtpRoom } from './forwarded-rtp-room.js'
+
+export interface ApprovedRtpRoute {
+  /** Supplied by the authenticated transport, never by the signed plan. */
+  operator: string
+  policy: 'relay'
+  signal: AbortSignal
+}
+
+const clock = { now: () => Date.now(), monotonic: () => performance.now() }
+const denied = (): never => { throw Error('RTP admission unavailable') }
+
+/** Trial exchanges complete, non-trickle descriptions. Check both sides
+ * before allowing the answer into WebRTC, including operator-signed SDP. */
+function relayOnly(sdp: string): boolean {
+  if (typeof sdp !== 'string' || sdp.length > 1_048_576) return false
+  const candidates = sdp.split(/[\r\n]+/).map(s => s.trim()).filter(s => /^a=candidate:/i.test(s))
+  return candidates.length > 0 && candidates.every(s => {
+    const fields = s.split(/\s+/)
+    return fields[6] === 'typ' && fields[7] === 'relay'
+  })
+}
+
+/** One object for the entire local join, including temporary route loss.
+ * An unchanged approval can be renewed without replacing media. All other
+ * transitions require a higher serial, fresh keys and a fresh media owner. */
+export class SignedRtpCall {
+  readonly #node: NodeRoomRecord
+  readonly #call: string
+  readonly #join: string
+  #serial = 0
+  #closed = false
+  #changing = false
+  #retire?: () => void
+
+  constructor(private readonly room: RtpRoom, node: NodeRoomRecord, private readonly time = clock) {
+    this.#node = readNodeRoom(structuredClone(node.event), Math.floor(time.now() / 1000), node.authority) ?? denied()
+    if (room.roomId !== this.#node.room || node.room !== room.roomId) denied()
+    this.#call = room.call?.id ?? denied()
+    this.#join = room.callJoin ?? denied()
+  }
+
+  open(plan: RtpPlan, permit: RtpPermit, route: ApprovedRtpRoute) {
+    if (this.#changing || this.#closed) return denied()
+    this.#changing = true
+    try {
+      return this.#authorise(plan, permit, route)
+    } finally { this.#changing = false }
+  }
+
+  #authorise(plan: RtpPlan, permit: RtpPermit, route: ApprovedRtpRoute) {
+    const room = this.room, time = this.time
+    const now = () => Math.floor(time.now() / 1000)
+    const next = readRtpPlan(this.#node, plan, permit, now())
+    if (next.call !== this.#call || next.serial <= this.#serial || next.epoch !== room.epoch) return denied()
+    // Consume the newer, authentic decision before attempting setup. A
+    // removal or unavailable replacement route cannot leave an old sender.
+    this.#serial = next.serial
+    this.#retire?.()
+    if (this.#closed || room.callJoin !== this.#join || route.signal.aborted) return denied()
+    const admission = new AbortController()
+    const group = openApprovedRtp(room, { ...next, signal: admission.signal }, route)
+    const snapshot: RtpPlan = { ...next, nonce: plan.nonce }
+    const label = rtpRoutingLabel(next.digest, room.device, this.#join)
+    let authenticated = false
+    let expires = next.expires
+    let deadline = 0
+    let timer: ReturnType<typeof setTimeout>
+    const stop = () => admission.abort()
+    this.#retire = stop
+    group.signal.addEventListener('abort', () => {
+      clearTimeout(timer)
+      if (this.#retire === stop) this.#retire = undefined
+    }, { once: true })
+    const valid = () => {
+      if (!group.signal.aborted && time.now() < expires * 1000 && time.monotonic() < deadline &&
+          !room.closed && !room.credentialLapsed && !room.awaitingEpoch && room.epoch === next.epoch &&
+          room.call?.id === this.#call && room.callJoin === this.#join) return true
+      stop()
+      return false
+    }
+    const arm = () => {
+      clearTimeout(timer)
+      const remaining = Math.min(300_000, expires * 1000 - time.now())
+      deadline = time.monotonic() + remaining
+      if (!valid()) return denied()
+      timer = setTimeout(stop, remaining)
+    }
+    arm()
+    return {
+      signal: group.signal, close: stop, generation: next.generation, members: next.members,
+      digest: next.digest, label,
+      authenticate(offer: string, answer: string, proof: string) {
+        if (!authenticated && valid() && group.verify() && relayOnly(offer) && relayOnly(answer) &&
+            verifyRtpAnswer(next.operator, next.digest, label, offer, answer, proof)) {
+          authenticated = true
+          return true
+        }
+        stop()
+        return false
+      },
+      verify: () => valid() && group.verify(),
+      renew: (update: RtpPermit) => {
+        if (!valid() || !group.verify()) return false
+        const renewed = readRtpPlan(this.#node, snapshot, update, now())
+        if (renewed.digest !== next.digest || renewed.expires <= expires || !valid()) return false
+        expires = renewed.expires
+        arm()
+        return true
+      },
+      publish(secret: Uint8Array) {
+        if (!valid()) return denied()
+        const events = group.publish(secret, expires)
+        if (!valid()) return denied()
+        return events
+      },
+      receive(event: Event, secret: Uint8Array) {
+        return valid() && group.receive(event, secret) && valid()
+      },
+      transform(sender: string, role: TrackRole) {
+        if (!valid()) return denied()
+        const convert = group.transform(sender, role)
+        return (frame: ArrayBuffer) => authenticated && valid() ? convert(frame) : denied()
+      },
+    }
+  }
+
+  close() {
+    this.#closed = true
+    this.#retire?.()
+  }
+}

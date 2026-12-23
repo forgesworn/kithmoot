@@ -6,7 +6,9 @@ import { Relay } from 'nostr-tools/relay'
 import { RoomSession } from '../src/session.js'
 import { localIdentity } from '../src/identity.js'
 import { KINDS } from '../src/kinds.js'
-import { openApprovedRtp, type RtpRoomApproval } from '../app/src/forwarded-rtp-room.js'
+import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
+import type { RtpPlan, RtpPermit } from '../src/realtime/rtp-admission.js'
+import { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
 import init from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
 import type { SourceBinding } from '../src/realtime/adapter.js'
 import type { TrackRole } from '../src/types.js'
@@ -14,10 +16,13 @@ import type { Publication } from '../src/realtime/wire.js'
 
 const secret = generateSecretKey()
 const local = getPublicKey(secret)
-const admission = new AbortController(), route = new AbortController()
+let admission: SignedRtpCall, operator: string, pinnedNode: NodeRoomRecord
+const route = new AbortController()
 let room: RoomSession, relay: Relay
 let accepted = 0, rejected = 0
-async function join({ url, invitation, call }: { url: string; invitation: string; call: string }) {
+async function join({ url, invitation, call, node, operatorKey }: {
+  url: string; invitation: string; call: string; node: NodeRoomRecord; operatorKey: string
+}) {
   if (!/^ws:\/\/127\.0\.0\.1:\d+$/.test(url)) throw Error('Local relay required')
   await init({ module_or_path: '/fleetwing.wasm' })
   relay = await Relay.connect(url, { enableReconnect: false })
@@ -36,28 +41,43 @@ async function join({ url, invitation, call }: { url: string; invitation: string
   })
   await room.join([], {})
   await room.setCall({ id: call, since: Math.floor(Date.now() / 1000) })
+  operator = operatorKey
+  pinnedNode = node
+  admission = new SignedRtpCall(room, node)
+  return identity()
+}
+
+function identity() {
   return { room: room.roomId, epoch: room.epoch, participant: room.participant, device: local, join: room.callJoin, sid: room.sid }
 }
 
-async function listen(approval: Omit<RtpRoomApproval, 'signal'>) {
-  const current = group = openApprovedRtp(room, { ...approval, signal: admission.signal },
-    { policy: 'relay', operator: approval.operator, signal: route.signal })
+async function listen(approval: RtpPlan, permit: RtpPermit) {
+  const current = group = admission.open(approval, permit, { policy: 'relay', operator, signal: route.signal })
+  const assigned = new Set<string>()
+  for (const { pub, role } of slots) {
+    const member = current.members.find(m => m.device === pub.sender)
+    if (member?.tracks[role] !== pub.id || assigned.has(pub.id)) throw Error('Unexpected RTP publication')
+    assigned.add(pub.id)
+  }
+  if (assigned.size !== current.members.reduce((n, m) => n + Object.keys(m.tracks).length, 0))
+    throw Error('Missing RTP publication')
   current.signal.addEventListener('abort', () => self.postMessage('revoked'), { once: true })
   await new Promise<void>((resolve, reject) => {
-    relay.subscribe([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [local] }], {
+    const sub = relay.subscribe([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [local] }], {
       oneose: resolve, onclose: () => reject(Error('Subscription closed')),
       onevent(event) {
         if (current.receive(event, secret)) accepted++
         else rejected++
       },
     })
+    current.signal.addEventListener('abort', () => sub.close(), { once: true })
   })
   return true
 }
 
 let resetAt = 0
 const gaps: { last: number; peak: number; at: number }[] = []
-let group: ReturnType<typeof openApprovedRtp> | undefined
+let group: ReturnType<SignedRtpCall['open']> | undefined
 const slots: { pub: Publication; role: TrackRole; installed: boolean; frames: number; rejected: number }[] = []
 
 // Diagnostic for generated sound only. On one synthetic presenter decode
@@ -130,13 +150,27 @@ self.onmessage = async ({ data }) => {
       case 'identity': return self.postMessage(await join(data.arg))
       case 'present': return self.postMessage(room.participants().filter(v => v.call?.id === room.call?.id)
         .reduce((n, v) => n + Object.keys(v.callJoins ?? {}).length, 0))
+      case 'next': {
+        if (!group?.signal.aborted || probe) throw Error('Previous media still active')
+        group = undefined
+        slots.length = gaps.length = accepted = rejected = 0
+        if (!room.call) {
+          admission.close()
+          await room.setCall({ id: data.arg.call, since: Math.floor(Date.now() / 1000) })
+          admission = new SignedRtpCall(room, pinnedNode)
+        }
+        return self.postMessage(identity())
+      }
       case 'listen':
         for (const list of data.arg.sources as SourceBinding[][]) for (const source of list) {
           if (!source.audio || !source.video) throw Error('Missing publication')
           slots.push({ pub: source.audio, role: source.role === 'camera' ? 'mic' : 'screen-audio', installed: false, frames: 0, rejected: 0 },
             { pub: source.video, role: source.role, installed: false, frames: 0, rejected: 0 })
         }
-        return self.postMessage(await listen(data.arg.audience))
+        return self.postMessage(await listen(data.arg.audience, data.arg.permit))
+      case 'renew': return self.postMessage(group!.renew(data.arg))
+      case 'authenticate':
+        return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof))
       case 'publish':
         await Promise.all([...group!.publish(secret).values()].map(event => relay.publish(event)))
         return self.postMessage(true)
@@ -154,7 +188,7 @@ self.onmessage = async ({ data }) => {
         ({ frames, rejected, installed, gapMs: Math.round(gaps[i]?.peak ?? 0), atMs: gaps[i]?.at })))
       case 'withdraw': {
         const ok = group?.signal.aborted
-        admission.abort()
+        admission?.close()
         await room.leave()
         relay.close()
         secret.fill(0)
@@ -162,7 +196,7 @@ self.onmessage = async ({ data }) => {
       }
       default: throw Error('Unexpected command')
     }
-  } catch { admission.abort(); self.postMessage('failed') }
+  } catch { admission?.close(); self.postMessage('failed') }
 }
 
 type Frame = RTCEncodedAudioFrame | RTCEncodedVideoFrame
@@ -201,7 +235,8 @@ async function protect({ options, readable, writable }: Transformer) {
   })).pipeTo(writable, { signal: current.signal })
 }
 self.addEventListener('rtctransform', event => {
+  const owner = group
   void protect((event as Event & { transformer: Transformer }).transformer).catch(() => {
-    if (!group?.signal.aborted) self.postMessage('failed')
+    if (!owner?.signal.aborted) self.postMessage('failed')
   })
 })

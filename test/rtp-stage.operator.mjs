@@ -1,6 +1,8 @@
 // Disposable lab operator. Receive only routing labels, WebRTC offers,
 // operator TURN logins and test commands over a private IPC pipe. No
 // invitation, member signalling, Fleetwing grants or browser control.
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { signRtpAnswer } from '../dist/src/realtime/rtp-admission.js'
 import { strict as assert } from 'node:assert'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -8,6 +10,7 @@ import { MediaStreamTrack, RTCPeerConnection } from 'werift'
 import { RtpSubscriptions } from '../dist/src/realtime/rtp-gallery.js'
 
 assert(process.send, 'Start via rtp-stage.mjs')
+const secret = generateSecretKey()
 const peers = [], stops = []
 const loop = monitorEventLoopDelay({ resolution: 10 })
 let subscriptions = [], slots = [], routes = [], started, cpu
@@ -81,7 +84,7 @@ function route(slots, subscriptions) {
 
 async function open({ offers, sources }) {
   const size = sources.length
-  assert([3, 4, 6].includes(size) && !peers.length && offers.length === size)
+  assert([2, 3, 4, 6].includes(size) && !peers.length && offers.length === size)
   slots = sources.flatMap((list, owner) => list.flatMap(s => [false, true].map(video =>
     ({ owner, video, screen: s.role === 'screen', id: (video ? s.video : s.audio).id }))))
   subscriptions = sources.map((_, index) => {
@@ -91,7 +94,10 @@ async function open({ offers, sources }) {
   })
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
   routes = route(slots, subscriptions)
-  return answers
+  return answers.map((answer, i) => ({
+    answer,
+    proof: signRtpAnswer(secret, offers[i].digest, sources[i][0].sender, offers[i].offer.sdp, answer.sdp),
+  }))
 }
 
 const snapshot = () => routes.map(r => r.state)
@@ -114,14 +120,22 @@ function measure() {
   }
 }
 
+async function clear() {
+  loop.disable()
+  for (const subscription of subscriptions) subscription.close()
+  assert(subscriptions.every(s => slots.every(slot => !s.allows(slot.id))))
+  for (const stop of stops.splice(0)) stop.unSubscribe()
+  await Promise.all(peers.splice(0).map(p => p.close()))
+  subscriptions = []
+  slots = []
+  routes = []
+}
+
 let closing
 function close() {
   return closing ??= (async () => {
-    loop.disable()
-    for (const subscription of subscriptions) subscription.close()
-    assert(subscriptions.every(s => slots.every(slot => !s.allows(slot.id))))
-    for (const stop of stops) stop.unSubscribe()
-    await Promise.all(peers.map(p => p.close()))
+    secret.fill(0)
+    await clear()
     // Werift may keep a refresh timer after the transports are closed.
     await delay(150)
     assert(!process.getActiveResourcesInfo().some(r => r === 'UDPWrap' || r === 'TCPServerWrap'), 'Open operator socket')
@@ -131,6 +145,7 @@ function close() {
 function run(method, arg) {
   if (closing && method !== 'close') throw Error('Operator closed')
   switch (method) {
+    case 'identity': return getPublicKey(secret)
     case 'open': return open(arg)
     case 'connected':
       for (const pc of peers) {
@@ -158,6 +173,7 @@ function run(method, arg) {
     case 'snapshot': return snapshot()
     case 'reset': return reset()
     case 'measure': return measure()
+    case 'clear': return clear()
     case 'close': return close()
     default: throw Error('Unknown operator command')
   }
