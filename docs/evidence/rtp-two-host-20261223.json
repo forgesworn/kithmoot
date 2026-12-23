@@ -5,7 +5,8 @@
     "One delayed approval, separate signer for every device, two charts and separate sound. Full control and reply time is included in the 500 ms target. Samples only measure synthetic inputs.",
     "Series 3 uses a second controller command before checking for replacement sound. From series 4, each receiver starts measuring at the restart command. Its signed arrival and tone times are measured locally. Wall time covers the request and reply from the controller. First operator time starts with the preceding reset. Do not subtract timestamps across machines.",
     "Series 5 adds per-receiver counter deltas. Series 6 measures the sound clock against elapsed time at the operator and samples playback before stopping. Series 7 uses an explicit silent Web Audio output.",
-    "From series 8, mute ends the generated capture and detaches its real sender. The test requires zero extra packets at the operator over the muted observation and confirms the new tone on every receiver. Earlier tests disconnected the oscillator on a live track. Clock skew is cumulative from the first packet in the trial."
+    "From series 8, mute ends the generated capture and detaches its real sender. The test requires zero extra packets at the operator over the muted observation and confirms the new tone on every receiver. Earlier tests disconnected the oscillator on a live track. Clock skew is cumulative from the first packet in the trial.",
+    "From series 12 all endpoints also check actual mute and restart state through independent room adverts. A page has a maximum of nine remote cameras. Larger groups check the whole set across pages, with no video copies while a camera is hidden."
   ],
   "trials": [
     {
@@ -7349,6 +7350,3007 @@
         "packetsOmitted": 56,
         "reportedLost": 54,
         "concealedSamples": 50572,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "series": 12,
+      "revision": "1dba252eb95da8f52d0f766b65f5c0272699fa4c",
+      "clients": 6,
+      "remoteClients": 3,
+      "separateTurnPorts": true,
+      "roomCaptureConfirmed": true,
+      "recoveryMs": [
+        665,
+        552,
+        537,
+        534,
+        604,
+        546
+      ],
+      "monitorChange": {
+        "sounds": 7,
+        "disableMs": 221,
+        "enableMs": 144
+      },
+      "outcome": "pass",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "seconds": 15,
+      "relayPairs": 6,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "tcp",
+        "tcp",
+        "tcp"
+      ],
+      "roomLogins": 12,
+      "signedAnswers": 6,
+      "privateRequests": true,
+      "publications": 16,
+      "remoteDirections": 80,
+      "minRenderMs": 15339,
+      "longestQuietMs": 0,
+      "pageQuietMs": 0,
+      "maxPictureGapMs": 268,
+      "minChartScore": 0.981,
+      "pagesSeen": [
+        4,
+        1,
+        4,
+        1,
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "retirementMs": 466,
+      "gaps": {
+        "source": 40,
+        "operator": 126,
+        "listener": 149,
+        "operatorLoop": 24,
+        "controllerLoop": 58
+      },
+      "audioRestartObservedMs": [
+        276,
+        211
+      ],
+      "restartDetails": [
+        {
+          "controlMs": 11,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 103,
+              "signalMs": 99,
+              "toneMs": 99,
+              "bothMs": 99
+            },
+            {
+              "client": 2,
+              "wallMs": 116,
+              "signalMs": 112,
+              "toneMs": 112,
+              "bothMs": 112
+            },
+            {
+              "client": 3,
+              "wallMs": 209,
+              "signalMs": 184,
+              "toneMs": 184,
+              "bothMs": 184
+            },
+            {
+              "client": 4,
+              "wallMs": 276,
+              "signalMs": 246,
+              "toneMs": 246,
+              "bothMs": 246
+            },
+            {
+              "client": 5,
+              "wallMs": 212,
+              "signalMs": 186,
+              "toneMs": 186,
+              "bothMs": 186
+            }
+          ],
+          "restartGap": {
+            "wallMs": 561,
+            "audioClockMs": 550,
+            "packetStep": 1,
+            "steps": [
+              [
+                561,
+                550
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                22,
+                20
+              ],
+              [
+                14,
+                20
+              ],
+              [
+                22,
+                20
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                22,
+                20
+              ],
+              [
+                15,
+                20
+              ]
+            ]
+          },
+          "clockSkewMs": -48,
+          "mutedPackets": 0,
+          "operatorLoopMs": 12,
+          "controllerLoopMs": 12
+        },
+        {
+          "controlMs": 9,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 109,
+              "signalMs": 107,
+              "toneMs": 107,
+              "bothMs": 107
+            },
+            {
+              "client": 2,
+              "wallMs": 117,
+              "signalMs": 115,
+              "toneMs": 115,
+              "bothMs": 115
+            },
+            {
+              "client": 3,
+              "wallMs": 211,
+              "signalMs": 193,
+              "toneMs": 193,
+              "bothMs": 193
+            },
+            {
+              "client": 4,
+              "wallMs": 196,
+              "signalMs": 172,
+              "toneMs": 172,
+              "bothMs": 172
+            },
+            {
+              "client": 5,
+              "wallMs": 210,
+              "signalMs": 188,
+              "toneMs": 188,
+              "bothMs": 188
+            }
+          ],
+          "restartGap": {
+            "wallMs": 566,
+            "audioClockMs": 560,
+            "packetStep": 1,
+            "steps": [
+              [
+                566,
+                560
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                16,
+                20
+              ],
+              [
+                24,
+                20
+              ],
+              [
+                18,
+                20
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                17,
+                20
+              ]
+            ]
+          },
+          "clockSkewMs": -43,
+          "mutedPackets": 0,
+          "operatorLoopMs": 14,
+          "controllerLoopMs": 13
+        }
+      ],
+      "replacements": [
+        {
+          "encoded": {
+            "lastPacketMs": -1824,
+            "silentBefore": false,
+            "firstPacketMs": 20,
+            "firstSoundMs": 20,
+            "firstToneMs": 20,
+            "changes": [
+              [
+                20,
+                31
+              ]
+            ],
+            "frames": 15,
+            "toneFrames": 15,
+            "sizes": [
+              259,
+              174,
+              172,
+              172,
+              170,
+              171,
+              169,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 3,
+          "audioClockSkewMs": [
+            -10,
+            -11,
+            -6,
+            -7,
+            1,
+            1,
+            16,
+            21
+          ],
+          "beforeStop": [
+            {
+              "intervalMs": 268,
+              "packets": 13,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12960,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 12480,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 30,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 267,
+              "packets": 13,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12960,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 13440,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 10,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 265,
+              "packets": 13,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12480,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 12480,
+              "inserted": 660,
+              "removed": 0,
+              "bufferMs": 97,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 265,
+              "packets": 13,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12480,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 12480,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 151,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 264,
+              "packets": 13,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12480,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 12480,
+              "inserted": 660,
+              "removed": 0,
+              "bufferMs": 98,
+              "targetMs": 120,
+              "minimumMs": 120
+            }
+          ],
+          "clockSkewMs": [
+            -51,
+            -58
+          ],
+          "firstOperatorMs": 27,
+          "restartGap": {
+            "wallMs": 1848,
+            "audioClockMs": 1840,
+            "packetStep": 1,
+            "steps": [
+              [
+                1848,
+                1840
+              ],
+              [
+                19,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                19,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                23,
+                20
+              ],
+              [
+                19,
+                20
+              ],
+              [
+                15,
+                20
+              ]
+            ]
+          },
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 509,
+          "minScore": 0.911,
+          "audioMs": 263,
+          "quietMs": 0,
+          "controlMs": 17,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 114,
+              "signalMs": 111,
+              "toneMs": 111,
+              "bothMs": 111,
+              "firstSignedMs": 25,
+              "playback": {
+                "intervalMs": 326,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 15360,
+                "concealed": 4780,
+                "silent": 4780,
+                "emitted": 11520,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 13,
+                "targetMs": 46,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 2,
+              "wallMs": 123,
+              "signalMs": 119,
+              "toneMs": 119,
+              "bothMs": 119,
+              "firstSignedMs": 25,
+              "playback": {
+                "intervalMs": 326,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 15840,
+                "concealed": 4939,
+                "silent": 4939,
+                "emitted": 11520,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 11,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 3,
+              "wallMs": 196,
+              "signalMs": 183,
+              "toneMs": 183,
+              "bothMs": 183,
+              "firstSignedMs": 36,
+              "playback": {
+                "intervalMs": 294,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14400,
+                "concealed": 6627,
+                "silent": 6627,
+                "emitted": 9600,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 77,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 4,
+              "wallMs": 263,
+              "signalMs": 226,
+              "toneMs": 226,
+              "bothMs": 226,
+              "firstSignedMs": 36,
+              "playback": {
+                "intervalMs": 295,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14400,
+                "concealed": 9744,
+                "silent": 9744,
+                "emitted": 6720,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 137,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 5,
+              "wallMs": 202,
+              "signalMs": 189,
+              "toneMs": 189,
+              "bothMs": 189,
+              "firstSignedMs": 36,
+              "playback": {
+                "intervalMs": 295,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14400,
+                "concealed": 6627,
+                "silent": 6627,
+                "emitted": 9600,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 77,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            }
+          ],
+          "restartLoopMs": 16,
+          "controllerLoopMs": 12
+        },
+        {
+          "encoded": {
+            "lastPacketMs": -1604,
+            "silentBefore": false,
+            "firstPacketMs": 23,
+            "firstSoundMs": 23,
+            "firstToneMs": 23,
+            "changes": [
+              [
+                23,
+                31
+              ]
+            ],
+            "frames": 17,
+            "toneFrames": 17,
+            "sizes": [
+              257,
+              187,
+              181,
+              179,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 7,
+          "audioClockSkewMs": [
+            -10,
+            -11,
+            -6,
+            -7,
+            1,
+            1,
+            16,
+            21
+          ],
+          "beforeStop": [
+            {
+              "intervalMs": 223,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11040,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 32,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 223,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 10560,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 35,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 229,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11040,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 91,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 228,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11040,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 90,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 229,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11040,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 92,
+              "targetMs": 120,
+              "minimumMs": 120
+            }
+          ],
+          "clockSkewMs": [
+            -24,
+            -32
+          ],
+          "firstOperatorMs": 26,
+          "restartGap": {
+            "wallMs": 1627,
+            "audioClockMs": 1620,
+            "packetStep": 1,
+            "steps": [
+              [
+                1627,
+                1620
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                17,
+                20
+              ],
+              [
+                22,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                19,
+                20
+              ]
+            ]
+          },
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 455,
+          "minScore": 0.936,
+          "audioMs": 221,
+          "quietMs": 0,
+          "controlMs": 11,
+          "markersMs": [
+            {
+              "client": 0,
+              "wallMs": 125,
+              "signalMs": 123,
+              "toneMs": 123,
+              "bothMs": 123,
+              "firstSignedMs": 24,
+              "playback": {
+                "intervalMs": 255,
+                "packets": 10,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 12480,
+                "concealed": 3578,
+                "silent": 3578,
+                "emitted": 9600,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 21,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 2,
+              "wallMs": 125,
+              "signalMs": 122,
+              "toneMs": 122,
+              "bothMs": 122,
+              "firstSignedMs": 24,
+              "playback": {
+                "intervalMs": 255,
+                "packets": 10,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 12480,
+                "concealed": 3927,
+                "silent": 3927,
+                "emitted": 9600,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 21,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 3,
+              "wallMs": 221,
+              "signalMs": 205,
+              "toneMs": 205,
+              "bothMs": 205,
+              "firstSignedMs": 31,
+              "playback": {
+                "intervalMs": 248,
+                "packets": 10,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 12000,
+                "concealed": 7417,
+                "silent": 7417,
+                "emitted": 5760,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 95,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 4,
+              "wallMs": 202,
+              "signalMs": 183,
+              "toneMs": 183,
+              "bothMs": 183,
+              "firstSignedMs": 32,
+              "playback": {
+                "intervalMs": 248,
+                "packets": 10,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 12000,
+                "concealed": 7417,
+                "silent": 7417,
+                "emitted": 5760,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 95,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 5,
+              "wallMs": 209,
+              "signalMs": 192,
+              "toneMs": 192,
+              "bothMs": 192,
+              "firstSignedMs": 30,
+              "playback": {
+                "intervalMs": 248,
+                "packets": 10,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 12000,
+                "concealed": 7068,
+                "silent": 7068,
+                "emitted": 5760,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 95,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            }
+          ],
+          "restartLoopMs": 16,
+          "controllerLoopMs": 12
+        }
+      ],
+      "pressure": {
+        "initialLoad": 7.126953125,
+        "peakLoad": 7.67333984375,
+        "longestTimerMs": 1007
+      },
+      "payload": {
+        "operatorPauses": [],
+        "elapsedMs": 15332,
+        "cpuMs": 4685,
+        "rssMiB": 179,
+        "operatorLoopMs": 24,
+        "audioClockSkewMs": [
+          -10,
+          -11,
+          -6,
+          -7,
+          1,
+          1,
+          16,
+          21
+        ],
+        "controllerPauses": [],
+        "bytesIn": 2827778,
+        "bytesOut": 14138890,
+        "uploads": [
+          840499,
+          818062,
+          271135,
+          356085,
+          269879,
+          272118
+        ]
+      },
+      "impairment": {
+        "packetsOmitted": 56,
+        "reportedLost": 56,
+        "concealedSamples": 53221,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "series": 12,
+      "revision": "1dba252eb95da8f52d0f766b65f5c0272699fa4c",
+      "clients": 8,
+      "remoteClients": 4,
+      "separateTurnPorts": true,
+      "roomCaptureConfirmed": true,
+      "recoveryMs": [
+        556,
+        677,
+        557,
+        455,
+        560,
+        524
+      ],
+      "monitorChange": {
+        "sounds": 9,
+        "disableMs": 205,
+        "enableMs": 123
+      },
+      "outcome": "pass",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "seconds": 15,
+      "relayPairs": 8,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "tcp",
+        "tcp",
+        "tcp",
+        "tcp"
+      ],
+      "roomLogins": 16,
+      "signedAnswers": 8,
+      "privateRequests": true,
+      "publications": 20,
+      "remoteDirections": 140,
+      "minRenderMs": 15477,
+      "longestQuietMs": 8,
+      "pageQuietMs": 0,
+      "maxPictureGapMs": 268,
+      "minChartScore": 0.979,
+      "pagesSeen": [
+        4,
+        3,
+        4,
+        1,
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "retirementMs": 286,
+      "gaps": {
+        "source": 41,
+        "operator": 139,
+        "listener": 158,
+        "operatorLoop": 31,
+        "controllerLoop": 84
+      },
+      "audioRestartObservedMs": [
+        262,
+        253
+      ],
+      "restartDetails": [
+        {
+          "controlMs": 13,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 118,
+              "signalMs": 116,
+              "toneMs": 116,
+              "bothMs": 116
+            },
+            {
+              "client": 2,
+              "wallMs": 110,
+              "signalMs": 108,
+              "toneMs": 108,
+              "bothMs": 108
+            },
+            {
+              "client": 3,
+              "wallMs": 112,
+              "signalMs": 110,
+              "toneMs": 110,
+              "bothMs": 110
+            },
+            {
+              "client": 4,
+              "wallMs": 256,
+              "signalMs": 240,
+              "toneMs": 240,
+              "bothMs": 240
+            },
+            {
+              "client": 5,
+              "wallMs": 262,
+              "signalMs": 246,
+              "toneMs": 246,
+              "bothMs": 246
+            },
+            {
+              "client": 6,
+              "wallMs": 256,
+              "signalMs": 242,
+              "toneMs": 242,
+              "bothMs": 242
+            },
+            {
+              "client": 7,
+              "wallMs": 262,
+              "signalMs": 246,
+              "toneMs": 246,
+              "bothMs": 246
+            }
+          ],
+          "restartGap": {
+            "wallMs": 571,
+            "audioClockMs": 560,
+            "packetStep": 1,
+            "steps": [
+              [
+                571,
+                560
+              ],
+              [
+                23,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                15,
+                20
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                26,
+                20
+              ],
+              [
+                18,
+                20
+              ],
+              [
+                21,
+                20
+              ]
+            ]
+          },
+          "clockSkewMs": -7,
+          "mutedPackets": 0,
+          "operatorLoopMs": 19,
+          "controllerLoopMs": 12
+        },
+        {
+          "controlMs": 14,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 101,
+              "signalMs": 99,
+              "toneMs": 99,
+              "bothMs": 99
+            },
+            {
+              "client": 2,
+              "wallMs": 220,
+              "signalMs": 218,
+              "toneMs": 218,
+              "bothMs": 218
+            },
+            {
+              "client": 3,
+              "wallMs": 145,
+              "signalMs": 143,
+              "toneMs": 143,
+              "bothMs": 143
+            },
+            {
+              "client": 4,
+              "wallMs": 253,
+              "signalMs": 230,
+              "toneMs": 230,
+              "bothMs": 230
+            },
+            {
+              "client": 5,
+              "wallMs": 253,
+              "signalMs": 225,
+              "toneMs": 225,
+              "bothMs": 225
+            },
+            {
+              "client": 6,
+              "wallMs": 253,
+              "signalMs": 224,
+              "toneMs": 224,
+              "bothMs": 224
+            },
+            {
+              "client": 7,
+              "wallMs": 229,
+              "signalMs": 201,
+              "toneMs": 201,
+              "bothMs": 201
+            }
+          ],
+          "restartGap": {
+            "wallMs": 530,
+            "audioClockMs": 520,
+            "packetStep": 1,
+            "steps": [
+              [
+                530,
+                520
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                15,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                22,
+                20
+              ],
+              [
+                23,
+                20
+              ],
+              [
+                14,
+                20
+              ]
+            ]
+          },
+          "clockSkewMs": 15,
+          "mutedPackets": 0,
+          "operatorLoopMs": 13,
+          "controllerLoopMs": 12
+        }
+      ],
+      "replacements": [
+        {
+          "encoded": {
+            "lastPacketMs": -1596,
+            "silentBefore": false,
+            "firstPacketMs": 21,
+            "firstSoundMs": 21,
+            "firstToneMs": 21,
+            "changes": [
+              [
+                21,
+                31
+              ]
+            ],
+            "frames": 17,
+            "toneFrames": 17,
+            "sizes": [
+              259,
+              174,
+              172,
+              172,
+              170,
+              171,
+              169,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 3,
+          "audioClockSkewMs": [
+            30,
+            14,
+            50,
+            34,
+            47,
+            34,
+            99,
+            72,
+            23,
+            95
+          ],
+          "beforeStop": [
+            {
+              "intervalMs": 240,
+              "packets": 12,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11520,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 29,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 240,
+              "packets": 12,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11520,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 27,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 241,
+              "packets": 12,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11520,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 29,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 226,
+              "packets": 12,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11040,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 120,
+              "removed": 0,
+              "bufferMs": 142,
+              "targetMs": 188,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 226,
+              "packets": 12,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11040,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 132,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 226,
+              "packets": 12,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11040,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 132,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 227,
+              "packets": 12,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 10560,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 135,
+              "targetMs": 120,
+              "minimumMs": 120
+            }
+          ],
+          "clockSkewMs": [
+            -10,
+            -13
+          ],
+          "firstOperatorMs": 24,
+          "restartGap": {
+            "wallMs": 1614,
+            "audioClockMs": 1610,
+            "packetStep": 1,
+            "steps": [
+              [
+                1614,
+                1610
+              ],
+              [
+                22,
+                20
+              ],
+              [
+                19,
+                20
+              ],
+              [
+                17,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                22,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                16,
+                20
+              ]
+            ]
+          },
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 420,
+          "minScore": 0.96,
+          "audioMs": 258,
+          "quietMs": 0,
+          "controlMs": 29,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 95,
+              "signalMs": 92,
+              "toneMs": 92,
+              "bothMs": 92,
+              "firstSignedMs": 23,
+              "playback": {
+                "intervalMs": 304,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14880,
+                "concealed": 3678,
+                "silent": 3360,
+                "emitted": 12480,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 11,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 2,
+              "wallMs": 85,
+              "signalMs": 82,
+              "toneMs": 82,
+              "bothMs": 82,
+              "firstSignedMs": 23,
+              "playback": {
+                "intervalMs": 304,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14880,
+                "concealed": 3678,
+                "silent": 3360,
+                "emitted": 11520,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 11,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 3,
+              "wallMs": 95,
+              "signalMs": 92,
+              "toneMs": 92,
+              "bothMs": 92,
+              "firstSignedMs": 23,
+              "playback": {
+                "intervalMs": 304,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14880,
+                "concealed": 3678,
+                "silent": 3360,
+                "emitted": 11520,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 11,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 4,
+              "wallMs": 258,
+              "signalMs": 237,
+              "toneMs": 237,
+              "bothMs": 237,
+              "firstSignedMs": 29,
+              "playback": {
+                "intervalMs": 307,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14400,
+                "concealed": 10040,
+                "silent": 10040,
+                "emitted": 5760,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 133,
+                "targetMs": 205,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 5,
+              "wallMs": 243,
+              "signalMs": 221,
+              "toneMs": 221,
+              "bothMs": 221,
+              "firstSignedMs": 29,
+              "playback": {
+                "intervalMs": 307,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14880,
+                "concealed": 9350,
+                "silent": 9350,
+                "emitted": 5760,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 125,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 6,
+              "wallMs": 231,
+              "signalMs": 215,
+              "toneMs": 215,
+              "bothMs": 215,
+              "firstSignedMs": 29,
+              "playback": {
+                "intervalMs": 307,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14400,
+                "concealed": 8870,
+                "silent": 8870,
+                "emitted": 5760,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 123,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 7,
+              "wallMs": 243,
+              "signalMs": 221,
+              "toneMs": 221,
+              "bothMs": 221,
+              "firstSignedMs": 29,
+              "playback": {
+                "intervalMs": 305,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14400,
+                "concealed": 8870,
+                "silent": 8870,
+                "emitted": 5760,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 127,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            }
+          ],
+          "restartLoopMs": 23,
+          "controllerLoopMs": 12
+        },
+        {
+          "encoded": {
+            "lastPacketMs": -1674,
+            "silentBefore": false,
+            "firstPacketMs": 21,
+            "firstSoundMs": 21,
+            "firstToneMs": 21,
+            "changes": [
+              [
+                21,
+                31
+              ]
+            ],
+            "frames": 20,
+            "toneFrames": 20,
+            "sizes": [
+              257,
+              187,
+              181,
+              179,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 7,
+          "audioClockSkewMs": [
+            30,
+            14,
+            50,
+            34,
+            47,
+            34,
+            99,
+            72,
+            23,
+            95
+          ],
+          "beforeStop": [
+            {
+              "intervalMs": 243,
+              "packets": 12,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11520,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 44,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 243,
+              "packets": 12,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12000,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 50,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 243,
+              "packets": 12,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 11520,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 11520,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 52,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 323,
+              "packets": 13,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 15360,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 15360,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 175,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 323,
+              "packets": 13,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 15360,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 15360,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 176,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 323,
+              "packets": 13,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 15360,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 15360,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 175,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 317,
+              "packets": 13,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 14880,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 15360,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 187,
+              "targetMs": 120,
+              "minimumMs": 120
+            }
+          ],
+          "clockSkewMs": [
+            16,
+            19
+          ],
+          "firstOperatorMs": 24,
+          "restartGap": {
+            "wallMs": 1687,
+            "audioClockMs": 1690,
+            "packetStep": 1,
+            "steps": [
+              [
+                1687,
+                1690
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                27,
+                20
+              ],
+              [
+                13,
+                20
+              ],
+              [
+                19,
+                20
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                27,
+                20
+              ],
+              [
+                12,
+                20
+              ]
+            ]
+          },
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 457,
+          "minScore": 0.936,
+          "audioMs": 278,
+          "quietMs": 0,
+          "controlMs": 12,
+          "markersMs": [
+            {
+              "client": 0,
+              "wallMs": 109,
+              "signalMs": 106,
+              "toneMs": 106,
+              "bothMs": 106,
+              "firstSignedMs": 23,
+              "playback": {
+                "intervalMs": 335,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 16320,
+                "concealed": 5585,
+                "silent": 5585,
+                "emitted": 11520,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 28,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 2,
+              "wallMs": 122,
+              "signalMs": 119,
+              "toneMs": 119,
+              "bothMs": 119,
+              "firstSignedMs": 22,
+              "playback": {
+                "intervalMs": 335,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 15840,
+                "concealed": 5105,
+                "silent": 5105,
+                "emitted": 11520,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 38,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 3,
+              "wallMs": 127,
+              "signalMs": 124,
+              "toneMs": 124,
+              "bothMs": 124,
+              "firstSignedMs": 22,
+              "playback": {
+                "intervalMs": 335,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 15840,
+                "concealed": 5105,
+                "silent": 5105,
+                "emitted": 11520,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 38,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 4,
+              "wallMs": 278,
+              "signalMs": 204,
+              "toneMs": 204,
+              "bothMs": 204,
+              "firstSignedMs": 12,
+              "playback": {
+                "intervalMs": 310,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14880,
+                "concealed": 10471,
+                "silent": 10471,
+                "emitted": 4800,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 148,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 5,
+              "wallMs": 278,
+              "signalMs": 208,
+              "toneMs": 208,
+              "bothMs": 208,
+              "firstSignedMs": 11,
+              "playback": {
+                "intervalMs": 310,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14880,
+                "concealed": 10471,
+                "silent": 10471,
+                "emitted": 4800,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 152,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 6,
+              "wallMs": 278,
+              "signalMs": 200,
+              "toneMs": 200,
+              "bothMs": 200,
+              "firstSignedMs": 11,
+              "playback": {
+                "intervalMs": 309,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14400,
+                "concealed": 9991,
+                "silent": 9991,
+                "emitted": 4800,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 148,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 7,
+              "wallMs": 278,
+              "signalMs": 193,
+              "toneMs": 193,
+              "bothMs": 193,
+              "firstSignedMs": 4,
+              "playback": {
+                "intervalMs": 309,
+                "packets": 13,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 14880,
+                "concealed": 10471,
+                "silent": 10471,
+                "emitted": 4800,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 154,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            }
+          ],
+          "restartLoopMs": 19,
+          "controllerLoopMs": 12
+        }
+      ],
+      "pressure": {
+        "initialLoad": 5.33740234375,
+        "peakLoad": 5.5205078125,
+        "longestTimerMs": 1003
+      },
+      "payload": {
+        "operatorPauses": [],
+        "elapsedMs": 15450,
+        "cpuMs": 7133,
+        "rssMiB": 255,
+        "operatorLoopMs": 31,
+        "audioClockSkewMs": [
+          30,
+          14,
+          50,
+          34,
+          47,
+          34,
+          99,
+          72,
+          23,
+          95
+        ],
+        "controllerPauses": [],
+        "bytesIn": 3598131,
+        "bytesOut": 25186917,
+        "uploads": [
+          828403,
+          819667,
+          274331,
+          356693,
+          271022,
+          273976,
+          323140,
+          450899
+        ]
+      },
+      "impairment": {
+        "packetsOmitted": 56,
+        "reportedLost": 56,
+        "concealedSamples": 51558,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ]
+      }
+    },
+    {
+      "series": 13,
+      "revision": "1dba252eb95da8f52d0f766b65f5c0272699fa4c",
+      "clients": 8,
+      "remoteClients": 4,
+      "separateTurnPorts": true,
+      "roomCaptureConfirmed": true,
+      "recoveryMs": [
+        580,
+        675,
+        588,
+        533,
+        476,
+        520
+      ],
+      "monitorChange": {
+        "sounds": 9,
+        "disableMs": 162,
+        "enableMs": 186
+      },
+      "outcome": "pass",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "seconds": 120,
+      "relayPairs": 8,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "tcp",
+        "tcp",
+        "tcp",
+        "tcp"
+      ],
+      "roomLogins": 16,
+      "signedAnswers": 8,
+      "privateRequests": true,
+      "publications": 20,
+      "remoteDirections": 140,
+      "minRenderMs": 120661,
+      "longestQuietMs": 0,
+      "pageQuietMs": 0,
+      "maxPictureGapMs": 335,
+      "minChartScore": 0.979,
+      "pagesSeen": [
+        4,
+        3,
+        4,
+        1,
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "retirementMs": 194,
+      "gaps": {
+        "source": 34,
+        "operator": 154,
+        "listener": 202,
+        "operatorLoop": 63,
+        "controllerLoop": 95
+      },
+      "audioRestartObservedMs": [
+        297,
+        378
+      ],
+      "restartDetails": [
+        {
+          "controlMs": 10,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 151,
+              "signalMs": 149,
+              "toneMs": 149,
+              "bothMs": 149
+            },
+            {
+              "client": 2,
+              "wallMs": 159,
+              "signalMs": 157,
+              "toneMs": 157,
+              "bothMs": 157
+            },
+            {
+              "client": 3,
+              "wallMs": 151,
+              "signalMs": 148,
+              "toneMs": 148,
+              "bothMs": 148
+            },
+            {
+              "client": 4,
+              "wallMs": 297,
+              "signalMs": 177,
+              "toneMs": 177,
+              "bothMs": 177
+            },
+            {
+              "client": 5,
+              "wallMs": 292,
+              "signalMs": 163,
+              "toneMs": 163,
+              "bothMs": 163
+            },
+            {
+              "client": 6,
+              "wallMs": 280,
+              "signalMs": 157,
+              "toneMs": 157,
+              "bothMs": 157
+            },
+            {
+              "client": 7,
+              "wallMs": 291,
+              "signalMs": 158,
+              "toneMs": 158,
+              "bothMs": 158
+            }
+          ],
+          "restartGap": {
+            "wallMs": 592,
+            "audioClockMs": 590,
+            "packetStep": 1,
+            "steps": [
+              [
+                592,
+                590
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                18,
+                20
+              ],
+              [
+                34,
+                20
+              ],
+              [
+                9,
+                20
+              ],
+              [
+                22,
+                20
+              ],
+              [
+                15,
+                20
+              ]
+            ]
+          },
+          "clockSkewMs": -29,
+          "mutedPackets": 0,
+          "operatorLoopMs": 25,
+          "controllerLoopMs": 13
+        },
+        {
+          "controlMs": 13,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 126,
+              "signalMs": 124,
+              "toneMs": 124,
+              "bothMs": 124
+            },
+            {
+              "client": 2,
+              "wallMs": 126,
+              "signalMs": 124,
+              "toneMs": 124,
+              "bothMs": 124
+            },
+            {
+              "client": 3,
+              "wallMs": 138,
+              "signalMs": 136,
+              "toneMs": 136,
+              "bothMs": 136
+            },
+            {
+              "client": 4,
+              "wallMs": 378,
+              "signalMs": 271,
+              "toneMs": 271,
+              "bothMs": 271
+            },
+            {
+              "client": 5,
+              "wallMs": 273,
+              "signalMs": 257,
+              "toneMs": 257,
+              "bothMs": 257
+            },
+            {
+              "client": 6,
+              "wallMs": 378,
+              "signalMs": 270,
+              "toneMs": 270,
+              "bothMs": 270
+            },
+            {
+              "client": 7,
+              "wallMs": 263,
+              "signalMs": 247,
+              "toneMs": 247,
+              "bothMs": 247
+            }
+          ],
+          "restartGap": {
+            "wallMs": 483,
+            "audioClockMs": 470,
+            "packetStep": 1,
+            "steps": [
+              [
+                483,
+                470
+              ],
+              [
+                19,
+                20
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                15,
+                20
+              ],
+              [
+                23,
+                20
+              ],
+              [
+                18,
+                20
+              ],
+              [
+                24,
+                20
+              ],
+              [
+                18,
+                20
+              ]
+            ]
+          },
+          "clockSkewMs": 2,
+          "mutedPackets": 0,
+          "operatorLoopMs": 28,
+          "controllerLoopMs": 17
+        }
+      ],
+      "replacements": [
+        {
+          "encoded": {
+            "lastPacketMs": -1666,
+            "silentBefore": false,
+            "firstPacketMs": 20,
+            "firstSoundMs": 20,
+            "firstToneMs": 20,
+            "changes": [
+              [
+                20,
+                31
+              ]
+            ],
+            "frames": 17,
+            "toneFrames": 17,
+            "sizes": [
+              259,
+              174,
+              172,
+              172,
+              170,
+              171,
+              169,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 3,
+          "audioClockSkewMs": [
+            18,
+            -19,
+            -3,
+            12,
+            -2,
+            -11,
+            68,
+            27,
+            42,
+            76
+          ],
+          "beforeStop": [
+            {
+              "intervalMs": 225,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 10560,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 47,
+              "targetMs": 60,
+              "minimumMs": 60
+            },
+            {
+              "intervalMs": 225,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 10560,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 112,
+              "targetMs": 114,
+              "minimumMs": 60
+            },
+            {
+              "intervalMs": 225,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 10560,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 43,
+              "targetMs": 60,
+              "minimumMs": 60
+            },
+            {
+              "intervalMs": 274,
+              "packets": 14,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12960,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 13440,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 146,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 223,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 10560,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 155,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 273,
+              "packets": 14,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12960,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 13440,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 146,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 273,
+              "packets": 14,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12960,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 13440,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 146,
+              "targetMs": 120,
+              "minimumMs": 120
+            }
+          ],
+          "clockSkewMs": [
+            -29,
+            -34
+          ],
+          "firstOperatorMs": 23,
+          "restartGap": {
+            "wallMs": 1686,
+            "audioClockMs": 1680,
+            "packetStep": 1,
+            "steps": [
+              [
+                1686,
+                1680
+              ],
+              [
+                22,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                17,
+                20
+              ],
+              [
+                36,
+                20
+              ],
+              [
+                8,
+                20
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                13,
+                20
+              ]
+            ]
+          },
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 460,
+          "minScore": 0.945,
+          "audioMs": 288,
+          "quietMs": 0,
+          "controlMs": 12,
+          "markersMs": [
+            {
+              "client": 1,
+              "wallMs": 119,
+              "signalMs": 117,
+              "toneMs": 117,
+              "bothMs": 117,
+              "firstSignedMs": 22,
+              "playback": {
+                "intervalMs": 372,
+                "packets": 14,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 17760,
+                "concealed": 5980,
+                "silent": 5980,
+                "emitted": 13440,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 15,
+                "targetMs": 60,
+                "minimumMs": 60
+              }
+            },
+            {
+              "client": 2,
+              "wallMs": 179,
+              "signalMs": 177,
+              "toneMs": 177,
+              "bothMs": 177,
+              "firstSignedMs": 21,
+              "playback": {
+                "intervalMs": 372,
+                "packets": 14,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 17760,
+                "concealed": 9500,
+                "silent": 9500,
+                "emitted": 8640,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 97,
+                "targetMs": 114,
+                "minimumMs": 60
+              }
+            },
+            {
+              "client": 3,
+              "wallMs": 113,
+              "signalMs": 109,
+              "toneMs": 109,
+              "bothMs": 109,
+              "firstSignedMs": 21,
+              "playback": {
+                "intervalMs": 372,
+                "packets": 14,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 17760,
+                "concealed": 5980,
+                "silent": 5980,
+                "emitted": 13440,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 14,
+                "targetMs": 60,
+                "minimumMs": 60
+              }
+            },
+            {
+              "client": 4,
+              "wallMs": 288,
+              "signalMs": 166,
+              "toneMs": 166,
+              "bothMs": 166,
+              "firstSignedMs": 8,
+              "playback": {
+                "intervalMs": 342,
+                "packets": 14,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 16800,
+                "concealed": 10140,
+                "silent": 10140,
+                "emitted": 6720,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 61,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 5,
+              "wallMs": 275,
+              "signalMs": 148,
+              "toneMs": 148,
+              "bothMs": 148,
+              "firstSignedMs": 7,
+              "playback": {
+                "intervalMs": 342,
+                "packets": 14,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 16800,
+                "concealed": 10250,
+                "silent": 10250,
+                "emitted": 6720,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 61,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 6,
+              "wallMs": 274,
+              "signalMs": 146,
+              "toneMs": 146,
+              "bothMs": 146,
+              "firstSignedMs": 7,
+              "playback": {
+                "intervalMs": 342,
+                "packets": 14,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 16800,
+                "concealed": 10140,
+                "silent": 10140,
+                "emitted": 6720,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 60,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 7,
+              "wallMs": 275,
+              "signalMs": 147,
+              "toneMs": 147,
+              "bothMs": 147,
+              "firstSignedMs": 7,
+              "playback": {
+                "intervalMs": 342,
+                "packets": 14,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 16800,
+                "concealed": 10140,
+                "silent": 10140,
+                "emitted": 6720,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 60,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            }
+          ],
+          "restartLoopMs": 20,
+          "controllerLoopMs": 12
+        },
+        {
+          "encoded": {
+            "lastPacketMs": -1708,
+            "silentBefore": false,
+            "firstPacketMs": 20,
+            "firstSoundMs": 20,
+            "firstToneMs": 20,
+            "changes": [
+              [
+                20,
+                31
+              ]
+            ],
+            "frames": 24,
+            "toneFrames": 24,
+            "sizes": [
+              257,
+              187,
+              181,
+              179,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161,
+              161
+            ]
+          },
+          "index": 7,
+          "audioClockSkewMs": [
+            18,
+            -19,
+            -3,
+            12,
+            -2,
+            -11,
+            68,
+            27,
+            42,
+            76
+          ],
+          "beforeStop": [
+            {
+              "intervalMs": 221,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 10560,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 58,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 221,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 10560,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 53,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 222,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 10560,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 10560,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 54,
+              "targetMs": 40,
+              "minimumMs": 40
+            },
+            {
+              "intervalMs": 257,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12480,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 12480,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 173,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 258,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12480,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 12480,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 174,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 258,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12480,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 12480,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 174,
+              "targetMs": 120,
+              "minimumMs": 120
+            },
+            {
+              "intervalMs": 258,
+              "packets": 11,
+              "lost": 0,
+              "discarded": 0,
+              "samples": 12480,
+              "concealed": 0,
+              "silent": 0,
+              "emitted": 12480,
+              "inserted": 0,
+              "removed": 0,
+              "bufferMs": 173,
+              "targetMs": 120,
+              "minimumMs": 120
+            }
+          ],
+          "clockSkewMs": [
+            10,
+            4
+          ],
+          "firstOperatorMs": 42,
+          "restartGap": {
+            "wallMs": 1746,
+            "audioClockMs": 1720,
+            "packetStep": 1,
+            "steps": [
+              [
+                1746,
+                1720
+              ],
+              [
+                2,
+                20
+              ],
+              [
+                21,
+                20
+              ],
+              [
+                15,
+                20
+              ],
+              [
+                23,
+                20
+              ],
+              [
+                20,
+                20
+              ],
+              [
+                22,
+                20
+              ],
+              [
+                16,
+                20
+              ]
+            ]
+          },
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0,
+          "pictureMs": 532,
+          "minScore": 0.936,
+          "audioMs": 334,
+          "quietMs": 0,
+          "controlMs": 16,
+          "markersMs": [
+            {
+              "client": 0,
+              "wallMs": 136,
+              "signalMs": 133,
+              "toneMs": 133,
+              "bothMs": 133,
+              "firstSignedMs": 41,
+              "playback": {
+                "intervalMs": 380,
+                "packets": 16,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 18240,
+                "concealed": 4058,
+                "silent": 4058,
+                "emitted": 14400,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 39,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 2,
+              "wallMs": 118,
+              "signalMs": 115,
+              "toneMs": 115,
+              "bothMs": 115,
+              "firstSignedMs": 41,
+              "playback": {
+                "intervalMs": 380,
+                "packets": 16,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 18240,
+                "concealed": 4189,
+                "silent": 4189,
+                "emitted": 14400,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 31,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 3,
+              "wallMs": 128,
+              "signalMs": 124,
+              "toneMs": 124,
+              "bothMs": 124,
+              "firstSignedMs": 40,
+              "playback": {
+                "intervalMs": 380,
+                "packets": 16,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 18720,
+                "concealed": 4189,
+                "silent": 4189,
+                "emitted": 15360,
+                "inserted": 0,
+                "removed": 0,
+                "bufferMs": 31,
+                "targetMs": 40,
+                "minimumMs": 40
+              }
+            },
+            {
+              "client": 4,
+              "wallMs": 333,
+              "signalMs": 269,
+              "toneMs": 269,
+              "bothMs": 269,
+              "firstSignedMs": 74,
+              "playback": {
+                "intervalMs": 453,
+                "packets": 17,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 22080,
+                "concealed": 10733,
+                "silent": 10733,
+                "emitted": 12480,
+                "inserted": 0,
+                "removed": 480,
+                "bufferMs": 146,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 5,
+              "wallMs": 333,
+              "signalMs": 269,
+              "toneMs": 269,
+              "bothMs": 269,
+              "firstSignedMs": 74,
+              "playback": {
+                "intervalMs": 454,
+                "packets": 17,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 22080,
+                "concealed": 11082,
+                "silent": 11082,
+                "emitted": 12480,
+                "inserted": 0,
+                "removed": 480,
+                "bufferMs": 147,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 6,
+              "wallMs": 333,
+              "signalMs": 265,
+              "toneMs": 265,
+              "bothMs": 265,
+              "firstSignedMs": 74,
+              "playback": {
+                "intervalMs": 453,
+                "packets": 17,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 22080,
+                "concealed": 11082,
+                "silent": 11082,
+                "emitted": 12480,
+                "inserted": 0,
+                "removed": 480,
+                "bufferMs": 147,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            },
+            {
+              "client": 7,
+              "wallMs": 334,
+              "signalMs": 277,
+              "toneMs": 277,
+              "bothMs": 277,
+              "firstSignedMs": 74,
+              "playback": {
+                "intervalMs": 453,
+                "packets": 17,
+                "lost": 0,
+                "discarded": 0,
+                "samples": 22080,
+                "concealed": 10733,
+                "silent": 10733,
+                "emitted": 12480,
+                "inserted": 0,
+                "removed": 480,
+                "bufferMs": 146,
+                "targetMs": 120,
+                "minimumMs": 120
+              }
+            }
+          ],
+          "restartLoopMs": 28,
+          "controllerLoopMs": 12
+        }
+      ],
+      "pressure": {
+        "initialLoad": 4.73974609375,
+        "peakLoad": 10.62353515625,
+        "longestTimerMs": 1017
+      },
+      "payload": {
+        "operatorPauses": [],
+        "elapsedMs": 120620,
+        "cpuMs": 52613,
+        "rssMiB": 262,
+        "operatorLoopMs": 63,
+        "audioClockSkewMs": [
+          18,
+          -19,
+          -3,
+          12,
+          -2,
+          -11,
+          68,
+          27,
+          42,
+          76
+        ],
+        "controllerPauses": [],
+        "bytesIn": 25669922,
+        "bytesOut": 179689454,
+        "uploads": [
+          5261292,
+          5158986,
+          2141711,
+          2867166,
+          2100781,
+          2117515,
+          2489104,
+          3533367
+        ]
+      },
+      "impairment": {
+        "packetsOmitted": 56,
+        "reportedLost": 56,
+        "concealedSamples": 50693,
         "updates": [
           1,
           0,

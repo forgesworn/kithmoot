@@ -1246,3 +1246,29 @@ each presentation replacement. Disabling and restoring the monitor took
 105 and 107 ms respectively. The longest interruptions on departure
 and return were 264 and 288 ms. The web and app type checks, library
 build and 732 focused tests passed, with three tests skipped.
+
+### Six and eight with room capture changes
+
+[Series 12 and 13](evidence/rtp-two-host-20261223.json) used 1dba252e
+with the same two Macs and separate TCP tunnels as series 11. Every
+listener also checked room presence on mute, complete presentation stop
+and resumption. One client was deliberately impaired. It reduced its
+four selected cameras to one and then zero before restoring them one at
+a time. Both presentations remained visible throughout paging.
+
+| Clients | Steady seconds | Mic / share sound paths | Steady / paging quiet | Worst picture gap | Minimum chart overlap | Slowest page recovery |
+| --- | ---: | --- | --- | --- | --- | --- |
+| 6 | 15 | 30 / 10 | 0 / 0 ms | 268 ms | 98.1% | 665 ms |
+| 8 | 15 | 56 / 14 | 8 / 0 ms | 268 ms | 97.9% | 677 ms |
+| 8 | 120 | 56 / 14 | 0 / 0 ms | 335 ms | 97.9% | 675 ms |
+
+In the two-minute run all seven remote cameras started in view on each
+client. One viewer then paged through four and three cameras. Confirming
+fresh voice and presentation sound after the independent stops took up
+to 378 ms. The nine sounds on that viewer went quiet within 162 ms of
+monitor withdrawal and returned within 186 ms. Over 120,620 ms the
+operator counted 25,669,922 bytes of incoming payload and 179,689,454
+outgoing. It used 52,613 ms of CPU time, with 262 MiB resident at the
+sample and 63 ms peak event loop delay. The maximum observed time to
+tear down after a departure was 466 ms across the three trials. These
+are lab counts with synthetic media on two machines.
