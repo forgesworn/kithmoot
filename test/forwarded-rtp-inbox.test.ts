@@ -13,6 +13,7 @@ import * as invitations from '../src/realtime/rtp-readiness.js'
 import { sealRtpDecisions } from '../src/realtime/rtp-decision.js'
 import { localIdentity } from '../src/identity.js'
 import { RoomSession } from '../src/session.js'
+import { KINDS } from '../src/kinds.js'
 import { nodeRoomTransport } from '../src/kithmoot-node.js'
 import type { SubscriptionRelayPhase } from '../src/relay-pool.js'
 import { deriveRoom } from '../src/room.js'
@@ -39,6 +40,9 @@ async function fixture(agent = false) {
     const carrier = new SimTransport(sim), transport = relays[i]
     transport.publish = carrier.publish.bind(carrier)
     transport.subscribe = carrier.subscribe.bind(carrier)
+    transport.subscribeMonitored = (filters, deliver) => ({
+      unsubscribe: carrier.subscribe(filters, deliver), retry: () => {},
+    })
     return new RoomSession({ transport, node, secret, deviceSk, authority: node.authority,
       agent: agent && i === 0, identity: localIdentity(generateSecretKey()), announceJitterMs: 0,
       epochSettleMs: 0, fleetwing: () => { throw Error('Unexpected mesh') } })
@@ -67,7 +71,9 @@ async function fixture(agent = false) {
   const decide = (p: RtpPlan, duration?: number) => sealRtpDecisions(node, p, sign(p, duration), authoritySk)[0]
   const relay = relays[0], unsubscribe = vi.fn()
   let push: (event: Event) => void, phase: (status: SubscriptionRelayPhase) => void
+  const subscribeRoom = relay.subscribeMonitored
   relay.subscribeMonitored = (filters, deliver, monitor) => {
+    if (!filters[0].kinds?.includes(KINDS.SIGNAL_WRAP)) return subscribeRoom(filters, deliver, monitor)
     expect([local.device, node.authority]).toContain(filters[0]['#p']?.[0])
     push = deliver
     phase = name => monitor.onRelay!({ url: node.relay, phase: name, eventsSeen: 0 })
@@ -86,7 +92,8 @@ async function fixture(agent = false) {
   }
   const collect = () => watchRtpRequests(local, node, relay, owner.signal)
   const proposal = (i: number) => requestRtpSlots(node, plan(1), plan(1).members[i], keys[i])
-  return { owner, route, keys, node, remote, opened, start, complete, plan, sign, decide, unsubscribe,
+  const rekey = () => local.rekey({ authoritySk, scheduled: true })
+  return { owner, route, keys, node, remote, opened, start, complete, plan, sign, decide, unsubscribe, rekey, relay,
     request, invite, collect, proposal, send: (event: Event) => push(event), phase: (name: SubscriptionRelayPhase) => phase(name) }
 }
 
@@ -216,6 +223,60 @@ it('remembers a pending replacement across loss of the old subscription', async 
   await f.request(sub, f.plan(4))
   f.send(f.decide(f.plan(4)))
   expect(f.opened).toHaveLength(2)
+})
+
+it.each(['invite', 'request', 'decision'])('drops a pending %s when the room changes epoch', async stage => {
+  const f = await fixture()
+  const pending = f.start()
+  f.complete()
+  const sub = await pending
+  const one = f.plan(1)
+  await f.request(sub, one)
+  f.send(f.decide(one))
+  const old = f.plan(2)
+  if (stage === 'invite') f.invite(old)
+  else await f.request(sub, old)
+  if (stage === 'decision') f.send(f.decide(old))
+  await f.rekey()
+  expect(f.opened[0].signal.aborted).toBe(true)
+  expect(sub.signal.aborted).toBe(false)
+  expect(sub.status()).toMatchObject({ invited: undefined, buffered: 0, serial: 2 })
+  sub.next()
+  f.send(f.decide(old))
+  await expect(f.request(sub, f.plan(2))).rejects.toThrow()
+  const fresh = f.plan(3)
+  expect(fresh.epoch).toBe(old.epoch + 1)
+  await f.request(sub, fresh)
+  f.send(f.decide(fresh))
+  expect(f.opened).toHaveLength(2)
+  expect(f.opened[1].verify()).toBe(true)
+  expect(sub.status().serial).toBe(3)
+})
+
+it('discards old sealed grants and a late publish response without closing replacement media', async () => {
+  const f = await fixture()
+  const pending = f.start()
+  f.complete()
+  const sub = await pending
+  const old = f.plan(1)
+  const sender = new SignedRtpCall(f.remote, f.node).open(old, f.sign(old), f.route)
+  f.send(sender.publish(f.keys[1]).get(old.members[0].device)!)
+  expect(sub.status().buffered).toBe(1)
+  let finish!: () => void
+  const publish = f.relay.publish
+  f.relay.publish = () => new Promise<void>(resolve => { finish = resolve })
+  const previous = f.request(sub, old)
+  f.relay.publish = publish
+  await f.rekey()
+  expect(sub.status()).toMatchObject({ serial: 1, buffered: 0 })
+  const fresh = f.plan(2)
+  await f.request(sub, fresh)
+  f.send(f.decide(fresh))
+  finish()
+  await expect(previous).rejects.toThrow('interrupted')
+  expect(sub.status()).toMatchObject({ accepted: 0, rejected: 0, serial: 2 })
+  expect(f.opened).toHaveLength(1)
+  expect(f.opened[0].verify()).toBe(true)
 })
 
 it.each(['nonce', 'extra track', 'changed id', 'missing role'])('refuses a signed approval with a different %s', async change => {

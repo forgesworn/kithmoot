@@ -49,6 +49,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
   let invitation: ReturnType<typeof readRtpChallenge> = null
   let requested: { serial: number; nonce: string; epoch: number; tracks: RtpEndpoint['tracks']; until: number } | undefined
   let connected = false
+  let requestEpoch = room.epoch
   // No more than one encrypted envelope per current remote device.
   // Opening the envelope early identifies its signer only. Installation
   // always rechecks its audience, publication set, binding and expiry.
@@ -77,7 +78,21 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     if (lifetime.signal.aborted) return false
     try {
       room.assertNodeRtpTrial(node!, relay)
-      if (room.callJoin === join && room.call?.id === call && !relay.closed && !signal.aborted) return true
+      if (room.callJoin === join && room.call?.id === call && !relay.closed && !signal.aborted) {
+        if (room.epoch !== requestEpoch) {
+          // Removal can overtake any stage of admission. A previous approval
+          // cannot become active, block the next request or lower its serial.
+          if (room.epoch < requestEpoch) throw Error('Stale room epoch')
+          requestEpoch = room.epoch
+          state.serial = Math.max(state.serial, invitation?.serial ?? 0, requested?.serial ?? 0, queued?.serial ?? 0)
+          invitation = null
+          requested = queued = undefined
+          early.clear()
+          // Keep the retired reference until next() confirms playout drained.
+          current?.close()
+        }
+        return !lifetime.signal.aborted
+      }
     } catch { /* No fallback to a different signalling carrier. */ }
     close()
     return false
@@ -207,7 +222,12 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
         try {
           await relay.publish(event)
           if (!live() || room.epoch !== epoch) throw Error('RTP request interrupted')
-        } catch (error) { close(); throw error }
+        } catch (error) {
+          // A late acknowledgement for a retired request cannot close a
+          // new generation that has already started on this same socket.
+          if (requestEpoch === epoch) close()
+          throw error
+        }
       },
       next() {
         if (!live() || !current?.signal.aborted) throw Error('Previous generation has not retired')
