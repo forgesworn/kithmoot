@@ -244,6 +244,11 @@ export async function mixedPresenterPair(children) {
         assert(listeners.every(r => r.signalMs > 500 && Math.abs(r.wallMs - r.renderMs) < r.wallMs * .05),
           'Incomplete transition observation ' + JSON.stringify(listeners))
         desk.proof.survivors.listeners = listeners
+        // Preserve the admission and withdrawal observations even if a
+        // later presentation or quality check fails.
+        console.error(JSON.stringify({ replacement: desk.proof.survivors,
+          closedOrFlatMs: desk.proof.exclusionMs, guestTransport: desk.proof.guestTransportAfter,
+          refused: desk.proof.lateLoginStatus }))
         await guest.close()
       }
       const copies = end.map((r, i) => r.copies.map((v, j) => v - start[i].copies[j]))
