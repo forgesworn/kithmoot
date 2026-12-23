@@ -39,6 +39,20 @@ function fixture() {
   return { authority, open, links, life, consent, stats, candidates, peer }
 }
 
+it('keeps route failures redacted and does not select another transport', async () => {
+  for (const reason of ['transport count', 'missing pair', 'pair state', 'missing candidates', 'candidate type']) {
+    const { open, stats, life, links } = fixture()
+    if (reason === 'transport count') stats.set('second', { type: 'transport', selectedCandidatePairId: 'pair' })
+    if (reason === 'missing pair') stats.delete('pair')
+    if (reason === 'pair state') Object.assign(stats.get('pair')!, { state: 'pending' })
+    if (reason === 'missing candidates') stats.delete('r')
+    if (reason === 'candidate type') Object.assign(stats.get('l')!, { candidateType: 'host', address: 'private' })
+    await expect(open()).rejects.toThrow(new Error('Unverified selected RTP route (' + reason + ')'))
+    expect(life.signal.aborted).toBe(true)
+    expect(links.every(link => !link.sender.track)).toBe(true)
+  }
+})
+
 it('reserves only disabled encoders and refuses to attach without proof of both relays and live transforms', async () => {
   for (const change of ['local', 'remote', 'missing', 'worker', 'duplicate', 'aborted', 'state']) {
     const { open, candidates, links, stats, life, peer } = fixture()

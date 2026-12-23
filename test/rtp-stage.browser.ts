@@ -457,9 +457,11 @@ async function audioFeedback() {
 async function sample() {
   const counts = await rpc('counts') as { frames: number; rejected: number }[]
   const stats = await pc.getStats()
-  const selected = [...stats.values()].find(s => s.type === 'transport' && s.selectedCandidatePairId)
-  const pair = selected && stats.get(selected.selectedCandidatePairId)
-  const relay = pair?.state === 'succeeded' && [pair.localCandidateId, pair.remoteCandidateId].every(id => stats.get(id)?.candidateType === 'relay')
+  const transports = [...stats.values()].filter(s => s.type === 'transport')
+  const pair = transports.length === 1 ? stats.get(transports[0].selectedCandidatePairId) : undefined
+  const relay = pair?.type === 'candidate-pair' && pair.state === 'succeeded' &&
+    stats.get(pair.localCandidateId)?.type === 'local-candidate' && stats.get(pair.remoteCandidateId)?.type === 'remote-candidate' &&
+    [pair.localCandidateId, pair.remoteCandidateId].every(id => stats.get(id)?.candidateType === 'relay')
   const media = slots.map((slot, i) => {
     const tile = displays.get(i)
     const { audible, quiet } = marker(i)

@@ -118,9 +118,18 @@ export async function openRtpSources(
     const stats = await peer.getStats()
     check()
     const transports = [...stats.values()].filter(v => v.type === 'transport')
-    const pair = transports.length === 1 && stats.get(transports[0].selectedCandidatePairId)
-    if (!pair || pair.state !== 'succeeded' || ![pair.localCandidateId, pair.remoteCandidateId]
-      .every(id => stats.get(id)?.candidateType === 'relay')) throw Error('Unverified selected RTP route')
+    // Log only the failing check. Stats can contain addresses, identifiers
+    // and relay URLs. Neither an extra transport nor a missing pair may
+    // be ignored, even if a previous sample showed a connected peer.
+    if (transports.length !== 1) throw Error('Unverified selected RTP route (transport count)')
+    const pair = stats.get(transports[0].selectedCandidatePairId)
+    if (!pair || pair.type !== 'candidate-pair') throw Error('Unverified selected RTP route (missing pair)')
+    if (pair.state !== 'succeeded') throw Error('Unverified selected RTP route (pair state)')
+    const origin = stats.get(pair.localCandidateId), destination = stats.get(pair.remoteCandidateId)
+    if (origin?.type !== 'local-candidate' || destination?.type !== 'remote-candidate')
+      throw Error('Unverified selected RTP route (missing candidates)')
+    if (origin.candidateType !== 'relay' || destination.candidateType !== 'relay')
+      throw Error('Unverified selected RTP route (candidate type)')
     signal.addEventListener('abort', close, { once: true })
   } catch (error) { fail(); throw error }
 
