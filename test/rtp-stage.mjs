@@ -40,17 +40,19 @@ const hex = n => randomBytes(n).toString('hex')
 const rejoin = process.env.RTP_REJOIN === '1'
 if (rejoin) assert.equal(size, 3)
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
-assert(Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120)
+const soak = seconds === 840
+assert(soak || (Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120))
 const retain = process.env.RTP_HANDOFF === '1'
 const rotate = Number(process.env.RTP_ROTATE ?? 0)
 assert([0, 1, 2, 3].includes(rotate))
+if (soak) assert(rotate === 3 && size === 3 && !split)
 const after = process.env.RTP_POST_ROTATE === '1'
 if (retain) assert(rejoin && !split)
 if (after) assert(retain && !rotate && seconds <= 10)
 const renewalTrial = rotate || after
 if (rotate) assert(!split && seconds >= 12 + 46 * (rotate - 1) && size === 3)
 const maxWait = 15000
-const children = [], pages = []
+const children = [], pages = [], checkpoints = []
 const desktop = process.env.RTP_ELECTRON_BINARY
 const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
@@ -192,7 +194,7 @@ try {
     let issued = 0
     await page.exposeFunction('trialRefresh', () => {
       assert(++issued <= (after ? 1 : rotate))
-      return login(hex(12), false, issued < rotate ? 106 : 300)
+      return login(hex(12), false, !soak && issued < rotate ? 106 : 300)
     })
     await page.exposeFunction('trialRestart', async offer => {
       const reply = await operator('rotate', { index, offer })
@@ -249,7 +251,8 @@ try {
     // The local test issuer is independent of the private grant exchange.
     // Keep every login with its intended endpoint.
     const logins = clients.map((_, i) => retain && serial > 1 && i < 2 ? [null, null] : Promise.all([
-      login(hex(12), !!split && i === size - 1, rotate && serial === 1 ? 67 : after && serial === 1 && i < 2 ? 105 : 300), login(hex(12)),
+      login(hex(12), !!split && i === size - 1, !soak && rotate && serial === 1 ? 67 : after && serial === 1 && i < 2 ? 105 : 300),
+      login(hex(12), false, soak ? 1200 : 300),
     ]))
     const issuedLogins = Promise.all(logins)
     await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
@@ -331,15 +334,44 @@ try {
   await operator('reset')
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
-  await delay(seconds * 500)
-  const later = Math.floor(Date.now() / 1000)
-  const renewal = signRtpPlan(node, audience, authoritySk, later, later + 270)
-  await call(pages[0], 'distribute', sealRtpDecisions(node, audience, renewal, authoritySk))
-  await until('status', rows => rows.every(row => row.renewals === 1), 'signed renewal')
-  await call(pages[0], 'distribute', sealRtpDecisions(node, audience, permit, authoritySk))
-  await until('status', rows => rows.every(row => row.stale === 1 && row.renewals === 1), 'stale permit refusal')
+  const steadyAt = performance.now()
+  const renewals = soak ? 7 : 1
+  let previous = permit
+  const waitUntil = ms => delay(Math.max(0, steadyAt + ms - performance.now()))
+  for (let n = 1; n <= renewals; n++) {
+    // Keep the keeper renewal between client restarts. The prior permit
+    // must still be within its lifetime for the stale decision check.
+    await waitUntil((n - .5) * seconds * 1000 / renewals)
+    const later = Math.floor(Date.now() / 1000)
+    const renewal = signRtpPlan(node, audience, authoritySk, later, later + 270)
+    await call(pages[0], 'distribute', sealRtpDecisions(node, audience, renewal, authoritySk))
+    await until('status', rows => rows.every(row => row.renewals === n), 'signed renewal')
+    await call(pages[0], 'distribute', sealRtpDecisions(node, audience, previous, authoritySk))
+    await until('status', rows => rows.every(row => row.stale === n && row.renewals === n), 'stale permit refusal')
+    previous = renewal
+    if (soak) {
+      const audio = (await all('continuity', 'report')).flat()
+      const pictures = await all('sample')
+      const charts = (await all('charts', Object.assign({}, ...await all('references')))).flat()
+      const elapsedMs = Math.round(performance.now() - steadyAt)
+      const sample = {
+        elapsedMs, approvals: n, restarts: [...restarts],
+        renderMs: Math.round(Math.min(...audio.map(r => r.samples)) / 48),
+        quietMs: Math.max(...audio.map(r => r.longestMs)),
+        pictureMs: Math.max(...pictures.flatMap(row => row.media.map(m => m.pictureGapMs ?? 0))),
+        minChartScore: Math.floor(Math.min(...charts) * 1000) / 1000,
+      }
+      checkpoints.push(sample)
+      assert(pictures.every(row => row.relay && row.state === 'connected' && row.media.every(m => m.frames && !m.rejected)))
+      assert(audio.length === 10 && charts.length === 4 && sample.minChartScore >= .9 && sample.renderMs >= elapsedMs * .95,
+        'Incomplete sustained media ' + JSON.stringify(checkpoints))
+      // Keep full timing evidence through an interruption. Still apply
+      // the same strict thresholds to the complete steady interval below.
+    }
+  }
   if (!rejoin) authoritySk.fill(0)
-  await delay(seconds * 500)
+  if (soak) await waitUntil(seconds * 1000)
+  else await delay(seconds * 500)
   loop.disable()
   const timeline = await all('timeline')
   const { states, transmit, ...operatorStats } = await operator('measure')
@@ -737,11 +769,12 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    retain, afterRenewal, rotation, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    retain, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
   // Preserve the original diagnosis even if teardown also fails.
+  if (checkpoints.length) console.error('Steady checkpoints ' + JSON.stringify(checkpoints))
   console.error('Trial stopped:', error.message)
   throw error
 } finally {
