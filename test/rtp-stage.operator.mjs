@@ -185,11 +185,17 @@ async function rotate({ index, offer, ice }) {
   assert.equal(pc.iceTransports.length, 1)
   const [transport] = pc.iceTransports
   assert(usernames.size === 1 && !usernames.has(transport.connection.remoteUsername))
+  const bound = bindings[index]
+  if (bound.renewed) assert(transport.connection.nominated?.localCandidate === bound.renewed,
+    'Prior operator allocation was not selected')
   const fresh = ice && await replaceOperatorLogin(transport, ice)
   if (!fresh && pc.getTransceivers().some(t => t.direction === 'inactive')) transport.restart()
   await pc.setRemoteDescription(remote)
   await pc.setLocalDescription(await pc.createAnswer())
-  if (fresh) bindings[index].renewed = fresh()
+  if (fresh) {
+    bound.renewed = fresh()
+    bound.replacements = (bound.replacements ?? 0) + 1
+  }
   const answer = bundledAnswer(pc, { sdp: offer }).sdp
   const proof = signRtpAnswer(secret, digest, label, offer, answer)
   // Werift skips connect() for a live DTLS session. A new ICE
@@ -210,7 +216,7 @@ function sampleOutput() {
     const ice = peer.iceTransports[0], state = ice.state, ready = ice.connection.canSendApplicationData()
     const prev = transmit[i].at(-1)
     const selected = !!ice.getSelectedCandidatePair()
-    if (transmit[i].length < 64 && (prev?.state !== state || prev.ready !== ready || prev.selected !== selected))
+    if (transmit[i].length < 160 && (prev?.state !== state || prev.ready !== ready || prev.selected !== selected))
       transmit[i].push({ ms: Math.round(performance.now() - started), state, selected, ready })
   }
 }
@@ -302,7 +308,15 @@ function run(method, arg) {
         assert(pc.iceTransports[0].connection.canSendApplicationData(), 'Waiting for operator consent')
       }
       return peers.length
-    case 'renewed': return bindings.filter(b => b.renewed).length
+    case 'renewed':
+      return bindings.map((b, i) => {
+        if (b.renewed) {
+          const ice = peers[i].iceTransports[0].connection
+          assert(ice.nominated?.localCandidate === b.renewed && ice.canSendApplicationData(),
+            'Operator replacement not ready')
+        }
+        return b.replacements ?? 0
+      })
     case 'select': {
       const { viewer, seq, ids } = arg
       const gate = subscriptions[viewer]

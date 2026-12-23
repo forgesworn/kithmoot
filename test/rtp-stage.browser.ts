@@ -16,7 +16,7 @@ let failure = false
 let steadyStart = 0
 const events: { ms: number; name: string }[] = []
 function note(name: string) {
-  if (steadyStart && events.length < 64) events.push({ ms: Math.round(performance.now() - steadyStart), name })
+  if (steadyStart && events.length < 256) events.push({ ms: Math.round(performance.now() - steadyStart), name })
 }
 let rotations = 0, refreshed = 0, phase = 'waiting'
 declare global {

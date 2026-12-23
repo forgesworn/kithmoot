@@ -38,18 +38,20 @@ const hex = n => randomBytes(n).toString('hex')
 const rejoin = process.env.RTP_REJOIN === '1'
 if (rejoin) assert.equal(size, 3)
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
-const soak = seconds === 840
+const extended = seconds === 2700
+const soak = seconds === 840 || extended
 assert(soak || (Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120))
 const retain = process.env.RTP_HANDOFF === '1'
 const rotate = Number(process.env.RTP_ROTATE ?? 0)
-assert([0, 1, 2, 3].includes(rotate))
-if (soak) assert(rotate === 3 && size === 3 && !split)
+assert([0, 1, 2, 3, 11].includes(rotate))
+if (soak) assert(rotate === (extended ? 11 : 3) && size === 3 && !split)
 const after = process.env.RTP_POST_ROTATE === '1'
 if (retain) assert(rejoin && !split)
 if (after) assert(retain && !rotate && seconds <= 10)
 const renewalTrial = rotate || after
 const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
-if (operatorRotation) assert(rotate && !after && !split && seconds >= (soak ? 840 : 68 + 46 * (rotate - 1)))
+if (extended) assert(operatorRotation)
+if (operatorRotation) assert(rotate && !after && !split && (soak || seconds >= 68 + 46 * (rotate - 1)))
 if (rotate) assert(!split && seconds >= 12 + 46 * (rotate - 1) && size === 3)
 const maxWait = 15000
 const children = [], pages = [], checkpoints = []
@@ -261,13 +263,13 @@ try {
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
   const steadyAt = performance.now()
-  const renewals = soak ? 7 : 1
+  const renewals = soak ? Math.floor(seconds / 120) : 1
   let previous = permit
   const waitUntil = ms => delay(Math.max(0, steadyAt + ms - performance.now()))
   for (let n = 1; n <= renewals; n++) {
     // Keep the keeper renewal between client restarts. The prior permit
     // must still be within its lifetime for the stale decision check.
-    await waitUntil((n - .5) * seconds * 1000 / renewals)
+    await waitUntil(soak ? (n - .5) * 120_000 : seconds * 500)
     const later = Math.floor(Date.now() / 1000)
     const renewal = signRtpPlan(node, audience, authoritySk, later, later + 270)
     await call(pages[0], 'distribute', sealRtpDecisions(node, audience, renewal, authoritySk))
@@ -280,8 +282,10 @@ try {
       const pictures = await all('sample')
       const charts = (await all('charts', Object.assign({}, ...await all('references')))).flat()
       const elapsedMs = Math.round(performance.now() - steadyAt)
+      const operatorRenewals = await operator('renewed')
+      if (operatorRotation) assert.deepEqual(operatorRenewals, restarts)
       const sample = {
-        elapsedMs, approvals: n, restarts: [...restarts],
+        elapsedMs, approvals: n, restarts: [...restarts], operatorRenewals,
         renderMs: Math.round(Math.min(...audio.map(r => r.samples)) / 48),
         quietMs: Math.max(...audio.map(r => r.longestMs)),
         pictureMs: Math.max(...pictures.flatMap(row => row.media.map(m => m.pictureGapMs ?? 0))),
@@ -325,7 +329,7 @@ try {
   const rotation = rotate ? await all('rotation') : undefined
   if (rotate) {
     assert.deepEqual(restarts, pages.map(() => rotate))
-    assert.equal(await operator('renewed'), operatorRotation ? size : 0)
+    assert.deepEqual(await operator('renewed'), pages.map(() => operatorRotation ? rotate : 0))
     assert.deepEqual(rotation, pages.map(() => ({ rotations: rotate, refreshed: rotate, failure: false })))
     assert.equal(await operator('connected'), size)
   }
