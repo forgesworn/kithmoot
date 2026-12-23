@@ -379,6 +379,8 @@ async function publish(index: number, active = true) {
     await sources.stop(role)
     clearInterval(painters.get(index))
     painters.delete(index)
+    transmitters.get(index)?.(false)
+    transmitters.delete(index)
     generated.delete(index)
     return
   }
@@ -521,6 +523,10 @@ Object.assign(window, { trial: {
     if (slot.local) {
       const old = generated.get(index)
       await publish(index, active)
+      if (!active) {
+        transmitters.get(index - 1)?.(false)
+        transmitters.delete(index - 1)
+      }
       return active || (old?.readyState === 'ended' && !links[index].sender.track &&
         generated.get(index - 1)?.readyState === 'ended' && !links[index - 1].sender.track)
     }
@@ -623,11 +629,18 @@ Object.assign(window, { trial: {
   change({ index, active, other }: { index: number; active: boolean; other?: number }) {
     if (active) restarts.set(index, (restarts.get(index) ?? 0) + 1)
     if (slots[index].local) {
-      const input = transmitters.get(index)
-      if (!input || !links[index].sender.transform || failure) throw Error('Missing source')
-      if (active) starts.set(index, performance.timeOrigin + performance.now())
-      if (active && slots[index].screen && generated.get(index)?.readyState === 'ended') return publish(index)
-      input(active)
+      if (slots[index].video || !links[index].sender.transform || failure) throw Error('Missing audio source')
+      if (active) {
+        if (links[index].sender.track || generated.get(index)?.readyState === 'live') throw Error('Still sending audio')
+        starts.set(index, performance.timeOrigin + performance.now())
+        return publish(index)
+      }
+      // Exercise the capture controller. Disconnecting a test oscillator
+      // on a live sender leaves the microphone authorised and attached.
+      const old = generated.get(index)
+      return publish(index, false).then(() => {
+        if (old?.readyState !== 'ended' || links[index].sender.track) throw Error('Audio capture still active')
+      })
     } else if (active && other !== undefined) {
       starts.set(index, performance.timeOrigin + performance.now())
       return freshMarker({ index, other })

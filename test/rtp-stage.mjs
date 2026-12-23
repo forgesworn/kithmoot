@@ -593,7 +593,10 @@ try {
     const other = index === 2 ? 0 : 2
     await all('change', { index, active: false })
     await until('sample', rows => rows.slice(1).every(r => r.media[index].quiet && r.media[other].audible), 'independent audio stop')
+    const stopped = (await operator('snapshot'))[index]
     await delay(250)
+    const muted = (await operator('snapshot'))[index]
+    assert(stopped.input > 0 && stopped.input === muted.input, 'Audio kept uploading during mute')
     assert((await all('sample')).slice(1).every(r => r.media[index].quiet && r.media[other].audible))
     loop.reset()
     loop.enable()
@@ -601,7 +604,10 @@ try {
     const { controlMs, markersMs, audioMs } = await restartSound(index, other, 0)
     recoveries.push(audioMs)
     loop.disable()
-    restartDetails.push({ controlMs, markersMs, operatorLoopMs: (await operator('measure')).operatorLoopMs,
+    const measured = await operator('measure')
+    const { restartGap, clockSkewMs } = measured.states[index]
+    restartDetails.push({ controlMs, markersMs, restartGap, clockSkewMs, mutedPackets: muted.input - stopped.input,
+      operatorLoopMs: measured.operatorLoopMs,
       controllerLoopMs: Math.round(loop.max / 1e6) })
   }
   assert(recoveries.every(ms => ms <= 500), 'Audio restart above 500 ms: ' + JSON.stringify({ recoveries, restartDetails }))
@@ -623,7 +629,6 @@ try {
       await delay(200)
       beforeStop = await onPages(listeners)('endSoundSample', audio)
     }
-    await all('change', { index: audio, active: false })
     assert((await all('slide', { index, active: false })).every(Boolean))
     await until('sample', rows => rows.every((r, i) => i === slot.owner || r.media[audio].quiet), 'share audio stop')
     await delay(250)
