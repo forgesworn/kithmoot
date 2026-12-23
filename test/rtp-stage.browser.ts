@@ -47,8 +47,9 @@ const pictures = new Map<number, { last: number; longest: number }>()
 const probes = new Map<number, AudioWorkletNode>()
 const meters = new Map<number, AnalyserNode>()
 const transmitters = new Map<number, (active: boolean) => void>()
-const tone = (index: number, restarted = false) => 375 + index * 75 + (restarted ? 1875 : 0)
-const restarted = new Set<number>()
+const restarts = new Map<number, number>()
+const tone = (index: number) => 375 + index * 75 + (restarts.get(index) ?? 0) * 1875
+const painters = new Map<number, number>()
 const chart = (i: number) => 'Row ' + i + '    0123456789    ABCDEFGHIJKLM    sample text at 17px'
 
 // Compare against each publisher's original synthetic glyphs. Rendering
@@ -68,7 +69,7 @@ function mask(image: HTMLVideoElement | HTMLCanvasElement) {
 }
 
 function chartScore(tile: HTMLVideoElement, want: string) {
-  if (tile.videoWidth !== 1280 || tile.videoHeight !== 720 || !want) return 0
+  if (tile.readyState < 2 || tile.videoWidth !== 1280 || tile.videoHeight !== 720 || !want) return 0
   const got = mask(tile)
   let intersection = 0, union = 0
   for (let i = 0; i < got.length; i++) {
@@ -85,6 +86,7 @@ function source(index: number) {
     canvas.width = slot.screen ? 1280 : 320
     canvas.height = slot.screen ? 720 : 180
     const paint = canvas.getContext('2d')!
+    const replacement = index in references
     let n = 0
     function draw() {
       paint.fillStyle = slot.screen ? '#eff4ed' : 'hsl(' + (index * 47 % 360) + ',55%,45%)'
@@ -94,7 +96,7 @@ function source(index: number) {
       paint.fillText('Source ' + index + '  Frame ' + n, 10, 40)
       if (slot.screen) {
         paint.font = '17px monospace'
-        for (let i = 0; i < 24; i++) paint.fillText(chart(i), 30, 90 + i * 24)
+        for (let i = 0; i < 24; i++) paint.fillText(replacement ? 'New sheet ' + index + '   ' + chart(i) : chart(i), 30, 90 + i * 24)
       }
       paint.fillStyle = '#ff5731'
       const left = slot.screen ? 660 : 10
@@ -102,7 +104,8 @@ function source(index: number) {
     }
     draw()
     if (slot.screen) references[index] = mask(canvas)
-    const timer = setInterval(draw, 80)
+    const timer = window.setInterval(draw, 80)
+    painters.set(index, timer)
     clean.push(() => clearInterval(timer))
     const track = (canvas as HTMLCanvasElement & { captureStream(rate: number): MediaStream }).captureStream(12).getVideoTracks()[0]
     if (slot.screen) track.contentHint = 'detail'
@@ -120,7 +123,7 @@ function source(index: number) {
     oscillator = undefined
     if (active) {
       oscillator = context.createOscillator()
-      oscillator.frequency.value = tone(index, restarted.has(index))
+      oscillator.frequency.value = tone(index)
       oscillator.connect(gain)
       oscillator.start()
     }
@@ -237,6 +240,8 @@ async function publish(index: number, active = true) {
   const old = generated.get(index)
   if (!active) {
     await sender.replaceTrack(null)
+    clearInterval(painters.get(index))
+    painters.delete(index)
     old?.stop()
     generated.delete(index)
     return
@@ -258,7 +263,7 @@ function marker(i: number) {
   meter.getFloatFrequencyData(bins)
   const peak = Math.max(...bins)
   const detected = bins.indexOf(peak) * context.sampleRate / meter.fftSize
-  return { quiet: peak < -55, audible: peak > -55 && Math.abs(detected - tone(i, restarted.has(i))) < 35 }
+  return { quiet: peak < -55, audible: peak > -55 && Math.abs(detected - tone(i)) < 35 }
 }
 
 let cameraBudget: RtpCameraBudget | undefined
@@ -304,6 +309,37 @@ Object.assign(window, { trial: {
     device = member.device
     return member
   },
+  async slide({ index, active }: { index: number; active: boolean }) {
+    const slot = slots[index]
+    if (!slot.video || !slot.screen) throw Error('Unexpected presentation slot')
+    if (slot.local) {
+      const old = generated.get(index)
+      await publish(index, active)
+      return active || (old?.readyState === 'ended' && !pc.getTransceivers()[index].sender.track)
+    }
+    const tile = displays.get(index)!
+    if (!active) {
+      tile.style.visibility = 'hidden'
+      tile.srcObject = null
+      return !tile.srcObject
+    }
+    tile.srcObject = new MediaStream([pc.getTransceivers()[index].receiver.track])
+    await tile.play()
+    return true
+  },
+  async freshSlide({ index, reference }: { index: number; reference: string }) {
+    const tile = displays.get(index)!
+    const start = performance.now()
+    while (performance.now() - start < 2000) {
+      const score = chartScore(tile, reference)
+      if (score >= .9) {
+        tile.style.visibility = 'visible'
+        return Math.floor(score * 1000) / 1000
+      }
+      await new Promise(resolve => setTimeout(resolve, 25))
+    }
+    throw Error('Missing fresh presentation')
+  },
   audioFeedback,
   present: () => rpc('present'),
   depart: () => rpc('depart'),
@@ -331,7 +367,7 @@ Object.assign(window, { trial: {
     throw Error('No fresh audio marker')
   },
   change({ index, active }: { index: number; active: boolean }) {
-    if (active) restarted.add(index)
+    if (active) restarts.set(index, (restarts.get(index) ?? 0) + 1)
     if (slots[index].local) {
       const input = transmitters.get(index)
       if (!input || !pc.getTransceivers()[index].sender.transform || failure) throw Error('Missing source')

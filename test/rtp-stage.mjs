@@ -438,6 +438,64 @@ try {
   }
   assert(recoveries.every(ms => ms <= 500), 'Audio restart above 500 ms: ' + JSON.stringify({ recoveries, restartDetails }))
   assert((await all('sample')).every(r => r.relay && r.media.every(m => m.rejected === 0)))
+  // Stop each presentation, including its own sound, independently. The
+  // controller supplies the stop command and a test-only glyph reference.
+  // No content matching is required in the actual signalling protocol.
+  const replacements = []
+  for (const [index, slot] of slots.entries()) {
+    if (!slot.screen || !slot.video) continue
+    const other = slots.findIndex((s, i) => i !== index && s.screen && s.video)
+    const audio = index - 1
+    const listeners = pages.filter((_, i) => i !== slot.owner)
+    await all('continuity', 'reset')
+    await all('change', { index: audio, active: false })
+    assert((await all('slide', { index, active: false })).every(Boolean))
+    await until('sample', rows => rows.every((r, i) => i === slot.owner || r.media[audio].quiet), 'share audio stop')
+    await delay(250)
+    const before = await all('sample')
+    const packets = routes[index].state.input
+    await delay(550)
+    const after = await all('sample')
+    assert.equal(routes[index].state.input, packets, 'Stopped presentation still uploading')
+    for (const [i, row] of after.entries()) {
+      if (i !== slot.owner) assert(row.media[audio].quiet)
+      if (i !== slots[other].owner) {
+        assert(row.media[other].visible > before[i].media[other].visible && row.media[other - 1].audible)
+      }
+    }
+    const at = performance.now()
+    await call(pages[slot.owner], 'slide', { index, active: true })
+    const reference = (await call(pages[slot.owner], 'references'))[index]
+    assert(reference && reference !== references[index])
+    const refresh = setInterval(routes[index].keyframe, 220)
+    let minScore
+    try {
+      routes[index].keyframe()
+      minScore = Math.min(...await Promise.all(listeners.map(async page => {
+        await call(page, 'slide', { index, active: true })
+        return call(page, 'freshSlide', { index, reference })
+      })))
+    } finally { clearInterval(refresh) }
+    const pictureMs = Math.round(performance.now() - at)
+    assert(pictureMs <= 2000 && minScore >= .9, 'Presentation replacement missed target: ' + pictureMs)
+    loop.reset()
+    loop.enable()
+    const restart = performance.now()
+    await all('change', { index: audio, active: true })
+    const controlMs = Math.round(performance.now() - restart)
+    const mic = slots.findIndex(s => s.owner === slot.owner && !s.video && !s.screen)
+    const markersMs = await Promise.all(listeners.map(page => call(page, 'freshMarker', { index: audio, other: mic })))
+    const audioMs = Math.round(performance.now() - restart)
+    loop.disable()
+    const restartLoopMs = Math.round(loop.max / 1e6)
+    const uninterrupted = (await all('continuity', 'report')).flat().filter(r => r.index !== audio)
+    const quietMs = Math.max(...uninterrupted.map(r => r.longestMs))
+    const result = { index, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs }
+    assert(audioMs <= 500 && quietMs <= 150, 'Presentation change affected sound: ' + JSON.stringify(result))
+    replacements.push(result)
+  }
+  assert.equal(replacements.length, 2)
+  assert((await all('sample')).every(r => r.relay && r.media.every(m => m.rejected === 0)))
   const atDeparture = performance.now()
   await call(pages.at(-1), 'depart')
   await until('retired', rows => rows.every(Boolean), 'revocation and playout teardown')
@@ -448,7 +506,7 @@ try {
   console.log(JSON.stringify({ chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs: peers.length, relayProtocols,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
-    incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests: routes.map(r => r.state.requests), withdrawn: size, retirementMs }))
+    incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests: routes.map(r => r.state.requests), withdrawn: size, retirementMs, replacements }))
 } finally {
   for (const stop of stops) stop.unSubscribe()
   http.close()
