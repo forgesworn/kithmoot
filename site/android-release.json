@@ -7,7 +7,7 @@
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 93240775,
-  "apkSha256": "ec384414d655ed16761d97a5be6a9252364cac1ff7663afb225f6c30bf507a44",
+  "apkSha256": "287c981e9bc838c27a5228cc18480e465c37d3eeae4fbfbd2b9e175745d8ae15",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -31,5 +31,5 @@
     "Browse Emoji 18, 17 more Pride hearts, 12 new stickers and five new animated GIFs. Searches stay on this device."
   ],
   "applyWhenIdle": false,
-  "published": "2026-12-23T15:27:09Z"
+  "published": "2026-12-23T16:05:39Z"
 }
