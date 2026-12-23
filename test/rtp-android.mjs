@@ -9,7 +9,8 @@ import { createInterface } from 'node:readline'
 import { promisify } from 'node:util'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
-import { signRtpPlan, readRtpPlan, rtpRoutingLabel } from '../dist/src/realtime/rtp-admission.js'
+import { projectRtpRoutes } from '../dist/src/realtime/rtp-routing.js'
+import { signRtpPlan } from '../dist/src/realtime/rtp-admission.js'
 import { sealRtpDecisions } from '../dist/src/realtime/rtp-decision.js'
 import { deriveRoom } from '../dist/src/room.js'
 import { localNodeRelay } from './rtp-stage.relay.mjs'
@@ -89,7 +90,7 @@ try {
     assert.equal(members.length, 3)
     const plan = { room: node.room, call, epoch: 0, operator: operatorKey, members, serial: 1, nonce: hex(16) }
     const permit = signRtpPlan(node, plan, authoritySk, issued, issued + 180)
-    const { digest } = readRtpPlan(node, plan, permit, issued)
+    const { digest, sources: routes } = projectRtpRoutes(node, plan, permit, issued)
     send({ wraps: sealRtpDecisions(node, plan, permit, authoritySk) })
     progress = 'native offers'
     const { gathered, network } = JSON.parse(await read())
@@ -99,13 +100,6 @@ try {
     const { offers, sources } = JSON.parse(await read())
     assert(offers.length === 3 && sources.length === 3)
     assert(gathered.every(row => row.relays > 0 && row.other === 0))
-    const routes = members.map(({ device, join, tracks }, i) => {
-      const sender = rtpRoutingLabel(digest, device, join)
-      const binding = role => ({ sender, id: tracks[role] })
-      const list = [{ sender, role: 'camera', audio: binding('mic'), video: binding('camera') }]
-      if (i < 2) list.push({ sender, role: 'screen', audio: binding('screen-audio'), video: binding('screen') })
-      return list
-    })
     assert.deepEqual(sources, routes)
     assert(offers.every(o => o.digest === digest))
     const publications = sources.flatMap(list => list.flatMap(s => [s.audio.id, s.video.id]))
@@ -121,6 +115,10 @@ try {
     for (const { device, participant, join } of members)
       assert(![device, participant, join].some(id => wire.includes(id)), 'Stable identity sent to operator')
     send({ answers: await operator('open', command) })
+    assert.equal(JSON.parse(await read()).verified, true)
+    progress = 'operator route confirmation'
+    assert.equal(await operator('connected'), 3)
+    send({ confirmed: true })
     for (let phase = 0; phase < 5; phase++) {
       progress = 'verify route and page ' + phase
       const page = JSON.parse(await read())

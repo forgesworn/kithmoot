@@ -6,7 +6,8 @@ import { localNodeRelay } from './rtp-stage.relay.mjs'
 import { buildGrant } from '../dist/src/group-grants.js'
 import { deriveRoom } from '../dist/src/room.js'
 import { sealRtpDecisions } from '../dist/src/realtime/rtp-decision.js'
-import { signRtpPlan, readRtpPlan, rtpRoutingLabel } from '../dist/src/realtime/rtp-admission.js'
+import { projectRtpRoutes } from '../dist/src/realtime/rtp-routing.js'
+import { signRtpPlan } from '../dist/src/realtime/rtp-admission.js'
 import { strict as assert } from 'node:assert'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
@@ -163,7 +164,7 @@ try {
     const audience = { room, call: callId, epoch, serial, nonce: hex(16), members, operator: operatorKey }
     const permit = signRtpPlan(node, audience, authoritySk, issued, issued + 210)
     const decisions = sealRtpDecisions(node, audience, permit, authoritySk)
-    const { digest } = readRtpPlan(node, audience, permit, issued)
+    const { digest, sources: routes } = projectRtpRoutes(node, audience, permit, issued)
     const slots = sources.flatMap((list, owner) => list.flatMap(s => [false, true].map(video => ({ owner, video, screen: s.role === 'screen', id: (video ? s.video : s.audio).id }))))
     phaseMs.approved = elapsed()
     // The local test issuer is independent of the private grant exchange.
@@ -193,14 +194,6 @@ try {
     const first = staged ? clients.slice(0, 2) : clients
     const offers = await Promise.all(preparing.slice(0, first.length))
     phaseMs.offers = elapsed()
-    // Rebuild the public routing view by allowlist. Never pass a private
-    // binding (including the device key on each publication) over IPC.
-    const routes = sources.map((bindings, i) => {
-      const sender = rtpRoutingLabel(digest, joined[i].device, joined[i].join)
-      return bindings.map(({ role, audio, video }) => ({
-        sender, role, audio: { sender, id: audio.id }, video: { sender, id: video.id },
-      }))
-    })
     const command = { offers, sources: routes }
     function exchange(method, data) {
       const wire = JSON.stringify(data)

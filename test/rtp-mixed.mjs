@@ -11,7 +11,8 @@ import { chromium, _electron } from '@playwright/test'
 import { localNodeRelay } from './rtp-stage.relay.mjs'
 import { trialServer } from './rtp-stage.server.mjs'
 import { buildGrant } from '../dist/src/group-grants.js'
-import { signRtpPlan, readRtpPlan, rtpRoutingLabel } from '../dist/src/realtime/rtp-admission.js'
+import { projectRtpRoutes } from '../dist/src/realtime/rtp-routing.js'
+import { signRtpPlan } from '../dist/src/realtime/rtp-admission.js'
 import { sealRtpDecisions } from '../dist/src/realtime/rtp-decision.js'
 
 const hex = n => randomBytes(n).toString('hex')
@@ -85,14 +86,7 @@ export async function mixedPresenterPair(children) {
     const plan = { room: node.room, call, epoch: 0, serial: 1, nonce: hex(16), operator: operatorKey, members }
     const now = Math.floor(Date.now() / 1000)
     const permit = signRtpPlan(node, plan, authoritySk, now, now + 180)
-    const { digest } = readRtpPlan(node, plan, permit, now)
-    const sources = members.map(({ device, join, tracks }, i) => {
-      const sender = rtpRoutingLabel(digest, device, join)
-      const bind = role => ({ sender, id: tracks[role] })
-      const rows = [{ sender, role: 'camera', audio: bind('mic'), video: bind('camera') }]
-      if (i < 2) rows.push({ sender, role: 'screen', audio: bind('screen-audio'), video: bind('screen') })
-      return rows
-    })
+    const { digest, sources } = projectRtpRoutes(node, plan, permit, now)
     progress('mixed approval')
     await execute(pages[0], 'distribute', sealRtpDecisions(node, plan, permit, authoritySk))
     await wait('status', row => row.serial === 1)
@@ -124,13 +118,17 @@ export async function mixedPresenterPair(children) {
     send(answers[2])
     await Promise.all(pages.map((page, i) => execute(page, 'answer', answers[i])))
     await wait('sample', row => row.relay && row.state === 'connected')
+    assert.equal(JSON.parse(await read()).verified, true)
+    progress('operator route confirmation')
+    assert.equal(await operator('connected'), 3)
+    send({ confirmed: true })
     const cameras = sources.slice(0, 2).map(rows => rows[0].video.id)
     let leaving, references
     for (let phase = 0; phase < 3; phase++) {
       const page = JSON.parse(await read())
       assert.equal(page.phase, phase)
       assert.equal(page.seq, phase + 1)
-      assert.deepEqual(page.ids, phase === 1 ? cameras.slice(1) : cameras)
+      assert(JSON.stringify(page.ids) === JSON.stringify(phase === 1 ? cameras.slice(1) : cameras), 'Unexpected page')
       assert.equal(await operator('connected'), 3)
       if (phase) await operator('select', { viewer: 2, seq: page.seq, ids: page.ids })
       else {

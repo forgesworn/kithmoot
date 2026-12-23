@@ -7,7 +7,7 @@ import { strict as assert } from 'node:assert'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import { MediaStreamTrack, RTCPeerConnection } from 'werift'
-import { RtpSubscriptions } from '../dist/src/realtime/rtp-gallery.js'
+import { rtpReceiverLayout } from '../dist/src/realtime/rtp-routing.js'
 
 assert(process.send, 'Start via rtp-stage.mjs')
 const secret = generateSecretKey()
@@ -111,13 +111,15 @@ async function open({ offers, sources }) {
   assert([2, 3, 4, 6].includes(size) && !routes.length && peers.length <= size)
   assert(offers.length === size || (size === 3 && peers.length === 2 && offers.length === 2))
   assert(offers.every(o => o.digest === offers[0].digest))
-  slots = sources.flatMap((list, owner) => list.flatMap(s => [false, true].map(video =>
-    ({ owner, video, screen: s.role === 'screen', id: (video ? s.video : s.audio).id }))))
-  subscriptions = sources.map((_, index) => {
-    const gate = new RtpSubscriptions(sources.filter((_, i) => i !== index).flat(), size - 1)
-    assert(gate.select(1, slots.filter(s => s.video && !s.screen && s.owner !== index).map(s => s.id)))
-    return gate
-  })
+  const layout = rtpReceiverLayout(sources)
+  slots = layout.slots
+  subscriptions = layout.subscriptions
+  // The small fixture starts with every remote camera on one page.
+  // Large rooms must explicitly choose up to nine per viewer.
+  for (const [index, gate] of subscriptions.entries()) {
+    const first = slots.filter(s => s.video && !s.screen && s.owner !== index).slice(0, gate.limit)
+    assert(gate.select(1, first.map(s => s.id)))
+  }
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
   bindings = sources.map(list => ({ digest: offers[0].digest, label: list[0].sender }))
   routes = route(slots.filter(s => s.owner < peers.length), subscriptions)
@@ -252,9 +254,15 @@ function run(method, arg) {
     case 'extend': return extend(arg)
     case 'rotate': return rotate(arg)
     case 'connected':
-      for (const pc of peers) {
+      for (const [index, pc] of peers.entries()) {
         const pair = pc.iceTransports[0].getSelectedCandidatePair()
-        assert(pair && [pair.local, pair.remote].every(c => c.candidate.includes(' typ relay')), 'Missing operator relay pair')
+        assert(pair, 'Missing selected operator pair at ' + index)
+        for (const side of ['local', 'remote']) {
+          const candidate = pair[side].candidate.trim().split(/\s+/)
+          const kind = candidate[6] === 'typ' && ['host', 'relay', 'srflx', 'prflx'].includes(candidate[7])
+            ? candidate[7] : 'unknown'
+          assert(kind === 'relay', 'Unexpected ' + side + ' candidate at ' + index + ' (' + kind + ')')
+        }
         assert.equal(pc.connectionState, 'connected')
         assert(pc.iceTransports[0].connection.canSendApplicationData(), 'Waiting for operator consent')
       }
