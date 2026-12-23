@@ -259,8 +259,56 @@ export async function mixedPresenterPair(children) {
     assert(pressure.reports.every(r => r.progress.length === 4 &&
       r.progress.every(p => p.samples > p.concealed && p.concealed >= 0 && p.signal === true)),
       'Expected four active Android audio decoders')
-    // Native checks both cameras again for 30 ticks before leaving.
+    // Native checks both cameras again for 30 ticks after recovery.
     const recovered = performance.now()
+    progress('presentation withdrawal')
+    assert.equal(JSON.parse(await read()).observing, true)
+    const presentation = {}
+    samples.push({ presentation })
+    send({ observe: true })
+    const stopping = performance.now()
+    assert(await execute(pages[0], 'slide', { index: 3, active: false }))
+    await wait('sample', (row, i) => !i || (!row.media[3].attached && !row.media[3].visible && row.media[2].quiet))
+    presentation.browserDetachMs = Math.round(performance.now() - stopping)
+    await wait('adverts', row => row.length === 10 && row.every((v, i) =>
+      v === (i === 2 || i === 3 ? 'absent' : 'live')))
+    const { observed } = JSON.parse(await read())
+    presentation.observed = observed
+    assert(observed.detachMs >= 0 && observed.pictures[0] === 0 && observed.pictures[1] > 0 &&
+      observed.sound.length === 3 && observed.sound.every(n => n > 0), 'Native withdrawal and continuing media')
+    const stopped = await operator('snapshot')
+    const visible = (await execute(pages[0], 'sample')).media[7].visible
+    await delay(480)
+    const still = await operator('snapshot')
+    presentation.stoppedPackets = [2, 3].map(i => still[i].input - stopped[i].input)
+    assert.deepEqual(presentation.stoppedPackets, [0, 0])
+    const other = await execute(pages[0], 'sample')
+    assert(other.media[7].visible > visible && other.media[6].audible, 'Second presentation stopped')
+    progress('presentation replacement')
+    await execute(pages[0], 'slide', { index: 3, active: true })
+    const reference = (await execute(pages[0], 'references'))[3]
+    assert(reference && reference !== references[3])
+    await operator('keyframes', [3])
+    presentation.browserScore = await execute(pages[1], 'freshSlide', { index: 3, reference })
+    assert(presentation.browserScore >= .9)
+    const changes = await all('change', { index: 2, active: true, other: 0 })
+    presentation.markerMs = changes[1].bothMs
+    await confirmAdverts('live')
+    send({ chart: reference })
+    // Android requires a fresh choice after withdrawal. Request keyframes
+    // again during the explicit reattachment window.
+    for (let i = 0; i < 3; i++) {
+      await delay(200)
+      await operator('keyframes', [3])
+    }
+    const { replacement } = JSON.parse(await read())
+    presentation.replacement = replacement
+    assert.deepEqual(replacement.cleared, [1, 0])
+    assert.deepEqual(replacement.signals, [true, true, true, true])
+    assert(replacement.pictures.length === 2 && replacement.pictures.every(n => n >= 3))
+    assert(replacement.charts.length === 2 && replacement.charts.every(c =>
+      c.hdFrames >= 3 && c.overlapPermille >= 900 && c.pointerPositions >= 3), 'Replacement picture incomplete')
+    send({ recorded: true })
     progress('independent Android role release')
     assert.equal(JSON.parse(await read()).released, true)
     await confirmAdverts('muted')
@@ -292,6 +340,6 @@ export async function mixedPresenterPair(children) {
     send({ complete: true })
     return { fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
       privateRequests: true, delayed, buffered, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
-      publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, roles, samples: samples.slice(0, 3) }
+      publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, roles, presentation, samples: samples.slice(0, 3) }
   }
 }
