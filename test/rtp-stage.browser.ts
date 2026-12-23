@@ -442,7 +442,10 @@ async function sample() {
       decoded: rx?.framesDecoded, keys: rx?.keyFramesDecoded, audible, quiet, pictureGapMs, pictureEndMs,
       attached: !!tile?.srcObject, visible: q && tile?.style.visibility !== 'hidden' ? q.totalVideoFrames - q.droppedVideoFrames : 0, width: tile?.videoWidth }
   })
-  return { state: pc.connectionState, relay, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
+  // A selected pair is not sufficient evidence of current consent.
+  const consent = pair && { state: pair.state, sent: pair.requestsSent, responses: pair.responsesReceived,
+    received: pair.requestsReceived, replied: pair.responsesSent, consentRequests: pair.consentRequestsSent }
+  return { state: pc.connectionState, relay, consent, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
 }
 
 Object.assign(window, { trial: {

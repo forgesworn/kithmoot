@@ -325,7 +325,7 @@ try {
       const elapsedMs = Math.round(performance.now() - steadyAt)
       const operatorRenewals = await operator('renewed').catch(error => {
         console.error('Interrupted checkpoint ' + JSON.stringify({
-          elapsedMs, approvals: n, restarts,
+          elapsedMs, approvals: n, restarts, clientConsent: pictures.map(row => row.consent),
           quietMs: Math.max(...audio.map(r => r.longestMs)),
           pictureMs: Math.max(...pictures.flatMap(row => row.media.map(m => m.pictureGapMs ?? 0))),
           selected: pictures.map(row => row.relay), states: pictures.map(row => row.state),
@@ -334,7 +334,7 @@ try {
       })
       if (operatorRotation) assert.deepEqual(operatorRenewals, restarts)
       const sample = {
-        elapsedMs, approvals: n, restarts: [...restarts], operatorRenewals,
+        elapsedMs, approvals: n, restarts: [...restarts], operatorRenewals, clientConsent: pictures.map(row => row.consent),
         renderMs: Math.round(Math.min(...audio.map(r => r.samples)) / 48),
         quietMs: Math.max(...audio.map(r => r.longestMs)),
         pictureMs: Math.max(...pictures.flatMap(row => row.media.map(m => m.pictureGapMs ?? 0))),
@@ -378,7 +378,7 @@ try {
   const longestQuietMs = Math.max(...checks.map(c => c.longestMs))
   const minRenderMs = Math.round(Math.min(...checks.map(c => c.samples)) / 48)
   assert(minRenderMs >= seconds * 950 && longestQuietMs <= 150,
-    'Audio discontinuity ' + JSON.stringify({ minRenderMs, longestQuietMs, gaps, timings, timeline, transmit, controllerPauses, operatorPauses: operatorStats.operatorPauses }))
+    'Audio discontinuity ' + JSON.stringify({ minRenderMs, longestQuietMs, gaps, timings, timeline, transmit, consent: operatorStats.consent, controllerPauses, operatorPauses: operatorStats.operatorPauses }))
   const rotation = rotate ? await all('rotation') : undefined
   if (rotate) {
     assert.deepEqual(restarts, pages.map(() => rotate))
@@ -416,7 +416,7 @@ try {
       keys: m.keys, decoded: m.decoded }]
   }))
   if (maxPictureGapMs > 500) console.error(JSON.stringify({ pictures, timeline, transmit, longestQuietMs,
-    rotation, stagger, controllerPauses, operatorPauses: operatorStats.operatorPauses }))
+    rotation, stagger, consent: operatorStats.consent, controllerPauses, operatorPauses: operatorStats.operatorPauses }))
   assert(maxPictureGapMs <= 500, 'Picture stalled for ' + maxPictureGapMs + ' ms')
   const references = Object.assign({}, ...await all('references'))
   assert.equal(Object.keys(references).length, 2)

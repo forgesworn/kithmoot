@@ -225,7 +225,25 @@ async function rotate({ index, offer, ice }) {
 // Record only timing and booleans. A relay may receive media while its
 // outbound path is waiting for an ICE pair or consent.
 let watch, stopPauses
-let transmit = []
+let transmit = [], consent = []
+// The same pair can remain nominated after its outbound consent expires.
+// Observe the ICE implementation's own counters without issuing checks,
+// changing deadlines or keeping candidate ids or transport addresses.
+function observeConsent(index, connection, row) {
+  const pair = connection.nominated
+  if (!pair) return
+  const changes = consent[index]
+  const next = {
+    replacements: row.replacements, state: row.state, ready: row.ready,
+    consentRequests: pair.consentRequestsSent, requests: pair.requestsSent,
+    responses: pair.responsesReceived, received: pair.requestsReceived, replied: pair.responsesSent,
+  }
+  const last = changes.at(-1)
+  if (Object.keys(next).some(k => last?.[k] !== next[k])) {
+    changes.push({ ms: Math.round(performance.now() - started), ...next })
+    if (changes.length > 32) changes.shift()
+  }
+}
 function connectionStatus(ice, binding) {
   const pair = ice.connection.nominated
   return {
@@ -237,6 +255,7 @@ function connectionStatus(ice, binding) {
 function sampleOutput() {
   for (const [i, peer] of peers.entries()) {
     const row = connectionStatus(peer.iceTransports[0], bindings[i])
+    observeConsent(i, peer.iceTransports[0].connection, row)
     const prev = transmit[i].at(-1)
     if (transmit[i].length < 160 && Object.keys(row).some(k => prev?.[k] !== row[k]))
       transmit[i].push({ ms: Math.round(performance.now() - started), ...row })
@@ -252,6 +271,7 @@ function reset() {
   stopPauses = loopPauses(started)
   clearInterval(watch)
   transmit = peers.map(() => [])
+  consent = peers.map(() => [])
   sampleOutput()
   watch = setInterval(sampleOutput, 25)
   for (const { state } of routes) {
@@ -264,7 +284,7 @@ function measure() {
   const elapsedMs = Math.round(performance.now() - started)
   const { user, system } = process.cpuUsage(cpu)
   return {
-    transmit, operatorPauses: stopPauses(), elapsedMs, cpuMs: Math.round((user + system) / 1000), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
+    transmit, consent, operatorPauses: stopPauses(), elapsedMs, cpuMs: Math.round((user + system) / 1000), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
     operatorLoopMs: Math.round(loop.max / 1e6), states: snapshot(),
   }
 }
@@ -344,7 +364,7 @@ function run(method, arg) {
             'Operator replacement not ready ' + JSON.stringify({
               index: i, ms: Math.round(performance.now() - started),
               status: connectionStatus(peers[i].iceTransports[0], b),
-              changes: transmit[i]?.slice(-12),
+              changes: transmit[i]?.slice(-12), consent: consent[i],
             }))
         }
         return b.replacements ?? 0
@@ -366,7 +386,7 @@ function run(method, arg) {
       for (const i of arg) routes[i].keyframe()
       return
     case 'heartbeat':
-      return { loopMs: Math.round(loop.max / 1e6), recent: transmit.map(rows => rows.slice(-6)) }
+      return { loopMs: Math.round(loop.max / 1e6), consent, recent: transmit.map(rows => rows.slice(-6)) }
     case 'snapshot': return snapshot()
     case 'reset': return reset()
     case 'measure': return measure()
