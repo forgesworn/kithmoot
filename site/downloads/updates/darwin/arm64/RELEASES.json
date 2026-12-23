@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.292",
+  "currentRelease": "0.1.293",
   "releases": [
     {
-      "version": "0.1.292",
+      "version": "0.1.293",
       "updateTo": {
-        "version": "0.1.292",
-        "name": "0.1.292",
-        "pub_date": "2026-12-23T00:35:42Z",
-        "notes": "Ordinary rooms now use hybrid FIPS 203 ML-KEM-768 and NIP-44 encryption (pq1) so newly issued room keys resist harvest-now, decrypt-later attacks while staying compatible with existing devices. Room invitations, 0-RTT member admission and automatic rekeys now carry hybrid post-quantum key material, splitting larger rekeys cleanly within relay event limits. Room details and Privacy settings show post-quantum protection status for each active ordinary room.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.292/KithMoot-0.1.292-mac-arm64.zip",
-        "sha256": "7ebaac7526b186a991af45305d3bcfb02e1552569607c870cf8a95293a83b6ae",
-        "size": 211630032
+        "version": "0.1.293",
+        "name": "0.1.293",
+        "pub_date": "2026-12-23T15:27:09Z",
+        "notes": "Type :brb for Back soon or start a name with a colon to find emoji, stickers and GIFs. Press Enter or Tab to choose, then send when ready. Choose Edit favourites in the emoji picker to pin quick reactions. A single emoji can also suggest matching artwork. Browse Emoji 18, more Pride hearts, 12 new stickers and five new animated GIFs. Searches stay on this device.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.293/KithMoot-0.1.293-mac-arm64.zip",
+        "sha256": "9ab4e36ee0ba9b587db845a81b7d357a84ad304d33f3a80e781982115b6958eb",
+        "size": 219960916
       }
     }
   ]
