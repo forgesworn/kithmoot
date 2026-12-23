@@ -73,6 +73,7 @@ export class RtpRelayHandoff {
   }
 
   get state() { return this.#state }
+  get retiredCount() { return this.#old.size }
 
   async detach() {
     this.#guard('idle')

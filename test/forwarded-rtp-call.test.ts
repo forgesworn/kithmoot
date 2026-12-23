@@ -97,8 +97,14 @@ it('renews active media and replaces the audience on departure, rejoin and an au
   const issue = (plan: RtpPlan, ttl = 60) => signRtpPlan(node, plan, authoritySk, at, at + ttl)
   const calls: SignedRtpCall[] = []
   const candidate = 'a=candidate:1 1 udp 10 192.0.2.1 10000 typ relay\r\n'
-  const request = (i: number) => 'v=0\r\na=mid:' + i + '\r\n' + candidate
-  const response = (i: number) => request(i) + 'a=setup:active\r\n'
+  const description = (i: number, size: number, answer: boolean) => {
+    const mids = Array.from({ length: size * 2 }, (_, j) => j)
+    return 'v=0\r\na=group:BUNDLE ' + mids.join(' ') + '\r\n' + mids.map(j =>
+      'm=' + (j % 2 ? 'video' : 'audio') + ' 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:' + j +
+      '\r\na=' + ((Math.floor(j / 2) === i) !== answer ? 'sendonly' : 'recvonly') + '\r\n' + candidate).join('')
+  }
+  const request = (i: number, size = 3) => description(i, size, false)
+  const response = (i: number, size = 3) => description(i, size, true)
 
   const open = (serial: number, size: number, connect = true) => {
     const plan = plans(serial, size), permit = issue(plan)
@@ -110,7 +116,7 @@ it('renews active media and replaces the audience on departure, rejoin and an au
     const receive = groups.slice(1).map(g => g.transform(rooms[0].device, 'mic'))
     expect(() => send(new ArrayBuffer(48))).toThrow()
     if (connect) for (const [i, g] of groups.entries()) {
-      const offer = request(i), answer = response(i)
+      const offer = request(i, size), answer = response(i, size)
       const proof = signRtpAnswer(operator, g.digest, g.label, offer, answer)
       expect(g.authenticate(offer, answer, proof)).toBe(true)
     }
@@ -163,10 +169,12 @@ it('renews active media and replaces the audience on departure, rejoin and an au
     expect(c.groups.every(g => g.signal.aborted)).toBe(true)
     expect(() => calls[0].open(c.plan, c.permit, route)).toThrow()
     const invalid = open(5, 3, false)
-    for (const [i, answer] of [response(0), 'v=0', response(2) + candidate.replace('typ relay', 'typ host')].entries()) {
+    for (const [i, answer] of [response(0), response(1).replace('a=sendonly', 'a=recvonly'), response(2) + candidate.replace('typ relay', 'typ host')].entries()) {
       const g = invalid.groups[i]
       const proof = signRtpAnswer(operator, g.digest, g.label, request(i), answer)
-      expect(g.authenticate(request(i === 0 ? 1 : i), answer, proof)).toBe(false)
+      // An incorrect signature, an authentic answer changing direction
+      // and a signed non-relay candidate must all retire the group.
+      expect(g.authenticate(i ? request(i) : request(i) + 'a=x-other\r\n', answer, proof)).toBe(false)
       expect(g.signal.aborted).toBe(true)
     }
     const d = open(6, 3)

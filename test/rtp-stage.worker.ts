@@ -99,12 +99,8 @@ function listen(approval: RtpPlan, permit: RtpPermit) {
     plannedChange = false
     self.postMessage(hold ? 'handoff' : 'revoked')
   }, { once: true })
-  for (const { device: sender, tracks } of approval.members) {
-    for (const role of ['mic', 'camera', 'screen-audio', 'screen'] as const) {
-      const id = tracks[role]
-      if (id) slots.push({ pub: { sender, id }, role, installed: false, frames: 0, rejected: 0 })
-    }
-  }
+  for (const { sender, id, role } of current.slots)
+    slots.push({ pub: { sender, id }, role, installed: false, frames: 0, rejected: 0 })
 }
 
 let resetAt = 0
@@ -209,8 +205,7 @@ self.onmessage = async ({ data }) => {
         return self.postMessage(true)
       case 'layout':
         if (!group?.verify()) throw Error('Missing signed layout')
-        return self.postMessage(slots.map(({ pub, role }) => ({ local: pub.sender === local,
-          screen: role === 'screen' || role === 'screen-audio', video: role === 'camera' || role === 'screen' })))
+        return self.postMessage(group.slots.map(({ local, screen, video }) => ({ local, screen, video })))
       case 'prepare':
         if (!group?.verify() || plannedChange) throw Error('Inactive trial')
         plannedChange = true
@@ -220,7 +215,7 @@ self.onmessage = async ({ data }) => {
         return self.postMessage({ operator, label: group.label, digest: group.digest, nodeId: group.nodeId,
           serial, device: local, call: room.call?.id, epoch: room.epoch, join: room.callJoin })
       case 'authenticate':
-        return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof))
+        return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof, data.arg.retired))
       case 'publish': {
         await publishNodeRtpGrants(room, pinnedNode, group!, secret, { websocketImplementation })
         return self.postMessage(true)

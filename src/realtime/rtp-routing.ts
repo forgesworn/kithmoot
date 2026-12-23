@@ -7,10 +7,8 @@ import { RtpSubscriptions } from './rtp-gallery.js'
  * only the approved publications, never the caller's source objects or
  * the private rows. A routing label conveys no right to connect. */
 export function projectRtpRoutes(node: NodeRoomRecord, plan: RtpPlan, permit: RtpPermit, now: number) {
-  const { digest, members } = readRtpPlan(node, plan, permit, now)
-  const approved = new Map(members.map(row => [row.device, row]))
-  const sources = plan.members.map(({ device }) => {
-    const { join, tracks } = approved.get(device)!
+  const { digest, ordered } = readRtpPlan(node, plan, permit, now)
+  const sources = ordered.map(({ device, join, tracks }) => {
     const sender = rtpRoutingLabel(digest, device, join)
     const list: SourceBinding[] = []
     function add(role: SourceBinding['role'], audio?: string, video?: string) {

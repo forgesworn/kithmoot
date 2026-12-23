@@ -555,7 +555,7 @@ Object.assign(window, { trial: {
   async answer({ answer, proof }: { answer: RTCSessionDescriptionInit; proof: string }) {
     const offer = pc.localDescription
     if (!offer || offer.type !== 'offer' || answer.type !== 'answer' ||
-      !await rpc('authenticate', { offer: offer.sdp, answer: answer.sdp, proof })) {
+      !await rpc('authenticate', { offer: offer.sdp, answer: answer.sdp, proof, retired: handoff?.retiredCount })) {
       retire()
       throw Error('Operator proof required')
     }

@@ -6,9 +6,7 @@ import { readRtpPlan, type RtpPlan, type RtpPermit } from './rtp-admission.js'
 /** Keep only the validated fields. Slot order in the signed inner event is
  * the keeper's order, while the media generation uses sorted device rows. */
 function decision(node: NodeRoomRecord, plan: RtpPlan, permit: RtpPermit, now: number) {
-  const { room, call, epoch, serial, operator, members, digest } = readRtpPlan(node, plan, permit, now)
-  const byDevice = new Map(members.map(m => [m.device, m]))
-  const ordered = plan.members.map(m => byDevice.get(m.device)!)
+  const { room, call, epoch, serial, operator, ordered, digest } = readRtpPlan(node, plan, permit, now)
   return { plan: { room, call, epoch, serial, operator, members: ordered, nonce: plan.nonce },
     permit: { issued: permit.issued, expires: permit.expires, signature: permit.signature }, digest }
 }

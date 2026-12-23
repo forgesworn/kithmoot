@@ -2,6 +2,7 @@ import type { Event } from 'nostr-tools/pure'
 import { readNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import type { TrackRole } from '../../src/types.js'
 import { readRtpPlan, rtpRoutingLabel, verifyRtpAnswer, type RtpPlan, type RtpPermit } from '../../src/realtime/rtp-admission.js'
+import { matchesRtpLayout, rtpEndpointSlots } from './forwarded-rtp-layout.js'
 import { openApprovedRtp, type RtpRoom } from './forwarded-rtp-room.js'
 
 export interface ApprovedRtpRoute {
@@ -62,6 +63,7 @@ export class SignedRtpCall {
     this.#serial = next.serial
     this.#retire?.()
     if (this.#closed || room.callJoin !== this.#join || route.signal.aborted) return denied()
+    const slots = rtpEndpointSlots(next.ordered, room.device)
     const admission = new AbortController()
     const group = openApprovedRtp(room, { ...next, signal: admission.signal }, route)
     const snapshot: RtpPlan = { ...next, nonce: plan.nonce }
@@ -92,10 +94,11 @@ export class SignedRtpCall {
     }
     arm()
     return {
-      signal: group.signal, close: stop, generation: next.generation, members: next.members,
+      signal: group.signal, close: stop, generation: next.generation, members: next.members, slots,
       nodeId: this.#node.event.id, digest: next.digest, label,
-      authenticate(offer: string, answer: string, proof: string) {
+      authenticate(offer: string, answer: string, proof: string, retired = 0) {
         if (!authenticated && valid() && group.verify() && relayOnly(offer) && relayOnly(answer) &&
+            matchesRtpLayout(slots, offer, answer, retired) &&
             verifyRtpAnswer(next.operator, next.digest, label, offer, answer, proof)) {
           authenticated = true
           return true

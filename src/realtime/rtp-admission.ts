@@ -51,7 +51,7 @@ function prepare(node: NodeRoomRecord, plan: RtpPlan, issued: number, expires: n
     !Array.isArray(plan.members) || plan.members.length < 2 || plan.members.length > 32) return invalid()
   const devices = new Set<string>(), publications = new Set<string>()
   let presenters = 0
-  const members = plan.members.map(({ device, participant, sid, join, profile, tracks }) => {
+  const ordered = plan.members.map(({ device, participant, sid, join, profile, tracks }) => {
     if (!key(device) || devices.has(device) || device === plan.operator || !key(participant) ||
       participant === plan.operator || typeof sid !== 'string' || !/^[0-9a-f]{8}$/.test(sid) ||
       !nonce(join) || profile !== 'signed-rtp-v1') invalid()
@@ -66,13 +66,16 @@ function prepare(node: NodeRoomRecord, plan: RtpPlan, issued: number, expires: n
     if (!Object.keys(approved).length || (approved['screen-audio'] && !approved.screen) ||
       (approved.screen && ++presenters > 2)) invalid()
     return Object.freeze({ device, participant, sid, join, profile, tracks: Object.freeze(approved) })
-  }).sort((a, b) => a.device < b.device ? -1 : a.device > b.device ? 1 : 0)
+  })
+  // Only the digest uses identifier order. The addressed decision and
+  // both media endpoints use the same immutable publication order.
+  const members = [...ordered].sort((a, b) => a.device < b.device ? -1 : a.device > b.device ? 1 : 0)
   const rows = members.map(m => [m.device, m.participant, m.sid, m.join, m.profile,
     ...SLOT_ORDER.map(role => m.tracks[role] ?? '')])
   const digest = bytesToHex(hash(['kithmoot/rtp/plan/v1', record.event.id, record.room, plan.call, plan.epoch,
     plan.operator, 'relay', plan.serial, plan.nonce, rows]))
   const signed = hash(['kithmoot/rtp/permit/v1', digest, issued, expires])
-  return { digest, signed, members: Object.freeze(members) }
+  return { digest, signed, members: Object.freeze(members), ordered: Object.freeze(ordered) }
 }
 
 /** Only the keeper can authorise this plan. The caller must first establish
@@ -89,10 +92,10 @@ export function signRtpPlan(node: NodeRoomRecord, plan: RtpPlan, authority: Uint
 export function readRtpPlan(node: NodeRoomRecord, plan: RtpPlan, permit: RtpPermit, now: number) {
   const { issued, expires, signature } = permit
   if (typeof signature !== 'string' || !/^[0-9a-f]{128}$/.test(signature)) return invalid()
-  const { signed, digest, members } = prepare(node, plan, issued, expires, now)
+  const { signed, digest, members, ordered } = prepare(node, plan, issued, expires, now)
   if (!schnorr.verify(hexToBytes(signature), signed, hexToBytes(node.authority))) return invalid()
   return Object.freeze({ room: plan.room, call: plan.call, epoch: plan.epoch, operator: plan.operator, serial: plan.serial,
-    generation: digest.slice(0, 32), digest, issued, expires, members })
+    generation: digest.slice(0, 32), digest, issued, expires, members, ordered })
 }
 
 /** Private joins never leave the clients. This public routing label lasts
