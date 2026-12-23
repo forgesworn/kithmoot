@@ -24,11 +24,13 @@ import { RtpCameraBudget } from '../dist/src/realtime/rtp-gallery.js'
 import { chromium, _electron } from '@playwright/test'
 
 const host = '127.0.0.1'
-// A second host may supply the last browser over private loopback-only
-// port forwards. Only this browser needs the TURN/TCP client transport.
+// A second host may supply the last browsers over private loopback-only
+// port forwards. Only those browsers use the TURN/TCP client transport.
 const split = process.env.RTP_SPLIT_CLIENT && JSON.parse(process.env.RTP_SPLIT_CLIENT)
+const remoteEndpoints = split ? split.browsers ?? [split.browser] : []
 if (split) {
-  assert(/^ws:\/\/127\.0\.0\.1:\d+\/[a-zA-Z0-9_-]+$/.test(split.browser))
+  assert(Array.isArray(remoteEndpoints) && remoteEndpoints.length >= 1 && new Set(remoteEndpoints).size === remoteEndpoints.length)
+  for (const endpoint of remoteEndpoints) assert(/^ws:\/\/127\.0\.0\.1:\d+\/[a-zA-Z0-9_-]+$/.test(endpoint))
   const ports = [split.turn, split.signal, split.web]
   assert(new Set(ports).size === 3 && ports.every(n => Number.isInteger(n) && n >= 1024 && n <= 65535))
 }
@@ -36,6 +38,9 @@ const binary = process.env.E2E_SPRY_RELAY_BINARY ?? ''
 assert(isAbsolute(binary), 'Set E2E_SPRY_RELAY_BINARY to the local spry-turn executable')
 const size = Number(process.env.RTP_CLIENTS ?? 3)
 assert([3, 4, 6].includes(size))
+assert(remoteEndpoints.length <= Math.floor(size / 2))
+const localCount = size - remoteEndpoints.length
+const separate = process.env.RTP_SEPARATE_BROWSERS === '1'
 const hex = n => randomBytes(n).toString('hex')
 const rejoin = process.env.RTP_REJOIN === '1'
 if (rejoin) assert.equal(size, 3)
@@ -84,7 +89,7 @@ const desktop = process.env.RTP_ELECTRON_BINARY
 const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
 const impair = process.env.RTP_IMPAIR_VIEWER === '1'
-let browser, remoteBrowser, electron, electronVersion, profile, receipt
+let browser, electron, electronVersion, profile, receipt
 const { spry, startOperator } = rtpLab({ binary, children, maxWait, split })
 
 const call = (page, method, arg) => page.evaluate(({ method, arg }) => window.trial[method](arg), { method, arg })
@@ -109,7 +114,9 @@ try {
   const login = await spry()
   http.listen(split?.web ?? 0, host)
   await once(http, 'listening')
-  browser = await chromium.launch({ args: ['--disable-audio-output', '--autoplay-policy=no-user-gesture-required'] })
+  const launch = () => chromium.launch({ args: ['--disable-audio-output', '--autoplay-policy=no-user-gesture-required'] })
+  browser = await launch()
+  let allocated = false
   const origin = 'http://' + host + ':' + http.address().port
   for (let i = 0; i < size; i++) {
     let page
@@ -123,11 +130,16 @@ try {
       page = await electron.firstWindow()
       await page.waitForURL(origin + '/')
     } else {
-      if (split && i === size - 1) {
-        remoteBrowser = await chromium.connect(split.browser, { timeout: 8000 })
-        assert.equal(remoteBrowser.version(), browser.version())
-        page = await remoteBrowser.newPage()
-      } else page = await browser.newPage()
+      if (i >= localCount || (separate && allocated)) {
+        const processBrowser = i >= localCount
+          ? await chromium.connect(remoteEndpoints[i - localCount], { timeout: 8000 }) : await launch()
+        children.push(() => processBrowser.close())
+        assert.equal(processBrowser.version(), browser.version())
+        page = await processBrowser.newPage()
+      } else {
+        page = await browser.newPage()
+        allocated = true
+      }
       await page.goto(origin)
     }
     page.on('pageerror', e => console.error('Browser failure', e.message))
@@ -197,7 +209,7 @@ try {
     // The local test issuer is independent of the private grant exchange.
     // Keep every login with its intended endpoint.
     const logins = clients.map((_, i) => retain && serial > 1 && i < 2 ? [null, null] : Promise.all([
-      login(hex(12), !!split && i === size - 1, rotate && serial === 1 ? initialTtl(i) : after && serial === 1 && i < 2 ? 105 : 300),
+      login(hex(12), i >= localCount, rotate && serial === 1 ? initialTtl(i) : after && serial === 1 && i < 2 ? 105 : 300),
       login(hex(12), false, operatorRotation && serial === 1 ? initialTtl(i) : soak && !operatorRotation ? 1200 : 300),
     ]))
     const issuedLogins = Promise.all(logins)
@@ -384,7 +396,7 @@ try {
     assert.equal(await operator('connected'), size)
   }
   const relayProtocols = end.map(row => row.relayProtocol)
-  assert.deepEqual(relayProtocols, pages.map((_, i) => split && i === size - 1 ? 'tcp' : 'udp'))
+  assert.deepEqual(relayProtocols, pages.map((_, i) => i >= localCount ? 'tcp' : 'udp'))
   let maxPictureGapMs = 0
   for (const [client, row] of end.entries()) {
     assert(row.relay && row.state === 'connected')
@@ -768,7 +780,7 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    separate, remoteClients: remoteEndpoints.length, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
@@ -784,7 +796,7 @@ try {
   authoritySk.fill(0)
   clearInterval(sampler)
   http.close()
-  const closed = await Promise.allSettled([browser?.close(), remoteBrowser?.close(), electron?.close(), ...children.map(stop => stop())])
+  const closed = await Promise.allSettled([browser?.close(), electron?.close(), ...children.map(stop => stop())])
   if (profile) await rm(profile, { recursive: true, force: true })
   assert(closed.every(r => r.status === 'fulfilled'), 'Fixture cleanup failed')
 }
