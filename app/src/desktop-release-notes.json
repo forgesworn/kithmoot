@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.293",
+    "date": "23 December 2026",
+    "title": "Emoji shortcuts and favourite reactions",
+    "changes": [
+      "Type :brb for Back soon or start a name with a colon to find emoji, stickers and GIFs. Press Enter or Tab to choose, then send when ready.",
+      "Choose Edit favourites in the emoji picker to pin quick reactions. A single emoji can also suggest matching artwork.",
+      "Browse Emoji 18, more Pride hearts, 12 new stickers and five new animated GIFs. Searches stay on this device."
+    ]
+  },
+  {
     "desktopVersion": "0.1.292",
     "date": "22 December 2026",
     "title": "Post-quantum protection for ordinary rooms",

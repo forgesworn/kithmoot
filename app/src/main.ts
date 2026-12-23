@@ -49,7 +49,9 @@ import { admissionRequestTransport } from './admission-request-transport.js'
 import { prepareInvitationRefusal, type InvitationRefusalAttempt } from './invitation-refusal.js'
 import { ParticipantCard } from './participant-card.js'
 import type { ChatArtPicker } from './chat-art-picker.js'
-import { catalogueArtwork } from './media-catalogue.js'
+import { setLocalImage } from './local-image.js'
+import { completeChat, shortcutText, type Shortcut, type Completion } from './chat-shortcuts.js'
+import { catalogueArtwork, shortcutMedia } from './media-catalogue.js'
 import { artworkCards, artworkMessageText } from './chat-artwork.js'
 import { quoteSnippet, replyQuoteOf, type ReplyQuote } from './reply-quote.js'
 import { compareMessages } from '../../src/message-order.js'
@@ -125,14 +127,14 @@ import { showMobileRoomView } from './mobile-room-view.js'
 import { callElapsed, dockLabel, switchIntent } from './call-dock.js'
 import { CALL_STANCE_LABELS, CALL_STANCE_TITLES, PaneSettler, callPane, callStance, joinDoorOpen, type CallStanceInput } from './call-stance.js'
 import { notificationMode, setNotificationMode, roomNotificationsEnabled, roomNotificationLevel, roomMute, muteRoom, unmuteRoom, pruneMutes, nextMuteEnd, MUTE_FOR, type NotificationScope, type NotificationMode } from './notification-scopes.js'
-import { preferredReaction } from './emoji-preferences.js'
+import { quickReactions, preferredSkinTone } from './emoji-preferences.js'
 import { DEFAULT_PUBLIC_RELAYS, PUBLIC_RELAYS } from '../../src/public-relays.js'
 import { DM_RELAY_SETTINGS_LOOKUP_MS, DmRelayEditorGate } from './dm-relay-editor.js'
 import { lookUpOwnDmRelayList, type DmRelayListLookup } from './dm-relay-lookup.js'
 import { FILE_STORAGE_KEY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, ownFileServer, publicFileServer, resolveFileDestination, retireForgeSwornConsent, FORGESWORN_STORAGE_CLOSED, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
 import { attachmentCopyError, copyEnvelopeToWildbloom } from './attachment-copy.js'
 import { composerModels, modelCompletions, prepareModelMessage, type ComposerModel } from './composer-models.js'
-import { createReactionIndex, REACTION_EMOJIS, toggleReaction, reactionText } from '../../src/reactions.js'
+import { createReactionIndex, toggleReaction, reactionText } from '../../src/reactions.js'
 import { planChatRender, type ChatRenderSnapshot } from './chat-render-plan.js'
 import './style.css'
 import { installArtworkDownload } from './offline-artwork-download.js'
@@ -1001,6 +1003,9 @@ const shareMarksOverlay = new ShareMarksOverlay(window.kithmootDesktop, {
 const drawingNoticeGate = new DrawingNoticeGate()
 const participantCard = new ParticipantCard(copyMessageText)
 let packGrant: { pubkey: string; until: number } | undefined
+function memberArtworkAvailable(): boolean {
+  return !!nostrSession && packGrant?.pubkey === nostrSession.pubkey && packGrant.until > Date.now()
+}
 let chatArtPicker: ChatArtPicker | undefined
 let chatArtPickerLoading: Promise<ChatArtPicker> | undefined
 function loadChatArtPicker(): Promise<ChatArtPicker> {
@@ -1008,7 +1013,7 @@ function loadChatArtPicker(): Promise<ChatArtPicker> {
   chatArtPickerLoading ??= import('./chat-art-picker.js')
     .then(({ ChatArtPicker }) => {
       const picker = new ChatArtPicker({
-        available: () => !!nostrSession && packGrant?.pubkey === nostrSession.pubkey && packGrant.until > Date.now(),
+        available: memberArtworkAvailable,
         unlock: async () => {
           const actor = nostrSession
           if (!actor) throw new Error('Connect your Nostr signer to unlock member packs.')
@@ -19818,8 +19823,7 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
         )
         return actions
       }
-      const reactionChoices = (anchor: HTMLElement): MessageAction[] => REACTION_EMOJIS.map<MessageAction>(base => {
-        const emoji = preferredReaction(base)
+      const reactionChoices = (anchor: HTMLElement): MessageAction[] => quickReactions(memberArtworkAvailable()).map<MessageAction>(emoji => {
         const mineToo = reactions.get(emoji)?.some(entry => entry.reaction!.active && entry.participant === meParticipant)
         return { label: `${mineToo ? 'Remove' : 'Add'} ${emoji} reaction`, text: emoji, pressed: mineToo, run: () => react(emoji) }
       }).concat([{ label: 'More emoji reactions', text: '+', pressed: false, run: () => { void openChatArtReaction(anchor, react).catch(error => setStatus(describeError(error))) } }])
@@ -31323,6 +31327,7 @@ function growComposer(box: HTMLTextAreaElement): void {
 // ---------------------------------------------------------------------------
 
 interface MentionChoice {
+  shortcut?: Shortcut
   name: string
   /** Which participant this names, for the picker to record when it is
    *  chosen - see `chooseMention`. Absent for `@all`/`@everyone` and for a
@@ -31339,6 +31344,41 @@ interface MentionChoice {
 let mentionAt = -1
 let mentionChoices: MentionChoice[] = []
 let mentionCursor = 0
+let passiveArtwork = false
+let composingChat = false
+
+function chatCompletion(box: HTMLTextAreaElement, closing = false): Completion | undefined {
+  if (!session || composingChat || box.readOnly || box.disabled || box.selectionStart !== box.selectionEnd) return
+  const draft = drafts.get(currentChannel)
+  const media = !draft.editing && !draft.job && !attachHidden() && draft.artwork.length < MAX_CHAT_ARTWORK
+  return completeChat(box.value, box.selectionStart, memberArtworkAvailable(), media, closing)
+}
+
+function insertShortcut(box: HTMLTextAreaElement, choice: Shortcut, closing = false): boolean {
+  // Revalidate the caret, account grant, edit state and remaining slots on selection.
+  const completion = chatCompletion(box, closing)
+  if (!completion?.options.some(row => row === choice)) { closeMentionPicker(); return false }
+  const { start, end } = completion
+  const inserted = shortcutText(choice, preferredSkinTone())
+  if (box.value.length - (end - start) + inserted.length > MAX_CHAT_TEXT_LENGTH) {
+    setStatus('There is no room for that emoji. Shorten your message first.')
+    return false
+  }
+  const media = choice.kind === 'emoji' ? undefined : shortcutMedia(choice.value, choice.kind)
+  if (choice.kind !== 'emoji' && !media) return false
+  const reference = media && catalogueArtwork(media)
+  closeMentionPicker()
+  box.setRangeText(inserted, start, end, 'end')
+  box.focus({ preventScroll: true })
+  if (reference) {
+    const draft = captureDraft()
+    draft.artwork.push(reference)
+    draftChanged(draft)
+  }
+  box.dispatchEvent(new Event('input', { bubbles: true }))
+  return true
+}
+
 let dismissedMention: { session: typeof session; channel: typeof currentChannel; value: string; start: number; end: number } | undefined
 
 /** How much text after an `@` is still plausibly a name being typed. Names
@@ -31396,7 +31436,7 @@ function mentionCandidates(query: string): MentionChoice[] {
  */
 function renderMentionPicker(): void {
   const box = $('chatInput')
-  if (!(box instanceof HTMLTextAreaElement) || !session) {
+  if (!(box instanceof HTMLTextAreaElement) || !session || composingChat) {
     dismissedMention = undefined
     closeMentionPicker()
     return
@@ -31412,39 +31452,62 @@ function renderMentionPicker(): void {
   dismissedMention = undefined
   if (box.selectionEnd !== caret) { closeMentionPicker(); return }
   const before = box.value.slice(0, caret)
-  const models = modelCompletions(before, availableComposerModels(), modelClerkNames())
-  const at = models === undefined ? before.lastIndexOf('@') : 0
+  const completion = chatCompletion(box)
+  const models = completion ? undefined : modelCompletions(before, availableComposerModels(), modelClerkNames())
+  const at = completion?.start ?? (models === undefined ? before.lastIndexOf('@') : 0)
   const priorChar = at > 0 ? before[at - 1] ?? '' : ''
   const startsWord = at === 0 || /[^\p{L}\p{N}_]/u.test(priorChar)
   const query = at === -1 ? '' : before.slice(at + 1)
-  if (models === undefined && (at === -1 || !startsWord || query.includes('\n') || query.length > MENTION_QUERY_LIMIT)) {
+  if (!completion && models === undefined && (at === -1 || !startsWord || query.includes('\n') || query.length > MENTION_QUERY_LIMIT)) {
     closeMentionPicker()
     return
   }
-  const choices: MentionChoice[] = models === undefined ? mentionCandidates(query) :
+  const choices: MentionChoice[] = completion ? completion.options.map(shortcut => ({ name: shortcut.label, agent: false, shortcut })) :
+    models === undefined ? mentionCandidates(query) :
     models.map(model => ({ name: `^${model.id}`, agent: true, model }))
   if (choices.length === 0) {
     closeMentionPicker()
     return
   }
-  const reopened = mentionAt !== at
+  const reopened = mentionAt !== at || (completion && mentionChoices[0]?.shortcut !== choices[0]?.shortcut)
+  passiveArtwork = !!completion?.passive && (reopened || passiveArtwork)
   mentionAt = at
   mentionChoices = choices
   mentionCursor = reopened ? 0 : Math.min(mentionCursor, choices.length - 1)
 
   const list = $('mentions')
-  list.setAttribute('aria-label', models === undefined ? 'People and agents in this room' : 'Models available for this task')
+  list.setAttribute('aria-label', completion ? 'Emoji, stickers and GIFs' : models === undefined ? 'People and agents in this room' : 'Models available for this task')
   list.innerHTML = ''
   choices.forEach((choice, i) => {
     const option = document.createElement('button')
     option.type = 'button'
     option.id = `composer-choice-${i}`
+    if (choice.shortcut) {
+      const row = choice.shortcut
+      if (row.kind === 'emoji') option.append(emojiGlyph(shortcutText(row, preferredSkinTone()), 'inline'))
+      else {
+        const media = shortcutMedia(row.value, row.kind)
+        if (media) {
+          const still = document.createElement('img')
+          setLocalImage(still, { fallbackUrl: media.preview, displayUrl: media.displayPreview })
+          still.alt = ''
+          still.width = still.height = 32
+          option.append(still)
+        }
+      }
+    }
     option.setAttribute('role', 'option')
     option.setAttribute('aria-selected', String(i === mentionCursor))
     const name = document.createElement('span')
     name.className = 'name'
     name.textContent = choice.name
     option.append(name)
+    if (choice.shortcut) {
+      const detail = document.createElement('span')
+      detail.className = 'model-label'
+      detail.textContent = ':' + choice.shortcut.code
+      option.append(detail)
+    }
     if (choice.room) {
       const detail = document.createElement('span')
       detail.className = 'model-label'
@@ -31478,8 +31541,10 @@ function renderMentionPicker(): void {
     // box that has lost focus has no caret to insert at.
     option.addEventListener('pointerdown', (event) => {
       event.preventDefault()
-      chooseMention(i)
+      if (!choice.shortcut) chooseMention(i)
     })
+    // Allow scrolling a touch list without committing the first row touched.
+    if (choice.shortcut) option.addEventListener('click', () => chooseMention(i))
     list.append(option)
   })
   list.hidden = false
@@ -31494,6 +31559,7 @@ function chooseMention(index: number): void {
   const box = $('chatInput')
   const choice = mentionChoices[index]
   if (!(box instanceof HTMLTextAreaElement) || !choice || mentionAt === -1) return
+  if (choice.shortcut) { insertShortcut(box, choice.shortcut); return }
   const caret = box.selectionStart ?? 0
   const suffix = box.value.slice(caret)
   const separator = /^\s/.test(suffix) ? '' : ' '
@@ -31517,6 +31583,7 @@ function chooseMention(index: number): void {
 
 function moveMentionCursor(by: number): void {
   if (mentionChoices.length === 0) return
+  passiveArtwork = false
   mentionCursor = (mentionCursor + by + mentionChoices.length) % mentionChoices.length
   const options = $('mentions').querySelectorAll('[role="option"]')
   options.forEach((option, i) => option.setAttribute('aria-selected', String(i === mentionCursor)))
@@ -31914,8 +31981,18 @@ $('chatForm').addEventListener('submit', async (event) => {
 // The box grows as it is typed into, and Enter sends. Shift and Enter start
 // a new line, which is the pair of habits every chat box has and the reason
 // a multi-line box costs nothing to use.
-$('chatInput').addEventListener('input', () => {
+$('chatInput').addEventListener('compositionstart', () => { composingChat = true; closeMentionPicker() })
+$('chatInput').addEventListener('compositionend', () => { composingChat = false; renderMentionPicker() })
+$('chatInput').addEventListener('input', event => {
   dismissedMention = undefined
+  const box = $('chatInput') as HTMLTextAreaElement
+  if (event instanceof InputEvent && event.inputType === 'insertText' && event.data === ':' && !event.isComposing) {
+    const completion = chatCompletion(box, true)
+    const choice = completion?.options[0]
+    if (completion && choice?.kind === 'emoji' && choice.value !== box.value.slice(completion.start, completion.end)) {
+      if (insertShortcut(box, choice, true)) return
+    }
+  }
   const draft = captureDraft()
   drafts.save(draft)
   growComposer($('chatInput') as HTMLTextAreaElement)
@@ -31954,7 +32031,7 @@ $('chatInput').addEventListener('keydown', (event) => {
       moveMentionCursor(-1)
       return
     }
-    if (event.key === 'Enter' || event.key === 'Tab') {
+    if ((event.key === 'Enter' && !passiveArtwork && !event.shiftKey) || event.key === 'Tab') {
       event.preventDefault()
       chooseMention(mentionCursor)
       return

@@ -45,3 +45,6 @@
 .chatArtPickerCompact:not(.chatArtPickerPhone) .chatArtPickerHeader { display: flex; }
 .chatArtPickerCompact:not(.chatArtPickerPhone) .chatArtPickerTabs { flex: 1; }
 @media (max-height: 500px) { .chatArtPicker { gap: .2rem; padding: .4rem; } .chatArtPickerTitle { font-size: var(--fs-1); } .chatArtPickerCollections { gap: .15rem; } .chatArtPickerFilters label { font-size: var(--fs-1); } }
+
+.chatArtPicker .emojiGrid button[aria-pressed] { position: relative; }
+.chatArtPicker .emojiGrid button[aria-pressed="true"]::after { position: absolute; top: 0; right: .2rem; content: '★'; }
