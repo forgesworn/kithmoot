@@ -442,7 +442,7 @@ try {
     return change.result
   }
   await all('continuity', 'reset')
-  await operator('reset')
+  await operator('reset', 'steady')
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
   const steadyAt = performance.now()

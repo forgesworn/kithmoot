@@ -279,7 +279,7 @@ function sampleOutput() {
   }
 }
 const snapshot = () => routes.map(r => r.state)
-function reset() {
+function reset(steady = false) {
   loop.reset()
   loop.enable()
   cpu = process.cpuUsage()
@@ -292,6 +292,12 @@ function reset() {
   sampleOutput()
   watch = setInterval(sampleOutput, 25)
   for (const { state } of routes) {
+    // Packet counts and byte counts must cover the same steady interval.
+    // Later pause/resume checks still rely on cumulative packet counts.
+    if (steady) {
+      state.input = 0
+      state.copies.fill(0)
+    }
     delete state.firstMs
     delete state.restartGap
     state.gap = state.gapEndMs = state.last = state.bytesIn = state.bytesOut = 0
@@ -440,7 +446,7 @@ function run(method, arg) {
     case 'heartbeat':
       return { loopMs: Math.round(loop.max / 1e6), consent, recent: transmit.map(rows => rows.slice(-6)) }
     case 'snapshot': return snapshot()
-    case 'reset': return reset()
+    case 'reset': return reset(arg === 'steady')
     case 'measure': return measure()
     case 'clear': return clear(arg)
     case 'close': return close()
