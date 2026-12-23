@@ -269,3 +269,22 @@ traffic requiring TURN. Sapflow's bounded ciphertext queue operates before
 RelaySwarm sends these datagrams; its HLS/broadcast framing is not this wire
 format. Native backend licence/source notices and build/runtime boundaries
 are described in [the adapter integration guide](realtime-call-adapter.md).
+
+## Signed group interop samples
+
+`test/fixtures/forwarded-fleetwing.txt` is also exercised by the Android
+protocol and native tests. The four synthetic rows contain the role,
+binding digest, public verification key, signed body and complete single
+datagram. The captured datagram includes its random salt. All binary
+fields use lowercase hex. Run `npx vitest run test/realtime-signed.test.ts`
+to check the browser receiver against the same bytes.
+
+For these samples only, device IDs are the integers 1 through 32 padded to
+64 hex digits. Joins are their final 32 digits. Device 1 publishes and
+device 2 receives. The room is integer 40 padded to 64 hex digits. The
+call and generation repeat hex bytes 12 and 23 respectively 16 times.
+The epoch is 7. In zero-based row order, add the row index to hex A1,
+10 and 20 to obtain the repeated bytes of the publication ID, test key
+and signing seed respectively. The outer test key repeats hex 30. The
+14 plaintext bytes count up starting at the row index. Each sample uses
+a fresh sender at sequence zero. Never use fixture keys in a call.

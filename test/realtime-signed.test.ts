@@ -101,3 +101,36 @@ it('separates generations even when an offline receiver still has the previous c
     before.close(); removed.close(); after.close(); joined.close()
   }
 })
+
+it('opens the exact four forwarded datagrams shared with the Android native and JVM tests', () => {
+  const rows = readFileSync('test/fixtures/forwarded-fleetwing.txt', 'utf8').trim().split('\n').slice(1)
+  expect(rows).toHaveLength(SLOT_ORDER.length)
+  const listener = new ForwardedFleetwing({ ...context, epoch: 7 }, id(2))
+  try {
+    for (const [index, role] of SLOT_ORDER.entries()) {
+      const [label, binding, publicHex, signedHex, datagramHex] = rows[index].split(' ')
+      expect(label).toBe(role)
+      const pub = { sender: id(1), id: (0xa1 + index).toString(16).repeat(16) }
+      const grant = { binding, verificationKey: Buffer.from(publicHex, 'hex'), key: new Uint8Array(32).fill(0x10 + index) }
+      listener.accept(pub.sender, pub, role, grant)
+      const receiver = listener.receiver(pub, role)
+      let signedBody: string | undefined
+      const opener = new FrameOpener(pub, new Uint8Array(32).fill(0x30), () => 0, {
+        open(bytes, metadata) {
+          signedBody = Buffer.from(bytes).toString('hex')
+          return receiver.open(bytes, metadata)
+        },
+      })
+      try {
+        const packet = Uint8Array.from(Buffer.from(datagramHex, 'hex'))
+        expect(opener.push(packet)).toEqual({
+          kind: SLOT_KINDS[role], type: role === 'screen' ? 'delta' : 'key', sequence: 0,
+          timestampUs: 4_294_967_298, durationUs: SLOT_KINDS[role] === 'video' ? 66_667 : 20_000,
+          data: Uint8Array.from({ length: 14 }, (_, i) => i + index),
+        })
+        expect(signedBody).toBe(signedHex)
+        expect(opener.push(packet)).toBeNull()
+      } finally { opener.close() }
+    }
+  } finally { listener.close() }
+})
