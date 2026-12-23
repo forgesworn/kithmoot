@@ -893,3 +893,13 @@ device and installs nothing until it has both a complete subscription
 and its own signed decision. Installation repeats the authentication and
 checks the binding for the approved audience. This is a signalling test
 using synthetic rooms. No ordinary user call switches to the trial.
+
+S52 failed during remote test setup. S53 was deferred due to host load,
+before any clients started. S54 used the delayed decision on the M4,
+with one packaged Electron presenter and two Chromium sessions. During
+the ten-second steady interval and during paging, none of the ten
+audio paths recorded continuous quiet. The largest picture gap was
+268 ms and minimum chart overlap was 97.8%. The continuing listeners
+recorded at most 157 ms of quiet during departure and again at return.
+It took 402 and 617 ms respectively to verify the replacement media.
+The 45-minute acceptance check remains open.

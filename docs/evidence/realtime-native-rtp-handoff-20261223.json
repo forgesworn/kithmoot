@@ -7795,6 +7795,174 @@
         }
       ],
       "error": "First checkpoint failed the client media and relay assertion. The individual conditions were not recorded. Two allocations had been replaced on each side."
+    },
+    {
+      "trial": "S52",
+      "client": "Electron and Chromium",
+      "revision": "78d8c58d67ea0883091fca4f7cfebd3c613eebfd",
+      "host": "M4",
+      "outcome": "setup error",
+      "error": "The host load guard failed to start due to a variable scoping error in the launcher. No call ran."
+    },
+    {
+      "trial": "S53",
+      "client": "Electron and Chromium",
+      "revision": "78d8c58d67ea0883091fca4f7cfebd3c613eebfd",
+      "host": "M4",
+      "outcome": "deferred",
+      "error": "Preflight load average above the local test budget. No call ran. Excluded from attempt totals."
+    },
+    {
+      "trial": "S54",
+      "client": "Electron and Chromium",
+      "revision": "ec3175f3f59b7dc187e7c6f7e51221bc86b63d14",
+      "host": "M4",
+      "outcome": "pass",
+      "retain": true,
+      "stagedReturn": true,
+      "seconds": 10,
+      "steadyQuietMs": 0,
+      "pageQuietMs": 0,
+      "minChartScore": 0.978,
+      "maxPictureGapMs": 268,
+      "gaps": {
+        "source": 29,
+        "operator": 29,
+        "listener": 29,
+        "operatorLoop": 22,
+        "controllerLoop": 27
+      },
+      "payload": {
+        "operatorPauses": [],
+        "elapsedMs": 10082,
+        "cpuMs": 1337,
+        "rssMiB": 127,
+        "operatorLoopMs": 22,
+        "controllerPauses": [],
+        "bytesIn": 1410203,
+        "bytesOut": 2820406,
+        "uploads": [
+          623911,
+          611499,
+          174793
+        ]
+      },
+      "omitted": 47,
+      "cameraUpdates": [
+        0,
+        1
+      ],
+      "unmuteObservedMs": [
+        75,
+        81
+      ],
+      "retiredMs": 29,
+      "replacement": [
+        {
+          "pictureMs": 349,
+          "minScore": 0.945,
+          "audioMs": 362,
+          "quietMs": 0,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0
+        },
+        {
+          "pictureMs": 350,
+          "minScore": 0.937,
+          "audioMs": 80,
+          "quietMs": 0,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0
+        }
+      ],
+      "transitions": [
+        {
+          "count": 2,
+          "cleared": 30,
+          "transports": [
+            1,
+            1
+          ],
+          "phaseMs": {
+            "setup": 31,
+            "approved": 52,
+            "delivered": 86,
+            "grants": 97,
+            "offers": 108,
+            "answers": 120
+          },
+          "listeners": [
+            {
+              "renderMs": 1525,
+              "wallMs": 1527,
+              "signalMs": 1373,
+              "quietMs": 152
+            },
+            {
+              "renderMs": 1520,
+              "wallMs": 1521,
+              "signalMs": 1363,
+              "quietMs": 157
+            }
+          ],
+          "stoppedMs": 29,
+          "signedAnswers": 2,
+          "relayPairs": 2,
+          "connectedMs": 128,
+          "continuingMicsMs": 226,
+          "mediaMs": 402,
+          "renderMs": 1104,
+          "quietMs": 0,
+          "minChartScore": 0.951
+        },
+        {
+          "count": 3,
+          "cleared": 36,
+          "transports": [
+            1,
+            1,
+            2
+          ],
+          "phaseMs": {
+            "setup": 15,
+            "approved": 40,
+            "delivered": 80,
+            "grants": 92,
+            "offers": 107,
+            "answers": 117,
+            "continuingStart": 132
+          },
+          "listeners": [
+            {
+              "renderMs": 1739,
+              "wallMs": 1740,
+              "signalMs": 1581,
+              "quietMs": 157
+            },
+            {
+              "renderMs": 1739,
+              "wallMs": 1740,
+              "signalMs": 1581,
+              "quietMs": 157
+            }
+          ],
+          "stoppedMs": 14,
+          "signedAnswers": 3,
+          "relayPairs": 3,
+          "connectedMs": 428,
+          "continuingMicsMs": 248,
+          "mediaMs": 617,
+          "renderMs": 1104,
+          "quietMs": 0,
+          "minChartScore": 0.954
+        }
+      ],
+      "delayedApproval": true,
+      "hostTiming": {
+        "initialLoad": 11.5673828125,
+        "peakLoad": 11.5673828125,
+        "longestTimerMs": 1009
+      }
     }
   ]
 }
