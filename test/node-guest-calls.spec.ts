@@ -1,8 +1,11 @@
 import { test, expect, type Page } from '@playwright/test'
-import { generateSecretKey } from 'nostr-tools/pure'
-import { readNodeRoom, signNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
-import { deviceKeyFor } from '../app/src/device-store.js'
-import { buildGrant, buildRevocation } from '../src/group-grants.js'
+import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
+import { decodeNodeJoinAnswer, encodeNodeJoinRequest, readNodeRoom, signNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
+import { createBrowserNodeRoom } from '../app/src/node-room-runtime.js'
+import { nodeDeviceKeyFor, nodeKeeperStore } from '../app/src/node-rooms.js'
+import { createDeviceCredential } from '../src/credential.js'
+import { openNodeKeeperAdmissions } from '../src/node-admission.js'
+import { buildGrant, buildRevocation, parseGroupEvent } from '../src/group-grants.js'
 import { localIdentity, type ParticipantIdentity } from '../src/identity.js'
 import { claimKithmootNode, closeNodeRoom, enrolNodeRoom, nodeTurnCredentials, parseKithmootNodePairingLink,
   postNodeGrant, queryNodeAccess, queryNodeCloseOperation } from '../src/kithmoot-node.js'
@@ -13,11 +16,22 @@ import type { SpryCredential } from '../src/spry.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
 
 const now = () => Math.floor(Date.now() / 1000)
-function device() {
+function memoryStore() {
   const values = new Map<string, string>()
-  const store = { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => values.set(key, value),
+  return { get: (key: string) => values.get(key) ?? null, set: (key: string, value: string) => values.set(key, value),
     remove: (key: string) => values.delete(key), keys: () => [...values.keys()] }
-  return (room: string) => localIdentity(deviceKeyFor(store, room, now(), generateSecretKey))
+}
+function device() {
+  const store = memoryStore(), participant = getPublicKey(generateSecretKey())
+  return (room: string) => localIdentity(nodeDeviceKeyFor(store, participant, room))
+}
+
+function fixtureRequests(fixture: Awaited<ReturnType<typeof nodeBrowserFixture>>) {
+  return { fetcher: ((url: string, init: RequestInit) => {
+    const { origin, pathname } = new URL(url)
+    if (origin !== fixture.native.origin) throw Error('Unexpected network destination')
+    return fetch((pathname === '/v1/credentials' ? fixture.calls : fixture.desk) + pathname, init)
+  }) as typeof fetch }
 }
 
 // Two genuine TURN allocations per room. Only the fixture address is substituted.
@@ -74,11 +88,7 @@ test('one private node serves the same guest independently in two rooms', async 
     const ca = fixture.native.certificate
     expect(await probeNodeStream('127.0.0.1', turnPorts.tls, 'node.example', 2000, 'declined', ca)).toBe(true)
     expect(await probeNodeStream('127.0.0.1', fixture.frontPort!, 'turn.node.example', 2000, 'declined', ca)).toBe(true)
-    const options = { fetcher: ((url: string, init: RequestInit) => {
-      const { origin, pathname } = new URL(url)
-      if (origin !== fixture.native.origin) throw Error('Unexpected network destination')
-      return fetch((pathname === '/v1/credentials' ? fixture.calls : fixture.desk) + pathname, init)
-    }) as typeof fetch }
+    const options = fixtureRequests(fixture)
     const key = generateSecretKey(), owner = localIdentity(key), host = device(), guest = device()
     const pair = await claimKithmootNode(parseKithmootNodePairingLink(fixture.pairing()), owner, options)
     const start = now()
@@ -148,4 +158,73 @@ test('one private node serves the same guest independently in two rooms', async 
     for (let i = 0; i < 3; i++) expect(await check(second)).toBe(false)
     await second.evaluate(p => p.close())
   } finally { await fixture.close() }
+})
+
+test('the keeper admits the same guest account separately in two browser rooms', async ({ page, baseURL, browserName }) => {
+  test.skip(browserName !== 'chromium' || !process.env.E2E_NODE_SPRY_BINARY || !process.env.E2E_NODE_SHELTER_BINARY,
+    'Requires local Spry and Shelter binaries')
+  const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, {
+    turnPorts: { udpTcp: 34894, tls: 53596 }, relayPortFirst: 49872, relayPortCount: 16,
+  })
+  const keepers: Awaited<ReturnType<typeof openNodeKeeperAdmissions>>[] = []
+  try {
+    const options = fixtureRequests(fixture)
+    const owner = localIdentity(generateSecretKey()), guest = localIdentity(generateSecretKey())
+    const ownerStore = memoryStore(), guestStore = memoryStore()
+    const pair = await claimKithmootNode(parseKithmootNodePairingLink(fixture.pairing()), owner, options)
+    async function meeting(endsAt?: number) {
+      const state = await createBrowserNodeRoom(ownerStore, pair, owner, { ...options, endsAt })
+      const { node } = state
+      const keeper = await openNodeKeeperAdmissions({ ...options, node, authoritySk: state.authoritySk!, roomSecret: state.secret,
+        keeperParticipant: owner.pubkey, epochHint: () => state.epochHint, store: nodeKeeperStore(ownerStore, owner.pubkey, node.room) })
+      keepers.push(keeper)
+      const deviceSk = nodeDeviceKeyFor(guestStore, guest.pubkey, node.room)
+      const credential = await createDeviceCredential({ identity: guest, roomId: node.room, devicePubkey: getPublicKey(deviceSk),
+        expiresAt: Math.min(now() + 3600, node.endsAt ?? Infinity) })
+      const ask = encodeNodeJoinRequest({ node, deviceSk, credential, now: now() })
+      async function login(key: Uint8Array, event: Event) {
+        const id = parseGroupEvent(event)
+        if (!id.ok || id.parsed.type !== 'grant') throw Error('Missing signed device grant')
+        const device = localIdentity(key), { grantId } = id.parsed
+        const access = () => queryNodeAccess(node, grantId, device, options)
+        const live = await access()
+        if (live.state !== 'active') throw Error('Missing signed admission')
+        const renew = () => nodeTurnCredentials(node, live, device, options)
+        return { access, renew, login: await renew() }
+      }
+      async function enter() {
+        expect(keeper.inspect(ask.event)?.known).toBe(false)
+        await expect(keeper.admit(ask.event)).rejects.toMatchObject({ reason: 'refused' })
+        const event = await keeper.admit(ask.event, true)
+        const answer = decodeNodeJoinAnswer({ node, deviceSk, event, requestId: ask.requestId,
+          requestExpiresAt: ask.expiresAt, now: now() })
+        if (!answer || answer === 'denied') throw Error('Missing keeper answer')
+        expect(deriveRoom(answer.secret).roomId === node.room).toBe(true)
+        answer.secret.fill(0)
+        const visitor = await login(deviceSk, answer.grant), host = await login(state.deviceSk, state.grant!)
+        const path = await channel(page, visitor.login, host.login)
+        const check = () => path.evaluate(p => p.marker())
+        await expect.poll(check).toBe(true)
+        return { ...visitor, check, close: () => path.evaluate(p => p.close()) }
+      }
+      return { node, ask, keeper, enter }
+    }
+    const a = await meeting(now() + 600), b = await meeting()
+    expect(a.node.authority === b.node.authority).toBe(false)
+    const one = await a.enter()
+    expect(b.keeper.inspect(a.ask.event)).toBeNull()
+    const two = await b.enter()
+    expect(one.login.accessExpiresAt).toBe(a.node.endsAt)
+    await a.keeper.remove(guest.pubkey)
+    expect((await one.access()).state).toBe('removed')
+    await expect(one.renew()).rejects.toMatchObject({ reason: 'refused' })
+    expect(await one.check()).toBe(false)
+    expect((await two.access()).state).toBe('active')
+    await two.renew()
+    expect(await two.check()).toBe(true)
+    await Promise.all([one.close(), two.close()])
+  } finally {
+    for (const keeper of keepers) keeper.close()
+    await fixture.close()
+  }
 })

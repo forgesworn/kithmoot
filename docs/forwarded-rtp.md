@@ -1433,3 +1433,52 @@ listener's subscription. It excludes headers, TURN overhead and repair
 traffic. A new hop could delay speech. No second forwarder operated and
 no peer gained access. The [separate RelaySwarm trial](realtime-call-adapter.md#local-spry-and-the-signed-relayswarm-transport)
 did not verify a private route.
+
+## Room-scoped access and encrypted media on 23 December 2026
+
+[Eleven attempts](evidence/rtp-room-guests-20261223.json) include setup
+failures and a deferred run. The local paired node uses signed, timed
+grants, with a separate TURN-only registration for the operator. It
+never receives a participant's credentials, room secret or media keys.
+The service still observes connections and traffic patterns.
+
+To reproduce after building the library, set E2E_NODE_SPRY_BINARY to
+the local paired spry-node executable (tested with 8ada8c2) and
+E2E_NODE_SHELTER_BINARY to the local wok-roomd executable. Use absolute
+paths. The fixture owns loopback ports 34893 and 53597 and relay ports
+49920 through 49983. Run it serially. For a packaged presenter, also
+set RTP_ELECTRON_BINARY as above.
+
+```sh
+export RTP_PAIRED_NODE=1 RTP_NODE_EVENTS=1 RTP_IMPAIR_VIEWER=1 RTP_PROBE_SOUND=1
+export RTP_AUTOMATIC=1 RTP_DELAY_APPROVAL=1
+RTP_CLIENTS=3 RTP_SECONDS=10 RTP_REJOIN=1 RTP_HANDOFF=1 node test/rtp-stage.mjs
+RTP_CLIENTS=6 RTP_SECONDS=20 RTP_GALLERY_LIMIT=4 RTP_SEPARATE_BROWSERS=1 node test/rtp-stage.mjs
+```
+
+The first four attempts used a fixture for events. From attempt 5 the
+node's TLS front and room relay authenticated and delivered events
+through a loopback WebSocket adapter. Control messages to the keeper
+and operator are local. Generated media used relay-only native WebRTC.
+The separate [overlapping rooms check](kithmoot-node-operations.md#room-guests-on-one-private-call-relay)
+tests invitation boundaries, expiry, removal and close with data markers.
+
+In attempt 7 three clients on M4 including packaged Electron had no
+detected quiet during steady audio or paging. The longest quiet during
+a membership change was 200 ms, versus 603 ms on M1 in attempt 6.
+Readmission required a fresh grant and reconnection to the room relay.
+
+In attempt 8 the operator stalled for 2,802 ms and all six viewers
+dropped cameras during the one-listener impairment. The next run was
+deferred before startup due to host load. In attempt 10 six Chromium
+processes on M1 exercised 40 sound paths and all 30 remote camera
+views. The longest measured quiet was 51 ms and the largest picture
+gap was 456 ms. Both 720p charts reached at least 98.9% overlap. Only
+the impaired listener reduced cameras and recovered one at a time.
+
+Attempt 11 repeated the 20-second six-client trial on M4 with packaged
+Electron as one of the presenters. It recorded zero detected quiet in
+steady audio or paging, 268 ms maximum picture gap and at least 98.4%
+chart overlap. All 46 deliberately omitted packets were reported lost.
+Only the targeted viewer reduced cameras. These short single-host
+results leave six independent devices unverified.

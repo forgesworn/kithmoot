@@ -661,3 +661,17 @@ TCP, TLS and the TLS front on an ephemeral port. It sends WebRTC data
 markers through four allocations on the same node, withdraws a guest,
 admits the guest again, closes one room and lets the other expire.
 It does not exercise the public Internet, physical devices or media.
+
+A second test creates a timed room and an open-ended room using the
+browser room code, one host account and one guest account. It delivers
+the signed invitation requests and encrypted answers in process. Each
+keeper requires a separate approval. Removing the participant in the
+timed room leaves the other connection and its renewal working. An open
+room has no automatic meeting deadline. Close it or remove the guest to
+end continuing access.
+
+A TURN login authorises transport. It cannot tell whether each byte is
+part of a meeting. Keep the room's membership, signed call decisions and
+media keys independent of that login. The paired Spry build and node
+listener checks must agree about refusing standalone Binding requests.
+An older listener returning a mapped address fails the new check.
