@@ -1168,3 +1168,34 @@ for those microphones. Its longest event loop pause was 200 ms. The
 three publishers shared a TCP tunnel. The measurements cannot attribute
 the stall to one component. The run stopped before paging and source
 replacement. See the [measurements and earlier failures](evidence/rtp-two-host-20261223.json).
+
+### Current room roles and deliberate playback withdrawal
+
+The web and desktop trial applies the room microphone and monitor claims
+to the approved publications. The listener checks the participant,
+device, session and join. It can hear one microphone per remote account.
+It also needs a single current advert for the screen and its sound to
+play presentation audio. Sibling sound, an unclaimed microphone, duplicate
+adverts and muted audio stay disabled. The room advert carries an
+independent track reference. Local volume settings stay on the listener.
+
+An audio role change updates the native receiver tracks and the set of
+counters used to manage camera traffic. Disabling the monitor removes
+all playout, even while the tracks continue receiving signed frames.
+A microphone losing its claim must also pass the capture owner's
+consent check again. Gaining a claim cannot restart stopped capture.
+
+[S64 on the M1](evidence/realtime-native-rtp-handoff-20261223.json) used
+3b86cd96 with one packaged presenter, two Chromium clients, a delayed
+approval and one relay login change per client and operator link. Over
+74 seconds of steady media it observed no continuous quiet, including
+during subsequent paging. Maximum picture gap was 280 ms and minimum
+chart overlap was 98.1%. The test released one listener's monitor via
+room presence. All four incoming sounds became quiet within 115 ms.
+Signed frames kept arriving and the listener's own microphone was
+audible at both other clients. All four sounds resumed within 61 ms
+of reclaiming the monitor. The two independent capture stops produced
+zero packets in the muted window. Their replacements were confirmed in
+102 and 250 ms. Replacing each presentation restored sound in 100 and
+102 ms. Departure and return still interrupted playback for 264 and
+299 ms. This is generated audio in a three-client trial on one machine.
