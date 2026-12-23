@@ -125,6 +125,7 @@ export async function mixedPresenterPair(children) {
     await Promise.all(pages.map((page, i) => execute(page, 'answer', answers[i])))
     await wait('sample', row => row.relay && row.state === 'connected')
     const cameras = sources.slice(0, 2).map(rows => rows[0].video.id)
+    let leaving, references
     for (let phase = 0; phase < 3; phase++) {
       const page = JSON.parse(await read())
       assert.equal(page.phase, phase)
@@ -132,11 +133,15 @@ export async function mixedPresenterPair(children) {
       assert.deepEqual(page.ids, phase === 1 ? cameras.slice(1) : cameras)
       assert.equal(await operator('connected'), 3)
       if (phase) await operator('select', { viewer: 2, seq: page.seq, ids: page.ids })
-      else await all('start')
+      else {
+        await all('start')
+        references = Object.assign({}, ...await all('references'))
+        assert.deepEqual(Object.keys(references), ['3', '7'])
+      }
       progress('mixed page ' + phase)
       const start = await operator('snapshot')
       const before = await all('sample')
-      send({ ready: true })
+      send({ ready: true, charts: [references[3], references[7]] })
       const { sample } = JSON.parse(await read())
       const states = await all('sample')
       const end = await operator('snapshot')
@@ -152,7 +157,11 @@ export async function mixedPresenterPair(children) {
         })
         return { relay: row.relay, remote }
       })
-      samples.push({ sample, copies, browsers })
+      const overlap = (await all('charts', references)).flat().map(n => Math.floor(n * 1000))
+      samples.push({ sample, copies, browsers, overlap })
+      assert(overlap.length === 2 && overlap.every(n => n >= 900), 'Browser chart overlap below 90 percent')
+      assert(sample.charts.length === 2 && sample.charts.every(c =>
+        c.hdFrames >= 3 && c.overlapPermille >= 900 && c.pointerPositions >= 3), 'Android chart or pointer stopped')
       assert.equal(sample.phase, phase)
       assert(sample.outAudio > 10 && sample.outVideo >= 5 && sample.audioFrames.length === 4 &&
         sample.audioFrames.every(n => n > 10))
@@ -173,17 +182,19 @@ export async function mixedPresenterPair(children) {
         const owner = i < 4 ? 0 : i < 8 ? 1 : 2
         for (const [j, n] of row.entries()) assert(owner === j || (phase === 1 && i === 1 && j === 2) ? n === 0 : n > 0)
       }
+      leaving = performance.now()
       send({ recorded: true })
     }
     progress('mixed withdrawal')
     assert.equal(JSON.parse(await read()).retired, true)
     await wait('retired', Boolean)
+    const retiredMs = Math.round(performance.now() - leaving)
     const cleared = await operator('clear', 0)
     assert.equal(cleared, 30)
     assert((await all('close')).every(Boolean))
     send({ complete: true })
     return { fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
       authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
-      publications: 10, relayPairs: 3, cleared, samples }
+      publications: 10, relayPairs: 3, retiredMs, cleared, samples }
   }
 }
