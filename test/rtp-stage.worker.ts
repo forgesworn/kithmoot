@@ -20,6 +20,7 @@ import { newPublication, type Publication } from '../src/realtime/wire.js'
 const secret = generateSecretKey()
 const local = getPublicKey(secret)
 let inbox: Awaited<ReturnType<typeof watchNodeRtp>>, operator: string, pinnedNode: NodeRoomRecord
+let approveRemoval: ReturnType<typeof inbox.afterRemoval> | undefined
 let collecting: Awaited<ReturnType<typeof watchRtpRequests>> | undefined
 const route = new AbortController()
 let room: RoomSession, relay: ReturnType<typeof nodeRoomTransport>
@@ -71,7 +72,7 @@ function listen(current: ReturnType<SignedRtpCall['open']>) {
     let hold = false
     try {
       room.assertNodeRtpTrial(pinnedNode)
-      if (group === current && joined === room.callJoin && room.call?.id === call && room.epoch === epoch) {
+      if (group === current && joined === room.callJoin && room.call?.id === call) {
         adverts = rtpSourceAdverts(references, [])
         void room.advertise(adverts, claims).catch(() => route.abort())
       }
@@ -184,6 +185,13 @@ self.onmessage = async ({ data }) => {
           if (data.arg.readmitted) relay.reconnect?.()
           await room.setCall({ id: data.arg.call, since: Math.floor(Date.now() / 1000) })
           await watch()
+        } else if (data.arg.removed) {
+          // The two continuing fixture devices still choose both presentation
+          // tracks. Keep them muted until the replacement sources are bound.
+          references = references.map(({ role }) => ({ role, trackId: newPublication(local).id }))
+          adverts = rtpSourceAdverts(references, [])
+          await room.advertise(adverts, claims)
+          approveRemoval = inbox.afterRemoval(() => references.map(t => t.role))
         } else inbox.next()
         return self.postMessage(identity())
       }
@@ -200,6 +208,21 @@ self.onmessage = async ({ data }) => {
         await room.advertise(adverts, claims)
         await inbox.request({ mic: id(), camera: id(), ...(presenter && { screen: id(), 'screen-audio': id() }) })
         return self.postMessage(true)
+      }
+      case 'recover': {
+        const key = Uint8Array.from(data.arg)
+        data.arg.fill(0)
+        try {
+          if (!approveRemoval) throw Error('No removal to approve')
+          const approve = approveRemoval
+          approveRemoval = undefined
+          // Fixture grants both remaining presenters all four media roles.
+          const routes = await approve(key, (device, participant, role) =>
+            !room.removed.has(participant) && room.participants().some(v => v.participant === participant &&
+              v.call?.id === room.call?.id && v.call?.devices.includes(device)) &&
+            ['mic', 'camera', 'screen', 'screen-audio'].includes(role))
+          return self.postMessage(routes)
+        } finally { key.fill(0) }
       }
       case 'roster': {
         if (collecting) throw Error('Keeper is already waiting')

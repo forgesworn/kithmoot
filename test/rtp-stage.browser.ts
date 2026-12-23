@@ -3,6 +3,7 @@ import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { parseGroupEvent } from '../src/group-grants.js'
 import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-rtp-handoff.js'
+import { KithmootNodeError, nodeTurnCredentials } from '../src/kithmoot-node.js'
 import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { openRtpSources, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
 import { prepareRtpOffer } from '../app/src/forwarded-rtp-offer.js'
@@ -29,6 +30,7 @@ let rotations = 0, refreshed = 0, phase = 'waiting'
 declare global {
   interface Window {
     trialSelection?: (update: ReturnType<RtpViewer['page']>) => Promise<void>
+    trialLateLogin?: (request: { body: string; authorization: string }) => Promise<number>
     trialCredentials?: (request: { body: string; authorization: string }) => Promise<RTCIceServer>
     trialRefresh?: () => Promise<RTCIceServer>
     trialRestart?: (offer: string) => Promise<{ answer: string; proof: string }>
@@ -303,6 +305,37 @@ function sink(index: number, track: MediaStreamTrack, camera?: AbortSignal) {
     meters.set(index, meter)
     clean.push(() => { input.disconnect(); el.srcObject = null })
   }
+}
+
+// Queue a real, independently signed renewal while admitted. The request
+// stays in this page until the node acknowledges the revocation.
+let deliverLogin: (() => Promise<boolean>) | undefined
+async function queueLogin() {
+  const { node, token, grant } = settings
+  const parsed = parseGroupEvent(grant)
+  if (deliverLogin || !window.trialLateLogin || !parsed.ok || parsed.parsed.type !== 'grant')
+    throw Error('Unavailable removal check')
+  const value = parsed.parsed
+  let queued!: () => void, release!: () => void
+  const ready = new Promise<void>(resolve => { queued = resolve })
+  const withdrawn = new Promise<void>(resolve => { release = resolve })
+  const outcome = nodeTurnCredentials(node, {
+    state: 'active', grant: value, offer: { v: 1, endpoint: node.origin, token, expiresAt: value.expiration },
+  }, { pubkey: device, signEvent: event => rpc('login', event) as Promise<NostrEvent> }, {
+    async fetcher(url, init) {
+      const authorization = new Headers(init?.headers).get('Authorization')
+      if (url !== node.origin + '/v1/credentials' || init?.body !== JSON.stringify({ grant: token }) || !authorization)
+        throw Error('Unexpected queued login')
+      queued()
+      await withdrawn
+      init.signal?.throwIfAborted()
+      const status = await window.trialLateLogin!({ body: String(init.body), authorization })
+      return new Response(null, { status })
+    },
+  }).then(() => false, error => error instanceof KithmootNodeError && error.status === 403)
+  if (!await Promise.race([ready.then(() => true), outcome.then(() => false)])) throw Error('Unsent login check')
+  deliverLogin = () => { release(); return outcome }
+  return true
 }
 
 // Test-only mapping. Run the actual node grant, request signature, login
@@ -615,8 +648,15 @@ Object.assign(window, { trial: {
   },
   cameraPage: (ids: string[]) => following ? following.page(ids) : viewer!.page(ids),
   present: () => rpc('present'),
+  recover: (key: number[]) => rpc('recover', key),
   remove: (arg: { key: number[]; participant: string }) => rpc('remove', arg),
   removed: (participant: string) => rpc('removed', participant),
+  queueLogin,
+  async checkLogin() {
+    const deliver = deliverLogin
+    deliverLogin = undefined
+    return deliver && await deliver()
+  },
   async incoming() {
     const stats = await pc.getStats()
     const received = [...stats.values()].filter(s => s.type === 'inbound-rtp')
@@ -647,7 +687,7 @@ Object.assign(window, { trial: {
     return true
   },
   outage: () => readObserver(false),
-  async next(options: { call: string; serial: number }) {
+  async next(options: { call: string; serial: number; removed?: boolean }) {
     if (failure || !retired) throw Error('Previous media is still active')
     await retired
     retired = undefined

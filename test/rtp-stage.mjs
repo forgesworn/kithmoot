@@ -242,16 +242,29 @@ try {
       console.error('Room join', JSON.stringify({ serial, roster, logins: signalling.logins() }))
       throw error
     }
-    const round = { room, call: callId, epoch: joined[0].epoch, serial, nonce: hex(16), operator: operatorKey }
-    const keeper = trialAudience(node, round, joined.map(m => m.device), await call(clients[0], 'roster'),
-      joined, authoritySk)
-    await call(clients[0], 'distribute', keeper.challenges)
-    await wait('status', rows => rows.every(v => v.invited === serial), 'signed invitations')
-    await Promise.all(clients.map((page, i) => call(page, 'request', { presenter: i < 2 })))
-    const audience = keeper.collect(await call(clients[0], 'declarations'))
-    const permit = signRtpPlan(node, audience, authoritySk, issued, issued + 210)
-    const decisions = sealRtpDecisions(node, audience, permit, authoritySk)
-    const { digest, lease, sources: routes } = projectRtpRoutes(node, audience, permit, issued)
+    const recovery = forced && serial === 2
+    let audience, permit, decisions, projected
+    if (recovery) {
+      // No private roster, applications or signed decision returned to the
+      // harness. The in-room keeper issues and delivers the replacement.
+      projected = await call(clients[0], 'recover', Array.from(authoritySk))
+      assert.deepEqual(Object.keys(projected).sort(), ['digest', 'lease', 'sources'])
+      for (const row of joined) for (const value of [row.device, row.participant, row.join])
+        assert(!JSON.stringify(projected).includes(value))
+      desk.proof.keeperRecovery = true
+    } else {
+      const round = { room, call: callId, epoch: joined[0].epoch, serial, nonce: hex(16), operator: operatorKey }
+      const keeper = trialAudience(node, round, joined.map(m => m.device), await call(clients[0], 'roster'),
+        joined, authoritySk)
+      await call(clients[0], 'distribute', keeper.challenges)
+      await wait('status', rows => rows.every(v => v.invited === serial), 'signed invitations')
+      await Promise.all(clients.map((page, i) => call(page, 'request', { presenter: i < 2 })))
+      audience = keeper.collect(await call(clients[0], 'declarations'))
+      permit = signRtpPlan(node, audience, authoritySk, issued, issued + 210)
+      decisions = sealRtpDecisions(node, audience, permit, authoritySk)
+      projected = projectRtpRoutes(node, audience, permit, issued)
+    }
+    const { digest, lease, sources: routes } = projected
     const { slots } = rtpReceiverLayout(routes)
     phaseMs.approved = elapsed()
     // With a paired node the browser itself requests a signed device
@@ -262,7 +275,8 @@ try {
       login(hex(12), false, operatorRotation && serial === 1 ? initialTtl(i) : soak && !operatorRotation ? 1200 : 300),
     ]))
     const issuedLogins = Promise.all(logins)
-    if (delayed) {
+    if (recovery) await issuedLogins
+    else if (delayed) {
       // Send every other grant to the final listener while its private
       // decision is still withheld. It must have installed none of them.
       await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions.slice(0, -1))])
@@ -277,7 +291,7 @@ try {
     await wait('status', values => values.every(v => v.serial === serial), 'private keeper decisions')
     assert((await all('layout')).every(n => n === slots.length))
     phaseMs.delivered = elapsed()
-    if (delayed) await call(clients.at(-1), 'publish')
+    if (delayed && !recovery) await call(clients.at(-1), 'publish')
     else await all('publish')
     await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
     // After a real removal, the returning member must authenticate a
@@ -940,6 +954,7 @@ try {
   const guest = () => call(pages[2], 'incoming')
   const prior = forced ? await guest() : undefined
   if (forced) {
+    assert(await call(pages[2], 'queueLogin'))
     assert(!prior.closed && prior.state === 'connected' && prior.transports === 1)
     assert(prior.received.length === 8 && prior.received.every(([, n]) => n > 0), 'Missing guest baseline')
   }
@@ -950,7 +965,11 @@ try {
     // Revoke its node grant first, as in the room keeper's remove action.
     await desk.withdraw(2)
     const participant = joined[2].participant
-    const next = await call(pages[0], 'remove', { key: Array.from(authoritySk), participant })
+    const [next, denied] = await Promise.all([
+      call(pages[0], 'remove', { key: Array.from(authoritySk), participant }),
+      call(pages[2], 'checkLogin'),
+    ])
+    assert(denied && desk.proof.lateLoginStatus === 403, 'Expected node to deny queued guest renewal')
     assert.equal(next, epoch + 1)
     await until('removed', rows => rows.every(Boolean), 'signed room removal', method => survivors(method, participant))
     desk.proof.removedDuringCall = true
@@ -977,7 +996,7 @@ try {
         if (retain) await ongoing('prepare')
       }
       const since = count === 2 ? atDeparture : performance.now()
-      const options = { call: callId, serial: count, readmitted: events && count === 3 }
+      const options = { call: callId, serial: count, removed: forced, readmitted: events && count === 3 }
       const returning = count === 3 ? await call(pages[2], 'next', options) : undefined
       if (returning) {
         assert.equal(returning.device, joined[2].device)

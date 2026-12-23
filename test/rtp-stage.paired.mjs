@@ -123,6 +123,15 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
       assert(prior.removed && prior.device === device && prior.offer.token === offer.token)
       proof.readmissions++
     } else if (page) {
+      await page.exposeFunction('trialLateLogin', async ({ body, authorization }) => {
+        const current = members.get(index)
+        assert(current?.removed && body === JSON.stringify({ grant: current.offer.token }) && !proof.lateLoginStatus)
+        const response = await fetcher(node.origin + '/v1/credentials', { method: 'POST', body,
+          headers: { Authorization: authorization, 'Content-Type': 'application/json' } })
+        proof.lateLoginStatus = response.status
+        await response.body?.cancel()
+        return response.status
+      })
       await page.exposeFunction('trialCredentials', async ({ body, authorization }) => {
         const current = members.get(index)
         assert(current && !current.removed && body === JSON.stringify({ grant: current.offer.token }))

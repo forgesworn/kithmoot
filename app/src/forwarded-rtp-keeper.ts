@@ -5,6 +5,22 @@ import type { RoomSession } from '../../src/session.js'
 import type { RelayPoolClient, MonitoredSubscription } from '../../src/relay-pool.js'
 import type { RtpPermission } from '../../src/realtime/rtp-readiness.js'
 
+export function rtpRoster(room: RoomSession, call: string, local: string) {
+  const rows: Omit<RtpPermission, 'roles'>[] = []
+  for (const view of room.participants()) {
+    if (view.call?.id !== call) continue
+    for (const device of view.call.devices) {
+      const sid = view.sids?.[device], join = view.callJoins?.[device]
+      if (view.agent || !sid || !join || !view.devices.includes(device) || view.callProfiles?.[device] !== 2 ||
+          !view.fleetwingDevices?.includes(device)) throw Error('Incompatible call join')
+      rows.push({ device, participant: view.participant, sid, join })
+    }
+  }
+  if (rows.length < 2 || rows.length > 32 || new Set(rows.map(m => m.device)).size !== rows.length ||
+      !rows.some(m => m.device === room.device && m.join === local)) throw Error('Invalid call roster')
+  return rows.sort((a, b) => a.device < b.device ? -1 : 1)
+}
+
 /** The keeper uses its admitted device socket in the room partition.
  * Its authority inbox for external join requests is a different partition.
  * Collect only ciphertext here. The keeper still has to authenticate each
@@ -16,19 +32,7 @@ export async function watchRtpRequests(room: RoomSession, node: NodeRoomRecord, 
     room.assertNodeRtpTrial(node, relay)
     if (!call || !local || relay.closed || room.call?.id !== call || room.callJoin !== local || room.epoch !== epoch)
       throw Error('Inactive keeper join')
-    const rows: Omit<RtpPermission, 'roles'>[] = []
-    for (const view of room.participants()) {
-      if (view.call?.id !== call) continue
-      for (const device of view.call.devices) {
-        const sid = view.sids?.[device], join = view.callJoins?.[device]
-        if (view.agent || !sid || !join || !view.devices.includes(device) || view.callProfiles?.[device] !== 2 ||
-            !view.fleetwingDevices?.includes(device)) throw Error('Incompatible call join')
-        rows.push({ device, participant: view.participant, sid, join })
-      }
-    }
-    if (rows.length < 2 || rows.length > 32 || new Set(rows.map(m => m.device)).size !== rows.length ||
-        !rows.some(m => m.device === room.device && m.join === local)) throw Error('Invalid call roster')
-    return rows.sort((a, b) => a.device < b.device ? -1 : 1)
+    return rtpRoster(room, call, local)
   }
   const roster = snapshot()
   const expected = JSON.stringify(roster)

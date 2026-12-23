@@ -8,6 +8,8 @@ import { readRtpDecision } from '../../src/realtime/rtp-decision.js'
 import { SLOT_ORDER } from '../../src/peer-slots.js'
 import type { RtpEndpoint } from '../../src/realtime/rtp-admission.js'
 import { readRtpChallenge, requestRtpSlots } from '../../src/realtime/rtp-readiness.js'
+import type { TrackRole } from '../../src/types.js'
+import { removalRound, type RtpRecoveryPolicy } from './forwarded-rtp-recovery.js'
 import { SignedRtpCall } from './forwarded-rtp-call.js'
 
 type Active = ReturnType<SignedRtpCall['open']>
@@ -48,6 +50,11 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
   let queued: { serial: number; expires: number; event: Event } | undefined
   let invitation: ReturnType<typeof readRtpChallenge> = null
   let requested: { serial: number; nonce: string; epoch: number; tracks: RtpEndpoint['tracks']; until: number } | undefined
+  let approved: (NonNullable<ReturnType<typeof readRtpDecision>> & { deadline: number }) | undefined
+  let recovery: ReturnType<typeof removalRound> | undefined, recoveryTimer: ReturnType<typeof setTimeout> | undefined
+  const remember = (decision: NonNullable<ReturnType<typeof readRtpDecision>>) => ({
+    ...decision, deadline: performance.now() + Math.min(300_000, decision.permit.expires * 1000 - Date.now()),
+  })
   let connected = false
   let requestEpoch = room.epoch
   // No more than one encrypted envelope per current remote device.
@@ -60,6 +67,8 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     if (lifetime.signal.aborted) return
     lifetime.abort()
     admission.close()
+    clearTimeout(recoveryTimer)
+    approved = recovery = undefined
     clearTimeout(timer)
     early.clear()
     // A newer decision that interrupted an older owner must not be
@@ -85,6 +94,8 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
           if (room.epoch < requestEpoch) throw Error('Stale room epoch')
           requestEpoch = room.epoch
           state.serial = Math.max(state.serial, invitation?.serial ?? 0, requested?.serial ?? 0, queued?.serial ?? 0)
+          clearTimeout(recoveryTimer)
+          recovery = undefined
           invitation = null
           requested = queued = undefined
           early.clear()
@@ -96,6 +107,37 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     } catch { /* No fallback to a different signalling carrier. */ }
     close()
     return false
+  }
+  async function request(tracks: RtpEndpoint['tracks']) {
+    const snapshot = { ...tracks }
+    if (!live() || !connected || requested || queued || !invitation || invitation.serial <= state.serial ||
+        invitation.epoch !== room.epoch || Math.abs(Math.floor(Date.now() / 1000) - invitation.createdAt) > 20 ||
+        Object.keys(snapshot).some(role => !invitation!.roles.includes(role as keyof typeof snapshot)))
+      throw Error('Unavailable RTP request')
+    const { serial, nonce, epoch } = invitation
+    const event = requestRtpSlots(node!, { room: room.roomId, call: call!, operator, serial, nonce, epoch },
+      { device: room.device, participant: room.participant, sid: room.sid, join: join!,
+        profile: 'signed-rtp-v1', tracks: snapshot }, secret)
+    invitation = null
+    requested = { serial, nonce, epoch, tracks: snapshot, until: performance.now() + 20_000 }
+    try {
+      await relay.publish(event)
+      if (!live() || room.epoch !== epoch) throw Error('RTP request interrupted')
+    } catch (error) {
+      // A late acknowledgement for a retired request cannot close a
+      // new generation that has already started on this same socket.
+      if (requestEpoch === epoch) close()
+      throw error
+    }
+  }
+  function respond() {
+    if (!recovery || !invitation) return
+    const round = recovery
+    try {
+      round.check()
+      if (invitation.serial !== round.serial) return close()
+      void request(round.tracks).catch(() => { if (recovery === round) close() })
+    } catch { close() }
   }
   function grant(group: Active, event: Event) {
     if (group.receive(event, secret)) counters.accepted++
@@ -117,10 +159,14 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
         performance.now() >= wanted.until || !me || SLOT_ORDER.some(role => wanted.tracks[role] !== me.tracks[role]))
       return close()
     try {
+      recovery?.validate(plan, permit.expires)
+      clearTimeout(recoveryTimer)
+      recovery = undefined
       const group = current = admission.open(plan, permit, { operator, policy: 'relay', signal: lifetime.signal })
       for (const row of early.values()) grant(group, row.event)
       early.clear()
       if (!group.verify()) throw Error('Room admission withdrawn')
+      approved = remember(decision)
       onOpen(group)
     } catch { close() }
   }
@@ -140,7 +186,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       if (plan.call !== call || plan.epoch !== room.epoch ||
         !plan.members.some(m => m.device === room.device && m.join === join && m.sid === room.sid)) return
       if (current && !current.signal.aborted && digest === current.digest) {
-        if (current.renew(permit)) counters.renewals++
+        if (current.renew(permit)) { counters.renewals++; approved = remember(decision) }
         else counters.stale++
         return
       }
@@ -168,7 +214,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     if (!requested && !queued) {
       const next = readRtpChallenge(node!, event, secret, { call: call!, operator, epoch: room.epoch, device: room.device,
         participant: room.participant, sid: room.sid, join: join! }, Math.max(state.serial, invitation?.serial ?? 0))
-      if (next) { invitation = next; return }
+      if (next) { invitation = next; respond(); return }
     }
     if (current && !current.signal.aborted) {
       counters.rejected++
@@ -207,31 +253,32 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     return {
       signal: lifetime.signal, close,
       status: () => ({ ...counters, serial: state.serial, invited: invitation?.serial, buffered: early.size }),
-      async request(tracks: RtpEndpoint['tracks']) {
-        const snapshot = { ...tracks }
-        if (!live() || !connected || requested || queued || !invitation || invitation.serial <= state.serial ||
-            invitation.epoch !== room.epoch || Math.abs(Math.floor(Date.now() / 1000) - invitation.createdAt) > 20 ||
-            Object.keys(snapshot).some(role => !invitation!.roles.includes(role as keyof typeof snapshot)))
-          throw Error('Unavailable RTP request')
-        const { serial, nonce, epoch } = invitation
-        const event = requestRtpSlots(node, { room: room.roomId, call, operator, serial, nonce, epoch },
-          { device: room.device, participant: room.participant, sid: room.sid, join,
-            profile: 'signed-rtp-v1', tracks: snapshot }, secret)
-        invitation = null
-        requested = { serial, nonce, epoch, tracks: snapshot, until: performance.now() + 20_000 }
-        try {
-          await relay.publish(event)
-          if (!live() || room.epoch !== epoch) throw Error('RTP request interrupted')
-        } catch (error) {
-          // A late acknowledgement for a retired request cannot close a
-          // new generation that has already started on this same socket.
-          if (requestEpoch === epoch) close()
-          throw error
+      request,
+      // Called only after the old media has been torn down. Recheck the
+      // user's live track choices when invited and again at authorisation.
+      afterRemoval(consent: () => readonly TrackRole[]) {
+        if (!live() || !current?.signal.aborted || !approved || approved.digest !== current.digest ||
+            state.serial !== approved.plan.serial || requested || queued || recovery)
+          throw Error('Unavailable removal recovery')
+        const round = removalRound(room, node, relay, lifetime.signal, approved, consent)
+        current = approved = undefined
+        counters = empty()
+        recovery = round
+        recoveryTimer = setTimeout(close, 20_000)
+        if (invitation) respond()
+        return async (authority: Uint8Array, policy: RtpRecoveryPolicy) => {
+          if (!live() || recovery !== round || invitation || requested || queued)
+            throw Error('Stale keeper recovery')
+          try { return await round.approve(authority, policy) }
+          catch (e) {
+            if (requestEpoch === room.epoch && room.epoch === round.epoch) close()
+            throw e
+          }
         }
       },
       next() {
         if (!live() || !current?.signal.aborted) throw Error('Previous generation has not retired')
-        current = undefined
+        current = approved = undefined
         counters = empty()
         activate()
         lifetime.signal.throwIfAborted()

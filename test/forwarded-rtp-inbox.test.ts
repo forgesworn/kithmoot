@@ -27,12 +27,12 @@ afterEach(async () => {
 })
 const id = (n: number) => n.toString(16).padStart(32, '0')
 
-async function fixture(agent = false) {
+async function fixture(agent = false, count = 2) {
   const secret = generateSecretKey(), authoritySk = generateSecretKey(), sim = new SimRelay()
   const now = Math.floor(Date.now() / 1000)
   const node = readNodeRoom(signNodeRoom({ authoritySk, room: deriveRoom(secret).roomId,
     serviceKey: getPublicKey(generateSecretKey()), origin: 'https://trial.example', now }), now)!
-  const keys = [generateSecretKey(), generateSecretKey()]
+  const keys = Array.from({ length: count }, () => generateSecretKey())
   const relays = keys.map(key => nodeRoomTransport(node, localIdentity(key), 'room'))
   const rooms = keys.map((deviceSk, i) => {
     // Test the actual session pin and roster. Drive only the transport
@@ -60,12 +60,12 @@ async function fixture(agent = false) {
   for (const room of rooms) await room.join([], {})
   for (const room of rooms) await room.setCall(call)
   await vi.waitFor(() => {
-    for (const room of rooms) expect(room.participants().filter(v => v.call)).toHaveLength(2)
+    for (const room of rooms) expect(room.participants().filter(v => v.call)).toHaveLength(count)
   }, { timeout: 3000 })
   const plan = (serial: number): RtpPlan => ({
     operator, epoch: local.epoch, call: call.id, room: node.room, serial, nonce: id(serial),
     members: rooms.map((r, i) => ({ device: r.device, participant: r.participant, join: r.callJoin!, sid: r.sid,
-      profile: 'signed-rtp-v1', tracks: { mic: id(serial * 20 + i), camera: id(serial * 20 + i + 2) } })),
+      profile: 'signed-rtp-v1', tracks: { mic: id(serial * 20 + i), camera: id(serial * 20 + i + count) } })),
   })
   const sign = (p: RtpPlan, duration = 60) => signRtpPlan(node, p, authoritySk, now, now + duration)
   const decide = (p: RtpPlan, duration?: number) => sealRtpDecisions(node, p, sign(p, duration), authoritySk)[0]
@@ -93,7 +93,7 @@ async function fixture(agent = false) {
   const collect = () => watchRtpRequests(local, node, relay, owner.signal)
   const proposal = (i: number) => requestRtpSlots(node, plan(1), plan(1).members[i], keys[i])
   const rekey = () => local.rekey({ authoritySk, scheduled: true })
-  return { owner, route, keys, node, remote, opened, start, complete, plan, sign, decide, unsubscribe, rekey, relay,
+  return { owner, route, keys, node, remote, opened, rooms, relays, sim, authoritySk, start, complete, plan, sign, decide, unsubscribe, rekey, relay,
     request, invite, collect, proposal, send: (event: Event) => push(event), phase: (name: SubscriptionRelayPhase) => phase(name) }
 }
 
@@ -380,3 +380,132 @@ it('validates each live grant once and still handles permit renewals and duplica
     sender.close()
   }
 })
+
+// The room and the removal event are genuine. Complete each monitored
+// subscription on the simulator using the same addressed delivery as a node.
+async function threeJoins() {
+  const f = await fixture(false, 3)
+  const [keeper, peer, guest] = f.rooms
+  const initial = f.plan(1)
+  initial.members[0].tracks.screen = id(80)
+  initial.members[0].tracks['screen-audio'] = id(81)
+  const permit = f.sign(initial)
+  const opened = [f.opened, [] as typeof f.opened]
+  const subs = await Promise.all([keeper, peer].map((room, i) => {
+    const socket = f.relays[i]
+    socket.subscribeMonitored = (filters, deliver, monitor) => {
+      const unsubscribe = f.sim.subscribe(filters, deliver)
+      queueMicrotask(() => monitor.onRelay!({ url: f.node.relay, phase: 'complete', eventsSeen: 0 }))
+      return { unsubscribe, retry: vi.fn() }
+    }
+    return watchNodeRtp(room, f.node, socket, f.keys[i], { ...f.route, onOpen: group => { opened[i].push(group) } })
+  }))
+  for (const event of sealRtpChallenges(f.node, initial, initial.members.map(m => ({
+    ...m, roles: ['mic', 'camera', 'screen', 'screen-audio'],
+  })), f.authoritySk)) f.sim.publish(event)
+  await Promise.all(subs.map((s, i) => s.request(initial.members[i].tracks)))
+  for (const event of sealRtpDecisions(f.node, initial, permit, f.authoritySk)) f.sim.publish(event)
+  for (const groups of opened) expect(groups[0].verify()).toBe(true)
+  async function remove() {
+    await keeper.rekey({ authoritySk: f.authoritySk, removed: [guest.participant], by: keeper.participant })
+    await vi.waitFor(() => {
+      expect(peer.removed.has(guest.participant)).toBe(true)
+      for (const groups of opened) expect(groups[0].signal.aborted).toBe(true)
+    })
+  }
+  return { ...f, keeper, peer, guest, initial, permit, opened, subs, remove }
+}
+
+it('recovers only consenting sources on unchanged joins without extending the guest deadline', async () => {
+  const f = await threeJoins()
+  const [keeper, peer] = f.subs
+  expect(() => keeper.afterRemoval(() => ['mic'])).toThrow()
+  await f.remove()
+  // Keeper stopped sharing and peer muted before the restart.
+  const approve = keeper.afterRemoval(() => ['mic'])
+  peer.afterRemoval(() => ['camera'])
+  const events = f.sim.published.length
+  const result = await approve(f.authoritySk, () => true)
+  expect(Object.keys(result).sort()).toEqual(['digest', 'lease', 'sources'])
+  expect(result.lease.expires).toBe(f.permit.expires)
+  expect(result.sources.map(row => row.map(v => [!!v.audio, !!v.video]))).toEqual([[[true, false]], [[false, true]]])
+  for (const member of f.initial.members) {
+    for (const value of [member.join, member.device, member.participant, ...Object.values(member.tracks)])
+      expect(JSON.stringify(result)).not.toContain(value)
+  }
+  for (const groups of f.opened) {
+    expect(groups).toHaveLength(2)
+    expect(groups[1].verify()).toBe(true)
+    expect(groups[1].digest).toBe(result.digest)
+    expect(groups[1].digest).not.toBe(groups[0].digest)
+  }
+  const sent = f.sim.published.slice(events).filter(e => e.kind === KINDS.SIGNAL_WRAP)
+  expect(sent).toHaveLength(6)
+  expect(sent.some(e => e.tags.some(t => t[1] === f.guest.device))).toBe(false)
+  await expect(approve(f.authoritySk, () => true)).rejects.toThrow()
+})
+
+it('does not turn a scheduled rekey into automatic publication permission', async () => {
+  const f = await threeJoins()
+  await f.rekey()
+  expect(() => f.subs[0].afterRemoval(() => ['mic'])).toThrow()
+})
+
+it.each(['wrong key', 'no policy', 'role denied', 'consent revoked', 'epoch changed', 'other join'])(
+  'withholds the replacement when a precondition fails (%s)', async reason => {
+    const f = await threeJoins()
+    await f.remove()
+    let sharing = true
+    const approve = f.subs[0].afterRemoval(() => sharing ? ['mic', 'screen', 'screen-audio'] : ['mic'])
+    expect(() => f.subs[1].afterRemoval(() => ['screen'])).toThrow()
+    f.subs[1].afterRemoval(() => ['camera'])
+    if (reason === 'epoch changed') await f.rekey()
+    if (reason === 'other join') {
+      await f.peer.setCall(null)
+      await f.peer.setCall({ id: f.initial.call, since: Math.floor(Date.now() / 1000) })
+      await vi.waitFor(() => expect(f.keeper.participants().find(m =>
+        m.participant === f.peer.participant)?.callJoins?.[f.peer.device]).toBe(f.peer.callJoin))
+    }
+    if (reason === 'consent revoked') sharing = false
+    await expect(approve(reason === 'wrong key' ? generateSecretKey() : f.authoritySk,
+      reason === 'no policy' ? undefined! : (_d, _p, role) => reason !== 'role denied' || role !== 'screen')).rejects.toThrow()
+    for (const groups of f.opened) expect(groups).toHaveLength(1)
+  })
+
+it.each(['policy', 'consent'])('checks %s again after both continuing devices have replied', async reason => {
+  const f = await threeJoins()
+  await f.remove()
+  let allowed = true
+  const approve = f.subs[0].afterRemoval(() => reason === 'consent' && !allowed ? ['mic'] : ['mic', 'screen'])
+  f.subs[1].afterRemoval(() => ['camera'])
+  const start = f.sim.published.length
+  const off = f.sim.subscribe([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [f.node.authority] }], () => { allowed = false })
+  await expect(approve(f.authoritySk, () => reason !== 'policy' || allowed)).rejects.toThrow(/withdrawn/)
+  off()
+  expect(f.sim.published.slice(start).filter(e => e.kind === KINDS.SIGNAL_WRAP)).toHaveLength(4)
+  for (const groups of f.opened) expect(groups).toHaveLength(1)
+})
+
+it.each(['reused publication', 'new presenter', 'extended deadline', 'changed nonce'])(
+  'rejects a signed replacement with a %s', async reason => {
+    const f = await threeJoins()
+    await f.remove()
+    const [a, b] = f.initial.members
+    const round = { ...f.initial, serial: 2, epoch: 1, nonce: id(77) }
+    const roster = [a, b].map(m => ({ ...m, roles: ['mic'] as const }))
+    const [challenge] = sealRtpChallenges(f.node, round, roster, f.authoritySk)
+    // A valid challenge may arrive while this receiver is draining playout.
+    f.sim.publish(challenge)
+    expect(f.subs[0].status().invited).toBe(2)
+    f.subs[0].afterRemoval(() => ['mic'])
+    const request = f.sim.published.at(-1)!
+    const other = requestRtpSlots(f.node, round, { ...b, tracks: { mic: id(95) } }, f.keys[1])
+    const verified = invitations.collectRtpRequests(f.node, round, roster, [request, other], f.authoritySk)
+    const changed = { ...verified, members: structuredClone(verified.members) }
+    if (reason === 'reused publication') changed.members[1].tracks.mic = f.initial.members[2].tracks.mic
+    if (reason === 'new presenter') changed.members[1].tracks.screen = id(99)
+    if (reason === 'changed nonce') changed.nonce = id(78)
+    f.sim.publish(f.decide(changed, reason === 'extended deadline' ? 120 : 60))
+    expect(f.opened[0]).toHaveLength(1)
+    expect(f.subs[0].signal.aborted).toBe(true)
+  })
