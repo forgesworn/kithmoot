@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.291",
+  "currentRelease": "0.1.292",
   "releases": [
     {
-      "version": "0.1.291",
+      "version": "0.1.292",
       "updateTo": {
-        "version": "0.1.291",
-        "name": "0.1.291",
-        "pub_date": "2026-12-22T08:32:28Z",
-        "notes": "Call standby failover now starts probing sooner after media stalls, microphone audio takes priority over screen audio, and mic and screen-share mutes stay isolated. Plain-text messages and room switches stay responsive while downloads or uploads run, with concurrent file transfers bounded to two active jobs and redacted send-stage diagnostics. Disappearing messages now support attachments and voice notes, with an owner timer selector in Room info, a composer countdown badge, redacted disappearing notifications, honest best-effort expiry tracking, and internal room streams excluded when applying live room timers. Agents can advertise what attachment types they can read so KithMoot warns locally before sending incompatible files, while opt-in local-only transcription, dictation and translation run exclusively against a local or loopback model with zero cloud requests. Room owners can issue signed, revocable delegated storage grants for a standalone room storage keeper holding zero room authority, personal keys or file keys, with clear offline status and no fallback to public Blossom servers.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.291/KithMoot-0.1.291-mac-arm64.zip",
-        "sha256": "687d1f64237e954fb0bd304847ff5aafe3afcf56727813fb02a3ab7ca8ea1b83",
-        "size": 211588584
+        "version": "0.1.292",
+        "name": "0.1.292",
+        "pub_date": "2026-12-23T00:35:42Z",
+        "notes": "Ordinary rooms now use hybrid FIPS 203 ML-KEM-768 and NIP-44 encryption (pq1) so newly issued room keys resist harvest-now, decrypt-later attacks while staying compatible with existing devices. Room invitations, 0-RTT member admission and automatic rekeys now carry hybrid post-quantum key material, splitting larger rekeys cleanly within relay event limits. Room details and Privacy settings show post-quantum protection status for each active ordinary room.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.292/KithMoot-0.1.292-mac-arm64.zip",
+        "sha256": "7ebaac7526b186a991af45305d3bcfb02e1552569607c870cf8a95293a83b6ae",
+        "size": 211630032
       }
     }
   ]
