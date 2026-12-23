@@ -258,6 +258,24 @@ export async function mixedPresenterPair(children) {
       'Expected four active Android audio decoders')
     // Native checks both cameras again for 30 ticks before leaving.
     const recovered = performance.now()
+    progress('independent Android role release')
+    assert.equal(JSON.parse(await read()).released, true)
+    const beforeMute = await operator('snapshot')
+    send({ ready: true })
+    const { mutedFrames } = JSON.parse(await read())
+    const afterMute = await operator('snapshot')
+    const packets = (i, j) => afterMute[i].copies[j] - beforeMute[i].copies[j]
+    const roles = { mutedFrames, microphonePackets: [packets(8, 0), packets(8, 1)],
+      cameraPackets: [packets(9, 0), packets(9, 1)], incomingSound: [0, 2, 4, 6].map(i => packets(i, 2)) }
+    assert(roles.mutedFrames === 0 && roles.microphonePackets.every(n => n === 0) &&
+      roles.cameraPackets.every(n => n > 0) && roles.incomingSound.every(n => n > 0), 'Audio role withdrawal')
+    send({ recorded: true })
+    const { resumedFrames } = JSON.parse(await read())
+    const resumed = await operator('snapshot')
+    roles.resumedFrames = resumedFrames
+    roles.resumedPackets = [0, 1].map(i => resumed[8].copies[i] - afterMute[8].copies[i])
+    assert(resumedFrames > 0 && roles.resumedPackets.every(n => n > 0), 'Audio role recovery')
+    send({ recorded: true })
     progress('mixed withdrawal')
     assert.equal(JSON.parse(await read()).retired, true)
     await wait('retired', Boolean)
@@ -268,6 +286,6 @@ export async function mixedPresenterPair(children) {
     send({ complete: true })
     return { fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
       privateRequests: true, delayed, buffered, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
-      publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, samples: samples.slice(0, 3) }
+      publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, roles, samples: samples.slice(0, 3) }
   }
 }
