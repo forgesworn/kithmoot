@@ -5,6 +5,7 @@ import { parseGroupEvent } from '../src/group-grants.js'
 import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-rtp-handoff.js'
 import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { openRtpSources, rtpSenderEncoding, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
+import type { RtpTransformBinding } from '../app/src/forwarded-rtp-transforms.js'
 import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
 import { newPublication } from '../src/realtime/wire.js'
 
@@ -367,7 +368,8 @@ async function offer(ice: RTCIceServer | null) {
     positions.set(transceiver, index)
     transceiver.setCodecPreferences(codecs)
     const endpoint = slot.local ? transceiver.sender : transceiver.receiver
-    endpoint.transform = new RTCRtpScriptTransform(worker, { index, sending: slot.local })
+    const target: RtpTransformBinding = { index, sending: slot.local, digest: binding.digest, publication: slot.id }
+    endpoint.transform = new RTCRtpScriptTransform(worker, target)
     if (!endpoint.transform) throw Error('Missing media transform')
   }
   // No media is attached until all the cipher handles are installed.

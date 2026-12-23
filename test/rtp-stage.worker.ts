@@ -9,6 +9,7 @@ import { localIdentity } from '../src/identity.js'
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import { publishNodeRtpGrants } from '../app/src/forwarded-rtp-node.js'
 import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
+import { RtpFramePipes, type RtpFrameTransformer } from '../app/src/forwarded-rtp-transforms.js'
 import type { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
 import init from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
 import type { TrackRole } from '../src/types.js'
@@ -58,6 +59,7 @@ async function watch() {
 
 function listen(current: ReturnType<SignedRtpCall['open']>) {
   group = current
+  pipes = new RtpFramePipes(current)
   const call = room.call!.id, epoch = room.epoch
   const joined = room.callJoin
   current.signal.addEventListener('abort', () => {
@@ -72,13 +74,14 @@ function listen(current: ReturnType<SignedRtpCall['open']>) {
     self.postMessage(hold ? 'handoff' : 'revoked')
   }, { once: true })
   for (const { sender, id, role } of current.slots)
-    slots.push({ pub: { sender, id }, role, installed: false, frames: 0, rejected: 0 })
+    slots.push({ pub: { sender, id }, role, frames: 0, rejected: 0 })
 }
 
 let resetAt = 0
 const gaps: { last: number; peak: number; at: number }[] = []
+let pipes: RtpFramePipes | undefined
 let group: ReturnType<SignedRtpCall['open']> | undefined
-const slots: { pub: Publication; role: TrackRole; installed: boolean; frames: number; rejected: number }[] = []
+const slots: { pub: Publication; role: TrackRole; frames: number; rejected: number }[] = []
 
 // Diagnostic for generated sound only. On one synthetic presenter decode
 // a copy of the local Opus stream before sealing. No audio leaves the worker
@@ -162,7 +165,7 @@ self.onmessage = async ({ data }) => {
         .reduce((n, v) => n + Object.keys(v.callJoins ?? {}).length, 0))
       case 'next': {
         if (!group?.signal.aborted || probe) throw Error('Previous media still active')
-        group = undefined
+        group = pipes = undefined
         slots.length = gaps.length = 0
         if (!room.call) {
           inbox.close()
@@ -202,8 +205,8 @@ self.onmessage = async ({ data }) => {
         resetAt = performance.now()
         for (const gap of gaps) if (gap) { gap.peak = gap.at = 0; gap.last = resetAt }
         return self.postMessage(true)
-      case 'counts': return self.postMessage(slots.map(({ frames, rejected, installed }, i) =>
-        ({ frames, rejected, installed, gapMs: Math.round(gaps[i]?.peak ?? 0), atMs: gaps[i]?.at })))
+      case 'counts': return self.postMessage(slots.map(({ frames, rejected }, i) =>
+        ({ frames, rejected, installed: pipes?.installed(i), gapMs: Math.round(gaps[i]?.peak ?? 0), atMs: gaps[i]?.at })))
       case 'withdraw': {
         const ok = group?.signal.aborted
         route.abort()
@@ -218,43 +221,36 @@ self.onmessage = async ({ data }) => {
 }
 
 type Frame = RTCEncodedAudioFrame | RTCEncodedVideoFrame
-interface Transformer {
-  readable: ReadableStream<Frame>
-  writable: WritableStream<Frame>
-  options: { index: number; sending: boolean }
-}
-
-async function protect({ options, readable, writable }: Transformer) {
+async function protect({ options, readable, writable }: RtpFrameTransformer) {
   const slot = slots[options.index], current = group
-  if (!slot || !current || slot.installed || options.sending !== (slot.pub.sender === local)) throw Error('Unexpected slot')
-  const convert = current.transform(slot.pub.sender, slot.role)
-  slot.installed = true
+  if (!slot || !current || !pipes) throw Error('Unexpected slot')
   const gap = gaps[options.index] = { last: 0, peak: 0, at: 0 }
-  await readable.pipeThrough(new TransformStream<Frame, Frame>({
-    transform(frame, controller) {
-      if (current.signal.aborted || !frame.data.byteLength) return
-      if (probe && probe.index === options.index && probe.packets.length < 256) {
-        const bytes = new Uint8Array(frame.data)
-        const timestamp = probe.packets.length * 20000
-        probe.packets.push({ at: performance.timeOrigin + performance.now(), config: bytes[0] >>> 3, bytes: bytes.length })
-        probe.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp, data: bytes }))
-      }
-      try { frame.data = convert(frame.data) } catch (error) {
-        if (options.sending) throw error
-        slot.rejected++
-        return
-      }
-      const now = performance.now()
-      if (gap.last && now - gap.last > gap.peak) { gap.peak = now - gap.last; gap.at = Math.round(now - resetAt) }
-      gap.last = now
-      slot.frames++
-      controller.enqueue(frame)
-    },
-  })).pipeTo(writable, { signal: current.signal })
+  // Only the synthetic test worker measures its own generated share tone.
+  if (slot.role === 'screen-audio' && slot.pub.sender === local) {
+    readable = readable.pipeThrough(new TransformStream<Frame, Frame>({
+      transform(frame, controller) {
+        if (current.signal.aborted || !frame.data.byteLength) return
+        if (probe && probe.index === options.index && probe.packets.length < 256) {
+          const bytes = new Uint8Array(frame.data)
+          const timestamp = probe.packets.length * 20000
+          probe.packets.push({ at: performance.timeOrigin + performance.now(), config: bytes[0] >>> 3, bytes: bytes.length })
+          probe.decoder.decode(new EncodedAudioChunk({ type: 'key', timestamp, data: bytes }))
+        }
+        controller.enqueue(frame)
+      },
+    }))
+  }
+  await pipes.connect({ options, readable, writable }, accepted => {
+    if (!accepted) { slot.rejected++; return }
+    const now = performance.now()
+    if (gap.last && now - gap.last > gap.peak) { gap.peak = now - gap.last; gap.at = Math.round(now - resetAt) }
+    gap.last = now
+    slot.frames++
+  })
 }
 self.addEventListener('rtctransform', event => {
   const owner = group
-  void protect((event as Event & { transformer: Transformer }).transformer).catch(() => {
+  void protect((event as Event & { transformer: RtpFrameTransformer }).transformer).catch(() => {
     if (!owner?.signal.aborted) self.postMessage('failed')
   })
 })
