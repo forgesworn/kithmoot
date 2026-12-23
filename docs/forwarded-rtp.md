@@ -903,3 +903,19 @@ audio paths recorded continuous quiet. The largest picture gap was
 recorded at most 157 ms of quiet during departure and again at return.
 It took 402 and 617 ms respectively to verify the replacement media.
 The 45-minute acceptance check remains open.
+
+### Suppressed camera displays
+
+A selection change now detaches and clears every off-page camera before
+mounting replacements. The receiver stays bound to the approved session.
+A retained pin stays mounted. The trial checks that a suppressed camera
+has neither an attached display nor packets after the drain interval.
+Presentation video and audio use separate slots. The browser type checks,
+library build and 36 focused suites passed with 699 tests and three skips.
+
+S55 was deferred before launch because the test host was busy. S56 ran
+the delayed decision on the M4 with the updated viewer. Continuous quiet
+was zero in the ten-second steady interval and during paging. The longest
+picture gap was 267 ms. Minimum chart overlap was 98.4%. During departure
+and return, the continuing listeners each measured 157 ms of quiet.
+Replacement media checks completed at 451 and 785 ms respectively.

@@ -7963,6 +7963,166 @@
         "peakLoad": 11.5673828125,
         "longestTimerMs": 1009
       }
+    },
+    {
+      "trial": "S55",
+      "client": "Electron and Chromium",
+      "revision": "ec3175f3f59b7dc187e7c6f7e51221bc86b63d14",
+      "host": "M4",
+      "outcome": "deferred",
+      "error": "Preflight load average above the local test budget. No call ran. Excluded from attempt totals."
+    },
+    {
+      "trial": "S56",
+      "client": "Electron and Chromium",
+      "revision": "67dcec6275697226c330f820e7841a02527c3999",
+      "host": "M4",
+      "outcome": "pass",
+      "retain": true,
+      "stagedReturn": true,
+      "seconds": 10,
+      "steadyQuietMs": 0,
+      "pageQuietMs": 0,
+      "minChartScore": 0.984,
+      "maxPictureGapMs": 267,
+      "gaps": {
+        "source": 22,
+        "operator": 24,
+        "listener": 25,
+        "operatorLoop": 13,
+        "controllerLoop": 23
+      },
+      "payload": {
+        "operatorPauses": [],
+        "elapsedMs": 10064,
+        "cpuMs": 1056,
+        "rssMiB": 126,
+        "operatorLoopMs": 13,
+        "controllerPauses": [],
+        "bytesIn": 1424919,
+        "bytesOut": 2849838,
+        "uploads": [
+          636267,
+          610385,
+          178267
+        ]
+      },
+      "omitted": 46,
+      "cameraUpdates": [
+        0,
+        1
+      ],
+      "unmuteObservedMs": [
+        80,
+        117
+      ],
+      "retiredMs": 26,
+      "replacement": [
+        {
+          "pictureMs": 320,
+          "minScore": 0.91,
+          "audioMs": 326,
+          "quietMs": 0,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0
+        },
+        {
+          "pictureMs": 363,
+          "minScore": 0.937,
+          "audioMs": 81,
+          "quietMs": 0,
+          "stoppedVideoPackets": 0,
+          "stoppedAudioPackets": 0
+        }
+      ],
+      "transitions": [
+        {
+          "count": 2,
+          "cleared": 30,
+          "transports": [
+            1,
+            1
+          ],
+          "phaseMs": {
+            "setup": 28,
+            "approved": 47,
+            "delivered": 80,
+            "grants": 92,
+            "offers": 105,
+            "answers": 118
+          },
+          "listeners": [
+            {
+              "renderMs": 1568,
+              "wallMs": 1568,
+              "signalMs": 1411,
+              "quietMs": 157
+            },
+            {
+              "renderMs": 1568,
+              "wallMs": 1568,
+              "signalMs": 1411,
+              "quietMs": 157
+            }
+          ],
+          "stoppedMs": 26,
+          "signedAnswers": 2,
+          "relayPairs": 2,
+          "connectedMs": 127,
+          "continuingMicsMs": 226,
+          "mediaMs": 451,
+          "renderMs": 1104,
+          "quietMs": 0,
+          "minChartScore": 0.948
+        },
+        {
+          "count": 3,
+          "cleared": 36,
+          "transports": [
+            1,
+            1,
+            2
+          ],
+          "phaseMs": {
+            "setup": 13,
+            "approved": 35,
+            "delivered": 78,
+            "grants": 92,
+            "offers": 108,
+            "answers": 118,
+            "continuingStart": 134
+          },
+          "listeners": [
+            {
+              "renderMs": 1904,
+              "wallMs": 1903,
+              "signalMs": 1747,
+              "quietMs": 157
+            },
+            {
+              "renderMs": 1904,
+              "wallMs": 1904,
+              "signalMs": 1747,
+              "quietMs": 157
+            }
+          ],
+          "stoppedMs": 12,
+          "signedAnswers": 3,
+          "relayPairs": 3,
+          "connectedMs": 424,
+          "continuingMicsMs": 248,
+          "mediaMs": 785,
+          "renderMs": 1104,
+          "quietMs": 0,
+          "minChartScore": 0.957
+        }
+      ],
+      "delayedApproval": true,
+      "hostTiming": {
+        "initialLoad": 22.0751953125,
+        "peakLoad": 22.0751953125,
+        "longestTimerMs": 1002
+      }
     }
   ]
 }
