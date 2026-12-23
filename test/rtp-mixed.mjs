@@ -123,7 +123,7 @@ export async function mixedPresenterPair(children) {
     assert.equal(await operator('connected'), 3)
     send({ confirmed: true })
     const cameras = sources.slice(0, 2).map(rows => rows[0].video.id)
-    let leaving, references
+    let references
     for (let phase = 0; phase < 3; phase++) {
       const page = JSON.parse(await read())
       assert.equal(page.phase, phase)
@@ -180,19 +180,74 @@ export async function mixedPresenterPair(children) {
         const owner = i < 4 ? 0 : i < 8 ? 1 : 2
         for (const [j, n] of row.entries()) assert(owner === j || (phase === 1 && i === 1 && j === 2) ? n === 0 : n > 0)
       }
-      leaving = performance.now()
       send({ recorded: true })
     }
+    progress('Android audio feedback')
+    assert.equal(JSON.parse(await read()).impaired, true)
+    const pressure = { updates: [], reports: [], omitted: 0 }
+    samples.push({ pressure })
+    let state = await operator('snapshot')
+    let page = 2, impaired = true
+    const started = performance.now()
+    await operator('fault', 2)
+    send({ ready: true })
+    try {
+      for (let second = 1; second <= 26; second++) {
+        const { feedback: report } = JSON.parse(await read())
+        const end = await operator('snapshot')
+        const copies = end.map((s, i) => s.copies.map((n, j) => n - state[i].copies[j]))
+        state = end
+        pressure.reports.push({ second, atMs: Math.round(performance.now() - started),
+          page, signed: report.sound, progress: report.progress, slides: report.slides,
+          androidCameraPackets: [copies[1][2], copies[5][2]],
+          otherCameraPackets: [copies[1][1], copies[5][0]] })
+        assert.equal(report.second, second)
+        assert(report.sound.length === 4 && report.sound.every(n => n >= 10))
+        assert(report.slides.length === 2 && report.slides.every(n => n >= 3))
+        assert(copies[1][1] > 0 && copies[5][0] > 0, 'Unimpaired viewer lost a camera')
+        for (const index of [0, 1]) {
+          const packets = copies[index * 4 + 1][2]
+          assert(index < page ? packets > 0 : packets === 0, 'Android camera packets did not follow the page')
+          for (const i of [0, 2, 3]) {
+            const delivered = copies[index * 4 + i]
+            assert(delivered[2] > 0 && delivered[1 - index] > 0)
+          }
+        }
+        if (report.seq !== undefined) {
+          assert.equal(report.seq, 4 + pressure.updates.length)
+          page = report.ids.length
+          assert(JSON.stringify(report.ids) === JSON.stringify(cameras.slice(0, page)), 'Invalid automatic page')
+          assert.equal(page, [1, 0, 1, 2][pressure.updates.length], 'Unexpected feedback sequence')
+          await operator('select', { viewer: 2, seq: report.seq, ids: report.ids })
+          pressure.updates.push(page)
+          if (page === 0) {
+            pressure.omitted = await operator('fault', -1)
+            impaired = false
+          }
+        }
+        send({ recorded: true })
+        if (page === 2 && !impaired) break
+      }
+    } finally {
+      if (impaired) pressure.omitted = await operator('fault', -1)
+    }
+    assert.deepEqual(pressure.updates, [1, 0, 1, 2])
+    assert(pressure.omitted > 0 && pressure.reports.some(r => r.progress[0].concealed > 0))
+    assert(pressure.reports.every(r => r.progress.length === 4 &&
+      r.progress.every(p => p.samples > p.concealed && p.concealed >= 0 && p.signal === true)),
+      'Expected four active Android audio decoders')
+    // Native checks both cameras again for 30 ticks before leaving.
+    const recovered = performance.now()
     progress('mixed withdrawal')
     assert.equal(JSON.parse(await read()).retired, true)
     await wait('retired', Boolean)
-    const retiredMs = Math.round(performance.now() - leaving)
+    const recoveryAndRetirementMs = Math.round(performance.now() - recovered)
     const cleared = await operator('clear', 0)
     assert.equal(cleared, 30)
     assert((await all('close')).every(Boolean))
     send({ complete: true })
     return { fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
       authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
-      publications: 10, relayPairs: 3, retiredMs, cleared, samples }
+      publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, samples: samples.slice(0, 3) }
   }
 }
