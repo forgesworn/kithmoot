@@ -256,7 +256,14 @@ export async function mixedPresenterPair(children) {
         send({ requested: true })
         baseline = JSON.parse(await read())
       }
-      const { signed, decoded, sounds } = baseline
+      const { signed, decoded, sounds, pairStatus, counterCount, audioComplete } = baseline
+      assert(['CONFIRMED', 'NO_SELECTION', 'CONFLICT', 'NO_PAIR', 'UNSETTLED', 'MISSING_LOCAL', 'MISSING_REMOTE',
+        'UNVERIFIED_LOCAL', 'UNVERIFIED_REMOTE'].includes(pairStatus))
+      assert(Number.isSafeInteger(counterCount) && counterCount >= 0 && typeof audioComplete === 'boolean')
+      if (pairStatus !== 'CONFIRMED' || !audioComplete || counterCount !== 5) {
+        send({ removing: false })
+        throw Error('Incomplete initial transport or sound evidence ' + JSON.stringify({ pairStatus, counterCount, audioComplete }))
+      }
       assert(signed.length === 12 && signed.every(n => n > 0) &&
         decoded.length === 5 && decoded.every(n => n > 0) && sounds === 5,
         'Missing initial media ' + JSON.stringify({ signed, decoded, sounds, initialFeedback }))
