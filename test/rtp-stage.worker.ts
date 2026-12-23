@@ -12,7 +12,7 @@ import type { RtpPlan, RtpPermit } from '../src/realtime/rtp-admission.js'
 import { publishNodeRtpGrants } from '../app/src/forwarded-rtp-node.js'
 import { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
 import init from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
-import type { SourceBinding } from '../src/realtime/adapter.js'
+import { readRtpDecision } from '../src/realtime/rtp-decision.js'
 import type { TrackRole } from '../src/types.js'
 import type { Publication } from '../src/realtime/wire.js'
 
@@ -22,7 +22,7 @@ let admission: SignedRtpCall, operator: string, pinnedNode: NodeRoomRecord
 const route = new AbortController()
 let room: RoomSession, relay: ReturnType<typeof nodeRoomTransport>
 let loginPayload: string, websocketImplementation: typeof WebSocket
-let accepted = 0, rejected = 0
+let accepted = 0, rejected = 0, renewals = 0, stale = 0, serial = 0
 async function join({ url, invitation, call, node, operatorKey, token }: {
   url: string; invitation: string; call: string; node: NodeRoomRecord; operatorKey: string; token: string
 }) {
@@ -47,6 +47,34 @@ async function join({ url, invitation, call, node, operatorKey, token }: {
   operator = operatorKey
   pinnedNode = node
   admission = new SignedRtpCall(room, node)
+  await new Promise<void>((resolve, reject) => {
+    relay.subscribeMonitored([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [local] }], event => {
+      const decision = readRtpDecision(pinnedNode, event, secret)
+      if (decision) {
+        if (group?.signal.aborted || !room.call) return
+        const { plan, permit, digest } = decision
+        if (group && digest === group.digest) {
+          if (group.renew(permit)) renewals++
+          else stale++
+          return
+        }
+        if (plan.call !== room.call.id || plan.epoch !== room.epoch || plan.serial <= serial) return
+        // A new audience never inherits the existing media owner.
+        if (group) { group.close(); return }
+        try { listen(plan, permit); serial = plan.serial }
+        catch { admission.close(); self.postMessage('failed') }
+        return
+      }
+      if (!group || group.signal.aborted) return
+      if (group.receive(event, secret)) accepted++
+      else rejected++
+    }, { onRelay({ phase }) {
+      if (['disconnected', 'refused', 'timeout', 'capped'].includes(phase)) {
+        route.abort()
+        reject(Error('Room subscription ended'))
+      }
+    } }, resolve)
+  })
   return identity()
 }
 
@@ -54,32 +82,16 @@ function identity() {
   return { room: room.roomId, epoch: room.epoch, participant: room.participant, device: local, join: room.callJoin, sid: room.sid }
 }
 
-async function listen(approval: RtpPlan, permit: RtpPermit) {
+function listen(approval: RtpPlan, permit: RtpPermit) {
   room.assertNodeRtpTrial(pinnedNode)
   const current = group = admission.open(approval, permit, { policy: 'relay', operator, signal: route.signal })
-  const assigned = new Set<string>()
-  for (const { pub, role } of slots) {
-    const member = current.members.find(m => m.device === pub.sender)
-    if (member?.tracks[role] !== pub.id || assigned.has(pub.id)) throw Error('Unexpected RTP publication')
-    assigned.add(pub.id)
-  }
-  if (assigned.size !== current.members.reduce((n, m) => n + Object.keys(m.tracks).length, 0))
-    throw Error('Missing RTP publication')
   current.signal.addEventListener('abort', () => self.postMessage('revoked'), { once: true })
-  await new Promise<void>((resolve, reject) => {
-    // Guarded sends use disposable sockets. Only the persistent room
-    // subscription owns the route lifetime.
-    const sub = relay.subscribeMonitored([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [local] }], event => {
-      if (current.receive(event, secret)) accepted++
-      else rejected++
-    }, { onRelay({ phase }) {
-      if (['disconnected', 'refused', 'timeout', 'capped'].includes(phase)) route.abort()
-    } }, resolve)
-    const closed = () => { sub.unsubscribe(); reject(Error('Group retired')) }
-    if (current.signal.aborted) closed()
-    else current.signal.addEventListener('abort', closed, { once: true })
-  })
-  return true
+  for (const { device: sender, tracks } of approval.members) {
+    for (const role of ['mic', 'camera', 'screen-audio', 'screen'] as const) {
+      const id = tracks[role]
+      if (id) slots.push({ pub: { sender, id }, role, installed: false, frames: 0, rejected: 0 })
+    }
+  }
 }
 
 let resetAt = 0
@@ -170,7 +182,7 @@ self.onmessage = async ({ data }) => {
       case 'next': {
         if (!group?.signal.aborted || probe) throw Error('Previous media still active')
         group = undefined
-        slots.length = gaps.length = accepted = rejected = 0
+        slots.length = gaps.length = accepted = rejected = renewals = stale = 0
         if (!room.call) {
           admission.close()
           await room.setCall({ id: data.arg.call, since: Math.floor(Date.now() / 1000) })
@@ -178,21 +190,21 @@ self.onmessage = async ({ data }) => {
         }
         return self.postMessage(identity())
       }
-      case 'listen':
-        for (const list of data.arg.sources as SourceBinding[][]) for (const source of list) {
-          if (!source.audio || !source.video) throw Error('Missing publication')
-          slots.push({ pub: source.audio, role: source.role === 'camera' ? 'mic' : 'screen-audio', installed: false, frames: 0, rejected: 0 },
-            { pub: source.video, role: source.role, installed: false, frames: 0, rejected: 0 })
-        }
-        return self.postMessage(await listen(data.arg.audience, data.arg.permit))
-      case 'renew': return self.postMessage(group!.renew(data.arg))
+      case 'distribute':
+        room.assertNodeRtpTrial(pinnedNode)
+        await Promise.all(data.arg.map((event: import('nostr-tools/pure').Event) => relay.publish(event)))
+        return self.postMessage(true)
+      case 'layout':
+        if (!group?.verify()) throw Error('Missing signed layout')
+        return self.postMessage(slots.map(({ pub, role }) => ({ local: pub.sender === local,
+          screen: role === 'screen' || role === 'screen-audio', video: role === 'camera' || role === 'screen' })))
       case 'authenticate':
         return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof))
       case 'publish': {
         await publishNodeRtpGrants(room, pinnedNode, group!, secret, { websocketImplementation })
         return self.postMessage(true)
       }
-      case 'status': return self.postMessage({ accepted, rejected })
+      case 'status': return self.postMessage({ accepted, rejected, serial, renewals, stale })
       case 'depart':
         await room.setCall(null)
         return self.postMessage(true)

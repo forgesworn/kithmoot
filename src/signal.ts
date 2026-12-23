@@ -1,3 +1,4 @@
+import type { RtpPermit, RtpPlan } from './realtime/rtp-admission.js'
 import type { ExpirationDeadline } from './expiration.js'
 import { finalizeEvent, generateSecretKey, getPublicKey, getEventHash, type Event } from 'nostr-tools/pure'
 import { nip44 } from 'nostr-tools'
@@ -182,7 +183,29 @@ export function wrapSignal(body: SignalBody, opts: WrapOptions): Event {
   return wrapPayload(body, opts)
 }
 
-function wrapPayload(body: SignalBody | ForwardedSignal, opts: WrapOptions): Event {
+interface RtpDecision {
+  type: 'fleetwing-permit-v1'
+  roomId: string
+  plan: RtpPlan
+  permit: RtpPermit
+}
+
+/** Transport only. The admission reader also verifies the independent
+ * keeper signature and pinned node before the plan can be used. */
+export function wrapRtpDecision(plan: RtpPlan, permit: RtpPermit, opts: WrapOptions) {
+  return wrapPayload({ type: 'fleetwing-permit-v1', roomId: plan.room, plan, permit }, opts)
+}
+
+export function unwrapRtpDecision(wrap: Event, opts: UnwrapOptions) {
+  return readPayload(wrap, opts, raw => {
+    const body = raw as RtpDecision
+    if (body?.type !== 'fleetwing-permit-v1' || Object.keys(body).length !== 4 ||
+        body.plan?.room !== body.roomId || !body.permit) return null
+    return body
+  }, true)
+}
+
+function wrapPayload(body: SignalBody | ForwardedSignal | RtpDecision, opts: WrapOptions): Event {
   // One captured instant for both layers. Sampling twice can straddle a Unix
   // second: the outer event then appears newer than the signed inner signal,
   // which makes boundary staleness checks nondeterministic.
@@ -360,7 +383,7 @@ export function unwrapSignalEvent(
 ): { id: string; from: string; createdAt: number; body: SignalBody } | null {
   return readPayload(wrap, opts, value => {
     const body = value as SignalBody
-    if (Object.hasOwn(body, 'grants')) return null
+    if (Object.hasOwn(body, 'grants') || Object.hasOwn(body, 'permit')) return null
     if (!SIGNAL_TYPES.includes(body.type)) return null
     if (body.type === 'annotation' && !validScreenAnnotation(body.annotation)) return null
     if (body.type === 'relay-test' && !validRelayTestRequest(body.relayTest)) return null

@@ -5,6 +5,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { localNodeRelay } from './rtp-stage.relay.mjs'
 import { buildGrant } from '../dist/src/group-grants.js'
 import { deriveRoom } from '../dist/src/room.js'
+import { sealRtpDecisions } from '../dist/src/realtime/rtp-decision.js'
 import { signRtpPlan, readRtpPlan, rtpRoutingLabel } from '../dist/src/realtime/rtp-admission.js'
 import { strict as assert } from 'node:assert'
 import { execFile, execFileSync, fork, spawn } from 'node:child_process'
@@ -219,8 +220,7 @@ try {
     })
     const audience = { room, call: callId, epoch, serial, nonce: hex(16), members, operator: operatorKey }
     const permit = signRtpPlan(node, audience, authoritySk, issued, issued + 210)
-    const renewal = signRtpPlan(node, audience, authoritySk, issued, issued + 270)
-    if (!rejoin) authoritySk.fill(0)
+    const decisions = sealRtpDecisions(node, audience, permit, authoritySk)
     const { digest } = readRtpPlan(node, audience, permit, issued)
     const slots = sources.flatMap((list, owner) => list.flatMap(s => [false, true].map(video => ({ owner, video, screen: s.role === 'screen', id: (video ? s.video : s.audio).id }))))
     phaseMs.approved = elapsed()
@@ -230,7 +230,10 @@ try {
       login(hex(12), !!split && i === size - 1), login(hex(12)),
     ]))
     const issuedLogins = Promise.all(logins)
-    await Promise.all([issuedLogins, all('listen', { audience, sources, permit })])
+    await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
+    await wait('status', values => values.every(v => v.serial === serial), 'private keeper decisions')
+    assert((await all('layout')).every(n => n === slots.length))
+    phaseMs.delivered = elapsed()
     await all('publish')
     await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
     assert.equal(signalling.logins(), size * 2 + (serial === 1 ? 0 : serial === 2 ? 2 : 5),
@@ -276,18 +279,23 @@ try {
       return values.every(ready)
     }, 'signed audio and pictures')
     const mediaMs = Math.round(performance.now() - since)
-    return { slots, start, relayPairs, permit, renewal, signedAnswers: answers.length,
+    return { slots, start, relayPairs, permit, audience, signedAnswers: answers.length,
       connectedMs, continuingMicsMs, mediaMs, digest, phaseMs }
   }
-  const { start, slots, relayPairs, signedAnswers, permit, renewal, digest } = await connect(joined, 1, performance.now())
+  const { start, slots, relayPairs, signedAnswers, permit, audience, digest } = await connect(joined, 1, performance.now())
   const cameras = slots.flatMap((slot, i) => slot.video && !slot.screen ? [i] : [])
   await all('continuity', 'reset')
   await operator('reset')
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
   await delay(seconds * 500)
-  assert((await all('renew', renewal)).every(Boolean))
-  assert((await all('renew', permit)).every(value => value === false))
+  const later = Math.floor(Date.now() / 1000)
+  const renewal = signRtpPlan(node, audience, authoritySk, later, later + 270)
+  await call(pages[0], 'distribute', sealRtpDecisions(node, audience, renewal, authoritySk))
+  await until('status', rows => rows.every(row => row.renewals === 1), 'signed renewal')
+  await call(pages[0], 'distribute', sealRtpDecisions(node, audience, permit, authoritySk))
+  await until('status', rows => rows.every(row => row.stale === 1 && row.renewals === 1), 'stale permit refusal')
+  if (!rejoin) authoritySk.fill(0)
   await delay(seconds * 500)
   loop.disable()
   const { states, ...operatorStats } = await operator('measure')
@@ -642,7 +650,7 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } finally {

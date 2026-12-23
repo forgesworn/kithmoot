@@ -6,8 +6,6 @@ import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { shareBitrate } from '../src/share-encoding.js'
 import { RtpCameraBudget, type AudioProgress } from '../src/realtime/rtp-gallery.js'
 import { newPublication } from '../src/realtime/wire.js'
-import type { SourceBinding } from '../src/realtime/adapter.js'
-import type { RtpPlan, RtpPermit } from '../src/realtime/rtp-admission.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
 let pc: RTCPeerConnection, device: string, context: AudioContext
@@ -472,13 +470,12 @@ Object.assign(window, { trial: {
     const pair = (role: string) => ({ sender: device, role, audio: newPublication(device), video: newPublication(device) })
     return [pair('camera'), ...(presenter ? [pair('screen')] : [])]
   },
-  listen(plan: { audience: RtpPlan; sources: SourceBinding[][]; permit: RtpPermit }) {
-    for (const item of plan.sources.flat()) for (const video of [false, true])
-      slots.push({ local: item.sender === device, video, screen: item.role === 'screen' })
-    return rpc('listen', plan)
+  distribute: (wraps: NostrEvent[]) => rpc('distribute', wraps),
+  async layout() {
+    slots.push(...await rpc('layout') as typeof slots)
+    return slots.length
   },
   publish: () => rpc('publish'), status: () => rpc('status'),
-  renew: (permit: RtpPermit) => rpc('renew', permit),
   offer,
   async answer({ answer, proof }: { answer: RTCSessionDescriptionInit; proof: string }) {
     const offer = pc.localDescription
