@@ -73,3 +73,12 @@ test('a stale disabled override cannot produce an ordinary release', async () =>
   await expect(build({ root, configFile: false, plugins: [admin2ProductCandidate()], logLevel: 'silent' }))
     .rejects.toThrow('Private groups are required')
 })
+
+test('default production build rejects VITE_BROWSER_MLS_PREVIEW', async () => {
+  const root = mkdtempSync(join(tmpdir(), 'kithmoot-profile-'))
+  scratch.push(root)
+  writeFileSync(join(root, 'index.html'), '<title>Profile test</title>')
+  vi.stubEnv('VITE_BROWSER_MLS_PREVIEW', 'true')
+  await expect(build({ root, configFile: false, plugins: [admin2ProductCandidate()], logLevel: 'silent' }))
+    .rejects.toThrow('Admin2 product candidate cannot mix with VITE_BROWSER_MLS_PREVIEW')
+})
