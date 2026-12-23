@@ -90,7 +90,8 @@
     "docs/research/realtime-adapter-qualification-20261024.md",
     "docs/evidence/realtime-adapter-20261024.json",
     "docs/evidence/realtime-gallery-20261222.json",
-    "docs/evidence/realtime-batching-20261222.json"
+    "docs/evidence/realtime-batching-20261222.json",
+    "docs/evidence/realtime-two-hosts-20261223.json"
   ],
   "scripts": {
     "theme": "node scripts/theme-tokens.mjs",

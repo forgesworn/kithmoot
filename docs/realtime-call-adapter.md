@@ -580,6 +580,34 @@ paths, so one interruption can affect many counts. The automatic policy
 reduced send volume under pressure. Further work needs to separate the
 operator and clients and measure audible speech on independent hosts.
 
+#### Two Macs on 23 December 2026
+
+The [eleven split runs](evidence/realtime-two-hosts-20261223.json)
+used direct ICE, four visible cameras per viewer, two protected shares
+with audio and generated speech. The M1 ran the operator. A second Mac ran
+all or part of the browser workload. All clients used the SDK room key.
+The machines shared other work. The network and load varied between runs.
+
+| Clients on M1 + M4 Max | Build | Audio gaps over 150 ms per run | Result |
+| --- | --- | --- | --- |
+| 0 + 6, then 0 + 8 | Previous | 0, 0 | Passed |
+| 0 + 12 | Previous | 423, 0 | Audio stalled, then a share check failed while paging |
+| 0 + 12 | RelaySwarm 0.6.0 | 13 | Failed |
+| 0 + 12 | With signed feedback batches | 1, then 289 with fixed 8 ms audio batches | Failed |
+| 2 + 4 | With signed feedback batches | 7, 0 | Failed then passed |
+| 2 + 6 | With signed feedback batches | 0 | Passed |
+| 4 + 8 | With signed feedback batches | 794 | Failed |
+
+The dependency update reuses RelaySwarm's session-scoped conversation
+keys. The first twelve-client run with feedback batching sent 18 messages
+for 18 picture requests. The fixed audio comparison sent 44 for 57.
+Neither change demonstrates reliable speech at this size. The last run
+had gaps even on paths confined to the M1. The slowest operator tick took
+806 ms of elapsed time and 65 ms of thread CPU. Other trials recorded
+gaps before the operator received audio despite regular browser sends.
+Probe the route, native queues and scheduling separately. Keep playback
+and video checks independent of operator packet counters.
+
 #### Finding pauses in generated stage audio
 
 For a forwarded stage with 12, 16, 24 or 32 publishers and batching enabled, compare

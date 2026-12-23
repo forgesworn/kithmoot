@@ -116,6 +116,23 @@ a bounded, expiring map to reject replay during the signalling replay window.
 Subscribing does not confer decryption or room membership. Clients reject
 unbound publications irrespective of what the operator forwards.
 
+### Group picture recovery
+
+When subscribing to multiple tracks a listener offers `keyframeBatch:1`
+in `live-bind`. Only a matching echo in `live-bound` permits a signed,
+pairwise encrypted `live-keyframes` request after readiness. The listener
+collects distinct recovery requests for 25 ms and checks visibility again
+before sending. Its `publications` array carries up to eight distinct
+publication IDs. Larger bursts split into separate messages. Closing a
+link cancels unsent feedback. An older service gets the original immediate
+`live-keyframe` request.
+
+The operator rejects a malformed list as a whole. For each valid ID it
+checks the current subscription and page before asking the owner for a
+picture. Both request forms share one limit per publication, one request
+per 500 ms at the operator and one per second at the listener and encoder.
+Publishers receive the original single-publication message.
+
 ### Live camera pages
 
 A listener can offer `gallery:1` and a distinct `cameraPool` of 1–32

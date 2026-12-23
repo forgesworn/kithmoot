@@ -1,0 +1,1136 @@
+{
+  "date": "2026-12-23",
+  "scope": "Generated SDK media on two Macs with direct ICE and one forwarding service. No physical playback, ordinary rooms or signed Fleetwing group media. The optional four presenter traces also include setup. Gap totals span individual audio paths.",
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "operatorHost": "Apple M1, 16 GiB",
+  "browserHost": "Apple M4 Max, 64 GiB",
+  "camerasPerViewer": 4,
+  "presentersWithAudio": 2,
+  "configurations": {
+    "previous": {
+      "fixtureSha256": "7cce941ac9d2b4658976c464915cbf91d9ee0126e3f961b7628dea858814759d",
+      "operatorSha256": "7672972aa4954599abe9c9781b96c1ed8e35dbc810369a13289be40b1e430605",
+      "audioOperatorSha256": "71b1bdee971739415dd120fc5efe006848093bb2c7aaf063c0286d9db0744a23",
+      "transportSha256": "29ab8ae5d5e08deaf94aabfb5aa1350434248407d874bc4ac9f8021804c8875d",
+      "sources": {
+        "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+        "relayswarm": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+      }
+    },
+    "updatedDependency": {
+      "fixtureSha256": "7cce941ac9d2b4658976c464915cbf91d9ee0126e3f961b7628dea858814759d",
+      "operatorSha256": "7672972aa4954599abe9c9781b96c1ed8e35dbc810369a13289be40b1e430605",
+      "audioOperatorSha256": "71b1bdee971739415dd120fc5efe006848093bb2c7aaf063c0286d9db0744a23",
+      "transportSha256": "12aab4905d237c039fdc8dc1215b62c7874fb8a3efba5579dce3cdd03e9a17d4",
+      "sources": {
+        "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+        "relayswarm": "1c45e1e100b3fb801bcf29af852027e1997492cd"
+      }
+    },
+    "candidate": {
+      "fixtureSha256": "1ec9511817c337cb8b4eb7f31148ed1bbf9a91d474684a73e4d88c05fbbbbe81",
+      "operatorSha256": "7eaeba45fff26a687f4266cf3068b6af499b79b47ab70f390ae2cc68615190d2",
+      "audioOperatorSha256": "0fb2cc780f0bb1486eb6f6539800a2a7f310686e87f299f36e48022fefc13c3b",
+      "transportSha256": "12aab4905d237c039fdc8dc1215b62c7874fb8a3efba5579dce3cdd03e9a17d4",
+      "sources": {
+        "sapflow": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df",
+        "relayswarm": "1c45e1e100b3fb801bcf29af852027e1997492cd"
+      }
+    }
+  },
+  "runs": [
+    {
+      "configuration": "previous",
+      "participants": 6,
+      "participantsOnBrowserHost": 6,
+      "audioBatchMs": "adaptive",
+      "cpuProfile": false,
+      "passed": true,
+      "failure": null,
+      "requestedMs": 16000,
+      "measuredMs": 17345,
+      "audio": {
+        "browserHost-browserHost": {
+          "directions": 40,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 20,
+          "stalledWindows": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        }
+      },
+      "video": {
+        "cameras": 24,
+        "screens": 10,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "timerSlipMs": 16.3,
+      "forwarding": {
+        "forwardedDatagrams": 41796,
+        "forwardedPackets": 19235,
+        "forwardedBytes": 9824567,
+        "dropped": 0,
+        "rejected": 0
+      },
+      "galleryFreshMs": {
+        "next": 391,
+        "audioAndShares": 226,
+        "restored": 402
+      }
+    },
+    {
+      "configuration": "previous",
+      "participants": 8,
+      "participantsOnBrowserHost": 8,
+      "audioBatchMs": "adaptive",
+      "cpuProfile": false,
+      "passed": true,
+      "failure": null,
+      "requestedMs": 16000,
+      "measuredMs": 17519,
+      "audio": {
+        "browserHost-browserHost": {
+          "directions": 70,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 25,
+          "stalledWindows": 0,
+          "gapsOver20ms": 4,
+          "gapsOver150ms": 0
+        }
+      },
+      "video": {
+        "cameras": 32,
+        "screens": 14,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "timerSlipMs": 17.9,
+      "forwarding": {
+        "forwardedDatagrams": 71033,
+        "forwardedPackets": 23449,
+        "forwardedBytes": 15141695,
+        "dropped": 0,
+        "rejected": 0
+      },
+      "galleryFreshMs": {
+        "next": 430,
+        "audioAndShares": 146,
+        "restored": 503
+      }
+    },
+    {
+      "configuration": "previous",
+      "participants": 12,
+      "participantsOnBrowserHost": 12,
+      "audioBatchMs": "adaptive",
+      "cpuProfile": false,
+      "passed": false,
+      "failure": "A stage worklet output stopped",
+      "requestedMs": 20000,
+      "measuredMs": 43780,
+      "audio": {
+        "browserHost-browserHost": {
+          "directions": 154,
+          "late": 49801,
+          "decoderQueue": 452,
+          "playoutQueue": 22293,
+          "stalledWindows": 163,
+          "gapsOver20ms": 4614,
+          "gapsOver150ms": 423
+        }
+      },
+      "video": {
+        "cameras": 48,
+        "screens": 22,
+        "frozen": 66,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 28
+      },
+      "timerSlipMs": 1841.1,
+      "forwarding": {
+        "forwardedDatagrams": 353765,
+        "forwardedPackets": 101454,
+        "forwardedBytes": 67869073,
+        "dropped": 115,
+        "rejected": 0
+      }
+    },
+    {
+      "configuration": "previous",
+      "participants": 12,
+      "participantsOnBrowserHost": 12,
+      "audioBatchMs": "adaptive",
+      "cpuProfile": true,
+      "passed": false,
+      "failure": "A protected share failed during paging",
+      "requestedMs": 26000,
+      "measuredMs": 30985,
+      "audio": {
+        "browserHost-browserHost": {
+          "directions": 154,
+          "late": 63,
+          "decoderQueue": 1,
+          "playoutQueue": 934,
+          "stalledWindows": 0,
+          "gapsOver20ms": 918,
+          "gapsOver150ms": 0
+        }
+      },
+      "video": {
+        "cameras": 48,
+        "screens": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "timerSlipMs": 36.6,
+      "forwarding": {
+        "forwardedDatagrams": 264665,
+        "forwardedPackets": 78960,
+        "forwardedBytes": 51244965,
+        "dropped": 0,
+        "rejected": 0
+      },
+      "presenterTraces": [
+        {
+          "sent": {
+            "maxMs": 27.5,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 556.4,
+            "over150ms": 6
+          },
+          "received": {
+            "maxMs": 515.8,
+            "over150ms": 9
+          },
+          "decoded": {
+            "maxMs": 1129.9,
+            "over150ms": 13
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 27.6,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 556.4,
+            "over150ms": 7
+          },
+          "received": {
+            "maxMs": 515.8,
+            "over150ms": 8
+          },
+          "decoded": {
+            "maxMs": 1129.9,
+            "over150ms": 15
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 27,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 560.4,
+            "over150ms": 6
+          },
+          "received": {
+            "maxMs": 687.9,
+            "over150ms": 11
+          },
+          "decoded": {
+            "maxMs": 1206.8,
+            "over150ms": 10
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 27.3,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 560.4,
+            "over150ms": 8
+          },
+          "received": {
+            "maxMs": 687.9,
+            "over150ms": 11
+          },
+          "decoded": {
+            "maxMs": 1215,
+            "over150ms": 9
+          }
+        }
+      ]
+    },
+    {
+      "configuration": "updatedDependency",
+      "participants": 12,
+      "participantsOnBrowserHost": 12,
+      "audioBatchMs": "adaptive",
+      "cpuProfile": false,
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "requestedMs": 26000,
+      "measuredMs": 33348,
+      "audio": {
+        "browserHost-browserHost": {
+          "directions": 154,
+          "late": 823,
+          "decoderQueue": 0,
+          "playoutQueue": 2418,
+          "stalledWindows": 0,
+          "gapsOver20ms": 1167,
+          "gapsOver150ms": 13
+        }
+      },
+      "video": {
+        "cameras": 48,
+        "screens": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "timerSlipMs": 39.5,
+      "forwarding": {
+        "forwardedDatagrams": 284882,
+        "forwardedPackets": 82654,
+        "forwardedBytes": 54294075,
+        "dropped": 0,
+        "rejected": 0
+      },
+      "presenterTraces": [
+        {
+          "sent": {
+            "maxMs": 27,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 158.8,
+            "over150ms": 1
+          },
+          "received": {
+            "maxMs": 158.5,
+            "over150ms": 1
+          },
+          "decoded": {
+            "maxMs": 158.6,
+            "over150ms": 1
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 24.5,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 153.4,
+            "over150ms": 1
+          },
+          "received": {
+            "maxMs": 149.5,
+            "over150ms": 0
+          },
+          "decoded": {
+            "maxMs": 149.4,
+            "over150ms": 0
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 26.9,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 160.9,
+            "over150ms": 1
+          },
+          "received": {
+            "maxMs": 197.8,
+            "over150ms": 4
+          },
+          "decoded": {
+            "maxMs": 197.8,
+            "over150ms": 4
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 26.1,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 155.6,
+            "over150ms": 1
+          },
+          "received": {
+            "maxMs": 166.9,
+            "over150ms": 3
+          },
+          "decoded": {
+            "maxMs": 166.9,
+            "over150ms": 3
+          }
+        }
+      ]
+    },
+    {
+      "configuration": "candidate",
+      "participants": 12,
+      "participantsOnBrowserHost": 12,
+      "audioBatchMs": "adaptive",
+      "cpuProfile": false,
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "requestedMs": 26000,
+      "measuredMs": 30808,
+      "audio": {
+        "browserHost-browserHost": {
+          "directions": 154,
+          "late": 125,
+          "decoderQueue": 182,
+          "playoutQueue": 1690,
+          "stalledWindows": 0,
+          "gapsOver20ms": 877,
+          "gapsOver150ms": 1
+        }
+      },
+      "video": {
+        "cameras": 48,
+        "screens": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "timerSlipMs": 17.1,
+      "forwarding": {
+        "forwardedDatagrams": 263274,
+        "forwardedPackets": 78031,
+        "forwardedBytes": 50310931,
+        "dropped": 0,
+        "rejected": 0
+      },
+      "pictureRequests": {
+        "messages": 18,
+        "publications": 18
+      },
+      "presenterTraces": [
+        {
+          "sent": {
+            "maxMs": 26.6,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 179.7,
+            "over150ms": 3
+          },
+          "received": {
+            "maxMs": 192,
+            "over150ms": 3
+          },
+          "decoded": {
+            "maxMs": 192.1,
+            "over150ms": 3
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 26.8,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 173.4,
+            "over150ms": 2
+          },
+          "received": {
+            "maxMs": 188.3,
+            "over150ms": 3
+          },
+          "decoded": {
+            "maxMs": 188.4,
+            "over150ms": 3
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 26.2,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 170.4,
+            "over150ms": 3
+          },
+          "received": {
+            "maxMs": 197.7,
+            "over150ms": 4
+          },
+          "decoded": {
+            "maxMs": 197.6,
+            "over150ms": 4
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 26.6,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 178.6,
+            "over150ms": 3
+          },
+          "received": {
+            "maxMs": 217.6,
+            "over150ms": 4
+          },
+          "decoded": {
+            "maxMs": 217.8,
+            "over150ms": 4
+          }
+        }
+      ]
+    },
+    {
+      "configuration": "candidate",
+      "participants": 12,
+      "participantsOnBrowserHost": 12,
+      "audioBatchMs": 8,
+      "cpuProfile": false,
+      "passed": false,
+      "failure": "A stage worklet output stopped",
+      "requestedMs": 26000,
+      "measuredMs": 33348,
+      "audio": {
+        "browserHost-browserHost": {
+          "directions": 154,
+          "late": 7990,
+          "decoderQueue": 0,
+          "playoutQueue": 2632,
+          "stalledWindows": 21,
+          "gapsOver20ms": 1729,
+          "gapsOver150ms": 289
+        }
+      },
+      "video": {
+        "cameras": 48,
+        "screens": 22,
+        "frozen": 23,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 11
+      },
+      "timerSlipMs": 24.8,
+      "forwarding": {
+        "forwardedDatagrams": 284854,
+        "forwardedPackets": 72894,
+        "forwardedBytes": 54570147,
+        "dropped": 0,
+        "rejected": 0
+      },
+      "pictureRequests": {
+        "messages": 44,
+        "publications": 57
+      },
+      "presenterTraces": [
+        {
+          "sent": {
+            "maxMs": 26.8,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 166.3,
+            "over150ms": 1
+          },
+          "received": {
+            "maxMs": 215.2,
+            "over150ms": 2
+          },
+          "decoded": {
+            "maxMs": 863.4,
+            "over150ms": 2
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 26.4,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 179.6,
+            "over150ms": 2
+          },
+          "received": {
+            "maxMs": 239.3,
+            "over150ms": 2
+          },
+          "decoded": {
+            "maxMs": 863.4,
+            "over150ms": 2
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 26.4,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 170.5,
+            "over150ms": 1
+          },
+          "received": {
+            "maxMs": 206.7,
+            "over150ms": 5
+          },
+          "decoded": {
+            "maxMs": 916,
+            "over150ms": 5
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 26.1,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 165.8,
+            "over150ms": 1
+          },
+          "received": {
+            "maxMs": 206.8,
+            "over150ms": 3
+          },
+          "decoded": {
+            "maxMs": 947.6,
+            "over150ms": 4
+          }
+        }
+      ]
+    },
+    {
+      "configuration": "candidate",
+      "participants": 6,
+      "participantsOnBrowserHost": 4,
+      "audioBatchMs": "adaptive",
+      "cpuProfile": false,
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "requestedMs": 12000,
+      "measuredMs": 12935,
+      "audio": {
+        "operatorHost-operatorHost": {
+          "directions": 3,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 0,
+          "stalledWindows": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "browserHost-operatorHost": {
+          "directions": 10,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 22,
+          "stalledWindows": 0,
+          "gapsOver20ms": 10,
+          "gapsOver150ms": 0
+        },
+        "operatorHost-browserHost": {
+          "directions": 12,
+          "late": 40,
+          "decoderQueue": 0,
+          "playoutQueue": 11,
+          "stalledWindows": 0,
+          "gapsOver20ms": 12,
+          "gapsOver150ms": 3
+        },
+        "browserHost-browserHost": {
+          "directions": 15,
+          "late": 53,
+          "decoderQueue": 0,
+          "playoutQueue": 70,
+          "stalledWindows": 0,
+          "gapsOver20ms": 27,
+          "gapsOver150ms": 4
+        }
+      },
+      "video": {
+        "cameras": 24,
+        "screens": 10,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "timerSlipMs": 32.5,
+      "forwarding": {
+        "forwardedDatagrams": 31156,
+        "forwardedPackets": 16546,
+        "forwardedBytes": 7212924,
+        "dropped": 0,
+        "rejected": 0
+      },
+      "pictureRequests": {
+        "messages": 1,
+        "publications": 1
+      }
+    },
+    {
+      "configuration": "candidate",
+      "participants": 6,
+      "participantsOnBrowserHost": 4,
+      "audioBatchMs": "adaptive",
+      "cpuProfile": false,
+      "passed": true,
+      "failure": null,
+      "requestedMs": 28000,
+      "measuredMs": 29768,
+      "audio": {
+        "operatorHost-operatorHost": {
+          "directions": 3,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 0,
+          "stalledWindows": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "browserHost-operatorHost": {
+          "directions": 10,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 46,
+          "stalledWindows": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "operatorHost-browserHost": {
+          "directions": 12,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 0,
+          "stalledWindows": 0,
+          "gapsOver20ms": 8,
+          "gapsOver150ms": 0
+        },
+        "browserHost-browserHost": {
+          "directions": 15,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 21,
+          "stalledWindows": 0,
+          "gapsOver20ms": 16,
+          "gapsOver150ms": 0
+        }
+      },
+      "video": {
+        "cameras": 24,
+        "screens": 10,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "timerSlipMs": 52.1,
+      "forwarding": {
+        "forwardedDatagrams": 71615,
+        "forwardedPackets": 36412,
+        "forwardedBytes": 16969093,
+        "dropped": 0,
+        "rejected": 0
+      },
+      "pictureRequests": {
+        "messages": 0,
+        "publications": 0
+      },
+      "galleryFreshMs": {
+        "next": 394,
+        "audioAndShares": 253,
+        "restored": 490
+      },
+      "presenterTraces": [
+        {
+          "sent": {
+            "maxMs": 69.3,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 76.1,
+            "over150ms": 0
+          },
+          "received": {
+            "maxMs": 154.2,
+            "over150ms": 1
+          },
+          "decoded": {
+            "maxMs": 154.7,
+            "over150ms": 1
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 81.2,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 92.6,
+            "over150ms": 0
+          },
+          "received": {
+            "maxMs": 144.8,
+            "over150ms": 0
+          },
+          "decoded": {
+            "maxMs": 145.2,
+            "over150ms": 0
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 27.2,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 123.3,
+            "over150ms": 0
+          },
+          "received": {
+            "maxMs": 118.6,
+            "over150ms": 0
+          },
+          "decoded": {
+            "maxMs": 118.7,
+            "over150ms": 0
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 26.5,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 123.4,
+            "over150ms": 0
+          },
+          "received": {
+            "maxMs": 118.6,
+            "over150ms": 0
+          },
+          "decoded": {
+            "maxMs": 118.7,
+            "over150ms": 0
+          }
+        }
+      ]
+    },
+    {
+      "configuration": "candidate",
+      "participants": 8,
+      "participantsOnBrowserHost": 6,
+      "audioBatchMs": "adaptive",
+      "cpuProfile": false,
+      "passed": true,
+      "failure": null,
+      "requestedMs": 28000,
+      "measuredMs": 30826,
+      "audio": {
+        "operatorHost-operatorHost": {
+          "directions": 3,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 0,
+          "stalledWindows": 0,
+          "gapsOver20ms": 0,
+          "gapsOver150ms": 0
+        },
+        "browserHost-operatorHost": {
+          "directions": 14,
+          "late": 0,
+          "decoderQueue": 1,
+          "playoutQueue": 65,
+          "stalledWindows": 0,
+          "gapsOver20ms": 5,
+          "gapsOver150ms": 0
+        },
+        "operatorHost-browserHost": {
+          "directions": 18,
+          "late": 0,
+          "decoderQueue": 0,
+          "playoutQueue": 0,
+          "stalledWindows": 0,
+          "gapsOver20ms": 16,
+          "gapsOver150ms": 0
+        },
+        "browserHost-browserHost": {
+          "directions": 35,
+          "late": 0,
+          "decoderQueue": 1,
+          "playoutQueue": 63,
+          "stalledWindows": 0,
+          "gapsOver20ms": 30,
+          "gapsOver150ms": 0
+        }
+      },
+      "video": {
+        "cameras": 32,
+        "screens": 14,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "timerSlipMs": 52.1,
+      "forwarding": {
+        "forwardedDatagrams": 124741,
+        "forwardedPackets": 51003,
+        "forwardedBytes": 26897607,
+        "dropped": 0,
+        "rejected": 0
+      },
+      "pictureRequests": {
+        "messages": 0,
+        "publications": 0
+      },
+      "galleryFreshMs": {
+        "next": 243,
+        "audioAndShares": 76,
+        "restored": 434
+      },
+      "presenterTraces": [
+        {
+          "sent": {
+            "maxMs": 46,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 75.9,
+            "over150ms": 0
+          },
+          "received": {
+            "maxMs": 134.3,
+            "over150ms": 0
+          },
+          "decoded": {
+            "maxMs": 134.6,
+            "over150ms": 0
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 44.6,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 81.6,
+            "over150ms": 0
+          },
+          "received": {
+            "maxMs": 122.1,
+            "over150ms": 0
+          },
+          "decoded": {
+            "maxMs": 122.3,
+            "over150ms": 0
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 27.6,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 163.5,
+            "over150ms": 1
+          },
+          "received": {
+            "maxMs": 162.5,
+            "over150ms": 1
+          },
+          "decoded": {
+            "maxMs": 162.4,
+            "over150ms": 1
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 22.4,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 165.4,
+            "over150ms": 1
+          },
+          "received": {
+            "maxMs": 162.4,
+            "over150ms": 1
+          },
+          "decoded": {
+            "maxMs": 162.4,
+            "over150ms": 1
+          }
+        }
+      ]
+    },
+    {
+      "configuration": "candidate",
+      "participants": 12,
+      "participantsOnBrowserHost": 8,
+      "audioBatchMs": "adaptive",
+      "cpuProfile": false,
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "requestedMs": 30000,
+      "measuredMs": 49091,
+      "audio": {
+        "operatorHost-operatorHost": {
+          "directions": 15,
+          "late": 761,
+          "decoderQueue": 57,
+          "playoutQueue": 512,
+          "stalledWindows": 0,
+          "gapsOver20ms": 200,
+          "gapsOver150ms": 48
+        },
+        "browserHost-operatorHost": {
+          "directions": 36,
+          "late": 2604,
+          "decoderQueue": 204,
+          "playoutQueue": 1752,
+          "stalledWindows": 0,
+          "gapsOver20ms": 609,
+          "gapsOver150ms": 149
+        },
+        "operatorHost-browserHost": {
+          "directions": 40,
+          "late": 2587,
+          "decoderQueue": 304,
+          "playoutQueue": 1655,
+          "stalledWindows": 0,
+          "gapsOver20ms": 808,
+          "gapsOver150ms": 189
+        },
+        "browserHost-browserHost": {
+          "directions": 63,
+          "late": 5674,
+          "decoderQueue": 510,
+          "playoutQueue": 3832,
+          "stalledWindows": 0,
+          "gapsOver20ms": 1665,
+          "gapsOver150ms": 408
+        }
+      },
+      "video": {
+        "cameras": 48,
+        "screens": 22,
+        "frozen": 0,
+        "unexpected": 0,
+        "redCentre": 0,
+        "missingEdge": 0
+      },
+      "timerSlipMs": 795.7,
+      "forwarding": {
+        "forwardedDatagrams": 417523,
+        "forwardedPackets": 116126,
+        "forwardedBytes": 80610631,
+        "dropped": 455,
+        "rejected": 0
+      },
+      "pictureRequests": {
+        "messages": 21,
+        "publications": 23
+      },
+      "presenterTraces": [
+        {
+          "sent": {
+            "maxMs": 92.3,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 737.4,
+            "over150ms": 17
+          },
+          "received": {
+            "maxMs": 708,
+            "over150ms": 24
+          },
+          "decoded": {
+            "maxMs": 767.8,
+            "over150ms": 24
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 78.1,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 736.7,
+            "over150ms": 17
+          },
+          "received": {
+            "maxMs": 708,
+            "over150ms": 24
+          },
+          "decoded": {
+            "maxMs": 767.8,
+            "over150ms": 24
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 27.1,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 757.2,
+            "over150ms": 26
+          },
+          "received": {
+            "maxMs": 757.5,
+            "over150ms": 26
+          },
+          "decoded": {
+            "maxMs": 799.6,
+            "over150ms": 26
+          }
+        },
+        {
+          "sent": {
+            "maxMs": 27.1,
+            "over150ms": 0
+          },
+          "entered": {
+            "maxMs": 757.2,
+            "over150ms": 27
+          },
+          "received": {
+            "maxMs": 769.4,
+            "over150ms": 26
+          },
+          "decoded": {
+            "maxMs": 799.6,
+            "over150ms": 26
+          }
+        }
+      ]
+    }
+  ]
+}

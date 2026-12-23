@@ -136,6 +136,8 @@ function generated(index: number, audioOnly: boolean, audience: boolean): MediaS
   own.push({ stop: () => { oscillator.stop(); stream.getAudioTracks().forEach(track => track.stop()); void audio.close() } })
   return stream
 }
+// Aggregate synthetic feedback only. Never retain the routes or the signed messages.
+const pictureRequests = { messages: 0, publications: 0 }
 async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean; audience?: boolean;
   deferOutbound?: boolean; lightPeer?: boolean; receiveAudioBatches?: boolean; audioBurstSize?: number; audioPlayout?: string; maxSources?: number }) {
   const loaded = await loadRealtimeRuntime(new URL(options.base)); runtime = loaded.transport; queueFactory = loaded.queueFactory; ice = options.ice
@@ -144,6 +146,15 @@ async function boot(options: { base: string; relay: string; namespace: string; i
   audioBurstSize = options.audioBurstSize ?? 0
   pool = new runtime.RelayPool([options.relay]); await pool.connect()
   session = new runtime.RelaySwarmSession({ pool, swarmId: options.namespace }); session.onSignal(event => { void event })
+  const sendSignal = session.sendSignal.bind(session)
+  session.sendSignal = (to, message) => {
+    const result = sendSignal(to, message)
+    if (message.type === 'live-keyframe' || message.type === 'live-keyframes') {
+      pictureRequests.messages++
+      pictureRequests.publications += Array.isArray(message.payload.publications) ? message.payload.publications.length : 1
+    }
+    return result
+  }
   session.start()
   if (options.lightPeer) {
     lightPeerIndex = options.index
@@ -371,7 +382,7 @@ async function metrics(includeIce = false) {
   const now = performance.now()
   return { producerCadence: producerCadence && Array.from(producerCadence.values(), probe => probe.take(now)),
     cameraIntervalMs: longest, adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops, unrequestedDatagrams,
-    wireAudioFrames: opusLoad?.frames(),
+    pictureRequests: { ...pictureRequests }, wireAudioFrames: opusLoad?.frames(),
     candidate: { local: localCandidate?.candidateType, remote: remoteCandidate?.candidateType, relayProtocol: localCandidate?.relayProtocol,
       roundTripTimeMs: typeof pair?.currentRoundTripTime === 'number' ? pair.currentRoundTripTime * 1000 : null },
     sourceTracksLive: local.every(s => s.stream.getTracks().every(t => t.readyState === 'live')) }

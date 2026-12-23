@@ -572,6 +572,10 @@ try {
       const monitored = monitor && monitor.finish(group.measurement.decodedVideoFrames, durationMs);
       if (monitored) {
         if (audioPlayout === 'pcm') group.measurement.render = monitored.render;
+        if (final.every(row => row.pictureRequests)) {
+          const count = key => final.reduce((total, row, i) => total + row.pictureRequests[key] - baseline[i].pictureRequests[key], 0);
+          group.measurement.pictureRequests = { messages: count('messages'), publications: count('publications') };
+        }
         if (audience) group.measurement.audienceTiming = { phases, gapWindows: monitored.gapWindows,
           producerInputs: monitored.producerInputs, producerCadence: monitored.producerCadence, severeAudio: monitored.severeAudio };
         group.measurement.audioPaths = monitored.audioPaths;
