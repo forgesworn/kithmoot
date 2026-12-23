@@ -2,7 +2,7 @@
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { parseGroupEvent } from '../src/group-grants.js'
-import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
+import { openNodeRtpPeer, type RtpRotation } from '../app/src/forwarded-rtp-node.js'
 import { shareBitrate } from '../src/share-encoding.js'
 import { RtpCameraBudget, type AudioProgress } from '../src/realtime/rtp-gallery.js'
 import { newPublication } from '../src/realtime/wire.js'
@@ -12,8 +12,16 @@ let pc: RTCPeerConnection, device: string, context: AudioContext
 type Settings = { pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
 let settings: Settings, lifetime: AbortController | undefined
 let failure = false
+let rotations = 0, refreshed = 0, phase = 'waiting'
+declare global {
+  interface Window {
+    trialRefresh?: () => Promise<RTCIceServer>
+    trialRestart?: (offer: string) => Promise<{ answer: string; proof: string }>
+  }
+}
 let reply: ((v: unknown) => void) | undefined
 function fail() {
+  if (!failure && window.trialRestart) console.error('RTP renewal ' + JSON.stringify({ phase, refreshed, rotations }))
   failure = true
   lifetime?.abort()
   pc?.close()
@@ -34,7 +42,15 @@ worker.onmessage = e => {
 }
 worker.onerror = worker.onmessageerror = fail
 
-async function rpc(method: string, arg?: unknown) {
+// A scheduled login can overlap a media sample. The worker uses a
+// single reply slot, so serialize requests without delaying transforms.
+let available = Promise.resolve()
+function rpc(method: string, arg?: unknown) {
+  const next = available.then(() => request(method, arg))
+  available = next.then(() => {}, () => {})
+  return next
+}
+async function request(method: string, arg?: unknown) {
   if (failure || reply) throw Error('Unavailable transform worker')
   const result = await new Promise(resolve => {
     const timer = setTimeout(fail, 12000)
@@ -237,7 +253,14 @@ async function pinnedPeer(ice: RTCIceServer) {
   const match = /^turn:127\.0\.0\.1:\d+\?transport=(tcp|udp)$/.exec(address)
   const relay = node.turnUrls.find(u => u.startsWith('turn:') && u.endsWith('?transport=' + match?.[1]))
   if (!match || !relay || !ice.username || !ice.credential) throw Error('Missing local TURN')
-  const expiresAt = Number(ice.username.split(':')[0])
+  const binding = await rpc('binding') as Pick<RtpRotation, 'operator' | 'label' | 'digest'>
+  const mapped = (config?: RTCConfiguration) => {
+    const server = config?.iceServers?.[0]
+    if (!supplied || config?.iceTransportPolicy !== 'relay' || config.iceServers?.length !== 1 ||
+        !server || JSON.stringify(server.urls) !== JSON.stringify([relay]) || server.username !== ice.username ||
+        server.credential !== ice.credential || ice.urls !== address) throw Error('Unexpected node configuration')
+    return { ...config, iceServers: [{ ...server, urls: [address] }] }
+  }
   let supplied = false
   const owner = lifetime = new AbortController()
   const identity = { pubkey: device, signEvent: (event: import('../src/identity.js').UnsignedEvent) =>
@@ -245,21 +268,30 @@ async function pinnedPeer(ice: RTCIceServer) {
   return openNodeRtpPeer(node, identity, async () => ({
     state: 'active', grant: value, offer: { v: 1, endpoint: node.origin, token, expiresAt: value.expiration },
   }), { signal: owner.signal, retire: () => { owner.abort(); fail() } }, {
+    rotation: window.trialRestart && {
+      ...binding, exchange: offer => window.trialRestart!(offer),
+      proven: () => { rotations++ },
+      progress: stage => { phase = stage },
+    },
     async fetcher(url, init) {
       if (url !== node.origin + '/v1/credentials' || init?.body !== JSON.stringify({ grant: token }) ||
-          !new Headers(init.headers).has('Authorization') || supplied) throw Error('Unexpected credential request')
+          !new Headers(init.headers).has('Authorization')) throw Error('Unexpected credential request')
+      if (supplied) {
+        if (!window.trialRefresh) throw Error('Unexpected rotation')
+        const fresh = await window.trialRefresh()
+        if (!fresh.username || fresh.username === ice.username || !fresh.credential || fresh.urls !== address)
+          throw Error('Missing fresh fixture login')
+        ice = fresh
+        refreshed++
+      }
+      const expiresAt = Number(ice.username!.split(':')[0])
       supplied = true
       return Response.json({ urls: [relay], username: ice.username, credential: ice.credential, expiresAt,
         accessExpiresAt: value.expiration })
     },
     PeerConnection: class extends RTCPeerConnection {
-      constructor(config?: RTCConfiguration) {
-        const server = config?.iceServers?.[0]
-        if (!supplied || config?.iceTransportPolicy !== 'relay' || config.iceServers?.length !== 1 ||
-          !server || JSON.stringify(server.urls) !== JSON.stringify([relay]) || server.username !== ice.username ||
-          server.credential !== ice.credential) throw Error('Unexpected node configuration')
-        super({ ...config, iceServers: [{ ...server, urls: [address] }] })
-      }
+      constructor(config?: RTCConfiguration) { super(mapped(config)) }
+      setConfiguration(config: RTCConfiguration) { super.setConfiguration(mapped(config)) }
     },
   })
 }
@@ -390,6 +422,7 @@ async function sample() {
 
 Object.assign(window, { trial: {
   device: () => rpc('device'),
+  rotation: () => ({ rotations, refreshed, failure }),
   async identity(options: Settings) {
     settings = options
     pairedTone = options.pairedTone

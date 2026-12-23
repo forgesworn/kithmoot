@@ -198,6 +198,9 @@ self.onmessage = async ({ data }) => {
         if (!group?.verify()) throw Error('Missing signed layout')
         return self.postMessage(slots.map(({ pub, role }) => ({ local: pub.sender === local,
           screen: role === 'screen' || role === 'screen-audio', video: role === 'camera' || role === 'screen' })))
+      case 'binding':
+        if (!group?.verify()) throw Error('Missing active group')
+        return self.postMessage({ operator, label: group.label, digest: group.digest })
       case 'authenticate':
         return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof))
       case 'publish': {

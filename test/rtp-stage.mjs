@@ -41,6 +41,9 @@ const rejoin = process.env.RTP_REJOIN === '1'
 if (rejoin) assert.equal(size, 3)
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 assert(Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120)
+const rotate = Number(process.env.RTP_ROTATE ?? 0)
+assert([0, 1, 2, 3].includes(rotate))
+if (rotate) assert(!split && seconds >= 12 + 46 * (rotate - 1) && size === 3)
 const maxWait = 15000
 const children = [], pages = []
 const desktop = process.env.RTP_ELECTRON_BINARY
@@ -67,9 +70,9 @@ async function spry() {
   const port = /ready \(UDP\/TCP 127\.0\.0\.1:(\d+)\)/.exec(String(line))?.[1]
   assert(port, 'Local Spry did not start')
   const issue = promisify(execFile)
-  return async (label, tcp = false) => ({
+  return async (label, tcp = false, ttl = 300) => ({
     urls: 'turn:' + host + ':' + port + '?transport=' + (tcp ? 'tcp' : 'udp'),
-    ...JSON.parse((await issue(binary, ['credential', '--ttl', '300', '--label', label], { env, encoding: 'utf8' })).stdout),
+    ...JSON.parse((await issue(binary, ['credential', '--ttl', String(ttl), '--label', label], { env, encoding: 'utf8' })).stdout),
   })
 }
 // The operator has its own event loop and no inherited application environment.
@@ -173,11 +176,25 @@ try {
       await page.goto(origin)
     }
     page.on('pageerror', e => console.error('Browser failure', e.message))
+    if (rotate) page.on('console', m => { if (m.text().startsWith('RTP renewal ')) console.error(i, m.text()) })
     await page.waitForFunction(() => !!window.trial, undefined, { timeout: 8000 })
     pages.push(page)
   }
   const callId = hex(16)
   const operator = startOperator()
+  const restarts = pages.map(() => 0)
+  if (rotate) await Promise.all(pages.map(async (page, index) => {
+    let issued = 0
+    await page.exposeFunction('trialRefresh', () => {
+      assert(++issued <= rotate)
+      return login(hex(12), false, issued < rotate ? 106 : 300)
+    })
+    await page.exposeFunction('trialRestart', async offer => {
+      const reply = await operator('rotate', { index, offer })
+      restarts[index]++
+      return reply
+    })
+  }))
   const operatorKey = await operator('identity')
   const invitation = hex(32)
   const issued = Math.floor(Date.now() / 1000)
@@ -227,7 +244,7 @@ try {
     // The local test issuer is independent of the private grant exchange.
     // Keep every login with its intended endpoint.
     const logins = clients.map((_, i) => Promise.all([
-      login(hex(12), !!split && i === size - 1), login(hex(12)),
+      login(hex(12), !!split && i === size - 1, rotate && serial === 1 ? 67 : 300), login(hex(12)),
     ]))
     const issuedLogins = Promise.all(logins)
     await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
@@ -320,6 +337,12 @@ try {
   const minRenderMs = Math.round(Math.min(...checks.map(c => c.samples)) / 48)
   assert(minRenderMs >= seconds * 950 && longestQuietMs <= 150,
     'Audio discontinuity ' + JSON.stringify({ minRenderMs, longestQuietMs, gaps, timings }))
+  const rotation = rotate ? await all('rotation') : undefined
+  if (rotate) {
+    assert.deepEqual(restarts, pages.map(() => rotate))
+    assert.deepEqual(rotation, pages.map(() => ({ rotations: rotate, refreshed: rotate, failure: false })))
+    assert.equal(await operator('connected'), size)
+  }
   const relayProtocols = end.map(row => row.relayProtocol)
   assert.deepEqual(relayProtocols, pages.map((_, i) => split && i === size - 1 ? 'tcp' : 'udp'))
   let maxPictureGapMs = 0
@@ -650,7 +673,7 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    rotation, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } finally {

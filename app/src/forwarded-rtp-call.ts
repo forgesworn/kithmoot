@@ -16,7 +16,7 @@ const denied = (): never => { throw Error('RTP admission unavailable') }
 
 /** Trial exchanges complete, non-trickle descriptions. Check both sides
  * before allowing the answer into WebRTC, including operator-signed SDP. */
-function relayOnly(sdp: string): boolean {
+export function relayOnly(sdp: string): boolean {
   if (typeof sdp !== 'string' || sdp.length > 1_048_576) return false
   const candidates = sdp.split(/[\r\n]+/).map(s => s.trim()).filter(s => /^a=candidate:/i.test(s))
   return candidates.length > 0 && candidates.every(s => {

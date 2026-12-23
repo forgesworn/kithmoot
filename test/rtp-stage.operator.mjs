@@ -13,7 +13,7 @@ assert(process.send, 'Start via rtp-stage.mjs')
 const secret = generateSecretKey()
 const peers = [], stops = []
 const loop = monitorEventLoopDelay({ resolution: 10 })
-let subscriptions = [], slots = [], routes = [], started, cpu
+let bindings = [], subscriptions = [], slots = [], routes = [], started, cpu
 function relayOnly(description) {
   const candidates = description.sdp.split(/\r?\n/).filter(l => l.startsWith('a=candidate:'))
   assert(candidates.length && candidates.every(c => c.includes(' typ relay')), 'Expected exclusively relay candidates')
@@ -93,11 +93,22 @@ async function open({ offers, sources }) {
     return gate
   })
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
+  bindings = offers.map(({ digest }, i) => ({ digest, label: sources[i][0].sender }))
   routes = route(slots, subscriptions)
   return answers.map((answer, i) => ({
     answer,
     proof: signRtpAnswer(secret, offers[i].digest, sources[i][0].sender, offers[i].offer.sdp, answer.sdp),
   }))
+}
+
+async function rotate({ index, offer }) {
+  const pc = peers[index]
+  assert(pc && pc.signalingState === 'stable')
+  const { digest, label } = bindings[index]
+  await pc.setRemoteDescription(relayOnly({ type: 'offer', sdp: offer }))
+  await pc.setLocalDescription(await pc.createAnswer())
+  const answer = relayOnly(pc.localDescription).sdp
+  return { answer, proof: signRtpAnswer(secret, digest, label, offer, answer) }
 }
 
 const snapshot = () => routes.map(r => r.state)
@@ -126,6 +137,7 @@ async function clear() {
   assert(subscriptions.every(s => slots.every(slot => !s.allows(slot.id))))
   for (const stop of stops.splice(0)) stop.unSubscribe()
   await Promise.all(peers.splice(0).map(p => p.close()))
+  bindings = []
   subscriptions = []
   slots = []
   routes = []
@@ -147,6 +159,7 @@ function run(method, arg) {
   switch (method) {
     case 'identity': return getPublicKey(secret)
     case 'open': return open(arg)
+    case 'rotate': return rotate(arg)
     case 'connected':
       for (const pc of peers) {
         const pair = pc.iceTransports[0].getSelectedCandidatePair()

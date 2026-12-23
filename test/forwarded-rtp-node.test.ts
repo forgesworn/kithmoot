@@ -3,11 +3,15 @@ import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { buildGrant, parseGroupEvent } from '../src/group-grants.js'
 import { localIdentity } from '../src/identity.js'
-import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
+import { signRtpAnswer } from '../src/realtime/rtp-admission.js'
+import { openNodeRtpPeer, type RtpRotation } from '../app/src/forwarded-rtp-node.js'
 
 afterEach(() => vi.useRealTimers())
 
-function fixture() {
+const sdp = (ufrag: string) => 'v=0\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=sendonly\r\n' +
+  'a=fingerprint:sha-256 AA:BB\r\na=ice-ufrag:' + ufrag + '\r\na=candidate:1 1 udp 10 192.0.2.1 10000 typ relay\r\n'
+
+function fixture(delayCandidates = false) {
   vi.useFakeTimers()
   const now = () => Math.floor(Date.now() / 1000)
   const at = now(), authoritySk = generateSecretKey(), identity = localIdentity(generateSecretKey())
@@ -21,10 +25,40 @@ function fixture() {
   const access = async () => ({ state: 'active' as const, grant,
     offer: { v: 1 as const, endpoint: node.origin, token: 'A'.repeat(43), expiresAt: at + 3600 } })
   const opened = vi.fn(), disposed = vi.fn()
+  const configured = vi.fn(), applied = vi.fn()
+  let selected = 'new1'
   class TestPeer extends EventTarget {
+    iceGatheringState = 'complete'
+    localDescription = { type: 'offer', sdp: sdp('old1') }
+    remoteDescription = { type: 'answer', sdp: sdp('old2') }
+    setConfiguration(next: RTCConfiguration) { configured(next); this.config = next }
+    async createOffer(options: RTCOfferOptions) {
+      if (!options.iceRestart || !configured.mock.calls.length) throw Error('Missing fresh login')
+      return { type: 'offer', sdp: sdp('new1') }
+    }
+    async setLocalDescription(desc: typeof this.localDescription) {
+      this.localDescription = desc
+      this.signalingState = 'have-local-offer'
+      if (delayCandidates) {
+        this.localDescription = { ...desc, sdp: desc.sdp.split('a=candidate:')[0] }
+        setTimeout(() => {
+          this.localDescription = desc
+          this.dispatchEvent(new Event('icegatheringstatechange'))
+        }, 50)
+      }
+    }
+    async setRemoteDescription(desc: typeof this.remoteDescription) {
+      this.remoteDescription = desc
+      this.signalingState = 'stable'
+      applied(desc)
+    }
+    async getStats() {
+      return [{ id: 'p', type: 'candidate-pair', selected: true, localCandidateId: 'l' },
+        { id: 'l', type: 'local-candidate', candidateType: 'relay', usernameFragment: selected }]
+    }
     signalingState = 'stable'
     connectionState = 'connected'
-    constructor(readonly config: RTCConfiguration) { super(); opened(config) }
+    constructor(public config: RTCConfiguration) { super(); opened(config) }
     getConfiguration() { return this.config }
     close() { this.signalingState = 'closed'; disposed() }
   }
@@ -35,11 +69,18 @@ function fixture() {
     return Response.json({ urls, username: expiresAt + ':' + 'ab'.repeat(12),
       credential: 'A'.repeat(27) + '=', expiresAt, accessExpiresAt: at + 3600 })
   }
-  const open = (fetcher: typeof fetch = async () => login()) =>
+  const open = (fetcher: typeof fetch = async () => login(), rotation?: RtpRotation) =>
     openNodeRtpPeer(node, identity, access, lifetime, {
-      now, monotonic: Date.now, PeerConnection: TestPeer as unknown as typeof RTCPeerConnection, fetcher,
+      rotation, now, monotonic: Date.now, PeerConnection: TestPeer as unknown as typeof RTCPeerConnection, fetcher,
     })
-  return { open, lifetime, controller, opened, disposed, login, node }
+  const signer = generateSecretKey(), digest = 'ed'.repeat(32), label = 'e3'.repeat(32)
+  const signed = (offer: string, answer = sdp('new2')) => ({
+    answer, proof: signRtpAnswer(signer, digest, label, offer, answer),
+  })
+  const rotation = { digest, label, operator: getPublicKey(signer), proven: vi.fn(),
+    exchange: vi.fn(async (offer: string) => signed(offer)) }
+  return { open, lifetime, controller, opened, disposed, login, node, rotation, signed, configured, applied,
+    select: (value: string) => { selected = value } }
 }
 
 it('uses only the pinned TURN route and closes it when the signed generation is withdrawn', async () => {
@@ -87,5 +128,66 @@ it('keeps no retry after the owner retires on a failed login refresh', async () 
   expect(logins).toBe(2)
   expect(f.lifetime.signal.aborted).toBe(true)
   expect(f.disposed).toHaveBeenCalledTimes(1)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('proves a scheduled restart and keeps the approved peer past the old login deadline', async () => {
+  const f = fixture()
+  await f.open(undefined, f.rotation)
+  await vi.advanceTimersByTimeAsync(301_000)
+  expect(f.configured).toHaveBeenCalledTimes(1)
+  expect(f.applied).toHaveBeenCalledWith({ type: 'answer', sdp: sdp('new2') })
+  expect(f.rotation.proven).toHaveBeenCalledTimes(1)
+  expect(f.lifetime.signal.aborted).toBe(false)
+  expect(f.opened).toHaveBeenCalledTimes(1)
+  f.controller.abort()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each(['old offer', 'old answer', 'different label', 'direct path', 'new certificate', 'changed slot', 'late'])(
+  'withdraws before applying a signed restart with %s', async reason => {
+    const f = fixture()
+    if (reason === 'different label') f.rotation.label = '9a'.repeat(32)
+    f.rotation.exchange.mockImplementationOnce(async offer => {
+      if (reason === 'late') f.controller.abort()
+      const answer = sdp('new2')
+      return f.signed(reason === 'old offer' ? sdp('old1') : offer,
+        reason === 'old answer' ? sdp('old2') : reason === 'direct path' ? answer.replace('typ relay', 'typ host') :
+        reason === 'new certificate' ? answer.replace('AA:BB', 'EE:DD') :
+        reason === 'changed slot' ? answer.replace('sendonly', 'recvonly') : answer)
+    })
+    await f.open(undefined, f.rotation)
+    await vi.advanceTimersByTimeAsync(241_000)
+    expect(f.rotation.exchange).toHaveBeenCalledTimes(1)
+    expect(f.lifetime.signal.aborted).toBe(true)
+    expect(f.applied).not.toHaveBeenCalled()
+    expect(f.rotation.proven).not.toHaveBeenCalled()
+    expect(vi.getTimerCount()).toBe(0)
+  },
+)
+
+it.each(['before', 'after'])('stops if the previous allocation is selected %s proof', async when => {
+  const f = fixture()
+  await f.open(undefined, f.rotation)
+  if (when === 'after') await vi.advanceTimersByTimeAsync(242_000)
+  f.select('old1')
+  await vi.advanceTimersByTimeAsync(when === 'after' ? 40_000 : 260_000)
+  expect(f.applied).toHaveBeenCalledTimes(1)
+  expect(f.rotation.proven).toHaveBeenCalledTimes(when === 'after' ? 1 : 0)
+  expect(f.lifetime.signal.aborted).toBe(true)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('waits for new candidates after stale gathering completion and compares attributes within each slot', async () => {
+  const f = fixture(true)
+  f.rotation.exchange.mockImplementationOnce(async offer => f.signed(offer,
+    sdp('new2').replace('a=mid:0\r\na=sendonly', 'a=sendonly\r\na=mid:0')))
+  await f.open(undefined, f.rotation)
+  await vi.advanceTimersByTimeAsync(240_040)
+  expect(f.rotation.exchange).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(2000)
+  expect(f.applied).toHaveBeenCalledTimes(1)
+  expect(f.rotation.proven).toHaveBeenCalledTimes(1)
+  f.controller.abort()
   expect(vi.getTimerCount()).toBe(0)
 })
