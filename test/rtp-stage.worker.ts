@@ -1,0 +1,135 @@
+// Synthetic room with independent device and identity keys in each worker.
+// The controller supplies a test invitation, operator pin and approval.
+import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { hexToBytes } from '@noble/hashes/utils'
+import { Relay } from 'nostr-tools/relay'
+import { RoomSession } from '../src/session.js'
+import { localIdentity } from '../src/identity.js'
+import { KINDS } from '../src/kinds.js'
+import { openApprovedRtp, type RtpRoomApproval } from '../app/src/forwarded-rtp-room.js'
+import init from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
+import type { SourceBinding } from '../src/realtime/adapter.js'
+import type { TrackRole } from '../src/types.js'
+import type { Publication } from '../src/realtime/wire.js'
+
+const secret = generateSecretKey()
+const local = getPublicKey(secret)
+const admission = new AbortController(), route = new AbortController()
+let room: RoomSession, relay: Relay
+let accepted = 0, rejected = 0
+async function join({ url, invitation, call }: { url: string; invitation: string; call: string }) {
+  if (!/^ws:\/\/127\.0\.0\.1:\d+$/.test(url)) throw Error('Local relay required')
+  await init({ module_or_path: '/fleetwing.wasm' })
+  relay = await Relay.connect(url, { enableReconnect: false })
+  relay.onclose = () => route.abort()
+  room = new RoomSession({
+    identity: localIdentity(generateSecretKey()), deviceSk: secret, secret: hexToBytes(invitation),
+    announceJitterMs: 0, fleetwing: () => { throw Error('Unexpected mesh') },
+    transport: {
+      async publish(event) { await relay.publish(event) },
+      subscribe(filters, onevent, oneose) {
+        const sub = relay.subscribe(filters, { onevent, oneose })
+        return () => sub.close()
+      },
+      close: () => relay.close(),
+    },
+  })
+  await room.join([], {})
+  await room.setCall({ id: call, since: Math.floor(Date.now() / 1000) })
+  return { room: room.roomId, epoch: room.epoch, participant: room.participant, device: local, join: room.callJoin, sid: room.sid }
+}
+
+async function listen(approval: Omit<RtpRoomApproval, 'signal'>) {
+  const current = group = openApprovedRtp(room, { ...approval, signal: admission.signal },
+    { policy: 'relay', operator: approval.operator, signal: route.signal })
+  current.signal.addEventListener('abort', () => self.postMessage('revoked'), { once: true })
+  await new Promise<void>((resolve, reject) => {
+    relay.subscribe([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [local] }], {
+      oneose: resolve, onclose: () => reject(Error('Subscription closed')),
+      onevent(event) {
+        if (current.receive(event, secret)) accepted++
+        else rejected++
+      },
+    })
+  })
+  return true
+}
+
+let resetAt = 0
+const gaps: { last: number; peak: number; at: number }[] = []
+let group: ReturnType<typeof openApprovedRtp> | undefined
+const slots: { pub: Publication; role: TrackRole; installed: boolean; frames: number; rejected: number }[] = []
+
+self.onmessage = async ({ data }) => {
+  try {
+    switch (data.method) {
+      case 'identity': return self.postMessage(await join(data.arg))
+      case 'present': return self.postMessage(room.participants().filter(v => v.call?.id === room.call?.id)
+        .reduce((n, v) => n + Object.keys(v.callJoins ?? {}).length, 0))
+      case 'listen':
+        for (const list of data.arg.sources as SourceBinding[][]) for (const source of list) {
+          if (!source.audio || !source.video) throw Error('Missing publication')
+          slots.push({ pub: source.audio, role: source.role === 'camera' ? 'mic' : 'screen-audio', installed: false, frames: 0, rejected: 0 },
+            { pub: source.video, role: source.role, installed: false, frames: 0, rejected: 0 })
+        }
+        return self.postMessage(await listen(data.arg.audience))
+      case 'publish':
+        await Promise.all([...group!.publish(secret).values()].map(event => relay.publish(event)))
+        return self.postMessage(true)
+      case 'status': return self.postMessage({ accepted, rejected })
+      case 'depart':
+        await room.setCall(null)
+        return self.postMessage(true)
+      case 'reset':
+        resetAt = performance.now()
+        for (const gap of gaps) if (gap) { gap.peak = gap.at = 0; gap.last = resetAt }
+        return self.postMessage(true)
+      case 'counts': return self.postMessage(slots.map(({ frames, rejected, installed }, i) =>
+        ({ frames, rejected, installed, gapMs: Math.round(gaps[i]?.peak ?? 0), atMs: gaps[i]?.at })))
+      case 'withdraw': {
+        const ok = group?.signal.aborted
+        admission.abort()
+        await room.leave()
+        relay.close()
+        secret.fill(0)
+        return self.postMessage(ok)
+      }
+      default: throw Error('Unexpected command')
+    }
+  } catch { admission.abort(); self.postMessage('failed') }
+}
+
+type Frame = RTCEncodedAudioFrame | RTCEncodedVideoFrame
+interface Transformer {
+  readable: ReadableStream<Frame>
+  writable: WritableStream<Frame>
+  options: { index: number; sending: boolean }
+}
+
+async function protect({ options, readable, writable }: Transformer) {
+  const slot = slots[options.index], current = group
+  if (!slot || !current || slot.installed || options.sending !== (slot.pub.sender === local)) throw Error('Unexpected slot')
+  const convert = current.transform(slot.pub.sender, slot.role)
+  slot.installed = true
+  const gap = gaps[options.index] = { last: 0, peak: 0, at: 0 }
+  await readable.pipeThrough(new TransformStream<Frame, Frame>({
+    transform(frame, controller) {
+      if (current.signal.aborted || !frame.data.byteLength) return
+      try { frame.data = convert(frame.data) } catch (error) {
+        if (options.sending) throw error
+        slot.rejected++
+        return
+      }
+      const now = performance.now()
+      if (gap.last && now - gap.last > gap.peak) { gap.peak = now - gap.last; gap.at = Math.round(now - resetAt) }
+      gap.last = now
+      slot.frames++
+      controller.enqueue(frame)
+    },
+  })).pipeTo(writable, { signal: current.signal })
+}
+self.addEventListener('rtctransform', event => {
+  void protect((event as Event & { transformer: Transformer }).transformer).catch(() => {
+    if (!group?.signal.aborted) self.postMessage('failed')
+  })
+})

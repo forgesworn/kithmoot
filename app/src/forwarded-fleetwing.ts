@@ -43,7 +43,8 @@ export class ForwardedFleetwing implements SignedMediaGroup {
   #epoch: bigint
   #tracks = new Map<string, { binding: string; cipher: FrameSender | FrameReceiver; taken: boolean }>()
 
-  constructor(audience: ForwardedAudience, private readonly local: string) {
+  constructor(audience: ForwardedAudience, private readonly local: string, readonly transport: 'krf2' | 'rtp' = 'krf2') {
+    if (transport !== 'krf2' && transport !== 'rtp') throw Error('Unknown forwarded profile')
     const { room, call, epoch, generation, members } = audience
     if (!deviceId(room) || !nonce(call) || !nonce(generation) || !Number.isSafeInteger(epoch) || epoch < 0
       || !Array.isArray(members) || members.length < 2 || members.length > 32) throw Error('Invalid forwarded audience')
@@ -54,7 +55,9 @@ export class ForwardedFleetwing implements SignedMediaGroup {
     }).sort()
     if (!this.#devices.has(local)) throw Error('Local device outside audience')
     this.#room = room
-    this.#context = ['kithmoot/forwarded/fleetwing/v1', room, call, epoch, generation, ...sorted].join('/')
+    // The approved profile is fixed before receiving any signal or media.
+    const domain = transport === 'rtp' ? 'kithmoot/forwarded/fleetwing/rtp/v1' : 'kithmoot/forwarded/fleetwing/v1'
+    this.#context = [domain, room, call, epoch, generation, ...sorted].join('/')
     this.#epoch = BigInt(epoch)
   }
 

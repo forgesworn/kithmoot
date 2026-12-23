@@ -1,0 +1,342 @@
+// No physical capture or hardware output. Actual WebRTC Opus and VP8.
+import { shareBitrate } from '../src/share-encoding.js'
+import { newPublication } from '../src/realtime/wire.js'
+import type { SourceBinding } from '../src/realtime/adapter.js'
+import type { ForwardedAudience } from '../app/src/forwarded-fleetwing.js'
+
+const worker = new Worker('/worker.js', { type: 'module' })
+let pc: RTCPeerConnection, device: string, context: AudioContext
+let failure = false
+let reply: ((v: unknown) => void) | undefined
+function fail() {
+  failure = true
+  pc?.close()
+  reply?.('failed')
+}
+let retired: Promise<void> | undefined
+function retire() {
+  pc?.close()
+  for (const track of generated.values()) track.stop()
+  for (const stop of clean.splice(0)) stop()
+  retired = context?.close() ?? Promise.resolve()
+}
+worker.onmessage = e => {
+  if (e.data === 'revoked') return retire()
+  if (e.data === 'failed') return fail()
+  reply?.(e.data)
+}
+worker.onerror = worker.onmessageerror = fail
+
+async function rpc(method: string, arg?: unknown) {
+  if (failure || reply) throw Error('Unavailable transform worker')
+  const result = await new Promise(resolve => {
+    const timer = setTimeout(fail, 12000)
+    reply = data => { clearTimeout(timer); resolve(data) }
+    worker.postMessage({ method, arg })
+  })
+  reply = undefined
+  if (failure) throw Error('Transform worker failed during ' + method)
+  return result
+}
+const slots: { local: boolean; video: boolean; screen: boolean }[] = []
+const generated = new Map<number, MediaStreamTrack>()
+const clean: (() => void)[] = []
+const displays = new Map<number, HTMLVideoElement>()
+const pictures = new Map<number, { last: number; longest: number }>()
+const probes = new Map<number, AudioWorkletNode>()
+const meters = new Map<number, AnalyserNode>()
+const transmitters = new Map<number, (active: boolean) => void>()
+const tone = (index: number, restarted = false) => 375 + index * 75 + (restarted ? 1875 : 0)
+const restarted = new Set<number>()
+const chart = (i: number) => 'Row ' + i + '    0123456789    ABCDEFGHIJKLM    sample text at 17px'
+
+// Compare against each publisher's original synthetic glyphs. Rendering
+// the expectation at the receiver compares platform fonts instead of VP8.
+// Only this generated test pattern is shared across the fixture.
+const references: Record<number, string> = {}
+function mask(image: HTMLVideoElement | HTMLCanvasElement) {
+  const canvas = document.createElement('canvas')
+  canvas.width = 600
+  canvas.height = 24
+  const paint = canvas.getContext('2d')!
+  paint.drawImage(image, 20, 72, 600, 24, 0, 0, 600, 24)
+  const data = paint.getImageData(0, 0, 600, 24).data
+  let pixels = ''
+  for (let i = 1; i < data.length; i += 4) pixels += data[i] < 145 ? '1' : '0'
+  return pixels
+}
+
+function chartScore(tile: HTMLVideoElement, want: string) {
+  if (tile.videoWidth !== 1280 || tile.videoHeight !== 720 || !want) return 0
+  const got = mask(tile)
+  let intersection = 0, union = 0
+  for (let i = 0; i < got.length; i++) {
+    if (got[i] === '1' || want[i] === '1') union++
+    if (got[i] === '1' && want[i] === '1') intersection++
+  }
+  return union ? intersection / union : 0
+}
+
+function source(index: number) {
+  const slot = slots[index]
+  if (slot.video) {
+    const canvas = document.createElement('canvas')
+    canvas.width = slot.screen ? 1280 : 320
+    canvas.height = slot.screen ? 720 : 180
+    const paint = canvas.getContext('2d')!
+    let n = 0
+    function draw() {
+      paint.fillStyle = slot.screen ? '#eff4ed' : 'hsl(' + (index * 47 % 360) + ',55%,45%)'
+      paint.fillRect(0, 0, canvas.width, canvas.height)
+      paint.fillStyle = slot.screen ? '#143034' : '#fff'
+      paint.font = '24px monospace'
+      paint.fillText('Source ' + index + '  Frame ' + n, 10, 40)
+      if (slot.screen) {
+        paint.font = '17px monospace'
+        for (let i = 0; i < 24; i++) paint.fillText(chart(i), 30, 90 + i * 24)
+      }
+      paint.fillStyle = '#ff5731'
+      const left = slot.screen ? 660 : 10
+      paint.fillRect(left + n++ * 9 % (canvas.width - left - 40), 56, 32, canvas.height - 80)
+    }
+    draw()
+    if (slot.screen) references[index] = mask(canvas)
+    const timer = setInterval(draw, 80)
+    clean.push(() => clearInterval(timer))
+    const track = (canvas as HTMLCanvasElement & { captureStream(rate: number): MediaStream }).captureStream(12).getVideoTracks()[0]
+    if (slot.screen) track.contentHint = 'detail'
+    return track
+  }
+  // Leave the WebRTC audio clock running while the source is removed.
+  // A different marker after restart distinguishes fresh input from a backlog.
+  const gain = context.createGain(), dest = context.createMediaStreamDestination()
+  gain.gain.value = .08
+  gain.connect(dest)
+  let oscillator: OscillatorNode | undefined
+  const setInput = (active: boolean) => {
+    oscillator?.disconnect()
+    oscillator?.stop()
+    oscillator = undefined
+    if (active) {
+      oscillator = context.createOscillator()
+      oscillator.frequency.value = tone(index, restarted.has(index))
+      oscillator.connect(gain)
+      oscillator.start()
+    }
+  }
+  transmitters.set(index, setInput)
+  setInput(true)
+  clean.push(() => { setInput(false); gain.disconnect() })
+  return dest.stream.getAudioTracks()[0]
+}
+
+function sink(index: number, track: MediaStreamTrack) {
+  const stream = new MediaStream([track])
+  if (slots[index].video) {
+    const tile = document.createElement('video')
+    tile.muted = true
+    tile.width = 200
+    tile.playsInline = true
+    tile.srcObject = stream
+    document.body.appendChild(tile)
+    displays.set(index, tile)
+    const timing = { last: 0, longest: 0 }
+    pictures.set(index, timing)
+    function present(now: number) {
+      if (timing.last) timing.longest = Math.max(timing.longest, now - timing.last)
+      timing.last = now
+      callback = tile.requestVideoFrameCallback(present)
+    }
+    let callback = tile.requestVideoFrameCallback(present)
+    clean.push(() => tile.cancelVideoFrameCallback(callback))
+    void tile.play().catch(fail)
+    clean.push(() => { tile.srcObject = null; tile.remove() })
+  } else {
+    // Chrome needs a media element to pull the incoming WebRTC stream.
+    const el = document.createElement('audio')
+    el.muted = true
+    el.srcObject = stream
+    void el.play().catch(fail)
+    const input = context.createMediaStreamSource(stream)
+    const meter = context.createAnalyser(), silent = context.createGain()
+    silent.gain.value = 0
+    meter.fftSize = 2048
+    meter.smoothingTimeConstant = 0
+    input.connect(meter).connect(silent).connect(context.destination)
+    const probe = new AudioWorkletNode(context, 'tone-continuity')
+    input.connect(probe).connect(context.destination)
+    probes.set(index, probe)
+    clean.push(() => { probe.port.close(); probe.disconnect() })
+    meters.set(index, meter)
+    clean.push(() => { input.disconnect(); el.srcObject = null })
+  }
+}
+
+function budget(slot: typeof slots[number]): RTCRtpEncodingParameters {
+  if (!slot.video) return { priority: 'high', maxBitrate: 24_000 }
+  return { priority: slot.screen ? 'medium' : 'very-low', maxFramerate: 12,
+    maxBitrate: slot.screen ? shareBitrate(1280 * 720) : 200_000, scaleResolutionDownBy: 1 }
+}
+
+async function offer(ice: RTCIceServer) {
+  context = new AudioContext({ sampleRate: 48000 })
+  await context.resume()
+  await context.audioWorklet.addModule('/silence.js')
+  pc = new RTCPeerConnection({ iceServers: [ice], iceTransportPolicy: 'relay', bundlePolicy: 'max-bundle' })
+  if (typeof RTCRtpScriptTransform !== 'function' || !('transform' in RTCRtpSender.prototype) ||
+      !('transform' in RTCRtpReceiver.prototype)) throw Error('Encoded transforms unavailable')
+  const positions = new Map<RTCRtpTransceiver, number>()
+  pc.ontrack = ({ transceiver, track }) => {
+    const index = positions.get(transceiver)
+    if (index === undefined || slots[index].local || !transceiver.receiver.transform) return fail()
+    sink(index, track)
+  }
+  for (const [index, slot] of slots.entries()) {
+    const kind = slot.video ? 'video' : 'audio'
+    const codecs = RTCRtpSender.getCapabilities(kind)?.codecs.filter(c =>
+      c.mimeType.toLowerCase() === (slot.video ? 'video/vp8' : 'audio/opus'))
+    if (!codecs?.length) throw Error('Missing trial codec')
+    const transceiver = pc.addTransceiver(kind, slot.local
+      ? { direction: 'sendonly', sendEncodings: [budget(slot)] } : { direction: 'recvonly' })
+    positions.set(transceiver, index)
+    transceiver.setCodecPreferences(codecs)
+    const endpoint = slot.local ? transceiver.sender : transceiver.receiver
+    endpoint.transform = new RTCRtpScriptTransform(worker, { index, sending: slot.local })
+    if (!endpoint.transform) throw Error('Missing media transform')
+  }
+  // No media is attached until all the cipher handles are installed.
+  const deadline = performance.now() + 5000
+  while (!(await rpc('counts') as { installed: boolean }[]).every(s => s.installed)) {
+    if (performance.now() > deadline) throw Error('Transforms not installed')
+    await new Promise(resolve => setTimeout(resolve, 20))
+  }
+  const offer = await pc.createOffer()
+  // The local trial route can start with 1 Mbit/s for a slide keyframe.
+  // Keep congestion control active. Apply only to outgoing VP8 shares.
+  const sections = offer.sdp!.split(/(?=^m=)/m)
+  if (sections.length !== slots.length + 1) throw Error('Unexpected media layout')
+  for (const [i, slot] of slots.entries()) {
+    if (!slot.local || !slot.screen || !slot.video) continue
+    sections[i + 1] = sections[i + 1].replace(/^(a=rtpmap:(\d+) VP8\/90000)\r$/im,
+      '$1\r\na=fmtp:$2 x-google-start-bitrate=1000\r')
+  }
+  await pc.setLocalDescription({ type: 'offer', sdp: sections.join('') })
+  if (pc.iceGatheringState !== 'complete') await new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => reject(Error('TURN gathering timed out')), 8000)
+    pc.onicegatheringstatechange = () => {
+      if (pc.iceGatheringState === 'complete') { clearTimeout(timer); resolve() }
+    }
+  })
+  return pc.localDescription!.toJSON()
+}
+
+async function publish(index: number, active = true) {
+  const sender = pc.getTransceivers()[index].sender
+  if (!slots[index].local || !sender.transform || failure) throw Error('Unauthorised publication')
+  const old = generated.get(index)
+  if (!active) {
+    await sender.replaceTrack(null)
+    old?.stop()
+    generated.delete(index)
+    return
+  }
+  const track = source(index)
+  generated.set(index, track)
+  await sender.replaceTrack(track)
+  old?.stop()
+  const params = sender.getParameters()
+  Object.assign(params.encodings[0], budget(slots[index]))
+  if (slots[index].video && slots[index].screen) params.degradationPreference = 'maintain-resolution'
+  await sender.setParameters(params)
+}
+
+function marker(i: number) {
+  const meter = meters.get(i)
+  if (!meter) return { audible: false, quiet: false }
+  const bins = new Float32Array(meter.frequencyBinCount)
+  meter.getFloatFrequencyData(bins)
+  const peak = Math.max(...bins)
+  const detected = bins.indexOf(peak) * context.sampleRate / meter.fftSize
+  return { quiet: peak < -55, audible: peak > -55 && Math.abs(detected - tone(i, restarted.has(i))) < 35 }
+}
+
+async function sample() {
+  const counts = await rpc('counts') as { frames: number; rejected: number }[]
+  const stats = await pc.getStats()
+  const selected = [...stats.values()].find(s => s.type === 'transport' && s.selectedCandidatePairId)
+  const pair = selected && stats.get(selected.selectedCandidatePairId)
+  const relay = pair?.state === 'succeeded' && [pair.localCandidateId, pair.remoteCandidateId].every(id => stats.get(id)?.candidateType === 'relay')
+  const media = slots.map((slot, i) => {
+    const tile = displays.get(i)
+    const { audible, quiet } = marker(i)
+    const q = tile?.getVideoPlaybackQuality()
+    const rx = !slot.local && [...stats.values()].find(s => s.type === 'inbound-rtp' && s.mid === pc.getTransceivers()[i].mid)
+    const timing = pictures.get(i)
+    const pictureGapMs = timing && Math.round(Math.max(timing.longest, performance.now() - timing.last))
+    return { ...counts[i], lost: rx?.packetsLost, concealed: rx?.concealedSamples, total: rx?.totalSamplesReceived,
+      decoded: rx?.framesDecoded, keys: rx?.keyFramesDecoded, audible, quiet, pictureGapMs,
+      visible: q ? q.totalVideoFrames - q.droppedVideoFrames : 0, width: tile?.videoWidth }
+  })
+  return { state: pc.connectionState, relay, media }
+}
+
+Object.assign(window, { trial: {
+  async identity(options: unknown) {
+    const member = await rpc('identity', options) as { device: string }
+    device = member.device
+    return member
+  },
+  present: () => rpc('present'),
+  depart: () => rpc('depart'),
+  retired: () => !!retired && pc.connectionState === 'closed' && context.state === 'closed' &&
+    [...generated.values()].every(track => track.readyState === 'ended') &&
+    [...displays.values()].every(tile => tile.srcObject === null),
+  describe(presenter: boolean) {
+    const pair = (role: string) => ({ sender: device, role, audio: newPublication(device), video: newPublication(device) })
+    return [pair('camera'), ...(presenter ? [pair('screen')] : [])]
+  },
+  listen(plan: { audience: ForwardedAudience; sources: SourceBinding[][] }) {
+    for (const item of plan.sources.flat()) for (const video of [false, true])
+      slots.push({ local: item.sender === device, video, screen: item.role === 'screen' })
+    return rpc('listen', plan)
+  },
+  publish: () => rpc('publish'), status: () => rpc('status'),
+  offer, answer: (answer: RTCSessionDescriptionInit) => pc.setRemoteDescription(answer),
+  start: () => Promise.all(slots.flatMap((s, i) => s.local ? [publish(i)] : [])),
+  async freshMarker({ index, other }: { index: number; other: number }) {
+    const start = performance.now()
+    while (performance.now() - start < 2500) {
+      if (marker(index).audible && marker(other).audible) return Math.round(performance.now() - start)
+      await new Promise(resolve => setTimeout(resolve, 10))
+    }
+    throw Error('No fresh audio marker')
+  },
+  change({ index, active }: { index: number; active: boolean }) {
+    if (active) restarted.add(index)
+    if (slots[index].local) {
+      const input = transmitters.get(index)
+      if (!input || !pc.getTransceivers()[index].sender.transform || failure) throw Error('Missing source')
+      input(active)
+    }
+  },
+  async continuity(method: string) {
+    if (method === 'reset') {
+      await rpc('reset')
+      for (const timing of pictures.values()) { timing.last = performance.now(); timing.longest = 0 }
+    }
+    return Promise.all([...probes.entries()].map(([index, probe]) => new Promise((resolve, reject) => {
+      const timer = setTimeout(() => reject(Error('Missing audio worklet report')), 1500)
+      probe.port.onmessage = e => { clearTimeout(timer); resolve({ index, ...e.data }) }
+      probe.port.postMessage(method)
+    })))
+  },
+  references: () => references,
+  charts: (want: Record<number, string>) => [...displays.entries()].flatMap(([i, tile]) =>
+    slots[i].screen ? [chartScore(tile, want[i])] : []),
+  sample, async close() {
+    const ok = await rpc('withdraw')
+    await retired
+    worker.terminate()
+    return ok && pc.connectionState === 'closed'
+  },
+} })
