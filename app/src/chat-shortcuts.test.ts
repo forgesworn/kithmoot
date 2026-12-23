@@ -16,6 +16,7 @@ it('indexes every Unicode entry and keeps the short aliases unique and valid', (
 it('resolves short names at the caret and preserves suffix, membership and tone', () => {
   const c = completeChat('Wait :BrB please', 9, false, true)!
   expect([c.start,c.end,c.options[0].value]).toEqual([5,9,':fs_room_signals_back_soon:'])
+  expect(lookup(':head_against_wall')?.options[0].value).toBe('🤦')
   expect(lookup(':brb:')?.options[0].value).toEqual(':fs_room_signals_back_soon:')
   expect(lookup(':600_laser')).toBeUndefined()
   expect(lookup(':600_laser', true)?.options[0].value).toBe(':600_laser:')
