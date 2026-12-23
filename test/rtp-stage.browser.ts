@@ -4,8 +4,8 @@ import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { parseGroupEvent } from '../src/group-grants.js'
 import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-rtp-handoff.js'
 import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
-import { openRtpSources, rtpSenderEncoding, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
-import type { RtpTransformBinding } from '../app/src/forwarded-rtp-transforms.js'
+import { openRtpSources, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
+import { prepareRtpOffer } from '../app/src/forwarded-rtp-offer.js'
 import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
 import { newPublication } from '../src/realtime/wire.js'
 
@@ -41,10 +41,12 @@ const links: RTCRtpTransceiver[] = []
 let handoff: RtpRelayHandoff | undefined
 let binding: RtpEndpointBinding | undefined
 let admitted: RtpEndpointBinding | undefined
+let negotiation: Awaited<ReturnType<typeof prepareRtpOffer>> | undefined
 let transportCount = 0
 let retired: Promise<void> | undefined
 function retire(keep = false) {
   admitted = undefined
+  negotiation = undefined
   capture?.abort()
   sources = undefined
   if (!keep) {
@@ -344,64 +346,24 @@ async function offer(ice: RTCIceServer | null) {
   binding = await rpc('binding') as RtpEndpointBinding
   if (handoff) {
     if (ice) throw Error('Unexpected second login')
-    handoff.begin(pc, binding)
   } else {
     if (!ice) throw Error('Missing initial login')
     pc = await pinnedPeer(ice, binding)
     transportCount++
     pc.addEventListener('iceconnectionstatechange', () => note(pc.iceConnectionState))
   }
-  links.length = 0
-  if (typeof RTCRtpScriptTransform !== 'function' || !('transform' in RTCRtpSender.prototype) ||
-      !('transform' in RTCRtpReceiver.prototype)) throw Error('Encoded transforms unavailable')
-  const positions = new Map<RTCRtpTransceiver, number>()
-  pc.ontrack = ({ transceiver, track }) => {
-    const index = positions.get(transceiver)
-    if (index === undefined || slots[index].local || !transceiver.receiver.transform) return fail()
-    if (transceiver.receiver.track !== track) return fail()
-  }
-  for (const [index, slot] of slots.entries()) {
-    const kind = slot.video ? 'video' : 'audio'
-    const codecs = RTCRtpSender.getCapabilities(kind)?.codecs.filter(c =>
-      c.mimeType.toLowerCase() === (slot.video ? 'video/vp8' : 'audio/opus'))
-    if (!codecs?.length) throw Error('Missing trial codec')
-    const transceiver = pc.addTransceiver(kind, slot.local
-      ? { direction: 'sendonly', sendEncodings: [rtpSenderEncoding(slot)] } : { direction: 'recvonly' })
-    links.push(transceiver)
-    positions.set(transceiver, index)
-    transceiver.setCodecPreferences(codecs)
-    const endpoint = slot.local ? transceiver.sender : transceiver.receiver
-    const target: RtpTransformBinding = { index, sending: slot.local, digest: binding.digest, publication: slot.id }
-    endpoint.transform = new RTCRtpScriptTransform(worker, target)
-    if (!endpoint.transform) throw Error('Missing media transform')
-  }
-  // No media is attached until all the cipher handles are installed.
-  const deadline = performance.now() + 5000
-  while (!(await rpc('counts') as { installed: boolean }[]).every(s => s.installed)) {
-    if (performance.now() > deadline) throw Error('Transforms not installed')
-    await new Promise(resolve => setTimeout(resolve, 20))
-  }
-  const offer = await pc.createOffer()
-  // The local trial route can start with 1 Mbit/s for a slide keyframe.
-  // Keep congestion control active. Apply only to outgoing VP8 shares.
-  const all = offer.sdp!.split(/(?=^m=)/m)
-  const active = all.slice(1).filter(s => !/^a=inactive\s*$/m.test(s) && !/^m=\S+ 0 /.test(s))
-  const sections = [all[0], ...active]
-  if (sections.length !== slots.length + 1) throw Error('Unexpected media layout')
-  for (const [i, slot] of slots.entries()) {
-    if (!slot.local || !slot.screen || !slot.video) continue
-    sections[i + 1] = sections[i + 1].replace(/^(a=rtpmap:(\d+) VP8\/90000)\r$/im,
-      '$1\r\na=fmtp:$2 x-google-start-bitrate=1000\r')
-  }
-  let i = 0
-  await pc.setLocalDescription({ type: 'offer', sdp: all.map(s => active.includes(s) ? sections[++i] : s).join('') })
-  if (pc.iceGatheringState !== 'complete') await new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(() => reject(Error('TURN gathering timed out')), 8000)
-    pc.onicegatheringstatechange = () => {
-      if (pc.iceGatheringState === 'complete') { clearTimeout(timer); resolve() }
-    }
+  const owner = binding
+  const active = lifetime
+  if (!active || negotiation) throw Error('Unexpected relay negotiation')
+  negotiation = await prepareRtpOffer(pc, slots, {
+    binding: owner, worker, handoff, localChart: true, signal: active.signal,
+    current: () => owner === binding && lifetime === active && !failure,
+    retire: fail,
+    installed: async () => (await rpc('counts') as { installed: boolean }[]).map(row => row.installed),
+    authenticate: request => rpc('authenticate', request) as Promise<boolean>,
   })
-  return pc.localDescription!.toJSON()
+  links.splice(0, links.length, ...negotiation.links)
+  return negotiation.offer
 }
 
 async function publish(index: number, active = true) {
@@ -579,23 +541,13 @@ Object.assign(window, { trial: {
   publish: () => rpc('publish'), status: () => rpc('status'),
   offer,
   async answer({ answer, proof }: { answer: RTCSessionDescriptionInit; proof: string }) {
-    const offer = pc.localDescription
-    if (!offer || offer.type !== 'offer' || answer.type !== 'answer' ||
-      !await rpc('authenticate', { offer: offer.sdp, answer: answer.sdp, proof, retired: handoff?.retiredCount })) {
-      retire()
-      throw Error('Operator proof required')
-    }
-    try {
-      handoff?.check(offer.sdp, answer.sdp!, links)
-      await pc.setRemoteDescription(answer)
-      handoff?.finish()
-      if (!binding || lifetime?.signal.aborted) throw Error('Retired during negotiation')
-      admitted = binding
-      handoff = undefined
-    } catch (error) {
-      fail()
-      throw error
-    }
+    const operation = negotiation
+    if (!operation) throw Error('Missing private offer')
+    negotiation = undefined
+    await operation.apply(answer, proof)
+    if (!binding || lifetime?.signal.aborted) throw Error('Retired during negotiation')
+    admitted = binding
+    handoff = undefined
   },
   start,
   async freshMarker({ index, other }: { index: number; other: number }) {

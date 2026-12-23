@@ -1,0 +1,107 @@
+import { afterEach, beforeEach, expect, it, vi } from 'vitest'
+import { prepareRtpOffer } from '../app/src/forwarded-rtp-offer.js'
+
+class Sender {
+  static getCapabilities = () => ({ codecs: [{ mimeType: 'audio/opus' }, { mimeType: 'video/VP8' }] })
+  get transform() { return this.value }
+  set transform(input: unknown) { this.value = input }
+  private value: unknown
+}
+class Receiver extends Sender {}
+class Installed {
+  constructor(readonly worker: unknown, readonly target: unknown) {}
+}
+beforeEach(() => {
+  vi.stubGlobal('RTCRtpSender', Sender)
+  vi.stubGlobal('RTCRtpReceiver', Receiver)
+  vi.stubGlobal('RTCRtpScriptTransform', Installed)
+})
+afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
+
+function fixture() {
+  const slots = [
+    { local: true, screen: false, video: false, sibling: false, id: '01'.repeat(16) },
+    { local: false, screen: false, video: true, sibling: false, id: '02'.repeat(16) },
+  ]
+  const sdp = (answer: boolean) => ['v=0', 'a=group:BUNDLE 0 1',
+    'm=audio 9 UDP/TLS/RTP/SAVPF 111', 'a=mid:0', answer ? 'a=recvonly' : 'a=sendonly',
+    'a=candidate:1 1 udp 10 192.0.2.1 10000 typ relay',
+    'm=video 9 UDP/TLS/RTP/SAVPF 96', 'a=mid:1', answer ? 'a=sendonly' : 'a=recvonly', ''].join('\r\n')
+  const links: RTCRtpTransceiver[] = []
+  const pc = Object.assign(new EventTarget(), {
+    getConfiguration: () => ({ bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay' }),
+    iceGatheringState: 'complete', signalingState: 'stable', connectionState: 'new', close: vi.fn(),
+    getTransceivers: () => links,
+    addTransceiver: vi.fn((kind: string, options: RTCRtpTransceiverInit) => {
+      const link = { sender: new Sender(), receiver: new Receiver(), setCodecPreferences: vi.fn(),
+        direction: options.direction, currentDirection: options.direction } as unknown as RTCRtpTransceiver
+      links.push(link)
+      return link
+    }),
+    createOffer: vi.fn(async () => ({ sdp: sdp(false) })),
+    localDescription: undefined as RTCSessionDescriptionInit | undefined,
+    setLocalDescription: async (d: RTCSessionDescriptionInit) => {
+      pc.localDescription = d
+      pc.signalingState = 'have-local-offer'
+    },
+    setRemoteDescription: vi.fn(async (_d: RTCSessionDescriptionInit) => { pc.signalingState = 'stable' }),
+  })
+  const lifetime = new AbortController()
+  const digest = '34'.repeat(32)
+  const setup = {
+    worker: {} as Worker, signal: lifetime.signal, installed: vi.fn(async () => [true, true]),
+    binding: { nodeId: 'test', epoch: 0, serial: 1, device: 'd', join: 'j', call: 'c', label: 'l', digest, operator: 'o' },
+    current: () => true, retire: vi.fn(), authenticate: vi.fn(async () => true),
+  }
+  const prepare = () => prepareRtpOffer(pc as unknown as RTCPeerConnection, slots, setup)
+  return { pc, setup, slots, lifetime, prepare, sdp, answer: { type: 'answer' as const, sdp: sdp(true) } }
+}
+
+it('reserves inactive local encoders, checks the worker and applies only the signed answer bytes', async () => {
+  const { pc, setup, slots, prepare, sdp, answer } = fixture()
+  const trial = await prepare()
+  expect(pc.addTransceiver.mock.calls[0][1].sendEncodings?.[0].active).toBe(false)
+  expect(trial.links[1].receiver.transform).toMatchObject({ target: {
+    index: 1, publication: slots[1].id, sending: false, digest: setup.binding.digest,
+  } })
+  setup.authenticate.mockImplementation(async () => { answer.sdp = 'changed'; return true })
+  await trial.apply(answer, 'proof')
+  expect(setup.authenticate).toHaveBeenCalledWith({ offer: sdp(false), answer: sdp(true), proof: 'proof', retired: 0 })
+  expect(pc.setRemoteDescription).toHaveBeenCalledWith({ type: 'answer', sdp: sdp(true) })
+  await expect(trial.apply(answer, 'proof')).rejects.toThrow()
+  expect(pc.setRemoteDescription).toHaveBeenCalledOnce()
+  expect(pc.close).toHaveBeenCalledOnce()
+})
+
+it('requires every transform and stops pending setup on withdrawal or timeout', async () => {
+  vi.useFakeTimers()
+  for (const mode of ['partial', 'timeout', 'withdraw']) {
+    const { pc, setup, prepare, lifetime } = fixture()
+    setup.installed.mockImplementation(async () => mode === 'partial' ? [true] : new Promise<boolean[]>(() => {}))
+    const done = expect(prepare()).rejects.toThrow()
+    if (mode === 'withdraw') lifetime.abort()
+    if (mode === 'timeout') await vi.advanceTimersByTimeAsync(5001)
+    await done
+    expect(pc.createOffer).not.toHaveBeenCalled()
+    expect(setup.retire).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  }
+})
+
+it('rejects a changed route, layout, transform or current owner even as a proof arrives', async () => {
+  for (const mode of ['direct', 'port', 'withdraw', 'refuse', 'transform', 'local']) {
+    const { pc, setup, prepare, lifetime, answer } = fixture()
+    const trial = await prepare()
+    if (mode === 'direct') answer.sdp = answer.sdp.replace('typ relay', 'typ host')
+    if (mode === 'port') answer.sdp = answer.sdp.replace('recvonly', 'sendrecv')
+    setup.authenticate.mockImplementation(async () => {
+      if (mode === 'withdraw') lifetime.abort()
+      if (mode === 'transform') trial.links[0].sender.transform = null
+      if (mode === 'local') pc.localDescription = undefined
+      return mode !== 'refuse'
+    })
+    await expect(trial.apply(answer, 'proof')).rejects.toThrow()
+    expect(pc.setRemoteDescription).not.toHaveBeenCalled()
+    expect(pc.close).toHaveBeenCalledOnce()
+  }
+})
