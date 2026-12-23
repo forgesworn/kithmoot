@@ -153,6 +153,15 @@ export async function mixedPresenterPair(children) {
         const labels = sources.slice(0, count).map(s => s[0].sender)
         assert.equal(await operator('activate', { digest, labels }), count)
       }
+      async function startBrowsers() {
+        await Promise.all(group.map(async (page, viewer) => {
+          if (!page) return
+          const { sequence: seq, ids } = await execute(page, 'start')
+          assert.equal(seq, 1)
+          assert.deepEqual(ids, sources.flatMap((s, i) => viewer === i ? [] : [s[0].video.id]))
+          await operator('select', { viewer, seq, ids })
+        }))
+      }
       async function connectBrowsers(batch) {
         const answers = await exchange('open', { lease, offers: batch, sources })
         if (!staged) send(answers[2])
@@ -165,7 +174,7 @@ export async function mixedPresenterPair(children) {
         assert(guest && group.length === 3 && clients.length === 2)
         await connectBrowsers(offers.slice(0, 2))
         await activate(2)
-        await each('start')
+        await startBrowsers()
         recovery.presentersStartedMs = elapsed()
         progress('replacement presenters started')
       }
@@ -203,13 +212,18 @@ export async function mixedPresenterPair(children) {
       await activate(group.length)
       if (desk) desk.proof.nativeVerified = serial
       if (staged) await operator('keyframes', [1, 3, 5, 7])
-      else await each('start')
+      else await startBrowsers()
       send({ confirmed: true })
       return { gathered, buffered, sources, recovery }
     }
     const { gathered, buffered } = await connect(first, initial, 1, delayed)
     let sources = first.sources, exclusion
     if (guest) {
+      const firstPage = JSON.parse(await read())
+      assert.equal(firstPage.seq, 1)
+      assert.deepEqual(firstPage.ids, sources.flatMap((s, i) => i === 2 ? [] : [s[0].video.id]))
+      await operator('select', { viewer: 2, seq: firstPage.seq, ids: firstPage.ids })
+      send({ selected: true })
       const baseline = JSON.parse(await read())
       assert(baseline.signed.length === 12 && baseline.signed.every(n => n > 0))
       assert(baseline.decoded.length === 5 && baseline.decoded.every(n => n > 0) && baseline.sounds === 5)
@@ -260,15 +274,16 @@ export async function mixedPresenterPair(children) {
     const confirmAdverts = mic => wait('adverts', row => row.length === 10 &&
       row.every((value, i) => value === (i === 8 ? mic : 'live')))
     const cameras = sources.slice(0, 2).map(rows => rows[0].video.id)
+    const pinned = cameras.slice().reverse()
     let references
     for (let phase = 0; phase < 3; phase++) {
       const page = JSON.parse(await read())
       assert.equal(page.phase, phase)
       assert.equal(page.seq, phase + 1)
-      assert(JSON.stringify(page.ids) === JSON.stringify(phase === 1 ? cameras.slice(1) : cameras), 'Unexpected page')
+      assert.deepEqual(page.ids, [cameras, cameras.slice(1), pinned][phase], 'Unexpected page')
       assert.equal(await operator('connected'), 3)
-      if (phase) await operator('select', { viewer: 2, seq: page.seq, ids: page.ids })
-      else {
+      await operator('select', { viewer: 2, seq: page.seq, ids: page.ids })
+      if (!phase) {
         await confirmAdverts('live')
         references = Object.assign({}, ...await all('references'))
         assert.deepEqual(Object.keys(references), ['3', '7'])
@@ -367,7 +382,7 @@ export async function mixedPresenterPair(children) {
     }
     progress('Android audio feedback')
     assert.equal(JSON.parse(await read()).impaired, true)
-    const pressure = { updates: [], reports: [], omitted: 0 }
+    const pressure = { updates: [], reports: [], omitted: 0, pinnedSecond: true }
     samples.push({ pressure })
     let state = await operator('snapshot')
     let page = 2, impaired = true
@@ -390,7 +405,7 @@ export async function mixedPresenterPair(children) {
         assert(copies[1][1] > 0 && copies[5][0] > 0, 'Unimpaired viewer lost a camera')
         for (const index of [0, 1]) {
           const packets = copies[index * 4 + 1][2]
-          assert(index < page ? packets > 0 : packets === 0, 'Android camera packets did not follow the page')
+          assert(1 - index < page ? packets > 0 : packets === 0, 'Android camera packets did not follow the pin')
           for (const i of [0, 2, 3]) {
             const delivered = copies[index * 4 + i]
             assert(delivered[2] > 0 && delivered[1 - index] > 0)
@@ -399,7 +414,7 @@ export async function mixedPresenterPair(children) {
         if (report.seq !== undefined) {
           assert.equal(report.seq, 4 + pressure.updates.length)
           page = report.ids.length
-          assert(JSON.stringify(report.ids) === JSON.stringify(cameras.slice(0, page)), 'Invalid automatic page')
+          assert(JSON.stringify(report.ids) === JSON.stringify(pinned.slice(0, page)), 'Invalid automatic page')
           assert.equal(page, [1, 0, 1, 2][pressure.updates.length], 'Unexpected feedback sequence')
           await operator('select', { viewer: 2, seq: report.seq, ids: report.ids })
           pressure.updates.push(page)

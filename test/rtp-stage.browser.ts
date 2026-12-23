@@ -474,7 +474,7 @@ async function start() {
   })
   viewer = new RtpViewer(slots, links, settings.galleryLimit ?? 9, capture.signal, sink)
   monitor(mediaRoles)
-  viewer.page(slots.filter(s => !s.local && s.video && !s.screen).slice(0, settings.galleryLimit ?? 9).map(s => s.id))
+  const selection = viewer.page(viewer.cameraPage(0).ids)
   for (const [i, slot] of slots.entries()) {
     // The receiver stays disabled until the room advert declares it live.
     // Attach the meter first so it also observes starts after a delayed join.
@@ -484,6 +484,8 @@ async function start() {
   await Promise.all(slots.flatMap((s, i) => s.local && rtpSlotRole(s) !== 'screen-audio' ? [publish(i)] : []))
   const sound = slots.findIndex(s => s.local && rtpSlotRole(s) === 'screen-audio')
   if (sound >= 0) await publish(sound)
+  if (failure || admitted !== group || capture.signal.aborted) throw Error('Retired gallery')
+  return selection
 }
 
 function marker(i: number) {
@@ -646,7 +648,10 @@ Object.assign(window, { trial: {
     following = undefined
     return observations
   },
-  cameraPage: (ids: string[]) => following ? following.page(ids) : viewer!.page(ids),
+  cameraPage: (choice: string[] | { index: number; size: number; pin?: string }) => {
+    const ids = Array.isArray(choice) ? choice : viewer!.cameraPage(choice.index, choice.size, choice.pin).ids
+    return following ? following.page(ids) : viewer!.page(ids)
+  },
   present: () => rpc('present'),
   recover: (key: number[]) => rpc('recover', key),
   remove: (arg: { key: number[]; participant: string }) => rpc('remove', arg),

@@ -84,6 +84,28 @@ it.each(['abort', 'expiry'])('discards an outstanding confirmation on %s', reaso
   } finally { call.close() }
 })
 
+it('starts each confirmed viewer with no camera egress until its own selection', () => {
+  const { call, bind } = fixture()
+  try {
+    const ports = [bind(0), bind(1), bind(2)]
+    const selected = (position: number) => {
+      const viewers: number[] = []
+      ports[call.slots[position].owner].forward(position, v => viewers.push(v))
+      return viewers
+    }
+    expect(selected(0)).toEqual([1, 2])
+    expect(selected(1)).toEqual([])
+    expect(selected(2)).toEqual([1, 2])
+    expect(selected(3)).toEqual([1, 2])
+    expect(ports[2].select(1, [call.slots[1].id])).toBe(true)
+    expect(selected(1)).toEqual([2])
+    expect(ports[2].select(2, [])).toBe(true)
+    expect(ports[2].select(1, [call.slots[1].id])).toBe(false)
+    expect(selected(1)).toEqual([])
+    expect(selected(3)).toEqual([1, 2])
+  } finally { call.close() }
+})
+
 it('binds 32 independent ports and forwards only approved publications across four camera pages', () => {
   const { call, bind } = fixture(32)
   try {

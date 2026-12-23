@@ -54,6 +54,11 @@ if (events) assert(paired, 'Node signalling needs the paired fixture')
 const binary = (paired ? process.env.E2E_NODE_SPRY_BINARY : process.env.E2E_SPRY_RELAY_BINARY) ?? ''
 assert(isAbsolute(binary), 'Set the local Spry executable for this mode')
 const size = Number(process.env.RTP_CLIENTS ?? 3)
+const pinPage = process.env.RTP_PIN_PAGE === '1'
+const initialHold = Number(process.env.RTP_PAGE_HOLD_MS ?? 0)
+assert(!pinPage || size >= 4)
+assert(Number.isSafeInteger(initialHold) && initialHold >= 0 && initialHold <= 2000)
+let beforeFirstPage
 assert([3, 4, 6, 8, 12].includes(size))
 assert(remoteEndpoints.length <= Math.floor(size / 2))
 const localCount = size - remoteEndpoints.length
@@ -318,12 +323,34 @@ try {
     const first = staged ? clients.slice(0, 2) : clients
     const offers = await Promise.all(preparing.slice(0, first.length))
     phaseMs.offers = elapsed()
-    const command = { lease, offers, sources: routes, galleryLimit }
+    const command = { lease, offers, sources: routes }
     function exchange(method, data) {
       const wire = JSON.stringify(data)
       for (const { device, participant, join } of joined)
         assert(![device, participant, join].some(v => wire.includes(v)), 'Private identity sent to operator')
       return operator(method, data)
+    }
+    async function startViewers(current, offset = 0) {
+      const choices = await onPages(current)('start')
+      if (serial === 1 && initialHold) {
+        await delay(initialHold)
+        const snapshot = await operator('snapshot')
+        const totals = snapshot.map(row => row.copies.reduce((n, v) => n + v, 0))
+        const paths = snapshot.map(row => row.copies.filter(n => n > 0).length)
+        const sound = paths.filter((_, i) => !slots[i].video).reduce((a, b) => a + b, 0)
+        const shares = paths.filter((_, i) => slots[i].video && slots[i].screen).reduce((a, b) => a + b, 0)
+        const cameras = totals.filter((_, i) => slots[i].video && !slots[i].screen).reduce((a, b) => a + b, 0)
+        beforeFirstPage = { holdMs: initialHold, sound, shares, cameraPackets: cameras }
+        assert.equal(cameras, 0)
+        assert.equal(sound, (count + 2) * (count - 1))
+        assert.equal(shares, 2 * (count - 1))
+      }
+      await Promise.all(choices.map(({ sequence: seq, ids }, i) => {
+        const viewer = i + offset
+        assert.equal(seq, 1)
+        assert.deepEqual(ids, initialPage(slots, viewer).map(j => slots[j].id))
+        return operator('select', { viewer, seq, ids })
+      }))
     }
     const answers = await exchange('open', command)
     phaseMs.answers = elapsed()
@@ -335,7 +362,7 @@ try {
       assert.equal(await operator('activate', {
         digest, labels: routes.slice(0, first.length).map(s => s[0].sender),
       }), first.length)
-      await continuing('start')
+      await startViewers(first)
       phaseMs.continuingStart = elapsed()
       const extra = await exchange('extend', await preparing[2])
       await call(clients[2], 'answer', extra)
@@ -360,8 +387,8 @@ try {
       // The two continuing senders may already have emitted the only
       // keyframe before the late listener was able to receive packets.
       const running = slots.flatMap((slot, i) => slot.video && slot.owner < 2 ? [i] : [])
-      await Promise.all([operator('keyframes', running), call(clients[2], 'start')])
-    } else await all('start')
+      await Promise.all([operator('keyframes', running), startViewers(clients.slice(2), 2)])
+    } else await startViewers(clients)
     const initial = clients.map((_, client) => initialPage(slots, client))
     const hidden = (i, client) => slots[i].video && !slots[i].screen && slots[i].owner !== client && !initial[client].includes(i)
     const ready = (state, client) => state.media.every((m, i) => hidden(i, client)
@@ -401,8 +428,8 @@ try {
     })))
     await all('follow')
   }
-  async function choose(viewer, seq, ids, update) {
-    const requested = update ?? await call(pages[viewer], 'cameraPage', ids)
+  async function choose(viewer, seq, ids, update, navigation) {
+    const requested = update ?? await call(pages[viewer], 'cameraPage', navigation ?? ids)
     if (!automatic) {
       assert.deepEqual(requested, { sequence: seq, ids })
       return operator('select', { viewer, seq, ids })
@@ -585,7 +612,7 @@ try {
     const at = performance.now()
     const changed = await Promise.all(pages.map(async (client, viewer) => {
       const ids = selection[viewer].map(i => slots[i].id)
-      const change = await choose(viewer, ++groupSequences[viewer], ids)
+      const change = await choose(viewer, ++groupSequences[viewer], ids, undefined, { index: page, size: galleryLimit })
       assert.deepEqual(change.fresh, selection[viewer])
       return change
     }))
@@ -634,12 +661,12 @@ try {
   const pageSize = Math.min(4, remote.length - 1)
   const pagesSeen = [], recoveryMs = []
   let seq = groupSequences[viewer]
-  async function show(selected, update) {
+  async function show(selected, update, navigation) {
     mark('cameras-' + selected.length)
     const ids = selected.map(i => slots[i].id)
     const before = await all('sample')
     const at = performance.now()
-    const { fresh, copies } = await choose(viewer, ++seq, ids, update)
+    const { fresh, copies } = await choose(viewer, ++seq, ids, update, navigation)
     if (fresh.length) {
       await until('sample', async rows => {
         await operator('keyframes', fresh)
@@ -689,10 +716,16 @@ try {
     }
     pagesSeen.push(selected.length)
   }
-  const first = remote.slice(0, pageSize)
-  await show(first)
-  for (let i = pageSize; i < remote.length; i += pageSize) await show(remote.slice(i, i + pageSize))
-  await show(first)
+  // Independently check the viewer-local page calculation. The operator
+  // only receives the resulting ordered publication ids.
+  const fixed = pinPage ? [remote.at(-1)] : []
+  const rest = pinPage ? remote.slice(0, -1) : remote
+  const width = pageSize - fixed.length
+  const first = [...fixed, ...rest.slice(0, width)]
+  const visit = index => show([...fixed, ...rest.slice(index * width, (index + 1) * width)], undefined,
+    { index, size: pageSize, ...(pinPage && { pin: slots[fixed[0]].id }) })
+  for (let index = 0; index * width < rest.length; index++) await visit(index)
+  await visit(0)
 
   let impairment
   if (automatic) {
@@ -1108,7 +1141,7 @@ try {
   }
   receipt = { pairedNode: desk ? desk.proof : undefined, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
-    galleryLimit, visitedCameras, groupPageMs, selectedDirections: expected.flat().filter(Boolean).length,
+    galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {

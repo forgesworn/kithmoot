@@ -148,6 +148,14 @@ try {
       const page = JSON.parse(await read())
       assert.equal(page.phase, phase)
       assert.equal(await operator('connected'), 3)
+      if (phase === 0) {
+        assert.equal(page.initial.length, 3)
+        for (const [viewer, { ids, seq }] of page.initial.entries()) {
+          assert.equal(seq, 1)
+          assert.deepEqual(ids, routes.flatMap((s, i) => i === viewer ? [] : [s[0].video.id]))
+          await operator('select', { viewer, seq, ids })
+        }
+      }
       if (phase === 1 || phase === 2) {
         assert.equal(page.seq, phase + 1)
         assert.equal(page.ids.includes(camera), phase === 2)

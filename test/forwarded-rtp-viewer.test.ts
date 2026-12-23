@@ -16,6 +16,35 @@ function setup() {
   return { open, slots, links, life, cameras, gains }
 }
 
+it('pages approved cameras in signed order with a local pin and two independent presenters', () => {
+  const { open, cameras, life } = setup()
+  const view = open()
+  view.presentations([3, 7].map(n => ({ id: id(n), reference: 'ref-' + n })), () => {})
+  for (const size of [1, 4, 9]) {
+    const count = view.cameraPage(0, size).count
+    expect(count).toBe(Math.ceil(31 / size))
+    expect(Array.from({ length: count }, (_, i) => view.cameraPage(i, size).ids).flat()).toEqual(cameras)
+    const pin = cameras.at(-1)!
+    const pages = view.cameraPage(0, size, pin).count
+    const rest = Array.from({ length: pages }, (_, i) => {
+      const page = view.cameraPage(i, size, pin)
+      expect(page.ids[0]).toBe(pin)
+      expect(page.ids.length).toBeLessThanOrEqual(size)
+      const update = view.page(page.ids)
+      expect(Object.keys(update).sort()).toEqual(['ids', 'sequence'])
+      expect(view.visible(id(3)) && view.visible(id(7))).toBe(true)
+      return update.ids.slice(1)
+    })
+    expect(rest.flat()).toEqual(size === 1 ? [] : cameras.slice(0, -1))
+    expect(() => view.cameraPage(pages, size, pin)).toThrow()
+  }
+  for (const pin of [id(0), id(3), id(6), id(67), id(100)]) expect(() => view.cameraPage(0, 4, pin)).toThrow()
+  for (const size of [0, 1.5, 10, NaN]) expect(() => view.cameraPage(0, size)).toThrow()
+  for (const index of [-1, .5, Infinity, 4]) expect(() => view.cameraPage(index)).toThrow()
+  life.abort()
+  expect(() => view.cameraPage(0)).toThrow()
+})
+
 it('plays only explicitly monitored audio outside this account and keeps both shares across every gallery page', () => {
   const { open, gains, cameras, life } = setup()
   const view = open()

@@ -135,15 +135,9 @@ function route(slots, subscriptions) {
   })
 }
 
-function approvePort(index, gate, limit = 9) {
-  // Start on the same bounded first page as the receiver.
-  const first = slots.filter(s => s.video && !s.screen && s.owner !== index).slice(0, Math.min(limit, gate.limit))
-  assert(gate.select(1, first.map(s => s.id)))
-  subscriptions[index] = gate
-}
-
-async function open({ offers, sources, lease, galleryLimit = 9 }) {
-  assert(galleryLimit === 9 || galleryLimit === 4)
+// There is no default camera subscription. Even the first page must
+// come from a confirmed listener in this generation.
+async function open({ offers, sources, lease }) {
   const size = sources.length
   assert([2, 3, 4, 5, 6, 8, 12].includes(size) && !routes.length && peers.length <= size && !audience)
   assert(offers.length === size || (size === 3 && (peers.length === 0 || peers.length === 2) && offers.length === 2))
@@ -154,7 +148,7 @@ async function open({ offers, sources, lease, galleryLimit = 9 }) {
   bindings = sources.map(list => ({ digest: lease.digest, label: list[0].sender }))
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
   assert(generation === audience && generation.live)
-  for (let i = 0; i < answers.length; i++) approvePort(i, answers[i].port, galleryLimit)
+  for (let i = 0; i < answers.length; i++) subscriptions[i] = answers[i].port
   routes = route(slots.filter(s => s.owner < peers.length), subscriptions)
   return answers.map(({ result: answer }, i) => ({
     answer,
@@ -171,7 +165,7 @@ async function extend({ offer, ice, digest }) {
   const generation = audience
   const { result: response, port } = await answer(offer, ice, i, slots)
   assert(generation === audience && generation.live)
-  approvePort(i, port)
+  subscriptions[i] = port
   const proof = signRtpAnswer(secret, digest, bindings[i].label, offer.sdp, response.sdp)
   assert.equal(subscriptions.length, peers.length)
   for (const stop of stops.splice(0)) stop.unSubscribe()
@@ -412,10 +406,17 @@ function run(method, arg) {
     case 'select': {
       const { viewer, seq, ids } = arg
       const gate = subscriptions[viewer]
+      assert(bindings[viewer].active)
+      if (seq === 1) {
+        for (const [i, route] of routes.entries()) {
+          if (slots[i].video && !slots[i].screen) assert.equal(route.state.copies[viewer], 0)
+        }
+      }
       const fresh = slots.flatMap(({ id }, i) => ids.includes(id) && !gate.allows(id) ? [i] : [])
       assert(gate.select(seq, ids))
       assert(!gate.select(seq - 1, []))
-      for (const i of fresh) routes[i].keyframe()
+      // A signed member may still be connecting its transport.
+      for (const i of fresh) routes[i]?.keyframe()
       return { fresh, copies: routes.map(r => r.state.copies) }
     }
     case 'fault':

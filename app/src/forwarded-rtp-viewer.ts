@@ -167,6 +167,22 @@ export class RtpViewer {
     } finally { this.#changing = false }
   }
 
+  /** Plan only from approved remote cameras. Keep the pin on every page,
+   * including the last partial page. One tile with a pin is a spotlight.
+   * Only the ordered publication IDs go into page() and on to the relay. */
+  cameraPage(index: number, size = this.#limit, pin?: string) {
+    if (this.#closed || !Number.isSafeInteger(index) || index < 0 ||
+        !Number.isSafeInteger(size) || size < 1 || size > this.#limit ||
+        this.#cameras.size > 31 || (pin !== undefined && !this.#cameras.has(pin)))
+      throw Error('Invalid camera gallery')
+    const fixed = pin === undefined ? [] : [pin]
+    const rest = [...this.#cameras.keys()].filter(id => id !== pin)
+    const width = size - fixed.length
+    const count = width ? Math.max(1, Math.ceil(rest.length / width)) : 1
+    if (index >= count) throw Error('Unknown camera page')
+    return { count, ids: fixed.concat(rest.slice(index * width, (index + 1) * width)) }
+  }
+
   /** The caller puts any pin first. Page changes never reset pressure. */
   page(ids: readonly string[]) {
     if (this.#closed || this.#changing || ids.length > this.#limit || new Set(ids).size !== ids.length ||
