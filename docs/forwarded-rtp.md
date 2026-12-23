@@ -750,3 +750,72 @@ and 2,640 ms. Those peaks were untimed. The gap was between scheduled
 replacements near 239 and 479 seconds. A shared host stall is plausible.
 The test cannot assign a cause. No later stages ran. See the S41 row
 in the handoff ledger.
+
+### Browser endpoint controls and timing
+
+The client and operator use the device order from the private decision.
+The permit digest still uses sorted rows. Before accepting an operator
+answer the client checks the signed offer and answer for one ordered
+bundle, the approved audio and video directions and matching unique
+MIDs. A detached transport can retain only the expected number of
+inactive sections. The handoff checks their individual identities.
+
+The browser reserves disabled encoders. After checking both selected
+relay candidates, the current generation and the live capture permission,
+it attaches a source to its assigned sender. A share requires additional
+permission for sound. A system stop also stops the associated sound.
+A replacement share needs a new sound source and consent check.
+The application supplying these controls must recheck ownership and
+consent when they change and revoke the generation before detaching.
+The test sources are generated and the application controls are pending.
+
+S42 passed a 10-second Chromium call followed by leaving and returning
+with the layout checks. S43 added the source controls. Both pauses in
+S43 had zero picture and sound packets at the operator during the
+550 ms observation after drain. The two replacement pictures took 297
+and 350 ms, the sounds 356 and 118 ms. The longest steady quiet was
+32 ms and the longest picture gap was 392 ms. These are synthetic
+markers. The system stop itself is simulated in a unit test.
+
+S44 repeated the 840-second packaged test of S41 on the M1. All
+scheduled credential replacements and approvals completed, but sound and video
+failed again. The worst continuous quiet lasted 1,179 ms. The picture
+gap reached 2,039 ms. The operator's 25 ms sampling timer recorded a
+1,445 ms interval ending at 459,951 ms. Process CPU advanced by 57 ms
+in that interval. Six listening paths recorded their worst silence ending
+between 459,920 and 459,971 ms. A second cluster was around 362 seconds.
+Controller and operator timestamps are relative to their own measurement
+starts, a few milliseconds apart. These observations are consistent with
+host scheduling delays. They cannot identify a particular competing
+process or explain a separate real call. The observer keeps at most
+twelve pauses of at least 100 ms per process. S45 and S46 stopped at
+fixture packaging on a second machine before media started.
+
+### Generation expiry and playback
+
+The trial uses the private controller pipe for approval, offers and page
+updates. After verifying the keeper decision the controller projects
+a lease for the operator containing its own key, the generation digest
+and the expiry. A lease or label alone grants no authority. An operator
+can bind a slot to an approved connection once. Its router checks the
+owner of each incoming slot and the subscriptions on every outgoing
+copy. It checks expiry against both the wall clock and a monotonic
+deadline. A new audience needs new bindings. An expired lease or a lost
+control channel retires the generation, including idle connections.
+
+The viewer admits only explicitly monitored audio. It excludes audio
+from sibling devices on the same account. The browser maps WebRTC
+statistics to the MIDs of the approved audible publications. Missing or
+ambiguous counters cannot justify increasing the camera budget. The
+selection preserves a pin ordered first, keeps presentations independent
+of the camera page and sends only a sequence and temporary camera IDs.
+The receiver tests cover four pages, 32 publishing devices and two
+presentations. Operator tests count all 992 microphone directions. These
+checks use simulated inputs. The service still needs an authenticated
+control connection outside the fixture and ordinary application wiring.
+
+S48 used these controls in three Chromium sessions on the M1. In the
+ten-second steady interval and during paging the receiver worklets saw
+no continuous quiet. The longest picture interval was 244 ms. The worst
+continuing listener quiet reached 189 ms at departure and 192 ms on
+return. This was a separate short run with the revised operator.
