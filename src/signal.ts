@@ -1,4 +1,4 @@
-import type { RtpPermit, RtpPlan } from './realtime/rtp-admission.js'
+import type { RtpEndpoint, RtpPermit, RtpPlan } from './realtime/rtp-admission.js'
 import type { ExpirationDeadline } from './expiration.js'
 import { finalizeEvent, generateSecretKey, getPublicKey, getEventHash, type Event } from 'nostr-tools/pure'
 import { nip44 } from 'nostr-tools'
@@ -183,6 +183,28 @@ export function wrapSignal(body: SignalBody, opts: WrapOptions): Event {
   return wrapPayload(body, opts)
 }
 
+interface RtpReady extends Omit<RtpPlan, 'room' | 'members'> {
+  type: 'fleetwing-ready-v1'
+  roomId: string
+  nodeId: string
+  endpoint: RtpEndpoint
+}
+
+/** Device to keeper only. The admission controller independently checks
+ * the current join, challenge, node, operator and allowed publications. */
+export function wrapRtpReady(body: RtpReady, opts: WrapOptions) {
+  return wrapPayload(body, opts)
+}
+
+export function unwrapRtpReady(wrap: Event, opts: UnwrapOptions) {
+  return readPayload(wrap, opts, raw => {
+    const body = raw as RtpReady
+    if (body?.type !== 'fleetwing-ready-v1' || Object.keys(body).length !== 9 ||
+        !body.endpoint || Object.keys(body.endpoint).length !== 6) return null
+    return body
+  }, true)
+}
+
 interface RtpDecision {
   type: 'fleetwing-permit-v1'
   roomId: string
@@ -205,7 +227,7 @@ export function unwrapRtpDecision(wrap: Event, opts: UnwrapOptions) {
   }, true)
 }
 
-function wrapPayload(body: SignalBody | ForwardedSignal | RtpDecision, opts: WrapOptions): Event {
+function wrapPayload(body: SignalBody | ForwardedSignal | RtpDecision | RtpReady, opts: WrapOptions): Event {
   // One captured instant for both layers. Sampling twice can straddle a Unix
   // second: the outer event then appears newer than the signed inner signal,
   // which makes boundary staleness checks nondeterministic.
@@ -383,7 +405,7 @@ export function unwrapSignalEvent(
 ): { id: string; from: string; createdAt: number; body: SignalBody } | null {
   return readPayload(wrap, opts, value => {
     const body = value as SignalBody
-    if (Object.hasOwn(body, 'grants') || Object.hasOwn(body, 'permit')) return null
+    if (Object.hasOwn(body, 'grants') || Object.hasOwn(body, 'permit') || Object.hasOwn(body, 'endpoint')) return null
     if (!SIGNAL_TYPES.includes(body.type)) return null
     if (body.type === 'annotation' && !validScreenAnnotation(body.annotation)) return null
     if (body.type === 'relay-test' && !validRelayTestRequest(body.relayTest)) return null

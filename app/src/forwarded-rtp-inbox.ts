@@ -5,6 +5,9 @@ import { unwrapForwardedSignal } from '../../src/signal.js'
 import type { RoomSession } from '../../src/session.js'
 import type { RelayPoolClient, MonitoredSubscription } from '../../src/relay-pool.js'
 import { readRtpDecision } from '../../src/realtime/rtp-decision.js'
+import { SLOT_ORDER } from '../../src/peer-slots.js'
+import type { RtpEndpoint } from '../../src/realtime/rtp-admission.js'
+import { requestRtpSlots } from '../../src/realtime/rtp-readiness.js'
 import { SignedRtpCall } from './forwarded-rtp-call.js'
 
 type Active = ReturnType<SignedRtpCall['open']>
@@ -43,6 +46,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
   let subscription: MonitoredSubscription | undefined, off: (() => void) | undefined
   let current: Active | undefined, counters = empty()
   let queued: { serial: number; expires: number; event: Event } | undefined
+  let requested: { serial: number; nonce: string; epoch: number; tracks: RtpEndpoint['tracks']; until: number } | undefined
   let connected = false
   // No more than one encrypted envelope per current remote device.
   // Opening the envelope early identifies its signer only. Installation
@@ -60,6 +64,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     // rolled back by reconnecting before the handover finishes.
     if (queued) state.serial = Math.max(state.serial, queued.serial)
     queued = undefined
+    requested = undefined
     state.active = false
     signal.removeEventListener('abort', close)
     off?.()
@@ -88,6 +93,12 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     const { plan, permit } = decision
     if (plan.serial !== pending.serial || plan.serial <= state.serial) return
     state.serial = plan.serial
+    const wanted = requested
+    requested = undefined
+    const me = plan.members.find(m => m.device === room.device)
+    if (!wanted || wanted.serial !== plan.serial || wanted.nonce !== plan.nonce || wanted.epoch !== plan.epoch ||
+        performance.now() >= wanted.until || !me || SLOT_ORDER.some(role => wanted.tracks[role] !== me.tracks[role]))
+      return close()
     try {
       const group = current = admission.open(plan, permit, { operator, policy: 'relay', signal: lifetime.signal })
       for (const row of early.values()) grant(group, row.event)
@@ -110,6 +121,16 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       }
       if (plan.serial <= state.serial || (queued && (plan.serial < queued.serial ||
         (plan.serial === queued.serial && permit.expires <= queued.expires)))) return
+      // Even an unsolicited newer decision retires the old senders. It
+      // cannot authorise tracks the local user did not ask to publish.
+      if (!requested || plan.serial !== requested.serial) {
+        if (requested && plan.serial < requested.serial) return
+        state.serial = plan.serial
+        queued = requested = undefined
+        early.clear()
+        current?.close()
+        return
+      }
       queued = { serial: plan.serial, expires: permit.expires, event: structuredClone(event) }
       current?.close()
       activate()
@@ -149,6 +170,20 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     return {
       signal: lifetime.signal, close,
       status: () => ({ ...counters, serial: state.serial, buffered: early.size }),
+      async request(serial: number, nonce: string, tracks: RtpEndpoint['tracks']) {
+        if (!live() || !connected || requested || queued || serial <= state.serial)
+          throw Error('Unavailable RTP request')
+        const epoch = room.epoch
+        const snapshot = { ...tracks }
+        const event = requestRtpSlots(node, { room: room.roomId, call, operator, serial, nonce, epoch },
+          { device: room.device, participant: room.participant, sid: room.sid, join,
+            profile: 'signed-rtp-v1', tracks: snapshot }, secret)
+        requested = { serial, nonce, epoch, tracks: snapshot, until: performance.now() + 20_000 }
+        try {
+          await relay.publish(event)
+          if (!live() || room.epoch !== epoch) throw Error('RTP request interrupted')
+        } catch (error) { close(); throw error }
+      },
       next() {
         if (!live() || !current?.signal.aborted) throw Error('Previous generation has not retired')
         current = undefined

@@ -13,7 +13,7 @@ import { RtpFramePipes, type RtpFrameTransformer } from '../app/src/forwarded-rt
 import type { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
 import init from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
 import type { TrackRole } from '../src/types.js'
-import type { Publication } from '../src/realtime/wire.js'
+import { newPublication, type Publication } from '../src/realtime/wire.js'
 
 const secret = generateSecretKey()
 const local = getPublicKey(secret)
@@ -173,6 +173,22 @@ self.onmessage = async ({ data }) => {
           await watch()
         } else inbox.next()
         return self.postMessage(identity())
+      }
+      case 'request': {
+        const id = () => newPublication(local).id
+        const { presenter, nonce, serial } = data.arg
+        await inbox.request(serial, nonce, { mic: id(), camera: id(), ...(presenter && { screen: id(), 'screen-audio': id() }) })
+        return self.postMessage(true)
+      }
+      case 'roster': {
+        room.assertNodeRtpTrial(pinnedNode, relay)
+        const call = room.call!.id
+        return self.postMessage(room.participants().filter(v => v.call?.id === call).flatMap(v =>
+          v.call!.devices.map(device => {
+            if (v.agent || !v.devices.includes(device) || v.callProfiles?.[device] !== 2 ||
+              !v.fleetwingDevices?.includes(device)) throw Error('Unsupported call participant')
+            return { device, participant: v.participant, sid: v.sids?.[device], join: v.callJoins?.[device] }
+          })))
       }
       case 'distribute':
         room.assertNodeRtpTrial(pinnedNode)

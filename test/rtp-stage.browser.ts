@@ -7,7 +7,6 @@ import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { openRtpSources, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
 import { prepareRtpOffer } from '../app/src/forwarded-rtp-offer.js'
 import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
-import { newPublication } from '../src/realtime/wire.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
 let pc: RTCPeerConnection, device: string, context: AudioContext
@@ -532,10 +531,8 @@ Object.assign(window, { trial: {
     generationHz = (options.serial - 1) * 750
     return rpc('next', options)
   },
-  describe(presenter: boolean) {
-    const pair = (role: string) => ({ sender: device, role, audio: newPublication(device), video: newPublication(device) })
-    return [pair('camera'), ...(presenter ? [pair('screen')] : [])]
-  },
+  request: (args: { presenter: boolean; nonce: string; serial: number }) => rpc('request', args),
+  roster: () => rpc('roster'),
   distribute: (wraps: NostrEvent[]) => rpc('distribute', wraps),
   async layout() {
     slots.push(...await rpc('layout') as typeof slots)

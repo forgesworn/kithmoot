@@ -77,6 +77,10 @@ async function fixture(agent = false) {
     send: (event: Event) => push(event), phase: (name: SubscriptionRelayPhase) => phase(name) }
 }
 
+function request(sub: Awaited<ReturnType<typeof watchNodeRtp>>, plan: RtpPlan) {
+  return sub.request(plan.serial, plan.nonce, plan.members[0].tracks)
+}
+
 it('holds early sealed grants until the keeper and monitored node both confirm the join', async () => {
   const f = await fixture()
   const plan = f.plan(1)
@@ -85,10 +89,11 @@ it('holds early sealed grants until the keeper and monitored node both confirm t
   const pending = f.start()
   f.send(grant)
   f.send(grant)
-  f.send(f.decide(plan))
   expect(f.opened).toHaveLength(0)
   f.complete()
   const sub = await pending
+  await request(sub, plan)
+  f.send(f.decide(plan))
   expect(sub.status()).toMatchObject({ accepted: 1, rejected: 0, buffered: 0, serial: 1 })
   const [group] = f.opened
   expect(() => group.transform(f.remote.device, 'mic')).toThrow()
@@ -114,11 +119,13 @@ it('requires a higher serial and an explicit handover, retaining the serial afte
   const sub = await pending
   await expect(f.start()).rejects.toThrow('Already')
   const one = f.plan(1), two = f.plan(2)
+  await request(sub, one)
   f.send(f.decide(one))
   const unrelated = f.plan(5)
   unrelated.members[0].join = id(1234)
   f.send(f.decide(unrelated))
   expect(f.opened[0].verify()).toBe(true)
+  await request(sub, two)
   f.send(f.decide(two))
   expect(f.opened[0].signal.aborted).toBe(true)
   expect(f.opened).toHaveLength(1)
@@ -130,9 +137,10 @@ it('requires a higher serial and an explicit handover, retaining the serial afte
   expect(f.opened[1].signal.aborted).toBe(true)
   const resumed = f.start()
   f.complete()
-  await resumed
+  const again = await resumed
   f.send(f.decide(two))
   expect(f.opened).toHaveLength(2)
+  await request(again, f.plan(3))
   f.send(f.decide(f.plan(3)))
   expect(f.opened).toHaveLength(3)
   f.owner.abort()
@@ -148,6 +156,7 @@ it('refuses a swapped socket, another device key, and unapproved operator', asyn
   const pending = f.start()
   f.complete()
   const sub = await pending
+  await request(sub, f.plan(1))
   f.send(f.decide({ ...f.plan(1), operator: getPublicKey(generateSecretKey()) }))
   expect(sub.signal.aborted).toBe(true)
   expect(f.opened).toHaveLength(0)
@@ -182,8 +191,10 @@ it('remembers a pending replacement across loss of the old subscription', async 
   const f = await fixture()
   const first = f.start()
   f.complete()
-  await first
+  const active = await first
+  await request(active, f.plan(1))
   f.send(f.decide(f.plan(1)))
+  await request(active, f.plan(3))
   f.send(f.decide(f.plan(3)))
   f.phase('disconnected')
   const second = f.start()
@@ -193,6 +204,41 @@ it('remembers a pending replacement across loss of the old subscription', async 
   expect(sub.status().serial).toBe(3)
   expect(f.opened).toHaveLength(1)
   expect(f.opened[0].signal.aborted).toBe(true)
+  await request(sub, f.plan(4))
   f.send(f.decide(f.plan(4)))
   expect(f.opened).toHaveLength(2)
+})
+
+it.each(['nonce', 'extra track', 'changed id', 'missing role'])('refuses a signed approval with a different %s', async change => {
+  const f = await fixture()
+  const pending = f.start()
+  f.complete()
+  const sub = await pending
+  const plan = f.plan(1)
+  await request(sub, plan)
+  await expect(request(sub, plan)).rejects.toThrow()
+  if (change === 'nonce') plan.nonce = id(500)
+  if (change === 'extra track') plan.members[0].tracks.screen = id(500)
+  if (change === 'changed id') plan.members[0].tracks.camera = id(500)
+  if (change === 'missing role') delete plan.members[0].tracks.camera
+  f.send(f.decide(plan))
+  expect(sub.signal.aborted).toBe(true)
+  expect(f.opened).toHaveLength(0)
+})
+
+it('consumes unsolicited decisions without opening or resurrecting a sender', async () => {
+  const f = await fixture()
+  const pending = f.start()
+  f.complete()
+  const sub = await pending
+  f.send(f.decide(f.plan(1)))
+  await expect(request(sub, f.plan(1))).rejects.toThrow()
+  expect(f.opened).toHaveLength(0)
+  await request(sub, f.plan(2))
+  f.send(f.decide(f.plan(2)))
+  f.send(f.decide(f.plan(3)))
+  expect(f.opened).toHaveLength(1)
+  expect(f.opened[0].signal.aborted).toBe(true)
+  sub.next()
+  expect(f.opened).toHaveLength(1)
 })

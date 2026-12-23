@@ -2,11 +2,12 @@
 // handles ciphertext and the directions of the negotiated slots, never grants.
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { trialAudience } from './rtp-stage.keeper.mjs'
 import { localNodeRelay } from './rtp-stage.relay.mjs'
 import { buildGrant } from '../dist/src/group-grants.js'
 import { deriveRoom } from '../dist/src/room.js'
 import { sealRtpDecisions } from '../dist/src/realtime/rtp-decision.js'
-import { projectRtpRoutes } from '../dist/src/realtime/rtp-routing.js'
+import { projectRtpRoutes, rtpReceiverLayout } from '../dist/src/realtime/rtp-routing.js'
 import { signRtpPlan } from '../dist/src/realtime/rtp-admission.js'
 import { strict as assert } from 'node:assert'
 import { createHash, randomBytes } from 'node:crypto'
@@ -181,21 +182,14 @@ try {
     const phaseMs = { setup: elapsed() }
     const issued = Math.floor(Date.now() / 1000)
     await wait('present', counts => counts.every(n => n === count), 'current room roster')
-    const sources = await Promise.all(clients.map((page, i) => call(page, 'describe', i < 2)))
-    assert(joined.every(m => m.room === room && m.epoch === epoch))
-    const members = joined.map(({ participant, device, sid, join }, i) => {
-      const tracks = {}
-      for (const source of sources[i]) {
-        tracks[source.role] = source.video.id
-        tracks[source.role === 'camera' ? 'mic' : 'screen-audio'] = source.audio.id
-      }
-      return { participant, device, sid, join, profile: 'signed-rtp-v1', tracks }
-    })
-    const audience = { room, call: callId, epoch, serial, nonce: hex(16), members, operator: operatorKey }
+    const round = { room, call: callId, epoch, serial, nonce: hex(16), operator: operatorKey }
+    await Promise.all(clients.map((page, i) => call(page, 'request', { serial, nonce: round.nonce, presenter: i < 2 })))
+    const audience = trialAudience(node, round, joined.map(m => m.device), await call(clients[0], 'roster'),
+      joined, signalling, authoritySk)
     const permit = signRtpPlan(node, audience, authoritySk, issued, issued + 210)
     const decisions = sealRtpDecisions(node, audience, permit, authoritySk)
     const { digest, lease, sources: routes } = projectRtpRoutes(node, audience, permit, issued)
-    const slots = sources.flatMap((list, owner) => list.flatMap(s => [false, true].map(video => ({ owner, video, screen: s.role === 'screen', id: (video ? s.video : s.audio).id }))))
+    const { slots } = rtpReceiverLayout(routes)
     phaseMs.approved = elapsed()
     // The local test issuer is independent of the private grant exchange.
     // Keep every login with its intended endpoint.
