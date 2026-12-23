@@ -656,3 +656,22 @@ One repeat with generated sound cannot establish intelligibility or
 rule out the previous interruption. The operator credential stayed
 valid throughout. These results do not qualify an independent network,
 the ordinary desktop product or sustained physical mobile use.
+
+### Native Android companion
+
+The Android checkout drives `test/rtp-android.mjs` on a fresh disposable
+emulator. Use its `scripts/check-rtp-emulator.py` with this checkout's
+absolute path and the same local Spry binary. See the Android
+`docs/fleetwing-calls.md` for preparation and per-attempt evidence.
+
+The coordinator issues encrypted decisions as the test keeper. It
+reconstructs the routing view from verified device labels and track IDs
+and excludes private join details from operator IPC. There are three
+camera and microphone pairs, two video shares and two reserved audio
+positions. The operator must see zero packets on both unused positions.
+Removing one camera from a single page must leave it active at the
+other listener. After dropping the first microphone and allowing
+in-flight packets to drain, all four remaining microphone paths and
+all ten video paths must still advance. Restoring the microphone must
+restore both missing paths. A pass covers generated media on one
+emulator and has no bearing on independent hardware capacity.
