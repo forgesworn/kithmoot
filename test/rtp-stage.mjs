@@ -733,8 +733,13 @@ try {
       await delay(200)
       beforeStop = await onPages(listeners)('endSoundSample', audio)
     }
-    assert((await all('slide', { index, active: false })).every(Boolean))
-    await until('sample', rows => rows.every((r, i) => i === slot.owner || r.media[audio].quiet), 'share audio stop')
+    // Only the sender gets a command. Every receiver must detach the
+    // stopped tile and silence its audio using signed room presence.
+    const withdrawAt = performance.now()
+    assert(await call(pages[slot.owner], 'slide', { index, active: false }))
+    await until('sample', rows => rows.every((r, i) => i === slot.owner ||
+      (!r.media[index].attached && !r.media[index].visible && r.media[audio].quiet)), 'receiver share withdrawal')
+    const detachMs = Math.round(performance.now() - withdrawAt)
     await delay(250)
     const before = await all('sample')
     await checkAdverts([index, audio])
@@ -747,7 +752,7 @@ try {
       assert.equal(resumed[i].input, paused[i].input, 'Stopped presentation still uploading')
     }
     for (const [i, row] of after.entries()) {
-      if (i !== slot.owner) assert(row.media[audio].quiet)
+      if (i !== slot.owner) assert(row.media[audio].quiet && !row.media[index].attached && !row.media[index].visible)
       if (i !== slots[other].owner) {
         assert(row.media[other].visible > before[i].media[other].visible && row.media[other - 1].audible)
       }
@@ -761,10 +766,7 @@ try {
     let minScore
     try {
       await operator('keyframes', [index])
-      minScore = Math.min(...await Promise.all(listeners.map(async page => {
-        await call(page, 'slide', { index, active: true })
-        return call(page, 'freshSlide', { index, reference })
-      })))
+      minScore = Math.min(...await Promise.all(listeners.map(page => call(page, 'freshSlide', { index, reference }))))
     } finally { clearInterval(refresh) }
     if (refreshFailure) throw refreshFailure
     const pictureMs = Math.round(performance.now() - at)
@@ -791,7 +793,7 @@ try {
       assert.fail('Incomplete audio observation ' + JSON.stringify(encoded))
     const restartGap = measured.states[audio].restartGap
     const clockSkewMs = [resumed[audio].clockSkewMs, measured.states[audio].clockSkewMs]
-    const result = { encoded, index, audioClockSkewMs, beforeStop, clockSkewMs, firstOperatorMs, restartGap, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
+    const result = { encoded, index, detachMs, audioClockSkewMs, beforeStop, clockSkewMs, firstOperatorMs, restartGap, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
     await checkAdverts()
     assert(audioMs <= 500 && quietMs <= 150, 'Presentation change affected sound: ' + JSON.stringify(result))
     replacements.push(result)

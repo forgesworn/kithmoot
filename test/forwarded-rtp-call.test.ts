@@ -132,20 +132,20 @@ it('renews active media and replaces the audience on departure, rejoin and an au
     const a = open(1, 3)
     const listener = a.groups[0]
     const heard: string[][] = []
-    listener.watchAudioRoles(roles => heard.push([...roles.audible]))
+    listener.watchMediaRoles(roles => heard.push([...roles.audible]))
     await rooms[0].advertise([], { monitor: at })
     const mic = { role: 'mic' as const, trackId: 'ordinary-room-mic' }
     await rooms[1].advertise([mic], { mic: at })
-    await vi.waitFor(() => expect(listener.audioRoles()).toEqual({
-      monitorOwner: true, microphoneOwner: false, audible: [id(11)],
+    await vi.waitFor(() => expect(listener.mediaRoles()).toEqual({
+      monitorOwner: true, microphoneOwner: false, audible: [id(11)], screens: [],
     }))
-    expect(a.groups[1].audioRoles().microphoneOwner).toBe(true)
+    expect(a.groups[1].mediaRoles().microphoneOwner).toBe(true)
     expect(heard.at(-1)).toEqual([id(11)])
     await rooms[1].advertise([{ ...mic, muted: true }], { mic: at })
-    await vi.waitFor(() => expect(listener.audioRoles().audible).toEqual([]))
+    await vi.waitFor(() => expect(listener.mediaRoles().audible).toEqual([]))
     expect(heard.at(-1)).toEqual([])
     await rooms[0].advertise([], {})
-    expect(listener.audioRoles().monitorOwner).toBe(false)
+    expect(listener.mediaRoles().monitorOwner).toBe(false)
     const voice = new Uint8Array(48).fill(38).buffer
     const first = a.send(voice)
     for (const hear of a.receive) expect(hear(first)).toEqual(voice)
@@ -160,8 +160,8 @@ it('renews active media and replaces the audience on departure, rejoin and an au
     const queued = a.send(voice)
     await rooms[2].setCall(null)
     await wait(2)
-    expect(() => listener.audioRoles()).toThrow()
-    expect(() => listener.watchAudioRoles(() => {})).toThrow()
+    expect(() => listener.mediaRoles()).toThrow()
+    expect(() => listener.watchMediaRoles(() => {})).toThrow()
     expect(a.groups.every(g => g.signal.aborted)).toBe(true)
     expect(() => a.send(voice)).toThrow()
     const b = open(2, 2)

@@ -20,6 +20,7 @@ it('plays only explicitly monitored audio outside this account and keeps both sh
   const { open, gains, cameras, life } = setup()
   const view = open()
   expect(view.gain(id(4))).toBe(0)
+  view.presentations([3, 7].map(n => ({ id: id(n), reference: 'ref-' + n })), () => {})
   const active = view.monitor(true, gains)
   expect(active.size).toBe(31)
   active.clear()
@@ -110,7 +111,7 @@ it('releases hidden cameras before attaching replacements and clears every sink 
   expect(attached).toEqual([pin, first, next, first])
   view.page([])
   expect(active.size).toBe(0)
-  expect(view.visible(id(3)) && view.visible(id(7))).toBe(true)
+  expect(view.visible(id(3)) || view.visible(id(7))).toBe(false)
   for (let i = 0; i < cameras.length; i += 9) {
     const ids = cameras.slice(i, i + 9)
     view.page(ids)
@@ -174,4 +175,53 @@ it('disables the actual receiver when the monitor moves, a gain is invalid or th
   view.monitorRoom(roles, gains)
   life.abort()
   expect([enabled(4), enabled(6)]).toEqual([false, false])
+})
+
+it('withdraws a stopped share before attaching a new reference and keeps the other share on every page', () => {
+  const { open, cameras, links, life } = setup()
+  const view = open()
+  const first = { id: id(3), reference: 'a' }, second = { id: id(7), reference: 'b' }
+  const events: string[] = []
+  function mount(index: number, track: MediaStreamTrack, signal: AbortSignal) {
+    expect(track.enabled).toBe(true)
+    events.push('start ' + index)
+    signal.addEventListener('abort', () => events.push('stop ' + index))
+  }
+  expect(view.visible(first.id)).toBe(false)
+  expect(links[3].receiver.track.enabled).toBe(false)
+  view.presentations([first, second], mount)
+  view.page(cameras.slice(0, 4))
+  view.page([])
+  view.monitor(false, new Map())
+  view.presentations([second, first], mount)
+  expect(events).toEqual(['start 3', 'start 7'])
+  view.presentations([second], mount)
+  expect(view.visible(first.id)).toBe(false)
+  expect(links[3].receiver.track.enabled).toBe(false)
+  expect(view.visible(second.id)).toBe(true)
+  view.presentations([first, second], mount)
+  view.presentations([{ ...first, reference: 'new' }, second], mount)
+  expect(events.slice(2)).toEqual(['stop 3', 'start 3', 'stop 3', 'start 3'])
+  life.abort()
+  expect(events.slice(-2).sort()).toEqual(['stop 3', 'stop 7'])
+  expect(links[3].receiver.track.enabled || links[7].receiver.track.enabled).toBe(false)
+  expect(() => view.presentations([second], mount)).toThrow()
+})
+
+it('withdraws both pictures when a presentation references a camera or the renderer fails', () => {
+  for (const invalid of [true, false]) {
+    const { open, cameras, links } = setup()
+    const view = open()
+    const refs = [3, 7].map(n => ({ id: id(n), reference: 'ref-' + n }))
+    const mounted: AbortSignal[] = []
+    view.presentations([refs[0]], (_i, _track, signal) => mounted.push(signal))
+    if (invalid) refs[1].id = cameras[0]
+    expect(() => view.presentations(refs, (_i, _track, signal) => {
+      mounted.push(signal)
+      throw Error('Cannot render')
+    })).toThrow()
+    expect(mounted).toHaveLength(invalid ? 1 : 2)
+    expect(mounted.every(s => s.aborted)).toBe(true)
+    expect(links[3].receiver.track.enabled || links[7].receiver.track.enabled).toBe(false)
+  }
 })

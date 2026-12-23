@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { ParticipantView } from '../src/session.js'
 import type { RtpEndpoint } from '../src/realtime/rtp-admission.js'
-import { rtpAudioRoles } from '../app/src/forwarded-rtp-audio.js'
+import { rtpMediaRoles } from '../app/src/forwarded-rtp-audio.js'
 
 function room() {
   const members: RtpEndpoint[] = []
@@ -20,19 +20,22 @@ function room() {
     }
     return view
   })
-  return { people, members, read: (device = 'self-computer') => rtpAudioRoles(device, 'call', members, people) }
+  return { people, members, read: (device = 'self-computer') => rtpMediaRoles(device, 'call', members, people) }
 }
 
 it('follows independent microphone and monitor claims without sibling echo or unauthorised sound', () => {
   const { people: [self, guest], read } = room()
-  expect(read()).toEqual({ microphoneOwner: false, monitorOwner: true, audible: ['guest-phone', 'guest-computer-sound'] })
-  expect(read('self-phone')).toEqual({ microphoneOwner: true, monitorOwner: false, audible: [] })
+  expect(read().screens).toEqual([{ id: 'guest-computer-video', reference: 'different-screen' }])
+  expect(read('self-phone').screens.map(row => row.id)).toEqual(['self-computer-video', 'guest-computer-video'])
+  expect(read()).toMatchObject({ microphoneOwner: false, monitorOwner: true, audible: ['guest-phone', 'guest-computer-sound'] })
+  expect(read('self-phone')).toMatchObject({ microphoneOwner: true, monitorOwner: false, audible: [] })
   const talk = guest.tracks[0]
   talk.muted = true
   expect(read().audible).toEqual(['guest-computer-sound'])
   guest.mic = 'guest-computer'
   expect(read().audible).toEqual(['guest-computer', 'guest-computer-sound'])
   guest.tracks = guest.tracks.filter(t => t.role !== 'screen')
+  expect(read().screens).toEqual([])
   expect(read().audible).toEqual(['guest-computer'])
   self.monitor = 'self-phone'
   expect(read().audible).toEqual([])

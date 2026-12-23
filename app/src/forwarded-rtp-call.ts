@@ -1,4 +1,4 @@
-import { rtpAudioRoles, type RtpAudioRoles } from './forwarded-rtp-audio.js'
+import { rtpMediaRoles, type RtpMediaRoles } from './forwarded-rtp-audio.js'
 import type { Event } from 'nostr-tools/pure'
 import { readNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import type { TrackRole } from '../../src/types.js'
@@ -86,24 +86,24 @@ export class SignedRtpCall {
       timer = setTimeout(stop, remaining)
     }
     arm()
-    const audioRoles = () => {
+    const mediaRoles = () => {
       if (!authenticated || !valid() || !group.verify()) return denied()
       try {
-        return rtpAudioRoles(room.device, next.call, next.members, room.participants())
+        return rtpMediaRoles(room.device, next.call, next.members, room.participants())
       } catch (error) { stop(); throw error }
     }
     return {
       signal: group.signal, close: stop, generation: next.generation, members: next.members, slots,
       nodeId: this.#node.event.id, digest: next.digest, label,
-      audioRoles,
+      mediaRoles,
       /** Deliver the initial snapshot and changed decisions only. Retire
        * the listener with this generation even if its owner forgets. */
-      watchAudioRoles(apply: (roles: RtpAudioRoles) => void) {
+      watchMediaRoles(apply: (roles: RtpMediaRoles) => void) {
         let last: string | undefined
         const refresh = () => {
           if (group.signal.aborted) return
           try {
-            const roles = audioRoles()
+            const roles = mediaRoles()
             const key = JSON.stringify(roles)
             if (last === key) return
             last = key

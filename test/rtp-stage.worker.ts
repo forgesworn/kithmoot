@@ -224,12 +224,12 @@ self.onmessage = async ({ data }) => {
         if (!group?.verify()) throw Error('Missing active group')
         return self.postMessage({ operator, label: group.label, digest: group.digest, nodeId: group.nodeId,
           serial: inbox.status().serial, device: local, call: room.call?.id, epoch: room.epoch, join: room.callJoin })
-      case 'audio-roles': {
+      case 'media-roles': {
         const bound = group!
         let initial = true
-        bound.watchAudioRoles(roles => {
+        bound.watchMediaRoles(roles => {
           if (initial) self.postMessage(roles)
-          else self.postMessage({ update: 'audio-roles', roles, digest: bound.digest })
+          else self.postMessage({ update: 'media-roles', roles, digest: bound.digest })
           initial = false
         })
         return
@@ -240,8 +240,11 @@ self.onmessage = async ({ data }) => {
           throw Error('Inactive source generation')
         const allowed = new Set(bound.slots.filter(s => s.local).map(s => s.role))
         if (data.arg.live.some((role: TrackRole) => !allowed.has(role)) ||
-            (data.arg.live.includes('mic') && !bound.audioRoles().microphoneOwner))
+            (data.arg.live.includes('mic') && !bound.mediaRoles().microphoneOwner))
           throw Error('Unapproved source')
+        if (data.arg.live.includes('screen') && !adverts.some(t => t.role === 'screen')) {
+          references = references.map(t => t.role === 'screen' ? { ...t, trackId: newPublication(local).id } : t)
+        }
         adverts = rtpSourceAdverts(references, data.arg.live)
         await room.advertise(adverts, claims)
         return self.postMessage(group === bound && bound.verify())
@@ -260,7 +263,7 @@ self.onmessage = async ({ data }) => {
         if (!group?.verify() || typeof data.arg !== 'boolean') throw Error('Missing approved audio')
         claims = { mic: claims.mic, ...(data.arg && { monitor: room.nextRoleClaim('monitor') }) }
         await room.advertise(adverts, claims)
-        return self.postMessage(group.audioRoles().monitorOwner === data.arg)
+        return self.postMessage(group.mediaRoles().monitorOwner === data.arg)
       }
       case 'authenticate':
         return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof, data.arg.retired))

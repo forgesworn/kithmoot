@@ -1,4 +1,4 @@
-import type { RtpAudioRoles } from './forwarded-rtp-audio.js'
+import type { RtpAudioRoles, RtpMediaRoles } from './forwarded-rtp-audio.js'
 import { RtpCameraBudget, type AudioProgress } from '../../src/realtime/rtp-gallery.js'
 import type { RtpEndpointSlot } from './forwarded-rtp-layout.js'
 
@@ -17,7 +17,8 @@ export class RtpViewer {
   readonly #cameras = new Map<string, { index: number; track: MediaStreamTrack }>()
   readonly #mounted = new Map<string, AbortController>()
   #changing = false
-  readonly #screens = new Set<string>()
+  readonly #screens = new Map<string, { index: number; track: MediaStreamTrack }>()
+  readonly #presenting = new Map<string, { reference: string; controller: AbortController }>()
   readonly #budget: RtpCameraBudget
   readonly #limit: number
   #gains = new Map<string, number>()
@@ -43,8 +44,10 @@ export class RtpViewer {
       mids.add(mid)
       if (local) continue
       if (!link.receiver.transform) throw Error('Missing receiver transform')
-      if (video && screen) this.#screens.add(id)
-      else if (video) this.#cameras.set(id, { index: i, track: link.receiver.track })
+      if (video && screen) {
+        link.receiver.track.enabled = false
+        this.#screens.set(id, { index: i, track: link.receiver.track })
+      } else if (video) this.#cameras.set(id, { index: i, track: link.receiver.track })
       else {
         // Every incoming sound starts disabled, including sibling tracks.
         link.receiver.track.enabled = false
@@ -66,6 +69,9 @@ export class RtpViewer {
     for (const track of this.#sound.values()) track.enabled = false
     this.#sound.clear()
     this.#audio.clear()
+    for (const { track } of this.#screens.values()) track.enabled = false
+    for (const { controller } of this.#presenting.values()) controller.abort()
+    this.#presenting.clear()
     this.#screens.clear()
     this.#page = this.#selected = []
   }
@@ -99,7 +105,40 @@ export class RtpViewer {
   }
 
   gain(id: string) { return this.#gains.get(id) ?? 0 }
-  visible(id: string) { return this.#screens.has(id) || this.#selected.includes(id) }
+  visible(id: string) { return this.#presenting.has(id) || this.#selected.includes(id) }
+
+  /** Follow the current room independently of paging and playout.
+   * A changed reference ends the previous sink even when the intermediate
+   * withdrawal was missed. Only approved receiver slots can be mounted. */
+  presentations(active: RtpMediaRoles['screens'], mount: MountCamera) {
+    if (this.#closed || this.#changing) throw Error('Cannot update RTP presentations')
+    this.#changing = true
+    try {
+      const next = new Map(active.map(({ id, reference }) => [id, reference]))
+      if (next.size !== active.length || next.size > 2 ||
+          active.some(({ id, reference }) => !this.#screens.has(id) || !reference))
+        throw Error('Invalid RTP presentation')
+      for (const [id, old] of this.#presenting) {
+        if (next.get(id) === old.reference) continue
+        this.#presenting.delete(id)
+        this.#screens.get(id)!.track.enabled = false
+        old.controller.abort()
+      }
+      for (const [id, reference] of next) {
+        if (this.#closed) throw Error('Viewer withdrawn')
+        if (this.#presenting.has(id)) continue
+        const { index, track } = this.#screens.get(id)!
+        const controller = new AbortController()
+        this.#presenting.set(id, { reference, controller })
+        track.enabled = true
+        mount(index, track, controller.signal)
+      }
+      if (this.#closed) throw Error('Viewer withdrawn')
+    } catch (error) {
+      this.#close()
+      throw error
+    } finally { this.#changing = false }
+  }
 
   #selection() {
     if (this.#changing) throw Error('Camera page change in progress')

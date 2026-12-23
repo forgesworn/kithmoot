@@ -6,14 +6,14 @@ import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-r
 import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { openRtpSources, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
 import { prepareRtpOffer } from '../app/src/forwarded-rtp-offer.js'
-import type { RtpAudioRoles } from '../app/src/forwarded-rtp-audio.js'
+import type { RtpMediaRoles } from '../app/src/forwarded-rtp-audio.js'
 import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
 let pc: RTCPeerConnection, device: string, context: AudioContext
 type Settings = { galleryLimit?: number; pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
 let settings: Settings, lifetime: AbortController | undefined
-let audioRoles: RtpAudioRoles | undefined
+let mediaRoles: RtpMediaRoles | undefined
 let failure = false
 let sources: Awaited<ReturnType<typeof openRtpSources>> | undefined
 let capture: AbortController | undefined
@@ -46,7 +46,7 @@ let negotiation: Awaited<ReturnType<typeof prepareRtpOffer>> | undefined
 let transportCount = 0
 let retired: Promise<void> | undefined
 function retire(keep = false) {
-  audioRoles = undefined
+  mediaRoles = undefined
   admitted = undefined
   negotiation = undefined
   capture?.abort()
@@ -72,11 +72,11 @@ worker.onmessage = e => {
   if (e.data === 'handoff') return retire(true)
   if (e.data === 'revoked') return retire()
   if (e.data === 'failed') return fail()
-  if (e.data?.update === 'audio-roles') {
+  if (e.data?.update === 'media-roles') {
     if (!admitted || e.data.digest !== admitted.digest || failure) return fail()
-    audioRoles = e.data.roles
+    mediaRoles = e.data.roles
     try {
-      if (viewer && audioRoles) monitor(audioRoles)
+      if (viewer && mediaRoles) monitor(mediaRoles)
       void sources?.recheck().catch(fail)
     } catch { fail() }
     return
@@ -401,13 +401,14 @@ async function publish(index: number, active = true) {
   await sources.start(role, track)
 }
 
-function monitor(roles: RtpAudioRoles) {
+function monitor(roles: RtpMediaRoles) {
+  viewer!.presentations(roles.screens, sink)
   viewer!.monitorRoom(roles, new Map(slots.filter(s => !s.local && !s.video).map(s => [s.id, 1])))
 }
 async function start() {
   const group = admitted
   if (!group || failure || sources) throw Error('Missing confirmed audience')
-  const roles = audioRoles = await rpc('audio-roles') as RtpAudioRoles
+  const roles = mediaRoles = await rpc('media-roles') as RtpMediaRoles
   if (!roles.microphoneOwner || !roles.monitorOwner || admitted !== group || failure)
     throw Error('Missing test device roles')
   capture = new AbortController()
@@ -416,15 +417,15 @@ async function start() {
     async presence(live) {
       if (await rpc('capture', { live, digest: group.digest }) !== true) throw Error('Inactive source generation')
     },
-    allows: (role, track) => (role !== 'mic' || !!audioRoles?.microphoneOwner) && slots.some((s, i) => s.local && rtpSlotRole(s) === role && generated.get(i) === track),
+    allows: (role, track) => (role !== 'mic' || !!mediaRoles?.microphoneOwner) && slots.some((s, i) => s.local && rtpSlotRole(s) === role && generated.get(i) === track),
   })
   viewer = new RtpViewer(slots, links, settings.galleryLimit ?? 9, capture.signal, sink)
-  monitor(audioRoles)
+  monitor(mediaRoles)
   viewer.page(slots.filter(s => !s.local && s.video && !s.screen).slice(0, settings.galleryLimit ?? 9).map(s => s.id))
   for (const [i, slot] of slots.entries()) {
     // The receiver stays disabled until the room advert declares it live.
     // Attach the meter first so it also observes starts after a delayed join.
-    if (slot.local || (slot.video && !(slot.screen && viewer.visible(slot.id)))) continue
+    if (slot.local || slot.video) continue
     sink(i, links[i].receiver.track)
   }
   await Promise.all(slots.flatMap((s, i) => s.local && rtpSlotRole(s) !== 'screen-audio' ? [publish(i)] : []))
@@ -557,24 +558,15 @@ Object.assign(window, { trial: {
       return active || (old?.readyState === 'ended' && !links[index].sender.track &&
         generated.get(index - 1)?.readyState === 'ended' && !links[index - 1].sender.track)
     }
-    const tile = displays.get(index)!
-    if (!active) {
-      tile.style.visibility = 'hidden'
-      tile.srcObject = null
-      return !tile.srcObject
-    }
-    tile.srcObject = new MediaStream([links[index].receiver.track])
-    await tile.play()
-    return true
+    throw Error('Only a presenter can change capture')
   },
   async freshSlide({ index, reference }: { index: number; reference: string }) {
-    const tile = displays.get(index)!
     const start = performance.now()
     while (performance.now() - start < 2000) {
-      const score = chartScore(tile, reference)
-      if (score >= .9) {
-        tile.style.visibility = 'visible'
-        return Math.floor(score * 1000) / 1000
+      const tile = displays.get(index)
+      if (tile?.srcObject && tile.style.visibility === 'visible') {
+        const score = chartScore(tile, reference)
+        if (score >= .9) return Math.floor(score * 1000) / 1000
       }
       await new Promise(resolve => setTimeout(resolve, 25))
     }
