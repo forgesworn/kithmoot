@@ -1,13 +1,13 @@
-/** Release builds carry the engine. The per-device preference controls activation.
- * It is independent of the account-network default: Private groups run beside
- * ordinary rooms whether a fresh profile starts on Nostr or private invitations. */
+/** Public releases hold Private groups off by default until selected with
+ * VITE_MLS_INVITATION_PROFILE=admin2. It is independent of the account-network
+ * default: Private groups run beside ordinary rooms whether a fresh profile
+ * starts on Nostr or private invitations. */
 export type MlsInvitationProfile = 'disabled' | 'admin2'
 type Environment = Record<string, unknown>
 export function mlsInvitationProfile(env: Environment = import.meta.env ?? {}): MlsInvitationProfile {
   const value = env.VITE_MLS_INVITATION_PROFILE
   if (value !== undefined && value !== '' && value !== 'disabled' && value !== 'admin2') throw new Error('VITE_MLS_INVITATION_PROFILE must be disabled or admin2')
-  const product = env.MODE === 'production' || env.PROD === true
-  const profile = value === 'admin2' || (product && value !== 'disabled') ? 'admin2' : 'disabled'
+  const profile = value === 'admin2' ? 'admin2' : 'disabled'
   if (profile === 'admin2') {
     for (const flag of ['VITE_BROWSER_MLS_PREVIEW', 'VITE_BROWSER_MLS_INVITATION_PREVIEW', 'VITE_BROWSER_MLS_ADMIN_INVITATION_PREVIEW', 'VITE_MIXED_INVITATION_LAB', 'VITE_MIXED_VAULT_ENGINE']) {
       if (env[flag] !== undefined && env[flag] !== '' && env[flag] !== 'false') throw new Error(`Admin2 product candidate cannot mix with ${flag}`)

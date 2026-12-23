@@ -11,14 +11,14 @@ beforeEach(() => {
 })
 afterEach(() => vi.unstubAllEnvs())
 function select() { for (const [key, value] of Object.entries(product)) vi.stubEnv(key, value) }
-test('release builds include Private groups independently of the account network', () => {
-  expect(mlsInvitationProfile({ PROD: true })).toBe('admin2')
-  expect(mlsInvitationProfile({ MODE: 'production', VITE_MLS_INVITATION_PROFILE: '' })).toBe('admin2')
-  expect(() => mlsInvitationProfile({ PROD: true, VITE_MIXED_INVITATION_LAB: 'true' })).toThrow('VITE_MIXED_INVITATION_LAB')
+test('release builds hold Private groups off by default and allow explicit admin2 opt-in independently of account network', () => {
+  expect(mlsInvitationProfile({ PROD: true })).toBe('disabled')
+  expect(mlsInvitationProfile({ MODE: 'production', VITE_MLS_INVITATION_PROFILE: '' })).toBe('disabled')
   expect(mlsInvitationProfile({})).toBe('disabled')
   expect(mlsInvitationProfile({ VITE_MLS_INVITATION_PROFILE: 'disabled' })).toBe('disabled')
   for (const value of ['Admin2', ' admin2', 'true', false, null]) expect(() => mlsInvitationProfile({ VITE_MLS_INVITATION_PROFILE: value })).toThrow('VITE_MLS_INVITATION_PROFILE')
   expect(mlsInvitationProfile(product)).toBe('admin2')
+  expect(() => mlsInvitationProfile({ ...product, VITE_MIXED_INVITATION_LAB: 'true' })).toThrow('VITE_MIXED_INVITATION_LAB')
   // Owner decision 19 December 2026: new accounts keep Nostr as the default.
   for (const network of [undefined, '', 'nostr', 'private-invitations']) {
     expect(mlsInvitationProfile({ ...product, VITE_ACCOUNT_NETWORK_DEFAULT: network })).toBe('admin2')

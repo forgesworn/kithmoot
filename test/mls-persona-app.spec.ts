@@ -36,6 +36,7 @@ test('the app exposes witness preparation only in development preview and retain
     await expect(page.locator('#mlsGrantDevelopment')).toHaveCount(0)
     await expect(page.locator('#mlsWitnessSettingsOpen')).toBeHidden()
     await expect(page.locator('#mlsWitnessSettings')).toHaveCount(0)
+    await expect(page.locator('#mlsDeviceRow')).toBeHidden()
     await expect(page.locator('#mlsDeviceSwitch')).not.toBeChecked()
     expect(mlsRequests).toEqual([])
     expect(pageErrors).toEqual([])
