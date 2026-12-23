@@ -1375,6 +1375,13 @@ minimum steady chart overlap was 97.9%. Over 20.109 seconds the operator
 received 3,694,739 and sent 17,275,496 payload bytes, excluding transport
 and TURN overhead. The fan-out cost remains at the operator.
 
-Both runs used generated sources on one M4. This exercises one viewer
+[Eight clients](evidence/rtp-automatic-gallery-20261223.json) had 70
+incoming sound paths and 56 remote camera views across pages. The worst
+steady quiet was 8 ms with zero during paging. The longest picture gap
+was 268 ms and minimum steady chart overlap was 98.6%. Only the impaired
+viewer reduced its page and restored all four cameras. The operator
+received 4,665,917 and sent 25,800,795 payload bytes over 20.134 seconds.
+
+These runs used generated sources on one M4. This exercises one viewer
 under controlled loss. It does not reproduce six independent devices or
 show that adapting the gallery fixes stalls caused by host contention.

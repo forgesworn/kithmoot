@@ -1,0 +1,262 @@
+{
+  "date": "2026-12-23",
+  "fixture": "Six generated clients in Chromium and the pinned RelaySwarm native operator on one M4. Isolated Spry. One local test signalling relay. Four cameras per page. Two generated shares. All video at 320 by 180. No independent devices or ordinary room access.",
+  "limit": "All trials failed the verified relay path requirement. A peer-reflexive remote candidate does not establish the operator used its TURN allocation. These results do not establish a direct route either.",
+  "trials": [
+    {
+      "trial": 1,
+      "revision": "e45aa1060fb9a9faf4212b2e0732ea9de1682899",
+      "archiveSha256": "b9c389d35cad0166641d4da1fa853589b67b4152ca99c4a0ed28b3d9be8965d6",
+      "receipts": {
+        "fixtureSha256": "07043f57d5a27ef1e1620f1c26b39c2f03a43ac985808d39a7b1bb1739f6f7d7",
+        "operatorSha256": "e760dc6857c198e544ed96df73eb586b04e3bcd8e4e8df99212a7b7f5a2bc8e9",
+        "fleetwingSha256": "e7359c22719380f075627cdff697235d6ea7b4469ead70d4dc0f01c557e6ed38",
+        "audioOperatorSha256": "5105b74915e862cc477b027655b40be35da706de6ddd1321210bb6c08d837724"
+      },
+      "localSpry": true,
+      "publicSpry": false,
+      "outcome": "route unverified",
+      "candidateFirst": false,
+      "checkedBeforeMedia": false,
+      "signedStage": {
+        "profile": "KRF2",
+        "envelopes": 30,
+        "subscriptionMs": 10.279500000000098,
+        "exchangeMs": 64.42583300000001,
+        "verifiedEndpoints": 6
+      },
+      "selected": [
+        {
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        }
+      ],
+      "measurement": {
+        "durationMs": 20387.553042,
+        "render": {
+          "microphones": {
+            "directions": 30,
+            "stalledWindows": 0,
+            "renderedSamples": 29351168,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          },
+          "shares": {
+            "directions": 10,
+            "stalledWindows": 0,
+            "renderedSamples": 9782784,
+            "missedSamples": 0,
+            "gapSamples": 0,
+            "gaps": 0,
+            "gapsOver20ms": 0,
+            "gapsOver150ms": 0
+          }
+        },
+        "syntheticFrameAgeMs": {
+          "median": 89,
+          "p95": 153
+        },
+        "uploadBytes": [
+          803618,
+          463273,
+          456867,
+          467933,
+          461690,
+          820545
+        ],
+        "connectionCopies": 1
+      }
+    },
+    {
+      "trial": 2,
+      "revision": "483358f26b779f30cad895615b11bb2d1569bd6a",
+      "archiveSha256": "828fed9ecca6dafa20e8765198a247f03e7c5f3fe6d0bc6914faaa1decb550c4",
+      "receipts": {
+        "fixtureSha256": "1c02038fc195b0f0795a75b794d8615b71433d5af3085bdc1e8a0de0658b90e0",
+        "operatorSha256": "e760dc6857c198e544ed96df73eb586b04e3bcd8e4e8df99212a7b7f5a2bc8e9",
+        "fleetwingSha256": "e7359c22719380f075627cdff697235d6ea7b4469ead70d4dc0f01c557e6ed38",
+        "audioOperatorSha256": "5105b74915e862cc477b027655b40be35da706de6ddd1321210bb6c08d837724"
+      },
+      "localSpry": true,
+      "publicSpry": false,
+      "outcome": "route unverified",
+      "candidateFirst": false,
+      "checkedBeforeMedia": true,
+      "signedStage": {
+        "profile": "KRF2",
+        "envelopes": 30,
+        "subscriptionMs": 11.739458000000013,
+        "exchangeMs": 75.60675000000015
+      },
+      "selected": [
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 1
+        },
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        }
+      ]
+    },
+    {
+      "trial": 3,
+      "revision": "43f37d9e22ab01e4bd8ba58b22bb91f0cbd79ff7",
+      "archiveSha256": "305d30bf3f88c7a36470598155b0601d1470afd5befb0dbeadaeb808db6689c0",
+      "receipts": {
+        "fixtureSha256": "61437297857eef0860385801beb61b1b49a530312a6d071c269f61623602d0b3",
+        "operatorSha256": "e760dc6857c198e544ed96df73eb586b04e3bcd8e4e8df99212a7b7f5a2bc8e9",
+        "fleetwingSha256": "e7359c22719380f075627cdff697235d6ea7b4469ead70d4dc0f01c557e6ed38",
+        "audioOperatorSha256": "5105b74915e862cc477b027655b40be35da706de6ddd1321210bb6c08d837724"
+      },
+      "localSpry": true,
+      "publicSpry": false,
+      "outcome": "route unverified",
+      "candidateFirst": true,
+      "checkedBeforeMedia": true,
+      "signedStage": {
+        "profile": "KRF2",
+        "envelopes": 30,
+        "subscriptionMs": 15.61441600000012,
+        "exchangeMs": 103.82741699999997
+      },
+      "selected": [
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 1
+        },
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        },
+        {
+          "signalled": 1,
+          "relayed": 1,
+          "matchesRelay": false,
+          "local": "relay",
+          "remote": "prflx",
+          "relayProtocol": "udp",
+          "roundTripTimeMs": 0
+        }
+      ]
+    }
+  ]
+}

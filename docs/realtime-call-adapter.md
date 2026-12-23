@@ -683,9 +683,17 @@ REALTIME_STAGE_SIGNED=1 REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=6 \
   npm run test:realtime
 ```
 
+The default standalone fixture uses direct ICE and local test signalling.
 Use the split browser settings above to move all clients to another Mac.
-The fixture requires direct ICE, a local test relay and a standalone
-stage. It checks the signed media format at both ends of every client
+For isolated relay-only qualification, add
+`REALTIME_LOCAL_SPRY_BINARY=/absolute/path/to/spry-turn` to the command
+above on one host. This profile refuses external profiles and split
+browsers. It starts a loopback listener and issues temporary TURN
+credentials to each browser and the operator. All selected pairs must
+show two relay candidates over UDP before publishing and after the
+measurement. No direct fallback is allowed.
+
+The fixture checks the signed media format at both ends of each client
 link. Each client signs and encrypts its generated streams once. Each
 listener opens signed frames before decoding. At teardown, withdrawing
 the group must close the adapter and its link before explicit cleanup.
@@ -1045,3 +1053,21 @@ WAN loss/jitter, long-duration reliability and battery use need their own
 evidence. Nothing here establishes an Online Safety Act exemption; the
 combined offering's legal classification remains unresolved in
 [the existing assessment](research/combined-call-transport-20261023.md).
+
+### Local Spry and the signed RelaySwarm transport
+
+[Three isolated trials](evidence/rtp-relayswarm-private-20261223.json)
+failed the selected route requirement. The first checked after media.
+Six clients verified signed streams. There were no observed steady
+render gaps across the 40 synthetic audio paths. The p95 measured
+picture age was 153 ms on 320 by 180 sources. Chromium classified
+the local candidate as relay and the operator candidate as peer
+reflexive on every link. These observations cannot establish either
+an approved relay at the far end or a direct connection.
+
+The next two trials withheld media until every link passed. Each
+browser saw a single operator relay candidate in signalling. None
+could confirm it as the selected remote candidate, even when delivered
+before the offer. Both trials stopped before sending generated media.
+The normal signalling order is retained. This separate transport has
+no approval to replace the native RTP trial or to forward room traffic.
