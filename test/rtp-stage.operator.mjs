@@ -84,9 +84,18 @@ function route(slots, subscriptions) {
       if (video) stops.push(out.onPictureLossIndication.subscribe(keyframe))
       return out.track
     })
+    let lastPacket
     stops.push(inbound.track.onReceiveRtp.subscribe(packet => {
       const now = performance.now()
-      if (!state.last && started) state.firstMs = Math.round(now - started)
+      if (!state.last && started) {
+        state.firstMs = Math.round(now - started)
+        if (lastPacket) state.restartGap = {
+          wallMs: Math.round(now - lastPacket.at),
+          audioClockMs: Math.round(((packet.header.timestamp - lastPacket.stamp) >>> 0) / 48),
+          packetStep: (packet.header.sequenceNumber - lastPacket.seq) & 0xffff,
+        }
+      }
+      if (!video) lastPacket = { at: now, stamp: packet.header.timestamp, seq: packet.header.sequenceNumber }
       if (state.last && now - state.last > state.gap) {
         state.gap = now - state.last
         state.gapEndMs = started ? Math.round(now - started) : 0
@@ -277,6 +286,7 @@ function reset() {
   watch = setInterval(sampleOutput, 25)
   for (const { state } of routes) {
     delete state.firstMs
+    delete state.restartGap
     state.gap = state.gapEndMs = state.last = state.bytesIn = state.bytesOut = 0
   }
 }

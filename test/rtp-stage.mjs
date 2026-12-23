@@ -666,7 +666,7 @@ try {
     const firstOperatorMs = measured.states[audio].firstMs
     assert(Number.isFinite(firstOperatorMs))
     await Promise.all(markersMs.map(async row => {
-      row.firstSignedMs = await call(pages[row.client], 'arrival', audio)
+      Object.assign(row, await call(pages[row.client], 'arrival', audio))
     }))
     const controllerLoopMs = Math.round(loop.max / 1e6)
     const uninterrupted = (await all('continuity', 'report')).flat().filter(r => r.index !== audio)
@@ -674,7 +674,8 @@ try {
     const encoded = soundProbe ? await call(pages[slot.owner], 'probeStop', audio) : undefined
     if (soundProbe && (encoded?.incomplete || !encoded?.toneFrames))
       assert.fail('Incomplete audio observation ' + JSON.stringify(encoded))
-    const result = { encoded, index, firstOperatorMs, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
+    const restartGap = measured.states[audio].restartGap
+    const result = { encoded, index, firstOperatorMs, restartGap, stoppedVideoPackets: resumed[index].input - paused[index].input, stoppedAudioPackets: resumed[audio].input - paused[audio].input, pictureMs, minScore, audioMs, quietMs, controlMs, markersMs, restartLoopMs, controllerLoopMs }
     assert(audioMs <= 500 && quietMs <= 150, 'Presentation change affected sound: ' + JSON.stringify(result))
     replacements.push(result)
   }

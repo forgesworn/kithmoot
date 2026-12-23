@@ -447,6 +447,41 @@ async function sample() {
   return { state: pc.connectionState, relay, consent, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
 }
 
+// Sample once on either side of a generated sound replacement. The
+// receiver can keep concealing silence while its source is stopped.
+// Compare only a single inbound stream and export deltas, never IDs.
+async function soundCounters(index: number) {
+  const link = links[index]
+  const rows = [...(await link.receiver.getStats()).values()].filter(
+    s => s.type === 'inbound-rtp' && s.kind === 'audio' && s.mid === link.mid)
+  if (rows.length !== 1 || slots[index].local || !slots[index].screen) throw Error('Missing sound counters')
+  return rows[0]
+}
+const baseline = new Map<number, Awaited<ReturnType<typeof soundCounters>>>()
+async function soundProgress(index: number) {
+  const prev = baseline.get(index)
+  baseline.delete(index)
+  const next = await soundCounters(index)
+  if (!prev || prev.id !== next.id || prev.ssrc !== next.ssrc) throw Error('Changed sound receiver')
+  function delta(key: string) {
+    const d = next[key] - prev[key]
+    return Number.isFinite(d) && d >= 0 ? d : undefined
+  }
+  const emitted = delta('jitterBufferEmittedCount')
+  function averageMs(key: string) {
+    const d = delta(key)
+    if (emitted && d !== undefined) return Math.round(d * 1000 / emitted)
+  }
+  return {
+    intervalMs: Math.round(next.timestamp - prev.timestamp), packets: delta('packetsReceived'),
+    lost: delta('packetsLost'), discarded: delta('packetsDiscarded'),
+    samples: delta('totalSamplesReceived'), concealed: delta('concealedSamples'),
+    silent: delta('silentConcealedSamples'), emitted, inserted: delta('insertedSamplesForDeceleration'),
+    removed: delta('removedSamplesForAcceleration'), bufferMs: averageMs('jitterBufferDelay'),
+    targetMs: averageMs('jitterBufferTargetDelay'), minimumMs: averageMs('jitterBufferMinimumDelay'),
+  }
+}
+
 async function freshMarker({ index, other }: { index: number; other: number }) {
   const start = performance.now()
   let lowMs: number | undefined, signalMs: number | undefined, toneMs: number | undefined
@@ -566,8 +601,14 @@ Object.assign(window, { trial: {
     handoff = undefined
   },
   start,
-  armArrival: (index: number) => rpc('arm-arrival', index),
-  arrival: (index: number) => rpc('arrival', { index, since: starts.get(index) }),
+  async armArrival(index: number) {
+    baseline.set(index, await soundCounters(index))
+    return rpc('arm-arrival', index)
+  },
+  async arrival(index: number) {
+    const firstSignedMs = await rpc('arrival', { index, since: starts.get(index) })
+    return { firstSignedMs, playback: await soundProgress(index) }
+  },
   change({ index, active, other }: { index: number; active: boolean; other?: number }) {
     if (active) restarts.set(index, (restarts.get(index) ?? 0) + 1)
     if (slots[index].local) {
