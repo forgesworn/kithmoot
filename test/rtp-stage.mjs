@@ -101,6 +101,9 @@ const desktop = process.env.RTP_ELECTRON_BINARY
 const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
 const impair = process.env.RTP_IMPAIR_VIEWER === '1'
+const automatic = process.env.RTP_AUTOMATIC === '1'
+if (automatic) assert(impair, 'Autonomous feedback needs a loss and recovery phase')
+const selections = []
 let browser, electron, electronVersion, profile, receipt
 const { spry, startOperator } = rtpLab({ binary, children, maxWait, split })
 
@@ -343,6 +346,31 @@ try {
   const expected = slots.map(({ owner, video, screen }, i) => initial.map((page, client) =>
     client !== owner && (!video || screen || page.includes(i))))
   const cameras = slots.flatMap((slot, i) => slot.video && !slot.screen ? [i] : [])
+  const latest = new Map()
+  const controlStart = performance.now()
+  if (automatic) {
+    await Promise.all(pages.map((page, viewer) => page.exposeFunction('trialSelection', async update => {
+      assert.deepEqual(Object.keys(update).sort(), ['ids', 'sequence'])
+      const { sequence: seq, ids } = update
+      const result = await operator('select', { viewer, seq, ids })
+      latest.set(viewer, { seq, ids, result })
+      selections.push({ viewer, seq, count: ids.length, ms: Math.round(performance.now() - controlStart) })
+    })))
+    await all('follow')
+  }
+  async function choose(viewer, seq, ids, update) {
+    const requested = update ?? await call(pages[viewer], 'cameraPage', ids)
+    if (!automatic) {
+      assert.deepEqual(requested, { sequence: seq, ids })
+      return operator('select', { viewer, seq, ids })
+    }
+    const start = performance.now()
+    while ((latest.get(viewer)?.seq ?? 0) < seq && performance.now() - start < 2000) await delay(10)
+    const change = latest.get(viewer)
+    assert(change && change.seq === seq && JSON.stringify(change.ids) === JSON.stringify(ids),
+      'Full page unavailable during local adaptation')
+    return change.result
+  }
   await all('continuity', 'reset')
   await operator('reset')
   const loop = monitorEventLoopDelay({ resolution: 10 })
@@ -411,6 +439,12 @@ try {
   const payload = { ...operatorStats, audioClockSkewMs, controllerPauses, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
     bytesOut: states.reduce((n, s) => n + s.bytesOut, 0), uploads: pages.map((_, i) =>
       states.reduce((n, s, j) => n + (slots[j].owner === i ? s.bytesIn : 0), 0)) }
+  if (automatic && selections.length) {
+    const reports = (await all('continuity', 'report')).flat()
+    assert.fail('Full page reduced in steady interval ' + JSON.stringify({
+      selections, maxQuietMs: Math.max(...reports.map(r => r.longestMs)), paths: reports.length,
+    }))
+  }
   assert.equal(payload.bytesOut, states.reduce((sum, row, i) =>
     sum + row.bytesIn * expected[i].filter(Boolean).length, 0), 'Incorrect fan-out on first page')
   const checks = (await all('continuity', 'report')).flatMap((rows, client) => rows.map(r => ({ ...r, client })))
@@ -502,9 +536,7 @@ try {
     const at = performance.now()
     const changed = await Promise.all(pages.map(async (client, viewer) => {
       const ids = selection[viewer].map(i => slots[i].id)
-      const update = await call(client, 'cameraPage', ids)
-      assert.deepEqual(update, { sequence: ++groupSequences[viewer], ids })
-      const change = await operator('select', { viewer, seq: update.sequence, ids })
+      const change = await choose(viewer, ++groupSequences[viewer], ids)
       assert.deepEqual(change.fresh, selection[viewer])
       return change
     }))
@@ -558,9 +590,7 @@ try {
     const ids = selected.map(i => slots[i].id)
     const before = await all('sample')
     const at = performance.now()
-    const requested = update ?? await call(pages[viewer], 'cameraPage', ids)
-    assert.deepEqual(requested, { sequence: ++seq, ids })
-    const { fresh, copies } = await operator('select', { viewer, seq, ids: requested.ids })
+    const { fresh, copies } = await choose(viewer, ++seq, ids, update)
     if (fresh.length) {
       await until('sample', async rows => {
         await operator('keyframes', fresh)
@@ -616,7 +646,58 @@ try {
   await show(first)
 
   let impairment
-  if (impair) {
+  if (automatic) {
+    const base = selections.length
+    const initial = (await call(pages[viewer], 'sample')).media[0]
+    const ids = first.map(i => slots[i].id)
+    async function expectCameraCount(count, timeout) {
+      const since = performance.now()
+      while (latest.get(viewer)?.seq === seq && performance.now() - since < timeout) await delay(40)
+      const next = latest.get(viewer)
+      assert(next?.seq === ++seq && JSON.stringify(next.ids) === JSON.stringify(ids.slice(0, count)),
+        'Unexpected automatic page ' + JSON.stringify(selections.slice(base)))
+      mark('automatic-' + count)
+      const { fresh, copies } = next.result
+      if (fresh.length) {
+        await until('sample', async rows => {
+          await operator('keyframes', fresh)
+          return fresh.every(i => rows[viewer].media[i].visible >= 3)
+        }, 'automatic page recovery')
+        const elapsed = Math.round(performance.now() - controlStart) - selections.at(-1).ms
+        assert(elapsed <= 2000, 'Slow automatic gallery recovery')
+        recoveryMs.push(elapsed)
+      }
+      await delay(480)
+      const [after, forwarded] = await Promise.all([all('sample'), operator('snapshot')])
+      for (const [i, slot] of slots.entries()) for (const [client, row] of after.entries()) {
+        if (slot.owner === client) continue
+        const active = client !== viewer ? expected[i][client] :
+          !slot.video || slot.screen || first.slice(0, count).includes(i)
+        const m = row.media[i]
+        assert.equal(forwarded[i].copies[client] > copies[i][client], active)
+        if (slot.video) assert(active ? m.attached && m.visible > 0 : !m.attached && !m.visible)
+        else assert(m.audible, 'Missing tone during automatic adaptation')
+      }
+      pagesSeen.push(count)
+    }
+    mark('loss-start')
+    let packetsOmitted
+    await operator('fault', viewer)
+    try {
+      if (pageSize > 1) await expectCameraCount(1, 8000)
+      await expectCameraCount(0, 8000)
+    } finally { packetsOmitted = await operator('fault', -1); mark('loss-end') }
+    const cut = (await call(pages[viewer], 'sample')).media[0]
+    assert(packetsOmitted > 0 && cut.concealed > initial.concealed, 'Missing audio concealment')
+    for (let n = 1; n <= pageSize; n++) await expectCameraCount(n, 12000)
+    const observations = await all('finishFeedback')
+    assert(observations.every(n => n >= seconds - 1))
+    const changes = selections.slice(base)
+    assert(changes.every(r => r.viewer === viewer) && changes.length === pageSize + (pageSize === 1 ? 1 : 2),
+      'Additional gallery pressure detected')
+    impairment = { packetsOmitted, reportedLost: cut.lost - initial.lost, concealedSamples: cut.concealed - initial.concealed,
+      updates: changes.map(r => r.count), automatic: true, observations, changes }
+  } else if (impair) {
     let packetsOmitted
     const start = (await call(pages[viewer], 'sample')).media[0]
     const updates = [], feedbackSamples = []
@@ -939,6 +1020,7 @@ try {
     roomCaptureConfirmed: true, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
+  if (automatic) console.error('Viewer selections ' + JSON.stringify(selections))
   console.error('Host timing ' + JSON.stringify(pressure))
   if (heartbeat) {
     try { console.error('Operator timing ' + JSON.stringify(await heartbeat())) } catch { /* Operator already gone. */ }

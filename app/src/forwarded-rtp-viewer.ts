@@ -177,12 +177,12 @@ export class RtpViewer {
 
   /** Sample the currently played audio roughly once a second. A missing
    * or ambiguous receiver must never count as clean speech. */
-  sample(stats: RTCStatsReport) {
+  sample(stats?: RTCStatsReport) {
     if (this.#closed || this.#changing) return
     const streams = new Map<string, AudioProgress>()
     const ids = new Map([...this.#gains.keys()].map(id => [this.#audio.get(id)!, id]))
     const seen = new Set<string>()
-    for (const row of stats.values()) {
+    for (const row of stats?.values() ?? []) {
       if (row.type !== 'inbound-rtp' || row.kind !== 'audio') continue
       const id = ids.get(row.mid)
       if (!id) continue

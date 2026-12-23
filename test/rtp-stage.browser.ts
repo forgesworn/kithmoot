@@ -7,6 +7,7 @@ import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { openRtpSources, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
 import { prepareRtpOffer } from '../app/src/forwarded-rtp-offer.js'
 import type { RtpMediaRoles } from '../app/src/forwarded-rtp-audio.js'
+import { followRtpGallery } from '../app/src/forwarded-rtp-gallery.js'
 import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
@@ -17,6 +18,8 @@ let mediaRoles: RtpMediaRoles | undefined
 let failure = false
 let sources: Awaited<ReturnType<typeof openRtpSources>> | undefined
 let capture: AbortController | undefined
+let following: ReturnType<typeof followRtpGallery> | undefined
+let observations = 0
 let steadyStart = 0
 const events: { ms: number; name: string }[] = []
 function note(name: string) {
@@ -25,6 +28,7 @@ function note(name: string) {
 let rotations = 0, refreshed = 0, phase = 'waiting'
 declare global {
   interface Window {
+    trialSelection?: (update: ReturnType<RtpViewer['page']>) => Promise<void>
     trialRefresh?: () => Promise<RTCIceServer>
     trialRestart?: (offer: string) => Promise<{ answer: string; proof: string }>
   }
@@ -576,7 +580,24 @@ Object.assign(window, { trial: {
   probeStop: (index: number) => rpc('probe-stop', starts.get(index)),
   monitorOwner: (active: boolean) => rpc('monitor', active),
   audioFeedback,
-  cameraPage: (ids: string[]) => viewer!.page(ids),
+  follow() {
+    if (!viewer || !capture || !window.trialSelection || following) throw Error('Missing gallery controls')
+    const current = pc
+    observations = 0
+    following = followRtpGallery(viewer, {
+      signal: capture.signal,
+      stats() { observations++; return current.getStats() },
+      select: window.trialSelection,
+      retire: fail,
+    })
+  },
+  finishFeedback() {
+    if (!following || failure) throw Error('Inactive gallery controls')
+    following.stop()
+    following = undefined
+    return observations
+  },
+  cameraPage: (ids: string[]) => following ? following.page(ids) : viewer!.page(ids),
   present: () => rpc('present'),
   depart: () => rpc('depart'),
   transports: () => transportCount,
