@@ -615,6 +615,14 @@ Object.assign(window, { trial: {
   },
   cameraPage: (ids: string[]) => following ? following.page(ids) : viewer!.page(ids),
   present: () => rpc('present'),
+  remove: (arg: { key: number[]; participant: string }) => rpc('remove', arg),
+  removed: (participant: string) => rpc('removed', participant),
+  async incoming() {
+    const stats = await pc.getStats()
+    let count = 0
+    stats.forEach(s => { if (s.type === 'inbound-rtp') count += s.packetsReceived })
+    return count
+  },
   depart: () => rpc('depart'),
   transports: () => transportCount,
   prepare: () => rpc('prepare'),

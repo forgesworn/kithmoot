@@ -59,7 +59,9 @@ const localCount = size - remoteEndpoints.length
 const separate = process.env.RTP_SEPARATE_BROWSERS === '1'
 const hex = n => randomBytes(n).toString('hex')
 const rejoin = process.env.RTP_REJOIN === '1'
-if (rejoin) assert(size === 3, 'Only the three-client trial replaces the audience')
+const forced = process.env.RTP_REMOVE_MEMBER === '1'
+if (forced) assert(events && !rejoin && !split, 'Keeper removal needs the paired room and no guest return')
+if (rejoin || forced) assert(size === 3, 'Only the three-client trial replaces the audience')
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 const extended = seconds === 2700
 const rapid = process.env.RTP_RAPID === '1'
@@ -240,7 +242,7 @@ try {
       console.error('Room join', JSON.stringify({ serial, roster, logins: signalling.logins() }))
       throw error
     }
-    const round = { room, call: callId, epoch, serial, nonce: hex(16), operator: operatorKey }
+    const round = { room, call: callId, epoch: joined[0].epoch, serial, nonce: hex(16), operator: operatorKey }
     const keeper = trialAudience(node, round, joined.map(m => m.device), await call(clients[0], 'roster'),
       joined, authoritySk)
     await call(clients[0], 'distribute', keeper.challenges)
@@ -933,24 +935,36 @@ try {
     const index = slots.findIndex(s => s.owner === 1 - listener && !s.screen && !s.video)
     return call(page, 'arm', index)
   }))
-  if (rejoin) await arm()
+  if (rejoin || forced) await arm()
   if (retain) await onPages(pages.slice(0, 2))('prepare')
   const atDeparture = performance.now()
-  await call(pages.at(-1), 'depart')
-  if (desk) {
-    await desk.withdraw(size - 1)
-    if (!rejoin) authoritySk.fill(0)
+  const survivors = onPages(pages.slice(0, 2))
+  if (forced) {
+    // The guest neither agrees to leave nor sends a final roster update.
+    // Revoke its node grant first, as in the room keeper's remove action.
+    await desk.withdraw(2)
+    const participant = joined[2].participant
+    const next = await call(pages[0], 'remove', { key: Array.from(authoritySk), participant })
+    assert.equal(next, epoch + 1)
+    await until('removed', rows => rows.every(Boolean), 'signed room removal', method => survivors(method, participant))
+    desk.proof.removedDuringCall = true
+  } else {
+    await call(pages.at(-1), 'depart')
+    if (desk) {
+      await desk.withdraw(size - 1)
+      if (!rejoin) authoritySk.fill(0)
+    }
   }
-  await until('retired', rows => rows.every(Boolean), 'revocation and playout teardown')
+  await until('retired', rows => rows.every(Boolean), 'revocation and playout teardown', forced ? survivors : all)
   const retirementMs = Math.round(performance.now() - atDeparture)
   const keyframeRequests = (await operator('snapshot')).map(r => r.requests)
   let afterRenewal
   const transitions = []
-  if (rejoin) {
-    const ongoing = onPages(pages.slice(0, 2))
+  if (rejoin || forced) {
+    const ongoing = survivors
     const digests = new Set([digest])
     const ids = new Set(slots.map(s => s.id))
-    for (const count of [2, 3]) {
+    for (const count of forced ? [2] : [2, 3]) {
       if (count === 3) {
         if (desk) await desk.admit(2, devices[2])
         await arm()
@@ -967,7 +981,7 @@ try {
       const stoppedMs = count === 2 ? retirementMs : Math.round(performance.now() - since)
       const [continuing, cleared] = await Promise.all([ongoing('next', options), operator('clear', retain ? 2 : 0)])
       assert.equal(cleared, count === 2 ? 30 : retain ? 36 : 16)
-      assert.deepEqual(continuing, joined.slice(0, 2))
+      assert.deepEqual(continuing, joined.slice(0, 2).map(m => forced ? { ...m, epoch: epoch + 1 } : m))
       const group = await connect(returning ? [...continuing, returning] : continuing, count, since)
       assert(!digests.has(group.digest))
       digests.add(group.digest)
@@ -976,6 +990,7 @@ try {
         ids.add(slot.id)
       }
       const each = onPages(pages.slice(0, count))
+      const excludedPackets = forced ? await call(pages[2], 'incoming') : undefined
       await each('continuity', 'reset')
       await delay(1100)
       const audio = (await each('continuity', 'report')).flat()
@@ -1000,7 +1015,12 @@ try {
       const scores = (await each('charts', Object.assign({}, ...await each('references')))).flat()
       assert.equal(scores.length, 2 * (count - 1))
       const minChartScore = Math.floor(Math.min(...scores) * 1000) / 1000
-      if (!returning) assert(await call(pages[2], 'retired'))
+      if (forced) {
+        assert(excludedPackets > 0, 'Missing previous receiver evidence')
+        assert.equal(await call(pages[2], 'incoming'), excludedPackets, 'Guest still receiving media')
+        desk.proof.replacementEpoch = continuing[0].epoch
+        desk.proof.removedPacketsDuringSample = 0
+      } else if (!returning) assert(await call(pages[2], 'retired'))
       const { signedAnswers, relayPairs, connectedMs, continuingMicsMs, mediaMs } = group
       assert(Number.isFinite(continuingMicsMs))
       const listeners = await ongoing('outage')
@@ -1042,13 +1062,14 @@ try {
       assert(reports.length === 10 && renderMs >= elapsedMs * .95 && quietMs <= 150 &&
         scores.length === 4 && minChartScore >= .9, JSON.stringify(afterRenewal))
     }
-    await call(pages[2], 'depart')
-    await until('retired', rows => rows.every(Boolean), 'retirement after return')
+    await call(pages[forced ? 0 : 2], 'depart')
+    await until('retired', rows => rows.every(Boolean), 'retirement after recovery', forced ? survivors : all)
   }
   await operator('close')
-  assert((await all('close')).every(Boolean))
+  assert((await (forced ? survivors : all)('close')).every(Boolean))
+  if (forced) await pages[2].close()
   if (desk) {
-    const expectedLogins = size + (rejoin ? retain ? 1 : 5 : 0)
+    const expectedLogins = size + (forced ? 2 : rejoin ? retain ? 1 : 5 : 0)
     assert.equal(desk.proof.memberLogins, expectedLogins)
     assert.equal(desk.proof.operatorLogins, expectedLogins)
   }

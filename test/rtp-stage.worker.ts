@@ -275,6 +275,23 @@ self.onmessage = async ({ data }) => {
         return self.postMessage(true)
       }
       case 'status': return self.postMessage(inbox.status())
+      case 'remove': {
+        // Only the disposable keeper receives the fixture authority. RoomSession
+        // signs and publishes the same room change as the ordinary keeper.
+        const key = Uint8Array.from(data.arg.key)
+        try {
+          room.assertNodeRtpTrial(pinnedNode, relay)
+          const removed = data.arg.participant
+          if (!group?.verify() || getPublicKey(key) !== pinnedNode.authority || removed === room.participant ||
+              !group.members.some(m => m.participant === removed)) throw Error('Unexpected keeper removal')
+          const before = room.epoch
+          await room.rekey({ authoritySk: key, removed: [removed], by: room.participant })
+          if (room.epoch !== before + 1 || !room.removed.has(removed)) throw Error('Room did not remove guest')
+          return self.postMessage(room.epoch)
+        } finally { key.fill(0) }
+      }
+      case 'removed':
+        return self.postMessage(room.removed.has(data.arg) && !room.awaitingEpoch && !!group?.signal.aborted)
       case 'depart':
         await room.setCall(null)
         return self.postMessage(true)
