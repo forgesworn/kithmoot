@@ -22,6 +22,7 @@ let admission: SignedRtpCall, operator: string, pinnedNode: NodeRoomRecord
 const route = new AbortController()
 let room: RoomSession, relay: ReturnType<typeof nodeRoomTransport>
 let loginPayload: string, websocketImplementation: typeof WebSocket
+let plannedChange = false
 let accepted = 0, rejected = 0, renewals = 0, stale = 0, serial = 0
 async function join({ url, invitation, call, node, operatorKey, token }: {
   url: string; invitation: string; call: string; node: NodeRoomRecord; operatorKey: string; token: string
@@ -71,6 +72,7 @@ async function join({ url, invitation, call, node, operatorKey, token }: {
     }, { onRelay({ phase }) {
       if (['disconnected', 'refused', 'timeout', 'capped'].includes(phase)) {
         route.abort()
+        self.postMessage('revoked')
         reject(Error('Room subscription ended'))
       }
     } }, resolve)
@@ -85,7 +87,18 @@ function identity() {
 function listen(approval: RtpPlan, permit: RtpPermit) {
   room.assertNodeRtpTrial(pinnedNode)
   const current = group = admission.open(approval, permit, { policy: 'relay', operator, signal: route.signal })
-  current.signal.addEventListener('abort', () => self.postMessage('revoked'), { once: true })
+  const joined = room.callJoin
+  current.signal.addEventListener('abort', () => {
+    let hold = false
+    try {
+      room.assertNodeRtpTrial(pinnedNode)
+      const members = room.participants().filter(v => v.call?.id === approval.call).flatMap(v => v.call!.devices)
+      hold = plannedChange && !route.signal.aborted && joined === room.callJoin && room.call?.id === approval.call &&
+        room.epoch === approval.epoch && members.includes(local) && members.length >= 2 && members.length !== approval.members.length
+    } catch { /* Withdraw completely. */ }
+    plannedChange = false
+    self.postMessage(hold ? 'handoff' : 'revoked')
+  }, { once: true })
   for (const { device: sender, tracks } of approval.members) {
     for (const role of ['mic', 'camera', 'screen-audio', 'screen'] as const) {
       const id = tracks[role]
@@ -198,9 +211,14 @@ self.onmessage = async ({ data }) => {
         if (!group?.verify()) throw Error('Missing signed layout')
         return self.postMessage(slots.map(({ pub, role }) => ({ local: pub.sender === local,
           screen: role === 'screen' || role === 'screen-audio', video: role === 'camera' || role === 'screen' })))
+      case 'prepare':
+        if (!group?.verify() || plannedChange) throw Error('Inactive trial')
+        plannedChange = true
+        return self.postMessage(true)
       case 'binding':
         if (!group?.verify()) throw Error('Missing active group')
-        return self.postMessage({ operator, label: group.label, digest: group.digest })
+        return self.postMessage({ operator, label: group.label, digest: group.digest, nodeId: group.nodeId,
+          serial, device: local, call: room.call?.id, epoch: room.epoch, join: room.callJoin })
       case 'authenticate':
         return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof))
       case 'publish': {

@@ -2,7 +2,8 @@
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { parseGroupEvent } from '../src/group-grants.js'
-import { openNodeRtpPeer, type RtpRotation } from '../app/src/forwarded-rtp-node.js'
+import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-rtp-handoff.js'
+import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { shareBitrate } from '../src/share-encoding.js'
 import { RtpCameraBudget, type AudioProgress } from '../src/realtime/rtp-gallery.js'
 import { newPublication } from '../src/realtime/wire.js'
@@ -32,15 +33,33 @@ function fail() {
   pc?.close()
   reply?.('failed')
 }
+const links: RTCRtpTransceiver[] = []
+let handoff: RtpRelayHandoff | undefined
+let binding: RtpEndpointBinding | undefined
+let admitted: RtpEndpointBinding | undefined
+let transportCount = 0
 let retired: Promise<void> | undefined
-function retire() {
-  lifetime?.abort()
-  pc?.close()
+function retire(keep = false) {
+  admitted = undefined
+  if (!keep) {
+    lifetime?.abort()
+    pc?.close()
+    handoff = undefined
+  }
   for (const track of generated.values()) track.stop()
   for (const stop of clean.splice(0)) stop()
-  retired = context?.close() ?? Promise.resolve()
+  const ended = context?.close() ?? Promise.resolve()
+  if (keep && binding && lifetime && !handoff) {
+    handoff = new RtpRelayHandoff(pc, binding, lifetime.signal, fail)
+    retired = Promise.all([ended, handoff.detach()]).then(() => {}).catch(fail)
+  } else {
+    retired = ended
+    if (keep) fail()
+  }
+  binding = undefined
 }
 worker.onmessage = e => {
+  if (e.data === 'handoff') return retire(true)
   if (e.data === 'revoked') return retire()
   if (e.data === 'failed') return fail()
   reply?.(e.data)
@@ -249,7 +268,7 @@ function budget(slot: typeof slots[number]): RTCRtpEncodingParameters {
 
 // Test-only mapping. Run the actual node grant, request signature, login
 // validation and peer factory. Keep both service calls on this machine.
-async function pinnedPeer(ice: RTCIceServer) {
+async function pinnedPeer(ice: RTCIceServer, binding: RtpEndpointBinding) {
   const { node, grant, token } = settings
   const parsed = parseGroupEvent(grant)
   if (!parsed.ok || parsed.parsed.type !== 'grant') throw Error('Missing device grant')
@@ -258,7 +277,6 @@ async function pinnedPeer(ice: RTCIceServer) {
   const match = /^turn:127\.0\.0\.1:\d+\?transport=(tcp|udp)$/.exec(address)
   const relay = node.turnUrls.find(u => u.startsWith('turn:') && u.endsWith('?transport=' + match?.[1]))
   if (!match || !relay || !ice.username || !ice.credential) throw Error('Missing local TURN')
-  const binding = await rpc('binding') as Pick<RtpRotation, 'operator' | 'label' | 'digest'>
   const mapped = (config?: RTCConfiguration) => {
     const server = config?.iceServers?.[0]
     if (!supplied || config?.iceTransportPolicy !== 'relay' || config.iceServers?.length !== 1 ||
@@ -274,7 +292,8 @@ async function pinnedPeer(ice: RTCIceServer) {
     state: 'active', grant: value, offer: { v: 1, endpoint: node.origin, token, expiresAt: value.expiration },
   }), { signal: owner.signal, retire: () => { owner.abort(); fail() } }, {
     rotation: window.trialRestart && {
-      ...binding, exchange: offer => window.trialRestart!(offer),
+      ...binding, current: () => lifetime === owner ? admitted : undefined,
+      exchange: offer => window.trialRestart!(offer),
       proven: () => { rotations++; note('selected') },
       progress: stage => { phase = stage; note(stage) },
     },
@@ -302,12 +321,21 @@ async function pinnedPeer(ice: RTCIceServer) {
   })
 }
 
-async function offer(ice: RTCIceServer) {
+async function offer(ice: RTCIceServer | null) {
   context = new AudioContext({ sampleRate: 48000 })
   await context.resume()
   await context.audioWorklet.addModule('/silence.js')
-  pc = await pinnedPeer(ice)
-  pc.addEventListener('iceconnectionstatechange', () => note(pc.iceConnectionState))
+  binding = await rpc('binding') as RtpEndpointBinding
+  if (handoff) {
+    if (ice) throw Error('Unexpected second login')
+    handoff.begin(pc, binding)
+  } else {
+    if (!ice) throw Error('Missing initial login')
+    pc = await pinnedPeer(ice, binding)
+    transportCount++
+    pc.addEventListener('iceconnectionstatechange', () => note(pc.iceConnectionState))
+  }
+  links.length = 0
   if (typeof RTCRtpScriptTransform !== 'function' || !('transform' in RTCRtpSender.prototype) ||
       !('transform' in RTCRtpReceiver.prototype)) throw Error('Encoded transforms unavailable')
   const positions = new Map<RTCRtpTransceiver, number>()
@@ -323,6 +351,7 @@ async function offer(ice: RTCIceServer) {
     if (!codecs?.length) throw Error('Missing trial codec')
     const transceiver = pc.addTransceiver(kind, slot.local
       ? { direction: 'sendonly', sendEncodings: [budget(slot)] } : { direction: 'recvonly' })
+    links.push(transceiver)
     positions.set(transceiver, index)
     transceiver.setCodecPreferences(codecs)
     const endpoint = slot.local ? transceiver.sender : transceiver.receiver
@@ -338,14 +367,17 @@ async function offer(ice: RTCIceServer) {
   const offer = await pc.createOffer()
   // The local trial route can start with 1 Mbit/s for a slide keyframe.
   // Keep congestion control active. Apply only to outgoing VP8 shares.
-  const sections = offer.sdp!.split(/(?=^m=)/m)
+  const all = offer.sdp!.split(/(?=^m=)/m)
+  const active = all.slice(1).filter(s => !/^a=inactive\s*$/m.test(s) && !/^m=\S+ 0 /.test(s))
+  const sections = [all[0], ...active]
   if (sections.length !== slots.length + 1) throw Error('Unexpected media layout')
   for (const [i, slot] of slots.entries()) {
     if (!slot.local || !slot.screen || !slot.video) continue
     sections[i + 1] = sections[i + 1].replace(/^(a=rtpmap:(\d+) VP8\/90000)\r$/im,
       '$1\r\na=fmtp:$2 x-google-start-bitrate=1000\r')
   }
-  await pc.setLocalDescription({ type: 'offer', sdp: sections.join('') })
+  let i = 0
+  await pc.setLocalDescription({ type: 'offer', sdp: all.map(s => active.includes(s) ? sections[++i] : s).join('') })
   if (pc.iceGatheringState !== 'complete') await new Promise<void>((resolve, reject) => {
     const timer = setTimeout(() => reject(Error('TURN gathering timed out')), 8000)
     pc.onicegatheringstatechange = () => {
@@ -356,8 +388,8 @@ async function offer(ice: RTCIceServer) {
 }
 
 async function publish(index: number, active = true) {
-  const sender = pc.getTransceivers()[index].sender
-  if (!slots[index].local || !sender.transform || failure) throw Error('Unauthorised publication')
+  const sender = links[index].sender
+  if (!admitted || !slots[index].local || !sender.transform || failure) throw Error('Unauthorised publication')
   const old = generated.get(index)
   if (!active) {
     await sender.replaceTrack(null)
@@ -417,7 +449,7 @@ async function sample() {
     const tile = displays.get(i)
     const { audible, quiet } = marker(i)
     const q = tile?.getVideoPlaybackQuality()
-    const rx = !slot.local && [...stats.values()].find(s => s.type === 'inbound-rtp' && s.mid === pc.getTransceivers()[i].mid)
+    const rx = !slot.local && [...stats.values()].find(s => s.type === 'inbound-rtp' && s.mid === links[i].mid)
     const timing = pictures.get(i)
     const pictureGapMs = timing && Math.round(Math.max(timing.longest, performance.now() - timing.last))
     return { ...counts[i], lost: rx?.packetsLost, concealed: rx?.concealedSamples, total: rx?.totalSamplesReceived,
@@ -444,7 +476,7 @@ Object.assign(window, { trial: {
     if (slot.local) {
       const old = generated.get(index)
       await publish(index, active)
-      return active || (old?.readyState === 'ended' && !pc.getTransceivers()[index].sender.track)
+      return active || (old?.readyState === 'ended' && !links[index].sender.track)
     }
     const tile = displays.get(index)!
     if (!active) {
@@ -452,7 +484,7 @@ Object.assign(window, { trial: {
       tile.srcObject = null
       return !tile.srcObject
     }
-    tile.srcObject = new MediaStream([pc.getTransceivers()[index].receiver.track])
+    tile.srcObject = new MediaStream([links[index].receiver.track])
     await tile.play()
     return true
   },
@@ -474,7 +506,9 @@ Object.assign(window, { trial: {
   audioFeedback,
   present: () => rpc('present'),
   depart: () => rpc('depart'),
-  retired: () => !!retired && pc.connectionState === 'closed' && context.state === 'closed' &&
+  transports: () => transportCount,
+  prepare: () => rpc('prepare'),
+  retired: () => !!retired && (handoff ? handoff.state === 'empty' : pc.connectionState === 'closed') && context.state === 'closed' &&
     [...generated.values()].every(track => track.readyState === 'ended') &&
     [...displays.values()].every(tile => tile.srcObject === null),
   async arm(index: number) {
@@ -486,7 +520,7 @@ Object.assign(window, { trial: {
       const probe = new AudioWorkletNode(audio, 'tone-continuity')
       probe.connect(audio.destination)
       observer = { audio, probe, index, since: performance.now() }
-      observe(index, new MediaStream([pc.getTransceivers()[index].receiver.track]))
+      observe(index, new MediaStream([links[index].receiver.track]))
       await new Promise(resolve => setTimeout(resolve, 300))
     }
     const prior = await readObserver(true)
@@ -525,7 +559,17 @@ Object.assign(window, { trial: {
       retire()
       throw Error('Operator proof required')
     }
-    await pc.setRemoteDescription(answer)
+    try {
+      handoff?.check(offer.sdp, answer.sdp!, links)
+      await pc.setRemoteDescription(answer)
+      handoff?.finish()
+      if (!binding || lifetime?.signal.aborted) throw Error('Retired during negotiation')
+      admitted = binding
+      handoff = undefined
+    } catch (error) {
+      fail()
+      throw error
+    }
   },
   start: () => Promise.all(slots.flatMap((s, i) => s.local ? [publish(i)] : [])),
   async freshMarker({ index, other }: { index: number; other: number }) {
@@ -546,7 +590,7 @@ Object.assign(window, { trial: {
     if (active) restarts.set(index, (restarts.get(index) ?? 0) + 1)
     if (slots[index].local) {
       const input = transmitters.get(index)
-      if (!input || !pc.getTransceivers()[index].sender.transform || failure) throw Error('Missing source')
+      if (!input || !links[index].sender.transform || failure) throw Error('Missing source')
       if (active) starts.set(index, performance.timeOrigin + performance.now())
       input(active)
     }

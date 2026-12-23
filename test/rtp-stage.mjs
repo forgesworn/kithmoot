@@ -41,8 +41,13 @@ const rejoin = process.env.RTP_REJOIN === '1'
 if (rejoin) assert.equal(size, 3)
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 assert(Number.isSafeInteger(seconds) && seconds >= 3 && seconds <= 120)
+const retain = process.env.RTP_HANDOFF === '1'
 const rotate = Number(process.env.RTP_ROTATE ?? 0)
 assert([0, 1, 2, 3].includes(rotate))
+const after = process.env.RTP_POST_ROTATE === '1'
+if (retain) assert(rejoin && !split)
+if (after) assert(retain && !rotate && seconds <= 10)
+const renewalTrial = rotate || after
 if (rotate) assert(!split && seconds >= 12 + 46 * (rotate - 1) && size === 3)
 const maxWait = 15000
 const children = [], pages = []
@@ -176,17 +181,17 @@ try {
       await page.goto(origin)
     }
     page.on('pageerror', e => console.error('Browser failure', e.message))
-    if (rotate) page.on('console', m => { if (m.text().startsWith('RTP renewal ')) console.error(i, m.text()) })
+    if (renewalTrial) page.on('console', m => { if (m.text().startsWith('RTP renewal ')) console.error(i, m.text()) })
     await page.waitForFunction(() => !!window.trial, undefined, { timeout: 8000 })
     pages.push(page)
   }
   const callId = hex(16)
   const operator = startOperator()
   const restarts = pages.map(() => 0)
-  if (rotate) await Promise.all(pages.map(async (page, index) => {
+  if (renewalTrial) await Promise.all(pages.map(async (page, index) => {
     let issued = 0
     await page.exposeFunction('trialRefresh', () => {
-      assert(++issued <= rotate)
+      assert(++issued <= (after ? 1 : rotate))
       return login(hex(12), false, issued < rotate ? 106 : 300)
     })
     await page.exposeFunction('trialRestart', async offer => {
@@ -243,8 +248,8 @@ try {
     phaseMs.approved = elapsed()
     // The local test issuer is independent of the private grant exchange.
     // Keep every login with its intended endpoint.
-    const logins = clients.map((_, i) => Promise.all([
-      login(hex(12), !!split && i === size - 1, rotate && serial === 1 ? 67 : 300), login(hex(12)),
+    const logins = clients.map((_, i) => retain && serial > 1 && i < 2 ? [null, null] : Promise.all([
+      login(hex(12), !!split && i === size - 1, rotate && serial === 1 ? 67 : after && serial === 1 && i < 2 ? 105 : 300), login(hex(12)),
     ]))
     const issuedLogins = Promise.all(logins)
     await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
@@ -257,9 +262,15 @@ try {
       'Expected one authenticated grant connection per publisher')
     phaseMs.grants = elapsed()
     const credentials = await issuedLogins
-    const offers = await Promise.all(clients.map(async (page, i) => ({
+    const staged = retain && serial === 3
+    const preparing = clients.map(async (page, i) => ({
       digest, offer: await call(page, 'offer', credentials[i][0]), ice: credentials[i][1],
-    })))
+    }))
+    // Observe an early failure on the parallel newcomer while we wait for
+    // the first two. Its rejection is propagated at the awaited extension.
+    if (staged) preparing[2].catch(() => {})
+    const first = staged ? clients.slice(0, 2) : clients
+    const offers = await Promise.all(preparing.slice(0, first.length))
     phaseMs.offers = elapsed()
     // Rebuild the public routing view by allowlist. Never pass a private
     // binding (including the device key on each publication) over IPC.
@@ -270,17 +281,32 @@ try {
       }))
     })
     const command = { offers, sources: routes }
-    const wire = JSON.stringify(command)
-    for (const { device, participant, join } of joined)
-      assert(![device, participant, join].some(v => wire.includes(v)), 'Private identity sent to operator')
-    const answers = await operator('open', command)
+    function exchange(method, data) {
+      const wire = JSON.stringify(data)
+      for (const { device, participant, join } of joined)
+        assert(![device, participant, join].some(v => wire.includes(v)), 'Private identity sent to operator')
+      return operator(method, data)
+    }
+    const answers = await exchange('open', command)
     phaseMs.answers = elapsed()
-    await Promise.all(clients.map((page, i) => call(page, 'answer', answers[i])))
-    await wait('sample', values => values.every(v => v.relay && v.state === 'connected'), 'browser relay pairs')
+    await Promise.all(first.map((page, i) => call(page, 'answer', answers[i])))
+    const connected = values => values.every(v => v.relay && v.state === 'connected')
+    if (staged) {
+      const continuing = onPages(first)
+      await until('sample', connected, 'retained relay pairs', continuing)
+      assert.equal(await operator('connected'), first.length)
+      await continuing('start')
+      phaseMs.continuingStart = elapsed()
+      const extra = await exchange('extend', await preparing[2])
+      await call(clients[2], 'answer', extra)
+      answers.push(extra)
+    }
+    await wait('sample', connected, 'browser relay pairs')
     const relayPairs = await operator('connected')
     assert.equal(relayPairs, count)
-    const connectedMs = Math.round(performance.now() - since)
-    await all('start')
+    const connectedMs = elapsed()
+    if (staged) await call(clients[2], 'start')
+    else await all('start')
     let continuingMicsMs
     const ready = (state, client) => state.media.every((m, i) => m.frames &&
       (slots[i].owner === client || (slots[i].video ? m.visible > 0 : m.audible)))
@@ -602,18 +628,23 @@ try {
     return call(page, 'arm', index)
   }))
   if (rejoin) await arm()
+  if (retain) await onPages(pages.slice(0, 2))('prepare')
   const atDeparture = performance.now()
   await call(pages.at(-1), 'depart')
   await until('retired', rows => rows.every(Boolean), 'revocation and playout teardown')
   const retirementMs = Math.round(performance.now() - atDeparture)
   const keyframeRequests = (await operator('snapshot')).map(r => r.requests)
+  let afterRenewal
   const transitions = []
   if (rejoin) {
     const ongoing = onPages(pages.slice(0, 2))
     const digests = new Set([digest])
     const ids = new Set(slots.map(s => s.id))
     for (const count of [2, 3]) {
-      if (count === 3) await arm()
+      if (count === 3) {
+        await arm()
+        if (retain) await ongoing('prepare')
+      }
       const since = count === 2 ? atDeparture : performance.now()
       const options = { call: callId, serial: count }
       const returning = count === 3 ? await call(pages[2], 'next', options) : undefined
@@ -623,7 +654,8 @@ try {
         await until('retired', rows => rows.every(Boolean), 'previous audience to stop', ongoing)
       }
       const stoppedMs = count === 2 ? retirementMs : Math.round(performance.now() - since)
-      const [continuing] = await Promise.all([ongoing('next', options), operator('clear')])
+      const [continuing, cleared] = await Promise.all([ongoing('next', options), operator('clear', retain ? 2 : 0)])
+      assert.equal(cleared, count === 2 ? 30 : retain ? 36 : 16)
       assert.deepEqual(continuing, joined.slice(0, 2))
       const group = await connect(returning ? [...continuing, returning] : continuing, count, since)
       assert(!digests.has(group.digest))
@@ -663,10 +695,41 @@ try {
       const listeners = await ongoing('outage')
       assert(listeners.every(r => r.signalMs > 500 && Math.abs(r.wallMs - r.renderMs) < r.wallMs * .05),
         'Incomplete transition observation ' + JSON.stringify(listeners))
-      const observed = { count, phaseMs: group.phaseMs, listeners, stoppedMs, signedAnswers, relayPairs, connectedMs, continuingMicsMs,
+      const transports = await each('transports')
+      assert.deepEqual(transports, count === 2 ? [1, 1].map(() => retain ? 1 : 2) :
+        [retain ? 1 : 3, retain ? 1 : 3, 2])
+      const observed = { count, cleared, transports, phaseMs: group.phaseMs, listeners, stoppedMs, signedAnswers, relayPairs, connectedMs, continuingMicsMs,
         mediaMs, renderMs, quietMs, minChartScore }
       assert(quietMs <= 150 && renderMs >= 1045 && minChartScore >= .9, JSON.stringify(observed))
       transitions.push(observed)
+    }
+    if (after) {
+      // Force scheduled login changes on both retained connections after
+      // the second audience change. Include the later selection recheck.
+      assert.deepEqual(restarts, [0, 0, 0])
+      await all('continuity', 'reset')
+      const began = performance.now()
+      await delay(24_000)
+      const progress = await all('rotation')
+      assert(!progress.some(r => r.failure), 'Post-handoff renewal ' + JSON.stringify(progress))
+      await delay(41_000)
+      const elapsedMs = Math.round(performance.now() - began)
+      const changes = await all('rotation')
+      const reports = (await all('continuity', 'report')).flat()
+      const renderMs = Math.round(Math.min(...reports.map(r => r.samples)) / 48)
+      const quietMs = Math.max(...reports.map(r => r.longestMs))
+      const current = await all('sample')
+      const scores = (await all('charts', Object.assign({}, ...await all('references')))).flat()
+      const minChartScore = Math.floor(Math.min(...scores) * 1000) / 1000
+      afterRenewal = { elapsedMs, changes, restarts, renderMs, quietMs, minChartScore, timeline: await all('timeline') }
+      assert.deepEqual(restarts, [1, 1, 0])
+      assert.deepEqual(changes, restarts.map(n => ({ rotations: n, refreshed: n, failure: false })))
+      assert.equal(await operator('connected'), 3)
+      assert(current.every((row, client) => row.state === 'connected' && row.relay &&
+        row.media.every((m, i) => !m.rejected && m.frames && (slots[i].owner === client ||
+          (slots[i].video ? m.visible : m.audible)))))
+      assert(reports.length === 10 && renderMs >= elapsedMs * .95 && quietMs <= 150 &&
+        scores.length === 4 && minChartScore >= .9, JSON.stringify(afterRenewal))
     }
     await call(pages[2], 'depart')
     await until('retired', rows => rows.every(Boolean), 'retirement after return')
@@ -674,9 +737,13 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    rotation, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    retain, afterRenewal, rotation, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
+} catch (error) {
+  // Preserve the original diagnosis even if teardown also fails.
+  console.error('Trial stopped:', error.message)
+  throw error
 } finally {
   authoritySk.fill(0)
   http.close()

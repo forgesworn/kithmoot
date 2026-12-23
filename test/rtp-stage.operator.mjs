@@ -13,19 +13,43 @@ assert(process.send, 'Start via rtp-stage.mjs')
 const secret = generateSecretKey()
 const peers = [], stops = []
 const loop = monitorEventLoopDelay({ resolution: 10 })
-let bindings = [], subscriptions = [], slots = [], routes = [], started, cpu
+let media = [], bindings = [], subscriptions = [], slots = [], routes = [], started, cpu
 function relayOnly(description) {
   const candidates = description.sdp.split(/\r?\n/).filter(l => l.startsWith('a=candidate:'))
   assert(candidates.length && candidates.every(c => c.includes(' typ relay')), 'Expected exclusively relay candidates')
   return { type: description.type, sdp: description.sdp }
 }
 
+// Werift serialises every inactive section with port zero. Rejecting
+// the live BUNDLE tag also rejects the added slots in Chromium. Keep
+// offered inactive slots in the bundle with no send or receive rights.
+// Never reopen a rejected section or alter a candidate or DTLS identity.
+function bundledAnswer(pc, offer) {
+  const description = relayOnly(pc.localDescription)
+  const original = offer.sdp.split(/(?=^m=)/m)
+  const parts = description.sdp.split(/(?=^m=)/m)
+  assert.equal(parts.length, original.length)
+  return { type: 'answer', sdp: parts.map((part, i) => {
+    if (!i || !/^a=inactive\s*$/m.test(part) || !/^a=inactive\s*$/m.test(original[i]) ||
+        /^m=\S+ 0 /.test(original[i])) return part
+    return part.replace(/^(m=\S+) 0 /, '$1 9 ')
+  }).join('') }
+}
+
 async function answer(offer, ice, index, slots) {
-  const pc = new RTCPeerConnection({ iceTransportPolicy: 'relay', bundlePolicy: 'max-bundle', iceUseIpv6: false,
+  assert.equal(!!ice, !peers[index])
+  const pc = peers[index] ?? new RTCPeerConnection({ iceTransportPolicy: 'relay', bundlePolicy: 'max-bundle', iceUseIpv6: false,
     iceServers: [{ urls: 'stun:127.0.0.1:9' }, ice] })
   peers[index] = pc
   await pc.setRemoteDescription(relayOnly(offer))
-  const transceivers = pc.getTransceivers()
+  const all = pc.getTransceivers()
+  const transceivers = media[index] = all.filter(t => t.offerDirection !== 'inactive')
+  for (const t of all) if (t.offerDirection === 'inactive') {
+    // Werift otherwise recycles former recvonly slots on the next offer.
+    // Reserve every retired MID. None may carry the new audience.
+    t.usedForSender = true
+    t.setDirection('inactive')
+  }
   assert.equal(transceivers.length, slots.length)
   for (const [i, t] of transceivers.entries()) {
     const { owner, video } = slots[i]
@@ -36,12 +60,12 @@ async function answer(offer, ice, index, slots) {
     if (direction === 'sendonly') await t.sender.replaceTrack(new MediaStreamTrack({ kind: t.kind }))
   }
   await pc.setLocalDescription(await pc.createAnswer())
-  return relayOnly(pc.localDescription)
+  return bundledAnswer(pc, offer)
 }
 
 function route(slots, subscriptions) {
   return slots.map(({ owner, video }, i) => {
-    const inbound = peers[owner].getTransceivers()[i].receiver
+    const inbound = media[owner][i].receiver
     const state = { last: 0, gap: 0, bytesIn: 0, bytesOut: 0, input: 0, omitFor: -1, omitted: 0, requests: 0, copies: peers.map(() => 0) }
     let ssrc, requested = -Infinity
     function keyframe() {
@@ -52,7 +76,7 @@ function route(slots, subscriptions) {
     }
     const outputs = peers.map((pc, index) => {
       if (index === owner) return
-      const out = pc.getTransceivers()[i].sender
+      const out = media[index][i].sender
       if (video) stops.push(out.onPictureLossIndication.subscribe(keyframe))
       return out.track
     })
@@ -84,7 +108,9 @@ function route(slots, subscriptions) {
 
 async function open({ offers, sources }) {
   const size = sources.length
-  assert([2, 3, 4, 6].includes(size) && !peers.length && offers.length === size)
+  assert([2, 3, 4, 6].includes(size) && !routes.length && peers.length <= size)
+  assert(offers.length === size || (size === 3 && peers.length === 2 && offers.length === 2))
+  assert(offers.every(o => o.digest === offers[0].digest))
   slots = sources.flatMap((list, owner) => list.flatMap(s => [false, true].map(video =>
     ({ owner, video, screen: s.role === 'screen', id: (video ? s.video : s.audio).id }))))
   subscriptions = sources.map((_, index) => {
@@ -93,21 +119,44 @@ async function open({ offers, sources }) {
     return gate
   })
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
-  bindings = offers.map(({ digest }, i) => ({ digest, label: sources[i][0].sender }))
-  routes = route(slots, subscriptions)
+  bindings = sources.map(list => ({ digest: offers[0].digest, label: list[0].sender }))
+  routes = route(slots.filter(s => s.owner < peers.length), subscriptions)
   return answers.map((answer, i) => ({
     answer,
     proof: signRtpAnswer(secret, offers[i].digest, sources[i][0].sender, offers[i].offer.sdp, answer.sdp),
   }))
 }
 
+// The first two have already received fresh grants for the full roster.
+// No old route survives. Connect the returning listener to the new set
+// only after negotiating its own transport with the same approval.
+async function extend({ offer, ice, digest }) {
+  const i = peers.length
+  assert(i === 2 && bindings.length === 3 && digest === bindings[i].digest && ice)
+  const response = await answer(offer, ice, i, slots)
+  const proof = signRtpAnswer(secret, digest, bindings[i].label, offer.sdp, response.sdp)
+  assert.equal(subscriptions.length, peers.length)
+  for (const stop of stops.splice(0)) stop.unSubscribe()
+  routes = route(slots, subscriptions)
+  return { answer: response, proof }
+}
+
 async function rotate({ index, offer }) {
   const pc = peers[index]
   assert(pc && pc.signalingState === 'stable')
   const { digest, label } = bindings[index]
-  await pc.setRemoteDescription(relayOnly({ type: 'offer', sdp: offer }))
+  const remote = relayOnly({ type: 'offer', sdp: offer })
+  // With any inactive section Werift treats a new username as ICE
+  // renomination. The signed restart requires new credentials on both
+  // sides of the one bundle, including after an audience change.
+  const usernames = new Set([...offer.matchAll(/^a=ice-ufrag:(\S+)/gm)].map(m => m[1]))
+  assert.equal(pc.iceTransports.length, 1)
+  const [transport] = pc.iceTransports
+  assert(usernames.size === 1 && !usernames.has(transport.connection.remoteUsername))
+  if (pc.getTransceivers().some(t => t.direction === 'inactive')) transport.restart()
+  await pc.setRemoteDescription(remote)
   await pc.setLocalDescription(await pc.createAnswer())
-  const answer = relayOnly(pc.localDescription).sdp
+  const answer = bundledAnswer(pc, { sdp: offer }).sdp
   return { answer, proof: signRtpAnswer(secret, digest, label, offer, answer) }
 }
 
@@ -148,17 +197,32 @@ function measure() {
   }
 }
 
-async function clear() {
+async function clear(keep = 0) {
+  assert(keep === 0 || (keep === 2 && peers.length >= keep))
   clearInterval(watch)
   loop.disable()
   for (const subscription of subscriptions) subscription.close()
   assert(subscriptions.every(s => slots.every(slot => !s.allows(slot.id))))
   for (const stop of stops.splice(0)) stop.unSubscribe()
-  await Promise.all(peers.splice(0).map(p => p.close()))
+  // Stopping a Werift sender alone leaves its retransmission history.
+  // End every retired direction and flush that history before keeping
+  // an empty transport. No future group may replay a cached packet.
+  let cleared = 0
+  for (const pc of peers) for (const t of pc.getTransceivers()) {
+    t.receiver.stop()
+    t.sender.track?.stop()
+    t.sender.stop()
+    t.sender.replaceRTP({ sequenceNumber: 0, timestamp: 0 })
+    assert(!t.sender.track && t.sender.stopped && t.receiver.stopped && t.sender.rtpCache.length === 0)
+    cleared++
+  }
+  await Promise.all(peers.splice(keep).map(p => p.close()))
+  media = []
   bindings = []
   subscriptions = []
   slots = []
   routes = []
+  return cleared
 }
 
 let closing
@@ -177,6 +241,7 @@ function run(method, arg) {
   switch (method) {
     case 'identity': return getPublicKey(secret)
     case 'open': return open(arg)
+    case 'extend': return extend(arg)
     case 'rotate': return rotate(arg)
     case 'connected':
       for (const pc of peers) {
@@ -204,7 +269,7 @@ function run(method, arg) {
     case 'snapshot': return snapshot()
     case 'reset': return reset()
     case 'measure': return measure()
-    case 'clear': return clear()
+    case 'clear': return clear(arg)
     case 'close': return close()
     default: throw Error('Unknown operator command')
   }

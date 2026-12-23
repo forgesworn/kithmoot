@@ -44,9 +44,12 @@ export interface RtpRotation {
   readonly operator: string
   readonly digest: string
   readonly label: string
+  /** Local, authenticated generation currently using the transport.
+   * Absent while detached. No network reply may supply these values. */
+  current?(): Pick<RtpRotation, 'operator' | 'digest' | 'label'> | undefined
   exchange(offer: string, signal: AbortSignal): Promise<{ answer: string; proof: string }>
   proven?(): void
-  progress?(phase: 'offer' | 'gathered' | 'exchange' | 'verify' | 'apply' | 'answered'): void
+  progress?(phase: 'offer' | 'gathered' | 'exchange' | 'verify' | 'relay' | 'ice' | 'layout' | 'signature' | 'apply' | 'answered'): void
 }
 
 function iceIdentity(sdp: string) {
@@ -92,31 +95,50 @@ function gathered(peer: RTCPeerConnection, signal: AbortSignal) {
 // Only the scheduled node renewal starts this exchange. Its proof
 // deadline and selected candidate recheck are owned by nodeCallFactory.
 async function restart(peer: RTCPeerConnection, rotation: RtpRotation, signal: AbortSignal) {
+  const active = () => rotation.current ? rotation.current() : rotation
+  const { digest, label } = active() ?? {}
+  const check = () => {
+    signal.throwIfAborted()
+    const now = active()
+    if (!now || now.operator !== rotation.operator || now.digest !== digest || now.label !== label)
+      throw Error('Relay generation withdrawn')
+  }
+  if (!digest || !label || ![digest, label].every(v => /^[0-9a-f]{64}$/.test(v)))
+    throw Error('Missing relay generation')
+  check()
   const previous = peer.localDescription?.sdp
   const remote = peer.remoteDescription?.sdp
   if (!previous || !remote || peer.signalingState !== 'stable' ||
       peer.getConfiguration().iceTransportPolicy !== 'relay') throw Error('Inactive transport')
   rotation.progress?.('offer')
   const initial = await peer.createOffer({ iceRestart: true })
-  signal.throwIfAborted()
+  check()
   await peer.setLocalDescription(initial)
   await gathered(peer, signal)
   rotation.progress?.('gathered')
   const offer = peer.localDescription?.sdp
   if (!offer || !relayOnly(offer) || iceIdentity(offer) === iceIdentity(previous) ||
       mediaBinding(offer) !== mediaBinding(previous)) throw Error('Invalid relay restart offer')
-  signal.throwIfAborted()
+  check()
   rotation.progress?.('exchange')
   const { answer, proof } = await rotation.exchange(offer, signal)
-  signal.throwIfAborted()
+  check()
   rotation.progress?.('verify')
-  if (peer.localDescription?.sdp !== offer || peer.remoteDescription?.sdp !== remote ||
-      !relayOnly(answer) || iceIdentity(answer) === iceIdentity(remote) ||
-      mediaBinding(answer) !== mediaBinding(remote) ||
-      !verifyRtpAnswer(rotation.operator, rotation.digest, rotation.label, offer, answer, proof))
+  if (peer.localDescription?.sdp !== offer || peer.remoteDescription?.sdp !== remote)
+    throw Error('Relay restart superseded')
+  rotation.progress?.('relay')
+  if (!relayOnly(answer)) throw Error('Invalid restart route')
+  rotation.progress?.('ice')
+  if (iceIdentity(answer) === iceIdentity(remote)) throw Error('Stale relay answer')
+  rotation.progress?.('layout')
+  if (mediaBinding(answer) !== mediaBinding(remote)) throw Error('Changed relay layout')
+  rotation.progress?.('signature')
+  if (!verifyRtpAnswer(rotation.operator, digest, label, offer, answer, proof))
     throw Error('Invalid relay restart answer')
+  check()
   rotation.progress?.('apply')
   await peer.setRemoteDescription({ type: 'answer', sdp: answer })
+  check()
   rotation.progress?.('answered')
 }
 
@@ -135,7 +157,7 @@ export async function openNodeRtpPeer(
   const binding = rotation && Object.freeze({
     operator: rotation.operator, digest: rotation.digest, label: rotation.label,
     exchange: rotation.exchange.bind(rotation), proven: rotation.proven?.bind(rotation),
-    progress: rotation.progress?.bind(rotation),
+    progress: rotation.progress?.bind(rotation), current: rotation.current?.bind(rotation),
   })
   const retired = () => { if (!signal.aborted) lifetime.retire() }
   let managed: Awaited<ReturnType<typeof nodeCallFactory>> | undefined
@@ -144,6 +166,8 @@ export async function openNodeRtpPeer(
     managed = await nodeCallFactory(node, identity, access, {
       ...configOptions, signal, onUnavailable: retired, onCallRefused: retired,
       rebuildPeers: (_context, _recovery, keep) => {
+        // The factory uses the original local handle for this connection
+        // throughout its lifetime. Only the current label signs a restart.
         if (!binding || !keep?.has(binding.label)) retired()
         return true
       },

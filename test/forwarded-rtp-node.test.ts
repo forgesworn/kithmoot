@@ -74,8 +74,8 @@ function fixture(delayCandidates = false) {
       rotation, now, monotonic: Date.now, PeerConnection: TestPeer as unknown as typeof RTCPeerConnection, fetcher,
     })
   const signer = generateSecretKey(), digest = 'ed'.repeat(32), label = 'e3'.repeat(32)
-  const signed = (offer: string, answer = sdp('new2')) => ({
-    answer, proof: signRtpAnswer(signer, digest, label, offer, answer),
+  const signed = (offer: string, answer = sdp('new2'), scope = { digest, label }) => ({
+    answer, proof: signRtpAnswer(signer, scope.digest, scope.label, offer, answer),
   })
   const rotation = { digest, label, operator: getPublicKey(signer), proven: vi.fn(),
     exchange: vi.fn(async (offer: string) => signed(offer)) }
@@ -191,3 +191,25 @@ it('waits for new candidates after stale gathering completion and compares attri
   f.controller.abort()
   expect(vi.getTimerCount()).toBe(0)
 })
+
+it.each(['fresh', 'old proof', 'retired', 'operator changed', 'changed while waiting', 'detached'])(
+  'binds scheduled restart to the live audience after handoff, %s', async mode => {
+    const f = fixture()
+    const next = { digest: 'a4'.repeat(32), label: 'c3'.repeat(32), operator: f.rotation.operator }
+    let live: typeof next | undefined = f.rotation
+    f.rotation.exchange.mockImplementationOnce(async offer => {
+      if (mode === 'retired') live = undefined
+      if (mode === 'changed while waiting') live = f.rotation
+      return f.signed(offer, undefined, mode === 'old proof' ? f.rotation : next)
+    })
+    await f.open(undefined, { ...f.rotation, current: () => live })
+    live = mode === 'detached' ? undefined : mode === 'operator changed' ? { ...next, operator: 'cf'.repeat(32) } : next
+    await vi.advanceTimersByTimeAsync(241_000)
+    expect(f.rotation.exchange).toHaveBeenCalledTimes(['detached', 'operator changed'].includes(mode) ? 0 : 1)
+    expect(f.applied).toHaveBeenCalledTimes(mode === 'fresh' ? 1 : 0)
+    expect(f.rotation.proven).toHaveBeenCalledTimes(mode === 'fresh' ? 1 : 0)
+    expect(f.lifetime.signal.aborted).toBe(mode !== 'fresh')
+    f.controller.abort()
+    expect(vi.getTimerCount()).toBe(0)
+  },
+)
