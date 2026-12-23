@@ -1,0 +1,262 @@
+# Private RTP forwarding trial
+
+This is an isolated interoperability and performance trial. Ordinary calls
+still use the existing mesh. KRF2 remains a separate experimental
+data-channel transport. Do not raise a room limit from a trial result.
+
+## What runs
+
+Each endpoint creates a disposable identity, joins a RoomSession over the
+local WebSocket relay and advertises its call join. The test controller
+supplies the invitation, mock operator approval, allowed publications and
+generation. It supplies ephemeral TURN logins for Spry on loopback. One
+bundled WebRTC connection per endpoint carries one upload per track. The
+test checks both ends for relay-only candidates and a selected relay pair.
+The Werift operator copies encrypted RTP payloads, strips the incoming
+header extensions and coalesces picture loss requests. No direct candidate,
+public relay, live call credential or real account is needed.
+
+A native Opus or VP8 encoded transform is installed before attaching any
+source. Each worker uses the pinned Fleetwing implementation for signing,
+encryption, verification and duplicate rejection. The publisher sends one
+signed and recipient-encrypted control bundle to each other approved
+device. The operator receives no content keys. It can observe the routing
+map, packet sizes and timing, codec headers and subscriptions. The test
+controller and forwarder share a process. The controller has the synthetic
+room invitation and chart patterns, so this arrangement cannot establish
+independent operator isolation.
+
+### Profile and lifetime
+
+Use the existing forwarded grant encoding. For this trial the binding
+is SHA-256 over the UTF-8 components below, separated by a single slash.
+Use lower-case hexadecimal strings and a decimal epoch.
+
+1. The domain `kithmoot/forwarded/fleetwing/rtp/v1`.
+2. Room ID, call ID, epoch and fresh generation.
+3. Each device ID and its join token, sorted by device ID.
+4. Publisher device ID, publication ID and track role.
+
+The signing seed stays with the publisher. The Opus table of contents
+byte, three VP8 delta bytes or ten VP8 keyframe bytes remain visible.
+The additional authenticated data is the UTF-8 string
+`kithmoot/forwarded/rtp/v1/<role>/` followed by that prefix. The protected
+body follows the prefix. This profile does not authenticate mutable RTP
+transport headers or establish traffic confidentiality. The shared
+`forwarded-rtp.txt` fixture uses synthetic keys only.
+
+`openApprovedRtp` checks the distinct operator pin, relay policy, current
+epoch, exact devices, participant identities, session IDs, call joins,
+profile and roles. Existing Fleetwing support alone is insufficient.
+Subscriptions may narrow authorised cameras. A selected page never grants
+a new source. A roster mismatch, explicit withdrawal or lost route closes
+the old group. An application must signal withdrawal on policy change,
+stop captured and queued media, and require fresh approval and keys to
+resume. The current test closes all participants on a departure. It
+does not restore continuing speakers automatically.
+
+## Reproduce locally
+
+Use the project's prepared Node 24 dependencies, pinned Fleetwing files,
+Playwright Chromium and a locally built Spry executable. No network
+service needs to be deployed.
+
+```sh
+npm run build:lib
+node_modules/.bin/vitest run test/forwarded-rtp.test.ts test/forwarded-rtp-room.test.ts src/realtime/rtp-gallery.test.ts
+export E2E_SPRY_RELAY_BINARY=/absolute/path/to/spry-turn
+RTP_CLIENTS=3 RTP_SECONDS=10 node test/rtp-stage.mjs
+```
+
+The harness accepts 3, 4 or 6 clients and 3–120 steady seconds. Run
+successive sizes only after the lower step passes. Each run has separate
+startup, steady, paging, simulated pressure, unmute and departure checks.
+Use only a disposable packaged test app for the desktop variant. For
+example, from the repository root with the desktop tools prepared on an
+Apple silicon Mac, use a new temporary output directory.
+
+```sh
+out=$(mktemp -d)
+desktop/node_modules/.bin/electron-packager test/rtp-stage.desktop KithMootRtpFixture \\
+  --platform=darwin --arch=arm64 --electron-version=44.9.3 --no-prune --asar --out="$out"
+export RTP_ELECTRON_BINARY="$out/KithMootRtpFixture-darwin-arm64/KithMootRtpFixture.app/Contents/MacOS/KithMootRtpFixture"
+RTP_CLIENTS=3 RTP_SECONDS=10 node test/rtp-stage.mjs
+```
+
+Remove the disposable package after testing. This runs a hidden sandboxed
+Electron window as the first presenter. It loads the same loopback fixture
+as Chromium. It does not run the KithMoot desktop main process, access
+personal settings or exercise native screen selection.
+
+## Measurements
+
+- Every camera uses a moving 320 × 180 canvas. Two presenters each send
+  a moving 1280 × 720 chart at up to 12 fps with separate shared sound.
+  The trial requests a 1 Mbit/s initial VP8 estimate for outgoing shares
+  on the local test path. There is no forced minimum bitrate.
+- The audio graph checks each generated tone separately with hardware
+  output disabled. Every path must render at least 95% of the requested
+  duration. Steady and paging silence must stay within 150 ms. Removing
+  a tone leaves the sender clock running. The replacement must be
+  distinguishable and detected by every listener within 500 ms. This is
+  a control-to-observation measurement. It excludes physical playback.
+- During steady playback every visible picture must advance with gaps
+  at most 500 ms. A 17-pixel chart row is compared at native resolution
+  against its source. The intersection of dark pixels divided by their
+  union must be at least 90%. This tests glyph fidelity on a known row.
+  Human readability still needs a separate check at the actual tile size.
+- A six-client run starts with all five remote cameras per viewer, then
+  changes the last viewer's page from four to one and back. Synthetic
+  audio concealment reduces this viewer to one camera, then none. Recovery
+  adds one at a time. Verify zero forwarded copies of hidden cameras and
+  continuing media elsewhere. Allow two seconds for three fresh pictures.
+- A real room departure must retire all trial groups and stop the peer
+  connections, chart capture, audio contexts and video elements. The
+  application still needs a trusted admission source and verified
+  recovery after the transition.
+
+See the [run ledger](evidence/realtime-native-rtp-20261223.json) for all
+saved attempts, including failed checks and setup errors.
+
+### Two-host variant
+
+Use two private test machines with matching versions of Chromium and
+Playwright. The forwarding host runs the stage, TURN, signalling,
+one packaged Electron fixture and the remaining local Chromium contexts.
+The second host runs just the last Chromium client in its own temporary
+profile. Keep the Playwright control socket and all three fixture listeners
+on loopback. Do not expose browser control on a network interface.
+
+On the second host, use Playwright's Chromium `launchServer` with
+`host` set to `127.0.0.1`, port zero, headless mode and the arguments
+`--disable-audio-output` and `--autoplay-policy=no-user-gesture-required`.
+Pass the temporary endpoint privately to the forwarding host through a
+loopback-only SSH reverse port forward. Pick three distinct unused ports
+above 1023. Forward those three ports in the other direction, using the
+same number at each end for TURN/TCP, the WebSocket relay and the HTTP
+assets respectively. Set `RTP_SPLIT_CLIENT` for the stage to a JSON object
+with those numbers in `turn`, `signal` and `web` and the loopback WebSocket
+endpoint in `browser`. Stop the browser server and close the private
+forwards on exit, including failed runs.
+
+The harness checks that only the last client used TCP to reach TURN. Its
+relay candidate is still a UDP allocation. The single SSH transport can
+add head-of-line blocking across control and media. This is a separate
+transport experiment from an ordinary Internet route or TURN/TLS on 443.
+
+With `RTP_IMPAIR_VIEWER=1`, the forwarder omits two out of every ten
+generated microphone packets on the first publisher's path to the last
+viewer during a dedicated fault period. All other listeners continue
+normally. The affected viewer samples cumulative audio reception and
+concealment counters about once a second. It should reduce its camera
+page to one and then zero, leaving the two presentations, their sound
+and all microphones subscribed. After the omission ends it should
+gradually recover its page. The normal steady interval precedes this
+fault. The 150 ms audio gap check also runs across the entire page and
+fault period. This tests the feedback path. It cannot establish how much
+a reduction helps when competing for a genuinely limited link.
+
+## Observations on 23 December 2026
+
+Both machines ran Node 24.21.0 and Chromium 151.0.7922.34. The packaged
+fixture used Electron 44.9.3. Each series below used one disposable
+Electron presenter, with Chromium for the other endpoints. The operator
+ran on the 64 GiB M4 Max. The second machine, when present, was a 16 GiB M1.
+The selector used synthetic concealment input in phases H and I.
+
+| Phase | Client count | Hosts | Steady trials | Largest steady picture gap | Slowest page recovery | Slowest sound restart |
+| --- | ---: | ---: | --- | ---: | ---: | ---: |
+| H | 3 | 1 | 3 × 10 s passed | 269 ms | 369 ms | 178 ms |
+| H | 4 | 1 | 3 × 10 s passed | 268 ms | 641 ms | 162 ms |
+| H | 6 | 1 | 3 × 10 s and 1 × 60 s passed | 268 ms | 586 ms | 193 ms |
+| I | 3 | 2 | 3 × 10 s passed | 285 ms | 723 ms | 194 ms |
+| I | 4 | 2 | 3 × 10 s passed | 333 ms | 449 ms | 191 ms |
+| I | 6 | 2 | 3 × 10 s and 1 × 60 s passed | 333 ms | 559 ms | 192 ms |
+
+With six clients, six microphones, six cameras, two presentations and
+two shared sound tracks made 16 uploads and 80 remote paths before
+paging. All six clients shut down on a room departure in each of these
+eight six-client runs. The slowest observation of shutdown took 58 ms.
+The worst text overlap on the two-host six-client path was 97.8%.
+The audio worklets reported zero sustained quiet in those eight runs.
+This measurement cannot detect every concealed packet or prove that
+speech was intelligible.
+
+### Failures retained
+
+Early Chromium checks measured total picture progress. Adding a maximum
+gap check exposed pauses of up to 1642 ms on the presentation paths.
+Using the normal share budget alone still produced a 1134 ms gap. The
+trial subsequently requested an initial VP8 share rate on its local path.
+It has not been validated on a constrained uplink. A screen chart
+comparison that redrew the expected font on the receiving platform scored
+27.3%. The later check compares the source glyph mask directly.
+
+An M1-only three-client run recorded 427 ms of steady quiet. The operator
+event loop stalled for 543 ms. A mixed four-client run on the M4 recorded
+195 ms of steady quiet, with a 301 ms operator event loop stall. Neither
+reported lost audio packets. A separate Electron run took 598 ms to
+restart the shared sound. Later tests watch the new tone at the receiver
+directly, keeping the full control and observation time under test.
+These failures remain unexplained. No causal link to a previous ordinary
+call follows from this lab work.
+
+### Controlled loss
+
+Phase J used the two-host setup with real receiver feedback. At three
+and four clients, one trial each passed with 28 and 54 intentional
+omissions respectively. The first six-client trial observed a 795 ms
+audio gap across paging and recovery. That run did not identify the
+listener or exact transition. The repeats added per-path and operator
+timings on failure plus a minimum rendered-duration check across paging.
+
+Both six-client repeats passed, with 55 and 56 intentional omissions.
+The receiver reported 54 lost packets in each sample. The affected page
+went from four to one to zero, then back through one, two, three and four.
+No continuous silence was detected in those two paging periods. Other
+viewers retained all their camera subscriptions.
+
+**The six-client loss check remains intermittent.** Keep this failure in
+the ledger. Reproduce it with the extra timing trace and a separate
+forwarding process before increasing the group size. Qualification also
+requires independent device networks, authenticated room and operator
+admission, uninterrupted recovery for continuing speakers, sustained calls
+over credential renewal, live Android media on GrapheneOS without Play,
+the packaged product, private capture and human listening and reading.
+
+### Replacing presentations
+
+Phase K adds two independent stop and replacement exercises after the
+unmute checks. A stop detaches the sender, ends the generated video track,
+disconnects that sound source and clears the remote tiles. The controller
+checks that no further screen packets arrive after draining and that the
+other presentation and its sound continue. A replacement has a different
+first row. The test hides each tile until the new chart matches. This
+uses a test-only control command and known synthetic content. Real stop
+signalling, OS permission revocation, capture isolation and hiding
+protected regions before encoding still need separate tests.
+
+The first three-client run missed the 500 ms sound target at 509 ms.
+One repeat passed. The next missed it at 543 ms, with a 34 ms control
+round trip, 428 and 476 ms receiver observations and a 12 ms maximum
+forwarder loop delay. Other ongoing tones had no measured silence during
+those changes. The first presenter's second restart marker was 4275 Hz
+on a shared audio track capped at 24 kbit/s.
+
+Phase L raised the sound ceiling to 64 kbit/s and set the shared track
+content hint to music. The same 4275 Hz test still missed at 524 ms.
+The shared sound configuration remains confined to the harness.
+
+Phase M included a quieter 1725 Hz reference on that same 4275 Hz
+restart. Three runs passed. Five of six receivers first detected the
+two tones in the same observation. One detected the higher tone without
+having detected the lower one at that point. This changes the input to
+the encoder. It does not isolate the cause or clear the single-tone
+failure. Set `RTP_DUAL_TONE=1` to reproduce that comparison. By default
+the original single high tone and the 500 ms criterion remain.
+
+The optional paired-tone switch was then exercised once in phase N.
+The first replacement took 422 ms for the picture and 189 ms for sound.
+The second took 410 ms and 161 ms respectively. Both charts exceeded
+97% overlap. This was a separate three-client comparison. The earlier
+six-client results predate this additional replacement check.

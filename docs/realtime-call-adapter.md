@@ -1,5 +1,8 @@
 # Realtime call adapter
 
+See the separate [signed RTP forwarding trial](forwarded-rtp.md) for native
+WebRTC, room withdrawal and two-presenter evidence.
+
 This experimental adapter combines KithMoot endpoint media, RelaySwarm
 encrypted rendezvous/datagrams, Sapflow's bounded ciphertext queue and
 operator-selected TURN such as Spry. It is a separate SDK path. Preparing it
