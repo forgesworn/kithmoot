@@ -6,7 +6,8 @@
     "The controller revokes the last guest at the node and asks the room keeper to remove its participant. The guest never agrees to leave. Remaining devices must verify a new epoch, discard the old connections and resume on new relay pairs with new publications.",
     "From attempt 14 the guest must first receive every remote track. Afterwards a closed connection or unchanged packet counts on the same receivers are required. From 15 the in-room keeper approves recovery after local reauthorisation. From 16 the node must also deny a previously signed login submitted after withdrawal. Attempts 12, 15 and 24 use a synthetic camera pressure trace without deliberate packet loss. From 21 poll the guest every 100 ms and restart the exclusion interval on closure. No packet deltas are available across closure itself.",
     "Measured times are milliseconds. During the change each listener monitors one continuing microphone. After recovery every listener checks each remote microphone and both presentations except their own. Quiet during recovery is separate from subsequent steady quiet.",
-    "Passing these checks cannot establish independent device capacity, human speech quality or ordinary app acceptance."
+    "Passing these checks cannot establish independent device capacity, human speech quality or ordinary app acceptance.",
+    "From attempt 28 a selected relay pair and successful client answer verification must both be confirmed before the operator can forward in either direction. A pending endpoint may prepare its camera page."
   ],
   "trials": [
     {
@@ -1440,6 +1441,498 @@
         "cpuMs": 7244,
         "bytesIn": 3692283,
         "bytesOut": 17270761
+      }
+    },
+    {
+      "attempt": 28,
+      "host": "M1",
+      "revision": "452dd624",
+      "clients": 6,
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "outcome": "failed",
+      "reason": "Viewers reduced cameras during the steady interval before induced loss or removal.",
+      "seconds": 20,
+      "soundDirections": 40,
+      "galleryLimit": 4,
+      "minRenderMs": 20139,
+      "longestQuietMs": 0,
+      "gaps": {
+        "source": 62,
+        "operator": 272,
+        "listener": 289,
+        "operatorLoop": 180,
+        "controllerLoop": 116
+      },
+      "operator": {
+        "elapsedMs": 20365,
+        "cpuMs": 7004,
+        "rssMiB": 174,
+        "bytesIn": 3676472,
+        "bytesOut": 16176305
+      },
+      "operatorPauses": [
+        {
+          "endMs": 4018,
+          "gapMs": 109,
+          "cpuMs": 45,
+          "majorFaults": 0,
+          "preemptions": 570
+        },
+        {
+          "endMs": 4203,
+          "gapMs": 185,
+          "cpuMs": 102,
+          "majorFaults": 0,
+          "preemptions": 1122
+        },
+        {
+          "endMs": 4330,
+          "gapMs": 127,
+          "cpuMs": 34,
+          "majorFaults": 0,
+          "preemptions": 508
+        },
+        {
+          "endMs": 10224,
+          "gapMs": 100,
+          "cpuMs": 20,
+          "majorFaults": 0,
+          "preemptions": 363
+        }
+      ],
+      "selections": [
+        {
+          "viewer": 0,
+          "seq": 2,
+          "count": 1,
+          "ms": 5016
+        },
+        {
+          "viewer": 1,
+          "seq": 2,
+          "count": 1,
+          "ms": 5017
+        },
+        {
+          "viewer": 3,
+          "seq": 2,
+          "count": 1,
+          "ms": 5017
+        },
+        {
+          "viewer": 0,
+          "seq": 3,
+          "count": 2,
+          "ms": 10012
+        },
+        {
+          "viewer": 1,
+          "seq": 3,
+          "count": 2,
+          "ms": 10013
+        },
+        {
+          "viewer": 3,
+          "seq": 3,
+          "count": 2,
+          "ms": 10013
+        },
+        {
+          "viewer": 1,
+          "seq": 4,
+          "count": 3,
+          "ms": 15018
+        },
+        {
+          "viewer": 0,
+          "seq": 4,
+          "count": 3,
+          "ms": 15018
+        },
+        {
+          "viewer": 3,
+          "seq": 4,
+          "count": 3,
+          "ms": 15018
+        },
+        {
+          "viewer": 0,
+          "seq": 5,
+          "count": 4,
+          "ms": 20015
+        },
+        {
+          "viewer": 1,
+          "seq": 5,
+          "count": 4,
+          "ms": 20015
+        },
+        {
+          "viewer": 3,
+          "seq": 5,
+          "count": 4,
+          "ms": 20015
+        }
+      ],
+      "reportedLost": 0,
+      "maxConcealedMs": 203.0
+    },
+    {
+      "attempt": 29,
+      "host": "M1",
+      "revision": "452dd624",
+      "clients": 6,
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "outcome": "failed",
+      "reason": "Viewers reduced cameras during the steady interval before induced loss or removal.",
+      "seconds": 20,
+      "soundDirections": 40,
+      "galleryLimit": 4,
+      "minRenderMs": 20069,
+      "longestQuietMs": 37,
+      "gaps": {
+        "source": 51,
+        "operator": 382,
+        "listener": 384,
+        "operatorLoop": 254,
+        "controllerLoop": 105
+      },
+      "operator": {
+        "elapsedMs": 20308,
+        "cpuMs": 6911,
+        "rssMiB": 177,
+        "bytesIn": 3746215,
+        "bytesOut": 16003614
+      },
+      "operatorPauses": [
+        {
+          "endMs": 2927,
+          "gapMs": 123,
+          "cpuMs": 31,
+          "majorFaults": 0,
+          "preemptions": 315
+        },
+        {
+          "endMs": 7984,
+          "gapMs": 251,
+          "cpuMs": 76,
+          "majorFaults": 0,
+          "preemptions": 1197
+        },
+        {
+          "endMs": 8157,
+          "gapMs": 173,
+          "cpuMs": 89,
+          "majorFaults": 0,
+          "preemptions": 1140
+        },
+        {
+          "endMs": 8274,
+          "gapMs": 117,
+          "cpuMs": 52,
+          "majorFaults": 0,
+          "preemptions": 840
+        },
+        {
+          "endMs": 10196,
+          "gapMs": 105,
+          "cpuMs": 22,
+          "majorFaults": 0,
+          "preemptions": 281
+        }
+      ],
+      "selections": [
+        {
+          "viewer": 0,
+          "seq": 2,
+          "count": 1,
+          "ms": 9011
+        },
+        {
+          "viewer": 1,
+          "seq": 2,
+          "count": 1,
+          "ms": 9021
+        },
+        {
+          "viewer": 4,
+          "seq": 2,
+          "count": 1,
+          "ms": 9022
+        },
+        {
+          "viewer": 3,
+          "seq": 2,
+          "count": 1,
+          "ms": 9022
+        },
+        {
+          "viewer": 5,
+          "seq": 2,
+          "count": 1,
+          "ms": 9022
+        },
+        {
+          "viewer": 1,
+          "seq": 3,
+          "count": 2,
+          "ms": 14009
+        },
+        {
+          "viewer": 5,
+          "seq": 3,
+          "count": 2,
+          "ms": 14010
+        },
+        {
+          "viewer": 3,
+          "seq": 3,
+          "count": 2,
+          "ms": 14013
+        },
+        {
+          "viewer": 0,
+          "seq": 3,
+          "count": 2,
+          "ms": 14013
+        },
+        {
+          "viewer": 4,
+          "seq": 3,
+          "count": 2,
+          "ms": 14015
+        },
+        {
+          "viewer": 0,
+          "seq": 4,
+          "count": 3,
+          "ms": 19008
+        },
+        {
+          "viewer": 1,
+          "seq": 4,
+          "count": 3,
+          "ms": 19009
+        },
+        {
+          "viewer": 5,
+          "seq": 4,
+          "count": 3,
+          "ms": 19014
+        },
+        {
+          "viewer": 3,
+          "seq": 4,
+          "count": 3,
+          "ms": 19014
+        },
+        {
+          "viewer": 4,
+          "seq": 4,
+          "count": 3,
+          "ms": 19019
+        }
+      ],
+      "reportedLost": 0,
+      "maxConcealedMs": 342.4
+    },
+    {
+      "attempt": 30,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "452dd624",
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 11,
+        "operatorLogins": 11,
+        "removals": 1,
+        "readmissions": 0,
+        "lateLoginStatus": 403,
+        "removedDuringCall": true,
+        "keeperRecovery": true,
+        "removedPacketsDuringSample": 0,
+        "exclusionMs": 1133,
+        "guestSamples": 12,
+        "replacementEpoch": 1,
+        "guestTracksBefore": 14,
+        "guestTransportAfter": "connected"
+      },
+      "separate": true,
+      "pressure": {
+        "initialLoad": 2.96728515625,
+        "peakLoad": 2.9765625,
+        "longestTimerMs": 1003
+      },
+      "authenticatedDevices": 6,
+      "roomLogins": 17,
+      "signedAnswers": 6,
+      "relayPairs": 6,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 16,
+      "seconds": 20,
+      "minRenderMs": 20107,
+      "gaps": {
+        "source": 32,
+        "operator": 33,
+        "listener": 34,
+        "operatorLoop": 14,
+        "controllerLoop": 36
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 268,
+      "minChartScore": 0.985,
+      "galleryLimit": 4,
+      "visitedCameras": 30,
+      "pageQuietMs": 0,
+      "impairment": {
+        "packetsOmitted": 40,
+        "reportedLost": 40,
+        "concealedSamples": 38279,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "automatic": true,
+        "observations": [
+          49,
+          49,
+          49,
+          49,
+          49,
+          49
+        ],
+        "changes": [
+          {
+            "viewer": 5,
+            "seq": 7,
+            "count": 1,
+            "ms": 26005
+          },
+          {
+            "viewer": 5,
+            "seq": 8,
+            "count": 0,
+            "ms": 28004
+          },
+          {
+            "viewer": 5,
+            "seq": 9,
+            "count": 1,
+            "ms": 34004
+          },
+          {
+            "viewer": 5,
+            "seq": 10,
+            "count": 2,
+            "ms": 39005
+          },
+          {
+            "viewer": 5,
+            "seq": 11,
+            "count": 3,
+            "ms": 44005
+          },
+          {
+            "viewer": 5,
+            "seq": 12,
+            "count": 4,
+            "ms": 49004
+          }
+        ]
+      },
+      "retirementMs": 62,
+      "transitions": [
+        {
+          "count": 5,
+          "cleared": 96,
+          "transports": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "phaseMs": {
+            "setup": 71,
+            "approved": 120,
+            "delivered": 132,
+            "grants": 165,
+            "offers": 312,
+            "answers": 346
+          },
+          "listeners": [
+            {
+              "renderMs": 2267,
+              "wallMs": 2266,
+              "signalMs": 1725,
+              "quietMs": 541
+            },
+            {
+              "renderMs": 2267,
+              "wallMs": 2265,
+              "signalMs": 1731,
+              "quietMs": 536
+            },
+            {
+              "renderMs": 2261,
+              "wallMs": 2263,
+              "signalMs": 1725,
+              "quietMs": 536
+            },
+            {
+              "renderMs": 2267,
+              "wallMs": 2266,
+              "signalMs": 1731,
+              "quietMs": 536
+            },
+            {
+              "renderMs": 2261,
+              "wallMs": 2262,
+              "signalMs": 1725,
+              "quietMs": 536
+            }
+          ],
+          "stoppedMs": 62,
+          "signedAnswers": 5,
+          "relayPairs": 5,
+          "connectedMs": 546,
+          "continuingMicsMs": 626,
+          "mediaMs": 1103,
+          "renderMs": 1136,
+          "quietMs": 0,
+          "minChartScore": 0.947
+        }
+      ],
+      "soundDirections": 40,
+      "detachMs": [
+        63,
+        63
+      ],
+      "payload": {
+        "elapsedMs": 20105,
+        "cpuMs": 4784,
+        "bytesIn": 3699825,
+        "bytesOut": 17257340
       }
     }
   ]

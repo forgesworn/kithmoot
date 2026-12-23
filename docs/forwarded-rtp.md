@@ -1616,3 +1616,35 @@ measured 827 to 883 ms of quiet during the change. All continuing
 microphones were audible by 1,140 ms and media returned by 1,393 ms.
 The lowest recovered chart overlap was 95.8%. This is another local
 fixture result. It leaves the same independent-device checks open.
+
+### Waiting for individual relay confirmations
+
+The trial now reserves a port when the offer and answer match the signed
+layout. This allows camera selection during setup. The controller must
+also confirm the client's answer verification and the operator's selected
+relay pair before the port can send or receive any media. A connection
+status query cannot activate it. A revoked or expired audience cannot
+activate an outstanding port. This assumes a private controller channel.
+
+[Attempts 28 and 29](evidence/rtp-room-removal-20261223.json) on M1 failed
+before deliberate impairment. Three viewers, then five, reduced their
+camera pages. The operator recorded gaps of 272 and 382 ms and its event
+loop paused for up to 180 and 254 ms. No sound packets were reported lost
+over the measurement. The worst individual streams accumulated 203 and
+342 ms of concealed audio. Maximum measured quiet was 0 and 37 ms.
+These measurements do not identify the cause of the pauses.
+
+Attempt 30 on M4 used the same revision with one packaged Electron client
+and five Chromium clients. All 40 sound paths advanced with no measured
+quiet in steady play or paging. All 30 remote camera views appeared. Only
+the impaired listener reduced cameras. The guest's queued renewal returned
+HTTP 403. Its 14 incoming packet counters stayed flat for 1,133 ms. The
+operator cleared 96 directions. The longest quiet during removal was 541 ms.
+All five remaining microphones were audible by 626 ms, all media by 1,103 ms.
+
+[Attempt 31](evidence/rtp-room-guests-20261223.json) used three clients
+on M4 with a voluntary departure and a fresh admission. The operator
+cleared 30 and then 36 directions, retaining two empty transports. The
+two presenters resumed by 195 ms on readmission. The third selected
+route was confirmed at 481 ms. The longest measured quiet during the
+changes was 195 and 205 ms. This trial did not force a keeper removal.
