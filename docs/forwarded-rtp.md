@@ -1740,3 +1740,37 @@ saved or replayed. Attempt 56 withheld 11 camera packets and 66
 presentation packets. Android requested exactly these two pictures
 at 418 ms and displayed 38 frames on each of the four picture
 streams during measurement. Both charts exceeded 95 percent overlap.
+
+### Overlapping the next invitation with native retirement
+
+Both presenters wait for the approved room change, old sink withdrawal
+and all 48 directions to retire. Their keeper then sends fresh addressed
+challenges on the already subscribed room channel. Android can queue
+its invitation while disposing of its old peer and obtaining fresh
+access. The replacement still requires a new signed response from each
+continuing participant, the same surviving joins, fresh publication ids
+and confirmed relay pairs. Nothing is retained across the epoch change.
+
+Mixed attempt 58 recorded 62 ms from withdrawal to presenter readiness.
+Native readiness arrived at 1,215 ms and the keeper completed approval
+at 1,246 ms. Inside the emulator, checking access took 1,012 ms from
+roster confirmation and TURN login took 6 ms more. Presenter quiet
+reached 1,757 ms. These clocks have different origins. Compare intervals,
+never subtract phone timestamps from controller timestamps.
+
+### Receiver state during paging
+
+A viewer disables all incoming camera tracks on initialisation. It
+disables each hidden track before removing its sink, without waiting for
+the operator to acknowledge the new page. Tracks remaining in view keep
+their existing sinks. Withdrawal or partial rendering failure disables
+all incoming cameras. The forwarding rule is still required. Disabling
+playout locally does not stop network traffic.
+
+For every sampled remote camera with an active viewer, the trial compares
+the actual receiver track with the current gallery selection. Attempt 38
+ran the three-client test on one M1 with an initial hold, impairment,
+withdrawal and readmission. During the hold ten sound paths and four
+screen paths were active with zero camera egress. The maximum quiet was
+304 ms on removal and 381 ms on readmission. All media returned in 632
+and 935 ms respectively.
