@@ -21,10 +21,13 @@ source. Each worker uses the pinned Fleetwing implementation for signing,
 encryption, verification and duplicate rejection. The publisher sends one
 signed and recipient-encrypted control bundle to each other approved
 device. The operator receives no content keys. It can observe the routing
-map, packet sizes and timing, codec headers and subscriptions. The test
-controller and forwarder share a process. The controller has the synthetic
-room invitation and chart patterns, so this arrangement cannot establish
-independent operator isolation.
+map, packet sizes and timing, codec headers and subscriptions. The initial test
+controller and forwarder shared a process. From phase O onward the Werift
+forwarder runs as a child with a separate event loop and an empty
+application environment. The controller sends only the source bindings,
+offers, forwarder TURN logins and test commands through a private pipe.
+Both processes still run under the same user on the same machine. This
+separation cannot establish independent operator isolation.
 
 ### Profile and lifetime
 
@@ -217,10 +220,10 @@ No continuous silence was detected in those two paging periods. Other
 viewers retained all their camera subscriptions.
 
 **The six-client loss check remains intermittent.** Keep this failure in
-the ledger. Reproduce it with the extra timing trace and a separate
-forwarding process before increasing the group size. Qualification also
-requires independent device networks, authenticated room and operator
-admission, uninterrupted recovery for continuing speakers, sustained calls
+the ledger. Repeat it with the extra timing trace and the separate
+forwarding process once the smaller groups pass consistently.
+Qualification also requires independent device networks, authenticated
+room and operator admission, uninterrupted recovery for continuing speakers, sustained calls
 over credential renewal, live Android media on GrapheneOS without Play,
 the packaged product, private capture and human listening and reading.
 
@@ -260,3 +263,93 @@ The first replacement took 422 ms for the picture and 189 ms for sound.
 The second took 410 ms and 161 ms respectively. Both charts exceeded
 97% overlap. This was a separate three-client comparison. The earlier
 six-client results predate this additional replacement check.
+
+### Separating forwarding and control
+
+See the [separate process ledger](evidence/realtime-native-rtp-isolation-20261223.json)
+for phases O to R. These use the same 150 ms steady and paging threshold,
+500 ms restart limit and original single-tone input. Controlled loss starts
+only after the steady interval. Continue to use `RTP_IMPAIR_VIEWER=1`.
+
+The child checks all operator connections and owns the routing and
+per-listener subscription state. A page change and its packet counters are
+captured together. The steady interval now reports the operator's elapsed
+time, CPU time, resident memory at the end and the separate event loop
+delays. Byte counts cover encrypted RTP payloads received and submitted
+to the outgoing senders. They exclude packet headers, retransmissions
+added by a sender, TURN framing and network overhead. Before paging,
+the harness checks that each incoming packet has exactly one outgoing
+copy per other device and that the byte totals agree. These figures
+cannot be used as the operator's total bandwidth bill.
+
+At three clients in phase O, the first shared sound restart took exactly
+500 ms. At four it took 544 ms, with a 15 ms maximum operator loop delay
+and 12 ms maximum controller loop delay. Each receiver first detected a
+signal and the requested tone in the same sample. The operator process
+separation alone did not resolve the delay.
+
+### Local sound check
+
+Set `RTP_PROBE_SOUND=1` for phases Q and R. The optional probe operates
+only on generated presentation sound in the publisher's worker. Before
+the stop, it begins to decode a copy of each 20 ms Opus packet through
+WebCodecs. Its time origin is the local source restart. The worker checks
+that every packet yields one output and records peak amplitude and
+the amplitude at the expected frequency. The first packet whose tone
+amplitude exceeds 0.002 supplies `firstToneMs`, measured when the packet
+entered the transform. This is an estimate at frame resolution. No
+samples, encoded frames or keys are sent to the controller by the probe.
+The normal transmitted stream still requires the signed transform.
+
+`lastPacketMs` is relative to restart and can be more than a second
+negative if there were no packets during the stop. `silentBefore` checks
+the last five actual packets. When they precede the stop, this field can
+be false even when the listener went quiet. The remote silence and fresh
+marker gates remain independent. Receiver detection times start at the
+listener command. Total restart time also covers the controller round
+trips and must still meet the original deadline.
+
+In phase P, two three-client trials passed. A third failed in steady
+playback before the new sound check or any packet omission. All six
+audio paths to or from the remote browser had quiet periods of
+1261–1448 ms. The four audio paths entirely on the forwarding host
+reported zero continuous quiet. None of the ten paths reported packet
+loss. The remote microphone's largest source gap was 44 ms. Its largest
+gap at the operator was 1813 ms. In the other direction the four
+local audio tracks had 45–74 ms maximum gaps at the operator and
+1573–1676 ms at the remote listener. The operator event loop peaked at
+59 ms and the controller at 19 ms. These measurements localise the
+problem to paths involving the remote endpoint. They cannot distinguish
+the browser, host scheduling, SSH tunnel, relay transport or network.
+
+All three single-host phase Q trials with three clients passed. The
+first replacement tones appeared in the presenter's encoded stream
+within 7–26 ms of the control change. The end-to-end test controller
+saw the expected markers at all receivers within 72–132 ms. Across
+these runs the operator received 1.41–1.43 MB of encrypted payload
+in each ten-second steady interval and submitted twice that amount for
+forwarding. Its CPU time was 1.17–1.40 seconds per interval. Resident
+memory was 117 MiB at the end of each steady measurement. These short
+observations cannot forecast capacity for larger groups.
+
+Phase R used the same revision and placed one browser on the other Mac.
+In the first trial the affected viewer did not restore its single camera
+within the observation window after the deliberate microphone omissions
+stopped. The test ended before screen replacement. This does not tell us
+whether the audio remained impaired or the camera recovery logic failed.
+
+The second trial stopped at the independent unmute check. Controller
+measurements of 627 and 647 ms exceeded 500 ms. The first unmute command
+took 325 ms to return and both listeners detected its tone on the first
+observation. The next took 199 ms to return and the listeners needed
+zero and 60 ms after starting the local check. These are missed
+deadlines for the full control and observation path. They cannot quantify
+a listener's actual period of silence. Neither phase R trial reached the
+new replacement probe.
+
+Keep the control deadline. Also arm the receiver before unmute, bound
+the clock offset between endpoints, measure the local playout gap and
+report the remaining timing uncertainty. Record the viewer's concealment
+and sample counts during page recovery. Separate media and browser
+control transport in the next remote experiment. Do not increase the
+client count from these observations.
