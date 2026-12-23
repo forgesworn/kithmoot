@@ -8,19 +8,17 @@ import { deriveRoom } from '../dist/src/room.js'
 import { sealRtpDecisions } from '../dist/src/realtime/rtp-decision.js'
 import { signRtpPlan, readRtpPlan, rtpRoutingLabel } from '../dist/src/realtime/rtp-admission.js'
 import { strict as assert } from 'node:assert'
-import { execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { once } from 'node:events'
+import { trialServer } from './rtp-stage.server.mjs'
 import { rtpLab } from './rtp-stage.lab.mjs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
-import { createServer } from 'node:http'
 import { tmpdir } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
 import { RtpCameraBudget } from '../dist/src/realtime/rtp-gallery.js'
 import { chromium, _electron } from '@playwright/test'
-import { build } from 'esbuild'
 
 const host = '127.0.0.1'
 // A second host may supply the last browser over private loopback-only
@@ -75,21 +73,7 @@ async function until(method, ok, label, observe = all) {
   }
 }
 
-execFileSync(process.execPath, ['scripts/check-fleetwing.mjs'])
-const wasm = await readFile('app/src/vendor/fleetwing/forgesworn_sframe_bg.wasm')
-const assets = new Map([['/', ['text/html', '<!doctype html><script type="module" src="/browser.js"></script>']],
-  ['/silence.js', ['text/javascript', await readFile('test/rtp-silence.worklet.js')]],
-  ['/fleetwing.wasm', ['application/wasm', wasm]]])
-for (const module of ['browser', 'worker']) {
-  const bundle = await build({ entryPoints: ['test/rtp-stage.' + module + '.ts'], bundle: true, format: 'esm', write: false })
-  assets.set('/' + module + '.js', ['text/javascript', bundle.outputFiles[0].contents])
-}
-const http = createServer((req, res) => {
-  const asset = assets.get(req.url)
-  if (!asset) return res.writeHead(404).end()
-  res.writeHead(200, { 'content-type': asset[0], 'cache-control': 'no-store' }).end(asset[1])
-})
-
+const http = await trialServer()
 const authoritySk = generateSecretKey()
 try {
   const login = await spry()

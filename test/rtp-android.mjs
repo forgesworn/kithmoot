@@ -42,6 +42,8 @@ try {
   const logins = await Promise.all([issue(), issue(), issue()])
   const port = Number(/^turn:127\.0\.0\.1:([0-9]+)\?transport=udp$/.exec(logins[0].urls)?.[1])
   assert(port > 1023 && port <= 65535)
+  const mixedPair = process.env.RTP_ANDROID_MIXED === '1'
+    ? await (await import('./rtp-mixed.mjs')).mixedPresenterPair(children) : undefined
   server.listen(0, '127.0.0.1')
   await once(server, 'listening')
   const endpoint = 'tcp:' + server.address().port
@@ -71,9 +73,11 @@ try {
     assert(node)
     const call = hex(16)
     progress = 'private approval'
-    send({ operator: operatorKey, event, call, invitation, authority: node.authority,
+    send({ mixed: !!mixedPair, operator: operatorKey, event, call, invitation, authority: node.authority,
       logins: logins.map(({ username, credential }) => ({ username, credential })) })
     const { devices } = JSON.parse(await read())
+    if (mixedPair) return mixedPair({ devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
+      read, send, progress: stage => { progress = stage }, samples })
     assert(devices.length === 3 && new Set(devices).size === 3)
     const signalling = await localNodeRelay(node, devices)
     children.push(signalling.close)
@@ -88,9 +92,9 @@ try {
     const { digest } = readRtpPlan(node, plan, permit, issued)
     send({ wraps: sealRtpDecisions(node, plan, permit, authoritySk) })
     progress = 'native offers'
-    const { gathered } = JSON.parse(await read())
+    const { gathered, network } = JSON.parse(await read())
     assert.equal(gathered.length, 3)
-    console.error(JSON.stringify({ gathered }))
+    console.error(JSON.stringify({ gathered, network }))
     send({ recorded: true })
     const { offers, sources } = JSON.parse(await read())
     assert(offers.length === 3 && sources.length === 3)

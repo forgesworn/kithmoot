@@ -1,0 +1,189 @@
+// Local cross-platform exercise. One Android participant and two independent
+// web sessions. Both browser clients present a screen and a camera.
+import { strict as assert } from 'node:assert'
+import { randomBytes } from 'node:crypto'
+import { mkdtemp, rm } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join, isAbsolute } from 'node:path'
+import { once } from 'node:events'
+import { setTimeout as delay } from 'node:timers/promises'
+import { chromium, _electron } from '@playwright/test'
+import { localNodeRelay } from './rtp-stage.relay.mjs'
+import { trialServer } from './rtp-stage.server.mjs'
+import { buildGrant } from '../dist/src/group-grants.js'
+import { signRtpPlan, readRtpPlan, rtpRoutingLabel } from '../dist/src/realtime/rtp-admission.js'
+import { sealRtpDecisions } from '../dist/src/realtime/rtp-decision.js'
+
+const hex = n => randomBytes(n).toString('hex')
+const execute = (page, method, arg) => page.evaluate(({ method, arg }) => window.trial[method](arg), { method, arg })
+export async function mixedPresenterPair(children) {
+  const executablePath = process.env.RTP_ELECTRON_BINARY
+  assert(executablePath && isAbsolute(executablePath), 'Supply an isolated packaged RTP test presenter')
+  const http = await trialServer()
+  const profile = await mkdtemp(join(tmpdir(), 'kithmoot-rtp-mixed-'))
+  let browser, electron
+  children.push(async () => {
+    try {
+      const closed = await Promise.allSettled([electron?.close(), browser?.close()])
+      assert(closed.every(c => c.status === 'fulfilled'))
+    } finally {
+      http.close()
+      await rm(profile, { force: true, recursive: true })
+    }
+  })
+  http.listen(0, '127.0.0.1')
+  await once(http, 'listening')
+  const origin = 'http://127.0.0.1:' + http.address().port
+  browser = await chromium.launch({ args: ['--disable-audio-output', '--autoplay-policy=no-user-gesture-required'] })
+  electron = await _electron.launch({ executablePath, args: ['--user-data-dir=' + profile],
+    env: { HOME: profile, TMPDIR: profile, KITHMOOT_RTP_FIXTURE_ORIGIN: origin }, timeout: 18000 })
+  const version = await electron.evaluate(({ app }) => app.isPackaged && process.versions.electron)
+  assert(version)
+  const pages = [await electron.firstWindow(), await browser.newPage()]
+  await pages[0].waitForURL(origin + '/')
+  await pages[1].goto(origin)
+  for (const page of pages) await page.waitForFunction(() => !!window.trial, undefined, { timeout: 10000 })
+  const all = (method, arg) => Promise.all(pages.map(page => execute(page, method, arg)))
+  async function wait(method, ok) {
+    const start = performance.now()
+    while (performance.now() - start < 12000) {
+      const rows = await all(method)
+      if (rows.every(ok)) return rows
+      await delay(50)
+    }
+    throw Error('Mixed client timeout ' + method)
+  }
+
+  return async function run({ devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
+    read, send, progress, samples }) {
+    assert.equal(devices.length, 1)
+    progress('mixed roster')
+    const ids = [...await all('device'), devices[0]]
+    assert.equal(new Set(ids).size, 3)
+    const signalling = await localNodeRelay(node, ids)
+    children.push(signalling.close)
+    send({ signalPort: Number(new URL(signalling.url).port) })
+    const issued = Math.floor(Date.now() / 1000)
+    const joined = await Promise.all(pages.map((page, i) => {
+      const grant = buildGrant({ authoritySk, roomId: node.room, device: ids[i], server: new URL(node.origin).host,
+        scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 })
+      return execute(page, 'identity', { node, grant, call, operatorKey, url: signalling.url,
+        invitation, pairedTone: false, token: randomBytes(32).toString('base64url') })
+    }))
+    const { member } = JSON.parse(await read())
+    assert(member.device === devices[0] && member.profile === 'signed-rtp-v1')
+    await wait('present', n => n === 3)
+    assert.equal(signalling.count(), 3)
+    assert(joined.every(row => row.epoch === 0 && row.room === node.room))
+    const described = await all('describe', true)
+    const members = joined.map(({ device, participant, sid, join }, i) => {
+      const [camera, screen] = described[i]
+      return { device, participant, sid, join, profile: 'signed-rtp-v1', tracks: {
+        mic: camera.audio.id, camera: camera.video.id, 'screen-audio': screen.audio.id, screen: screen.video.id,
+      } }
+    }).concat(member)
+    const plan = { room: node.room, call, epoch: 0, serial: 1, nonce: hex(16), operator: operatorKey, members }
+    const now = Math.floor(Date.now() / 1000)
+    const permit = signRtpPlan(node, plan, authoritySk, now, now + 180)
+    const { digest } = readRtpPlan(node, plan, permit, now)
+    const sources = members.map(({ device, join, tracks }, i) => {
+      const sender = rtpRoutingLabel(digest, device, join)
+      const bind = role => ({ sender, id: tracks[role] })
+      const rows = [{ sender, role: 'camera', audio: bind('mic'), video: bind('camera') }]
+      if (i < 2) rows.push({ sender, role: 'screen', audio: bind('screen-audio'), video: bind('screen') })
+      return rows
+    })
+    progress('mixed approval')
+    await execute(pages[0], 'distribute', sealRtpDecisions(node, plan, permit, authoritySk))
+    await wait('status', row => row.serial === 1)
+    assert.deepEqual(await all('layout'), [10, 10])
+    send({ approved: true })
+    assert.equal(JSON.parse(await read()).published, true)
+    progress('encrypted grants')
+    await all('publish')
+    await wait('status', row => row.accepted === 2 && row.rejected === 0)
+    assert.equal(signalling.logins(), 5)
+    send({ published: true })
+    progress('mixed offers')
+    const offers = await Promise.all(pages.map(async page => ({
+      digest, offer: await execute(page, 'offer', await issue()), ice: await issue(),
+    })))
+    const { gathered, network } = JSON.parse(await read())
+    console.error(JSON.stringify({ gathered, network }))
+    send({ recorded: true })
+    const native = JSON.parse(await read())
+    assert(native.digest === digest && native.label === sources[2][0].sender)
+    assert(gathered.relays > 0 && gathered.other === 0)
+    offers.push({ digest, offer: { type: 'offer', sdp: native.sdp }, ice: await issue() })
+    const command = { offers, sources }
+    const wire = JSON.stringify(command)
+    for (const { device, participant, join } of members)
+      assert(![device, participant, join].some(id => wire.includes(id)))
+    progress('mixed relay pairs')
+    const answers = await operator('open', command)
+    send(answers[2])
+    await Promise.all(pages.map((page, i) => execute(page, 'answer', answers[i])))
+    await wait('sample', row => row.relay && row.state === 'connected')
+    const cameras = sources.slice(0, 2).map(rows => rows[0].video.id)
+    for (let phase = 0; phase < 3; phase++) {
+      const page = JSON.parse(await read())
+      assert.equal(page.phase, phase)
+      assert.equal(page.seq, phase + 1)
+      assert.deepEqual(page.ids, phase === 1 ? cameras.slice(1) : cameras)
+      assert.equal(await operator('connected'), 3)
+      if (phase) await operator('select', { viewer: 2, seq: page.seq, ids: page.ids })
+      else await all('start')
+      progress('mixed page ' + phase)
+      const start = await operator('snapshot')
+      const before = await all('sample')
+      send({ ready: true })
+      const { sample } = JSON.parse(await read())
+      const states = await all('sample')
+      const end = await operator('snapshot')
+      const copies = end.map((r, i) => r.copies.map((v, j) => v - start[i].copies[j]))
+      const browsers = states.map((row, i) => {
+        const remote = row.media.flatMap((m, j) => {
+          const owner = j < 4 ? 0 : j < 8 ? 1 : 2
+          if (owner === i) return []
+          const prior = before[i].media[j]
+          return [{ j, signed: m.frames - prior.frames, rejected: m.rejected,
+            ...(j % 2 ? { pictures: m.visible - prior.visible, width: m.width } :
+              { audible: m.audible, generatedTone: j !== 8 }) }]
+        })
+        return { relay: row.relay, remote }
+      })
+      samples.push({ sample, copies, browsers })
+      assert.equal(sample.phase, phase)
+      assert(sample.outAudio > 10 && sample.outVideo >= 5 && sample.audioFrames.length === 4 &&
+        sample.audioFrames.every(n => n > 10))
+      assert.deepEqual(sample.screenWidths, [1280, 1280])
+      for (const list of [sample.signedVideo, sample.decodedVideo]) {
+        assert.equal(list.length, 4)
+        assert(list.every((n, i) => phase === 1 && i === 0 ? n === 0 : n >= 3))
+      }
+      for (const { relay, remote } of browsers) {
+        assert(relay && remote.length === 6)
+        for (const m of remote) {
+          assert(m.signed > 0 && m.rejected === 0)
+          if (m.j % 2) assert(m.pictures > 0)
+          else if (m.generatedTone) assert(m.audible)
+        }
+      }
+      for (const [i, row] of copies.entries()) {
+        const owner = i < 4 ? 0 : i < 8 ? 1 : 2
+        for (const [j, n] of row.entries()) assert(owner === j || (phase === 1 && i === 1 && j === 2) ? n === 0 : n > 0)
+      }
+      send({ recorded: true })
+    }
+    progress('mixed withdrawal')
+    assert.equal(JSON.parse(await read()).retired, true)
+    await wait('retired', Boolean)
+    const cleared = await operator('clear', 0)
+    assert.equal(cleared, 30)
+    assert((await all('close')).every(Boolean))
+    send({ complete: true })
+    return { fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
+      authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
+      publications: 10, relayPairs: 3, cleared, samples }
+  }
+}
