@@ -1225,3 +1225,24 @@ and transport overhead. Peak operator loop delay was 72 ms. The
 failed runs. The one longer pass leaves the cause of the interruption
 in series 9 unresolved. Independent hosts, mobile playback and listening
 by people remain outstanding.
+
+### Reflecting active capture in the room
+
+The trial starts with a muted microphone advert. Active camera, screen
+and sound adverts appear only after the native sender has accepted a
+source. The track references are independent of the signed publication
+IDs. Mute keeps the microphone reference. Stopping presentation video
+withdraws both presentation adverts. An outstanding presence update
+cannot delay ending a local capture. A failed write retires the sources.
+Room presence is still best effort and does not authorise reception.
+
+[S65](evidence/realtime-native-rtp-handoff-20261223.json) on the M1
+with web 370404e0 checked all three clients' room views at each stop
+and restart. All matched. Steady media over 74 seconds and paging each
+had zero measured continuous quiet. The worst picture gap was 333 ms
+and minimum chart overlap 98.4%. Sound returned within 131 and 130 ms
+after the two independent audio stops and within 112 and 104 ms after
+each presentation replacement. Disabling and restoring the monitor took
+105 and 107 ms respectively. The longest interruptions on departure
+and return were 264 and 288 ms. The web and app type checks, library
+build and 732 focused tests passed, with three tests skipped.
