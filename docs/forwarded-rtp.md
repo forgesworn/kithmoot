@@ -120,7 +120,7 @@ service needs to be deployed.
 
 ```sh
 npm run build:lib
-node_modules/.bin/vitest run test/forwarded-rtp.test.ts test/forwarded-rtp-room.test.ts test/forwarded-rtp-call.test.ts test/forwarded-rtp-node.test.ts src/realtime/rtp-decision.test.ts src/realtime/rtp-gallery.test.ts
+node_modules/.bin/vitest run test/forwarded-rtp.test.ts test/forwarded-rtp-room.test.ts test/forwarded-rtp-call.test.ts test/forwarded-rtp-node.test.ts test/forwarded-rtp-handoff.test.ts src/realtime/rtp-decision.test.ts src/realtime/rtp-gallery.test.ts
 export E2E_SPRY_RELAY_BINARY=/absolute/path/to/spry-turn
 RTP_CLIENTS=3 RTP_SECONDS=10 RTP_IMPAIR_VIEWER=1 RTP_PROBE_SOUND=1 RTP_REJOIN=1 node test/rtp-stage.mjs
 ```
@@ -132,7 +132,19 @@ with the normal 60-second renewal margin. Use `RTP_ROTATE=3` with
 logins last 106 seconds and the last one lasts 300. The operator uses
 a 300-second login. This mode is limited to three local clients.
 
-The harness accepts 3, 4 or 6 clients and 3–120 steady seconds. Run
+For the extended local test use three clients, `RTP_ROTATE=3` and
+`RTP_SECONDS=840`. Each client starts with a five-minute test login and
+replaces it after about four minutes. The fixture keeper sends seven
+renewals between the ICE changes. Each time, the previous permit is
+also offered again and must be refused while it still has time left.
+The operator uses a separate 1,200-second TURN login.
+
+With `RTP_REJOIN=1`, add `RTP_HANDOFF=1` to try a short empty transport
+hold for the two continuing clients. Add `RTP_POST_ROTATE=1` with a
+ten-second interval and no `RTP_ROTATE` to force both retained clients
+to renew after two audience changes and observe another 65 seconds.
+
+The shorter tests accept 3, 4 or 6 clients and 3–120 steady seconds. Run
 successive sizes only after the lower step passes. Each run has separate
 startup, steady, paging, simulated pressure, unmute and departure checks.
 Use only a disposable packaged test app for the desktop variant. For
@@ -174,10 +186,10 @@ personal settings or exercise native screen selection.
   audio concealment reduces this viewer to one camera, then none. Recovery
   adds one at a time. Verify zero forwarded copies of hidden cameras and
   continuing media elsewhere. Allow two seconds for three fresh pictures.
-- A real room departure must retire all trial groups and stop the peer
-  connections, chart capture, audio contexts and video elements. The
-  application still needs a trusted admission source and verified
-  recovery after the transition.
+- A room departure must retire all trial groups, chart capture, audio
+  contexts and video elements. The departing connection must close. By
+  default all others close too. Only the explicit empty transport trial
+  described below may retain a connection for an approved successor.
 
 See the [run ledger](evidence/realtime-native-rtp-20261223.json) for all
 saved attempts, including failed checks and setup errors.
@@ -542,5 +554,105 @@ intelligibility. S24 did not reproduce the S22 outage.
 
 The 25 entries include 17 passes, seven media failures and one setup
 error. These runs differ in their assertions and duration. They do not
-give a reliability rate. The 14-minute credential trial, operator renewal,
-independent hosts and the physical Android media path remain open.
+give a reliability rate. At S25 the normal 14-minute credential trial,
+operator renewal, independent hosts and physical Android media were open.
+
+### Changing the audience on an empty transport
+
+The default trial makes new connections for everyone. The optional hold
+keeps the two continuing connections for at most 2.5 seconds after an
+expected membership change. It stops capture and playout and retires the
+previous Fleetwing group first. The operator withdraws every subscription,
+disconnects its forwarding callbacks and stops the media endpoints. It
+flushes the old sender retransmission queues. Every retired media section
+stays inactive. A new publisher or a previously disconnected participant
+always starts with a new peer.
+
+The next approval must cover the same node, operator, call, epoch, local
+device and join. Require a higher serial, new digest and routing label,
+fresh grants, new transforms, new media identifiers and the operator's
+signature on the exact exchange. Require the same bundled certificate
+and ICE credentials on each side during the hold. An independent scheduled
+login renewal instead requires fresh ICE identities. Its proof must use
+the current digest and label. Missing authority or failure to complete
+the exchange in time closes the trial. The guard caps the number of old
+slots at 136 and allows at most 68 fresh ones. A longer-lived controller
+must plan a fresh connection before that bound.
+
+The operator can associate successive labels on a retained transport.
+Fresh labels alone do not prevent that correlation. The trial requires an
+explicit test switch and gives ordinary rooms no new policy or capacity.
+
+S26 stopped when Chromium rejected newly added media. Werift used port
+zero for the inactive first section of the shared bundle. The operator
+keeps a mutually inactive, previously accepted section bundled before
+signing the answer. S27 failed the socket shutdown check. Its earlier
+outcome is unknown. The harness now preserves the earlier diagnostic and
+reserves inactive media identifiers against reuse. S28 completed both
+changes but the continuing clients waited for the returning one. From
+S29 they can start on fresh grants as soon as their own two connections
+are verified. The operator then adds the third endpoint on that same
+approved roster.
+
+S30 and S31 failed when both retained clients refused renewal. S31
+located the refusal at the ICE identity check. When there are inactive
+slots, Werift can treat a new username as renomination. The operator now
+requests a fresh ICE generation explicitly in this case. S32 completed
+the two changes and both client renewals with a packaged Electron test
+presenter. Across the extra 65 seconds the longest continuous quiet
+measured over ten sound paths was 8 ms. All four presentation comparisons
+scored at least 0.983. The operator's own login stayed unchanged.
+
+The matched Chromium checks on `bc68d45a` used three clients on one M1,
+two generated shares with separate sound and ten steady seconds. The
+two independent continuing listener probes span withdrawal and startup.
+
+| Trial | Quiet on departure | Quiet on return | All fresh media on departure / return | Steady / paging quiet |
+| --- | ---: | ---: | ---: | ---: |
+| S33, full reconnect | 504, 507 ms | 568, 568 ms | 657 / 711 ms | 0 / 0 ms |
+| S34, empty transport hold | 181, 184 ms | 211, 200 ms | 264 / 931 ms | 0 / 0 ms |
+
+The continuing listeners recovered sooner in S34. All three clients got
+every fresh picture and sound 220 ms later on return. A single matched
+pair cannot predict timing for another machine, room or network. Neither
+mode eliminates the audible gap during a membership change.
+
+### Normal client credential intervals
+
+The [handoff ledger](evidence/realtime-native-rtp-handoff-20261223.json)
+retains the unsuccessful trials alongside the completed ones. S35 ran
+the 840-second interval with the packaged test presenter and two
+Chromium clients on a single M1. All seven keeper renewals and nine
+client ICE restarts completed. The media check failed.
+
+During the third change the operator could receive media but its first
+outgoing path reported no send permission for 7,255 ms. All ten sound
+paths had 6,984–7,109 ms of continuous quiet. The longest signed audio
+interval was 46 ms at the source and 7,384 ms at the listener. The
+780-second observation already included a 7,672 ms picture gap. The
+failure stopped the later paging and audience checks.
+
+With DTLS still connected, the operator's WebRTC implementation can
+skip starting the ICE checks for a replacement generation. The new
+trial starts those checks explicitly after gathering. It leaves
+selection and consent to ICE. S36 tested a single accelerated change
+per client over 18 seconds in Chromium. The operator observed a selected
+pair without send permission for about 178 ms. The longest interval
+between signed frames at a listener was 240 ms. No continuous quiet was
+detected. This short trial alone cannot rule out another long outage.
+
+S37 repeated the full S35 configuration on `3c3056f5`. The seven
+approvals and all nine scheduled client renewals completed. The sampled
+operator intervals without send permission were 51–151 ms. Each remote
+audio path still lost 13–17 packets over the interval. The largest
+listener frame gap was 182 ms. The pre-output probes recorded no
+continuous quiet in steady playback or during paging. The worst picture
+gap was 305 ms. All four end-of-interval screen comparisons scored at
+least 0.979. Both generated presentations could stop and return, and
+the listener probes measured 213–216 ms of quiet on departure and
+221 ms on return.
+
+One repeat with generated sound cannot establish intelligibility or
+rule out the previous interruption. The operator credential stayed
+valid throughout. These results do not qualify an independent network,
+the ordinary desktop product or sustained physical mobile use.
