@@ -1715,3 +1715,28 @@ on a retired index. Both that request and the delayed suspension at a
 reused index were refused. The longest quiet was 328 ms during removal
 and 400 ms during readmission. All media resumed after 750 and 1,037 ms
 respectively. The control channel in this test runs locally.
+
+### Native viewer confirmation during recovery
+
+The paired mixed fixture checks accepted room sign-ins at five stages.
+Its four positions are a packaged presenter, a browser presenter,
+Android and a browser guest. The expected counts are 2, 2, 1, 2 for
+the first approval. They must remain unchanged on withdrawal. Only
+the two presenters open a new grant connection during recovery. The
+expected final counts are 3, 3, 1, 2. Android publishes on its room
+connection. These totals measure the fixture's expected connection
+sequence. A mismatch alone does not identify a membership change.
+
+The mixed listener can request fresh pictures for missing selected
+cameras as well as presentations during the initial warm-up. The
+controller checks the positions against the approved selection and
+bounds the feedback to three rounds. For the four-client
+`RTP_NATIVE_REMAIN=1` test, add `RTP_DROP_INITIAL_CAMERA=1` to
+hold back camera two on Android after removing the guest. This
+can run alongside `RTP_DROP_INITIAL_PICTURE=1`. The sound paths,
+first presentation and first camera must continue. Only an explicit
+request for a missing picture releases that stream. No media is
+saved or replayed. Attempt 56 withheld 11 camera packets and 66
+presentation packets. Android requested exactly these two pictures
+at 418 ms and displayed 38 frames on each of the four picture
+streams during measurement. Both charts exceeded 95 percent overlap.
