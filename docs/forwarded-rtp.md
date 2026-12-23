@@ -1648,3 +1648,31 @@ cleared 30 and then 36 directions, retaining two empty transports. The
 two presenters resumed by 195 ms on readmission. The third selected
 route was confirmed at 481 ms. The longest measured quiet during the
 changes was 195 and 205 ms. This trial did not force a keeper removal.
+
+Attempt 32 repeated the six-client removal on M1 at 90584439 after
+waiting for one-minute load below five. The 20-second steady and paging
+checks recorded no quiet and all 30 remote camera views appeared. The
+operator still recorded a 245 ms sound gap. The queued renewal received
+HTTP 403. The guest's 14 incoming counters stayed flat for 1,134 ms.
+Five continuing listeners measured up to 797 ms of quiet. Their
+microphones returned by 1,028 ms and media by 1,320 ms. This repeat
+cannot establish why attempts 28 and 29 reduced cameras.
+
+### Late Android presentation feedback in the local fixture
+
+With the mixed Android trial and RTP_NATIVE_REMAIN=1, the two continuing
+presenters may begin before the remaining Android listener has attached
+its screen viewers. Set RTP_NATIVE_HOLD_MS=1100 to hold the final
+confirmation after Android verifies its relay. The test requires speech
+packets between presenters and no forwarded packets to or from the
+pending listener. The disconnected guest has a separate exclusion check.
+
+The two share requests use positions in the approved layout. Only the
+first replacement page accepts requests, with a maximum of three rounds.
+The controller verifies the relay pairs again before asking for fresh
+pictures. RTP_DROP_INITIAL_PICTURE=1 drops the second share's packets for
+Android until that listener explicitly asks for the missing picture.
+During the drop, forwarding to Android must advance on the first picture
+and all four sound publications. The test still requires both 720p charts,
+moving pointers and native relay proof at both ends of the page interval.
+All control messages here use the isolated fixture channel.
