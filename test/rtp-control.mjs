@@ -25,7 +25,8 @@ const node = readNodeRoom(signNodeRoom({ authoritySk, room: deriveRoom(Buffer.fr
 assert(node)
 const server = await trialServer()
 let browser, signalling
-const metrics = { clients: size, grants: size * (size - 1) }
+const rejoin = process.env.RTP_REJOIN === '1'
+const metrics = { clients: size, rejoin, rounds: [] }
 const start = performance.now()
 const mark = () => Math.round(performance.now() - start)
 let phase = 'startup'
@@ -51,6 +52,7 @@ try {
       return async (method, arg) => {
         if (reply) throw Error('Concurrent device command')
         if (method === 'retired') return retired
+        if (method === 'next') retired = false
         return new Promise((resolve, reject) => {
           const timer = setTimeout(() => reply('failed'), 25_000)
           reply = data => {
@@ -63,11 +65,12 @@ try {
         })
       }
     })
-    window.run = ({ method, values }) =>
-      Promise.all(values.map((arg, index) => devices[index](method, arg)))
+    window.run = ({ method, values, offset }) =>
+      Promise.all(values.map((arg, index) => devices[index + offset](method, arg)))
   }, size)
-  function execute(method, values = Array(size).fill(null)) {
-    return page.evaluate(args => window.run(args), { method, values })
+  let count = size
+  function execute(method, values = Array(count).fill(null), offset = 0) {
+    return page.evaluate(args => window.run(args), { method, values, offset })
   }
   const first = async (method, arg) => (await execute(method, [arg]))[0]
   async function wait(method, pred) {
@@ -88,42 +91,88 @@ try {
   assert.equal(new Set(ids).size, size)
   signalling = await localNodeRelay(node, ids)
   phase = 'membership'
-  const joined = await execute('identity', ids.map(() => ({ node, operatorKey, invitation, call,
+  let joined = await execute('identity', ids.map(() => ({ node, operatorKey, invitation, call,
     url: signalling.url, token: randomBytes(32).toString('base64url') })))
-  await wait('present', n => n === size)
-  assert.equal(signalling.count(), size)
-  metrics.joinedMs = mark()
-  phase = 'challenges'
-  const round = { room: node.room, epoch: 0, call, operator: operatorKey, nonce: hex(16), serial: 1 }
-  const keeper = trialAudience(node, round, ids, await first('roster'), joined, authoritySk)
-  await first('distribute', keeper.challenges)
-  await wait('status', row => row.invited === 1)
-  phase = 'requests'
-  await execute('request', ids.map((_, i) => ({ presenter: i < 2 })))
-  const plan = keeper.collect(await first('declarations'))
-  metrics.requestsMs = mark()
-  phase = 'decisions'
-  const issued = now()
-  const permit = signRtpPlan(node, plan, authoritySk, issued, issued + 180)
-  await first('distribute', sealRtpDecisions(node, plan, permit, authoritySk))
-  await wait('status', row => row.serial === 1)
-  const slots = await execute('layout')
-  const width = size * 2 + 4
-  assert(slots.every(row => row.length === width))
-  assert.equal(new Set(slots[0].map(s => s.id)).size, width)
-  metrics.decisionMs = mark()
-  phase = 'grants'
-  await execute('publish')
-  const statuses = await wait('status', row => row.accepted === size - 1 && row.rejected === 0 && row.buffered === 0)
-  metrics.minAccepted = Math.min(...statuses.map(s => s.accepted))
-  metrics.maxRejected = Math.max(...statuses.map(s => s.rejected))
-  metrics.grantsMs = mark()
-  metrics.logins = signalling.logins()
-  assert.equal(metrics.logins, size * 2)
-  phase = 'retirement'
-  await first('depart')
-  await wait('retired', Boolean)
-  metrics.retiredMs = mark()
+  const published = new Set(), digests = new Set()
+  let expectedLogins = size, departed, returned
+  for (const serial of rejoin ? [1, 2, 3] : [1]) {
+    phase = 'membership'
+    const roundStart = serial === 1 ? start : performance.now()
+    const elapsed = () => Math.round(performance.now() - roundStart)
+    count = serial === 2 ? size - 1 : size
+    const record = { serial, count, grants: count * (count - 1) }
+    metrics.rounds.push(record)
+    if (serial > 1) {
+      const old = joined
+      joined = await execute('next', Array(size - 1).fill({ call }))
+      if (serial === 3) joined.push(returned)
+      assert(joined.slice(0, size - 1).every((member, i) => old[i].join === member.join && old[i].device === member.device))
+      if (serial === 3) assert(joined.at(-1).join !== departed)
+    }
+    await wait('present', n => n === count)
+    assert.equal(signalling.count(), size)
+    record.joinedMs = elapsed()
+    phase = 'challenges'
+    const round = { room: node.room, epoch: 0, call, operator: operatorKey, nonce: hex(16), serial }
+    const keeper = trialAudience(node, round, ids.slice(0, count), await first('roster'), joined, authoritySk)
+    await first('distribute', keeper.challenges)
+    await wait('status', row => row.invited === serial)
+    phase = 'requests'
+    await execute('request', joined.map((_, i) => ({ presenter: i < 2 })))
+    const plan = keeper.collect(await first('declarations'))
+    record.requestsMs = elapsed()
+    phase = 'decisions'
+    const issued = now()
+    const permit = signRtpPlan(node, plan, authoritySk, issued, issued + 180)
+    const decisions = sealRtpDecisions(node, plan, permit, authoritySk)
+    await first('distribute', rejoin ? decisions.slice(0, -1) : decisions)
+    if (rejoin) {
+      phase = 'early grants'
+      await wait('status', (row, i) => i === count - 1 ? row.serial < serial : row.serial === serial)
+      await execute('publish', Array(count - 1).fill(null))
+      const pending = await wait('status', (row, i) => i !== count - 1 ||
+        (row.buffered === count - 1 && row.accepted === 0 && row.rejected === 0))
+      record.buffered = pending.at(-1).buffered
+      await first('distribute', decisions.slice(-1))
+    }
+    await wait('status', row => row.serial === serial)
+    const slots = await execute('layout')
+    const width = count * 2 + 4
+    assert(slots.every(row => row.length === width && row.every((s, i) => s.id === slots[0][i].id)))
+    for (const { id } of slots[0]) {
+      assert(!published.has(id))
+      published.add(id)
+    }
+    const bindings = await execute('binding')
+    const digest = bindings[0].digest
+    assert(bindings.every(b => b.digest === digest) && !digests.has(digest))
+    digests.add(digest)
+    record.decisionMs = elapsed()
+    phase = 'grants'
+    if (rejoin) await execute('publish', [null], count - 1)
+    else await execute('publish')
+    const statuses = await wait('status', row => row.accepted === count - 1 && row.rejected === 0 && row.buffered === 0)
+    record.minAccepted = Math.min(...statuses.map(s => s.accepted))
+    record.maxRejected = Math.max(...statuses.map(s => s.rejected))
+    record.grantsMs = elapsed()
+    record.logins = signalling.logins()
+    expectedLogins += count
+    assert.equal(record.logins, expectedLogins)
+    phase = 'retirement'
+    if (serial === 2) {
+      // Only the retired device rejoins. Its fresh membership must stop
+      // every continuing publisher before we can issue a new challenge.
+      assert((await execute('retired', [null], size - 1))[0])
+      returned = (await execute('next', [{ call }], size - 1))[0]
+      assert(returned.join !== departed)
+    } else {
+      departed = joined.at(-1).join
+      await execute('depart', [null], count - 1)
+    }
+    await wait('retired', Boolean)
+    record.retiredMs = elapsed()
+    metrics.totalMs = mark()
+  }
   assert((await execute('withdraw')).every(Boolean))
   console.log(JSON.stringify({ result: 'pass', ...metrics }))
 } catch {
