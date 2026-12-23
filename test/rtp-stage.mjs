@@ -51,9 +51,14 @@ if (retain) assert(rejoin && !split)
 if (after) assert(retain && !rotate && seconds <= 10)
 const renewalTrial = rotate || after
 const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
+// Compress the time between real login changes. Never change the
+// clocks driving approval, expiry, consent, media or proof checks.
+const rapid = process.env.RTP_RAPID === '1'
+if (rapid) assert(!soak && seconds === 120 && rotate === 11 && operatorRotation && !split && !after)
+const nextTtl = issued => !soak && issued < rotate ? (rapid ? 70 : 106) : 300
 if (extended) assert(operatorRotation)
-if (operatorRotation) assert(rotate && !after && !split && (soak || seconds >= 68 + 46 * (rotate - 1)))
-if (rotate) assert(!split && seconds >= 12 + 46 * (rotate - 1) && size === 3)
+if (operatorRotation) assert(rotate && !after && !split && (soak || rapid || seconds >= 68 + 46 * (rotate - 1)))
+if (rotate) assert(!split && (rapid || seconds >= 12 + 46 * (rotate - 1)) && size === 3)
 const maxWait = 15000
 const children = [], pages = [], checkpoints = []
 const desktop = process.env.RTP_ELECTRON_BINARY
@@ -118,10 +123,10 @@ try {
     let issued = 0
     await page.exposeFunction('trialRefresh', () => {
       assert(++issued <= (after ? 1 : rotate))
-      return login(hex(12), false, !soak && issued < rotate ? 106 : 300)
+      return login(hex(12), false, nextTtl(issued))
     })
     await page.exposeFunction('trialRestart', async offer => {
-      const ice = operatorRotation && await login(hex(12), false, !soak && issued < rotate ? 106 : 300)
+      const ice = operatorRotation && await login(hex(12), false, nextTtl(issued))
       const reply = await operator('rotate', { index, offer, ice })
       restarts[index]++
       return reply
@@ -287,7 +292,15 @@ try {
       const pictures = await all('sample')
       const charts = (await all('charts', Object.assign({}, ...await all('references')))).flat()
       const elapsedMs = Math.round(performance.now() - steadyAt)
-      const operatorRenewals = await operator('renewed')
+      const operatorRenewals = await operator('renewed').catch(error => {
+        console.error('Interrupted checkpoint ' + JSON.stringify({
+          elapsedMs, approvals: n, restarts,
+          quietMs: Math.max(...audio.map(r => r.longestMs)),
+          pictureMs: Math.max(...pictures.flatMap(row => row.media.map(m => m.pictureGapMs ?? 0))),
+          selected: pictures.map(row => row.relay), states: pictures.map(row => row.state),
+        }))
+        throw error
+      })
       if (operatorRotation) assert.deepEqual(operatorRenewals, restarts)
       const sample = {
         elapsedMs, approvals: n, restarts: [...restarts], operatorRenewals,
@@ -713,7 +726,7 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    rapid, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {

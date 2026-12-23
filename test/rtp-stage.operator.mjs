@@ -225,13 +225,20 @@ async function rotate({ index, offer, ice }) {
 // outbound path is waiting for an ICE pair or consent.
 let watch, stopPauses
 let transmit = []
+function connectionStatus(ice, binding) {
+  const pair = ice.connection.nominated
+  return {
+    state: ice.state, selected: !!ice.getSelectedCandidatePair(),
+    ready: ice.connection.canSendApplicationData(), current: !!pair && pair.localCandidate === binding.renewed,
+    replacements: binding.replacements ?? 0,
+  }
+}
 function sampleOutput() {
   for (const [i, peer] of peers.entries()) {
-    const ice = peer.iceTransports[0], state = ice.state, ready = ice.connection.canSendApplicationData()
+    const row = connectionStatus(peer.iceTransports[0], bindings[i])
     const prev = transmit[i].at(-1)
-    const selected = !!ice.getSelectedCandidatePair()
-    if (transmit[i].length < 160 && (prev?.state !== state || prev.ready !== ready || prev.selected !== selected))
-      transmit[i].push({ ms: Math.round(performance.now() - started), state, selected, ready })
+    if (transmit[i].length < 160 && Object.keys(row).some(k => prev?.[k] !== row[k]))
+      transmit[i].push({ ms: Math.round(performance.now() - started), ...row })
   }
 }
 const snapshot = () => routes.map(r => r.state)
@@ -333,7 +340,11 @@ function run(method, arg) {
         if (b.renewed) {
           const ice = peers[i].iceTransports[0].connection
           assert(ice.nominated?.localCandidate === b.renewed && ice.canSendApplicationData(),
-            'Operator replacement not ready')
+            'Operator replacement not ready ' + JSON.stringify({
+              index: i, ms: Math.round(performance.now() - started),
+              status: connectionStatus(peers[i].iceTransports[0], b),
+              changes: transmit[i]?.slice(-12),
+            }))
         }
         return b.replacements ?? 0
       })
