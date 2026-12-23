@@ -31,8 +31,8 @@ export function rtpLab({ binary, children, maxWait, split }) {
     const port = /ready \(UDP\/TCP 127\.0\.0\.1:(\d+)\)/.exec(String(line))?.[1]
     assert(port, 'Local Spry did not start')
     const issue = promisify(execFile)
-    return async (label, tcp = false, ttl = 300) => ({
-      urls: 'turn:' + host + ':' + port + '?transport=' + (tcp ? 'tcp' : 'udp'),
+    return async (label, tcp = false, ttl = 300, forward) => ({
+      urls: 'turn:' + host + ':' + (tcp && forward ? forward : port) + '?transport=' + (tcp ? 'tcp' : 'udp'),
       ...JSON.parse((await issue(binary, ['credential', '--ttl', String(ttl), '--label', label], { env, encoding: 'utf8' })).stdout),
     })
   }

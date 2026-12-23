@@ -31,8 +31,12 @@ const remoteEndpoints = split ? split.browsers ?? [split.browser] : []
 if (split) {
   assert(Array.isArray(remoteEndpoints) && remoteEndpoints.length >= 1 && new Set(remoteEndpoints).size === remoteEndpoints.length)
   for (const endpoint of remoteEndpoints) assert(/^ws:\/\/127\.0\.0\.1:\d+\/[a-zA-Z0-9_-]+$/.test(endpoint))
-  const ports = [split.turn, split.signal, split.web]
-  assert(new Set(ports).size === 3 && ports.every(n => Number.isInteger(n) && n >= 1024 && n <= 65535))
+  // Each remote guest can have its own loopback forward to the same
+  // test TURN listener. No non-loopback server or direct peer is used.
+  const turnPorts = split.turnPorts ?? []
+  assert(Array.isArray(turnPorts) && (split.turnPorts === undefined || turnPorts.length === remoteEndpoints.length))
+  const ports = [split.turn, split.signal, split.web, ...turnPorts]
+  assert(new Set(ports).size === ports.length && ports.every(n => Number.isInteger(n) && n >= 1024 && n <= 65535))
 }
 const binary = process.env.E2E_SPRY_RELAY_BINARY ?? ''
 assert(isAbsolute(binary), 'Set E2E_SPRY_RELAY_BINARY to the local spry-turn executable')
@@ -225,7 +229,8 @@ try {
     // The local test issuer is independent of the private grant exchange.
     // Keep every login with its intended endpoint.
     const logins = clients.map((_, i) => retain && serial > 1 && i < 2 ? [null, null] : Promise.all([
-      login(hex(12), i >= localCount, rotate && serial === 1 ? initialTtl(i) : after && serial === 1 && i < 2 ? 105 : 300),
+      login(hex(12), i >= localCount, rotate && serial === 1 ? initialTtl(i) : after && serial === 1 && i < 2 ? 105 : 300,
+        i >= localCount ? split.turnPorts?.[i - localCount] : undefined),
       login(hex(12), false, operatorRotation && serial === 1 ? initialTtl(i) : soak && !operatorRotation ? 1200 : 300),
     ]))
     const issuedLogins = Promise.all(logins)
@@ -806,7 +811,7 @@ try {
   await operator('close')
   assert((await all('close')).every(Boolean))
   receipt = { chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    separate, remoteClients: remoteEndpoints.length, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
