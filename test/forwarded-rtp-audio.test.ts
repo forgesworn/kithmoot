@@ -52,3 +52,25 @@ it('withholds ambiguous adverts and refuses a changed join even after a switch o
   people.push(guest)
   expect(() => read()).toThrow('Ambiguous')
 })
+
+it('waits for fresh per-device adverts after removing a guest', () => {
+  const { people, members, read } = room()
+  const retired = new Map([
+    ['guest-phone', new Set(['different-mic'])],
+    ['guest-computer', new Set(['different-screen', 'different-screen-audio'])],
+  ])
+  const selected = () => rtpMediaRoles('self-computer', 'call', members, people, retired)
+  expect(selected()).toMatchObject({ audible: [], screens: [] })
+  expect(read().audible).toHaveLength(2)
+  const fresh = (device: string, role: string) => {
+    people[1].tracks.find(t => t.device === device && t.role === role)!.trackId = 'new-' + role
+  }
+  fresh('guest-computer', 'screen')
+  expect(selected()).toMatchObject({ audible: [], screens: [{ id: 'guest-computer-video', reference: 'new-screen' }] })
+  fresh('guest-computer', 'screen-audio')
+  fresh('guest-phone', 'mic')
+  expect(selected().audible).toEqual(['guest-phone', 'guest-computer-sound'])
+  expect(rtpMediaRoles('self-phone', 'call', members, people, retired).screens).toContainEqual({
+    id: 'self-computer-video', reference: 'different-screen',
+  })
+})

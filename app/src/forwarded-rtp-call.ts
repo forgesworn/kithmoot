@@ -27,6 +27,9 @@ export class SignedRtpCall {
   readonly #call: string
   readonly #join: string
   #serial = 0
+  #seenEpoch?: number
+  #references = new Map<string, Set<string>>()
+  #retired?: ReadonlyMap<string, ReadonlySet<string>>
   #closed = false
   #changing = false
   #retire?: () => void
@@ -55,6 +58,15 @@ export class SignedRtpCall {
     // removal or unavailable replacement route cannot leave an old sender.
     this.#serial = next.serial
     this.#retire?.()
+    // A continuing join can still show the previous speaker and screen
+    // adverts. Keep those references out of the replacement playout
+    // until the device advertises fresh ones. Same-epoch retries keep
+    // their normal source references.
+    if (next.epoch !== this.#seenEpoch) {
+      this.#retired = this.#references
+      this.#references = new Map()
+      this.#seenEpoch = next.epoch
+    }
     if (this.#closed || room.callJoin !== this.#join || route.signal.aborted) return denied()
     const slots = rtpEndpointSlots(next.ordered, room.device)
     const admission = new AbortController()
@@ -89,7 +101,20 @@ export class SignedRtpCall {
     const mediaRoles = () => {
       if (!authenticated || !valid() || !group.verify()) return denied()
       try {
-        return rtpMediaRoles(room.device, next.call, next.members, room.participants())
+        const people = room.participants()
+        const roles = rtpMediaRoles(room.device, next.call, next.members, people, this.#retired)
+        // Only the current bounded roster is needed, never a history of
+        // publications or private media keys.
+        const references = new Map<string, Set<string>>()
+        const admitted = new Set(next.members.map(m => m.device))
+        for (const person of people) for (const { device, trackId } of person.tracks) {
+          if (!admitted.has(device)) continue
+          const refs = references.get(device) ?? new Set<string>()
+          refs.add(trackId)
+          references.set(device, refs)
+        }
+        this.#references = references
+        return roles
       } catch (error) { stop(); throw error }
     }
     return {
@@ -159,5 +184,7 @@ export class SignedRtpCall {
   close() {
     this.#closed = true
     this.#retire?.()
+    this.#references.clear()
+    this.#retired = undefined
   }
 }

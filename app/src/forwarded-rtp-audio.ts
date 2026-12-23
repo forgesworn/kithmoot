@@ -17,7 +17,7 @@ export interface RtpMediaRoles extends RtpAudioRoles {
  * is independent of the private publication and must stay that way.
  * Recompute on every roster change, including a same-account handover. */
 export function rtpMediaRoles(local: string, call: string, members: readonly RtpEndpoint[],
-  people: readonly ParticipantView[]): RtpMediaRoles {
+  people: readonly ParticipantView[], retired?: ReadonlyMap<string, ReadonlySet<string>>): RtpMediaRoles {
   const mine = members.find(m => m.device === local)
   if (!mine) throw Error('Inactive audio participant')
   const byAccount = new Map(people.map(p => [p.participant, p]))
@@ -33,7 +33,8 @@ export function rtpMediaRoles(local: string, call: string, members: readonly Rtp
         view.sids?.[device] !== member.sid) throw Error('Stale audio participant')
     const live = (role: TrackRole) => {
       const rows = view.tracks.filter(t => t.device === device && t.role === role)
-      return rows.length === 1 && !rows[0].muted ? rows[0].trackId : undefined
+      return rows.length === 1 && !rows[0].muted && !retired?.get(device)?.has(rows[0].trackId)
+        ? rows[0].trackId : undefined
     }
     const reference = live('screen')
     // A monitor handover silences sound. It cannot hide a presentation,
