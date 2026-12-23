@@ -96,11 +96,21 @@ each write. The test maps only the signed fixture relay and TURN addresses
 to loopback. No live node or external room is involved.
 
 Keeper renewal and TURN renewal are different operations. The trial
-retains media during a longer permit for the same plan. On a change of
-TURN login it closes the peer pending another signed negotiation. The
-clock-controlled tests check withdrawal, including a response arriving
-late, a different TURN server and a failed refresh. No long-running
-credential rotation or unattended live reconnection is established.
+retains media during a longer permit for the same plan. A scheduled TURN
+renewal may keep a healthy client connection with a signed ICE restart.
+This option needs the approved generation digest, routing label and
+operator pin. The node first installs the new login. The client gathers
+a new relay-only offer and checks a fresh signed answer for that exact
+offer. The media slots, directions and certificate fingerprints must
+match. Browser serialisation may reorder attributes within a slot. It
+cannot change the slot order. The signature covers the original bytes.
+
+The node checks that the selected relay candidate belongs to the new
+gathering round and rechecks it before the old login expires. Refusals,
+missing proof, changed tracks, late answers after withdrawal, an old
+selection or a connection without restart support retire the trial.
+The operator in these runs has its own longer-lived TURN login. Its
+renewal and unscheduled network failure recovery remain unqualified.
 
 ## Reproduce locally
 
@@ -114,6 +124,13 @@ node_modules/.bin/vitest run test/forwarded-rtp.test.ts test/forwarded-rtp-room.
 export E2E_SPRY_RELAY_BINARY=/absolute/path/to/spry-turn
 RTP_CLIENTS=3 RTP_SECONDS=10 RTP_IMPAIR_VIEWER=1 RTP_PROBE_SOUND=1 RTP_REJOIN=1 node test/rtp-stage.mjs
 ```
+
+To exercise scheduled client renewal, add `RTP_ROTATE=1` and set
+`RTP_SECONDS=74`. This shortens the first client login to 67 seconds,
+with the normal 60-second renewal margin. Use `RTP_ROTATE=3` with
+`RTP_SECONDS=115` for three accelerated client renewals. Intermediate
+logins last 106 seconds and the last one lasts 300. The operator uses
+a 300-second login. This mode is limited to three local clients.
 
 The harness accepts 3, 4 or 6 clients and 3–120 steady seconds. Run
 successive sizes only after the lower step passes. Each run has separate
@@ -473,3 +490,57 @@ It then removed one device and checked that device could read none of the
 31 replacements. This tests decision delivery only. Both the web and JVM
 protocol tests read the same synthetic `forwarded-rtp-decision.json`
 fixture. The Android media path still needs a mixed-device trial.
+
+### Scheduled client TURN changes
+
+S15–S20 all stopped during the call. The first showed an unavailable
+transform worker when the controller sent the keeper renewal. S16–S17
+narrowed the stop to gathering. Chromium could still report the previous
+round as complete while the new offer had no relay candidate. S18–S20
+reached signature verification. The browser and operator ordered the MID
+and direction differently. Comparing the fields within their own media
+section resolved that mismatch while retaining the exact signature check.
+S21 completed one change in Chromium during 18 seconds of steady playback.
+
+S22 ran for 74 steady seconds on `c3c86b92` with a packaged Electron
+presenter. It failed. All ten decoded audio directions had 2,133–2,155 ms
+of continuous quiet. The largest interval between signed frames was 31 ms
+at the source, 82 ms at operator input and 2,452 ms at the listener.
+The reported loss delta was zero on every direction. This run did not
+timestamp the outage relative to login changes. It cannot establish that
+renewal caused the outage.
+
+From S23, the ledger includes relative times from each client's steady
+reset, the ends of the longest quiet and listener frame gaps, and a
+separate operator transmit readiness sample every 25 ms. This flag is
+the operator ICE implementation's ability to send. Packet delivery is
+measured independently at the receivers. The client and operator reset
+times can differ slightly.
+
+The next three checks used `a9cf2fbe`. Each had three microphone and
+camera publishers and two generated presentations with sound. The
+renewal count is per client. Lost packets are the browser's deltas for
+each of the ten audio directions over the steady interval. The listener
+frame gap and continuous quiet are different measurements.
+
+| Trial | Steady time | Renewals | Longest listener frame gap | Longest quiet | Packets lost per path | Worst picture gap |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| S23, Chromium | 74 s | 1 | 159 ms | 0 ms | 6–7 | 304 ms |
+| S24, Electron and Chromium | 74 s | 1 | 200 ms | 0 ms | 9 | 306 ms |
+| S25, Chromium | 115 s | 3 | 197 ms | 8 ms | 18–20 | 295 ms |
+
+In S23 and S24 the operator sampled its outgoing paths as unavailable for
+about 102 and 180 ms respectively during renegotiation. The longest
+listener frame gaps ended within a few milliseconds of the return to
+readiness. In S25 the corresponding sampled intervals were 126, 52 and
+152 ms. All nine changes in that run passed the initial selection check.
+The last change was too late in steady playback to prove a further
+35-second recheck before leaving. All three runs finished the paging,
+pressure, unmute, presentation replacement and leave/return checks.
+Loss concealment during a generated tone does not establish speech
+intelligibility. S24 did not reproduce the S22 outage.
+
+The 25 entries include 17 passes, seven media failures and one setup
+error. These runs differ in their assertions and duration. They do not
+give a reliability rate. The 14-minute credential trial, operator renewal,
+independent hosts and the physical Android media path remain open.
