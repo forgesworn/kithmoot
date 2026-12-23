@@ -1296,3 +1296,31 @@ failure. Series 15 logged operator CPU time of 12,649 ms in 16,919 ms
 of wall time, with 308 MiB resident at the sample. The
 [per-path measurements](evidence/rtp-two-host-20261223.json) include
 loop pauses and audio concealment. Both trials used generated inputs.
+
+### Twelve with both presenters on the M4
+
+Series 16 moved the operator, relay and both presenters to the M4. Six
+clients still ran on each host with a four-camera limit. Operator loop
+delay fell to 27 ms, but 107 of 154 sound paths failed. All 78 incoming
+sound paths on the M1 exceeded the quiet threshold. The worst quiet was
+3,915 ms. All M4-to-M4 paths met the threshold. A shared machine and
+its network path are still confounded in this comparison.
+
+[Series 17 to 19](evidence/rtp-two-host-20261223.json) kept the same page
+limit and used nine clients on the M4 and three on the M1.
+
+* Series 17 stopped when one browser could not confirm the selected relay
+  pair at capture start. There was no steady media measurement.
+* Series 18 completed 15 seconds of steady media with zero measured
+  continuous quiet on 154 paths. The 70 selected pictures had a longest
+  gap of 327 ms and 98.3% minimum chart overlap. All twelve clients paged
+  together through the remaining four and three remote cameras then
+  returned to page one in 886, 544 and 1,229 ms respectively. All 132
+  remote camera views were reached. A generated sound marker was then
+  absent during an individual page change. The trial failed there.
+* Series 19 failed earlier. Six paths to the last M1 listener exceeded
+  150 ms of continuous quiet. The worst was 789 ms. The test stopped
+  before measuring paging.
+
+Keep the twelve-client stage open. The eight-client results do not
+qualify independent machines or establish an ordinary room limit.
