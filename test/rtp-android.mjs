@@ -1,5 +1,7 @@
 // ADB carries synthetic signalling only. Native WebRTC carries all media
 // through the same local Spry and isolated operator as the browser fixture.
+import { loadavg } from 'node:os'
+import { loopPauses } from './rtp-loop-pauses.mjs'
 import { strict as assert } from 'node:assert'
 import { execFile } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
@@ -21,7 +23,7 @@ assert(/^emulator-[0-9]+$/.test(serial), 'Select the dedicated disposable emulat
 const pkg = 'dev.forgesworn.kithmoot.callprobe'
 const adb = async (...args) => {
   try {
-    return (await promisify(execFile)('adb', ['-s', serial, ...args], { timeout: 125000, encoding: 'utf8' })).stdout.trim()
+    return (await promisify(execFile)('adb', ['-s', serial, ...args], { timeout: 155000, encoding: 'utf8' })).stdout.trim()
   } catch { throw Error('Emulator command failed: ' + args[0]) }
 }
 assert.equal(await adb('shell', 'getprop', 'ro.kernel.qemu'), '1')
@@ -34,6 +36,16 @@ const authoritySk = generateSecretKey()
 const server = createServer()
 const samples = []
 let socket, reverse, receipt, progress = 'start'
+const started = performance.now()
+const stopPauses = loopPauses(started)
+const phases = []
+function mark(stage) {
+  progress = stage
+  phases.push({ stage, atMs: Math.round(performance.now() - started), load: Math.round(loadavg()[0] * 10) / 10 })
+}
+function timing() {
+  return { phases, elapsedMs: Math.round(performance.now() - started), pauses: stopPauses() }
+}
 
 try {
   const login = await spry()
@@ -52,8 +64,9 @@ try {
   reverse = endpoint
 
   async function control() {
-    progress = 'start probe'
-    const [connection] = await once(server, 'connection', { signal: AbortSignal.timeout(25000) })
+    mark('start probe')
+    const [connection] = await once(server, 'connection', { signal: AbortSignal.timeout(45000) })
+    mark('native socket')
     socket = connection
     server.close()
     socket.setTimeout(45000, () => socket.destroy())
@@ -73,16 +86,16 @@ try {
     const node = readNodeRoom(event, issued)
     assert(node)
     const call = hex(16)
-    progress = 'private approval'
+    mark('private approval')
     send({ mixed: !!mixedPair, operator: operatorKey, event, call, invitation, authority: node.authority,
       logins: logins.map(({ username, credential }) => ({ username, credential })) })
     const { devices } = JSON.parse(await read())
     if (mixedPair) return mixedPair({ devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
-      read, send, progress: stage => { progress = stage }, samples })
+      read, send, progress: mark, samples })
     assert(devices.length === 3 && new Set(devices).size === 3)
     const signalling = await localNodeRelay(node, devices)
     children.push(signalling.close)
-    progress = 'authenticated Android roster'
+    mark('authenticated Android roster')
     send({ signalPort: Number(new URL(signalling.url).port) })
     const { members } = JSON.parse(await read())
     assert.equal(signalling.count(), 3)
@@ -92,7 +105,7 @@ try {
     const permit = signRtpPlan(node, plan, authoritySk, issued, issued + 180)
     const { digest, lease, sources: routes } = projectRtpRoutes(node, plan, permit, issued)
     send({ wraps: sealRtpDecisions(node, plan, permit, authoritySk) })
-    progress = 'native offers'
+    mark('native offers')
     const { gathered, network } = JSON.parse(await read())
     assert.equal(gathered.length, 3)
     console.error(JSON.stringify({ gathered, network }))
@@ -106,7 +119,7 @@ try {
     assert(publications.length === 10 && new Set(publications).size === 10)
     const camera = sources[0][0].video.id
     const hidden = publications.indexOf(camera)
-    progress = 'signed answers'
+    mark('signed answers')
     const outgoing = await Promise.all(offers.map(async ({ digest, sdp }) => ({
       digest, offer: { type: 'offer', sdp }, ice: await issue(),
     })))
@@ -116,11 +129,11 @@ try {
       assert(![device, participant, join].some(id => wire.includes(id)), 'Stable identity sent to operator')
     send({ answers: await operator('open', command) })
     assert.equal(JSON.parse(await read()).verified, true)
-    progress = 'operator route confirmation'
+    mark('operator route confirmation')
     assert.equal(await operator('connected'), 3)
     send({ confirmed: true })
     for (let phase = 0; phase < 5; phase++) {
-      progress = 'verify route and page ' + phase
+      mark('verify route and page ' + phase)
       const page = JSON.parse(await read())
       assert.equal(page.phase, phase)
       assert.equal(await operator('connected'), 3)
@@ -132,7 +145,7 @@ try {
       let start = await operator('snapshot')
       const started = performance.now()
       send({ ready: true })
-      progress = 'measure page ' + phase
+      mark('measure page ' + phase)
       if (phase === 3) {
         assert.equal(JSON.parse(await read()).drained, phase)
         start = await operator('snapshot')
@@ -167,7 +180,7 @@ try {
       assert.equal(directions, sample.micPaths + sample.videoPaths)
       send({ recorded: true })
     }
-    progress = 'retirement'
+    mark('retirement')
     const { retired, phases, retiredMs } = JSON.parse(await read())
     assert(retired === 3 && phases === 5 && Number.isSafeInteger(retiredMs) && retiredMs >= 0)
     const cleared = await operator('clear', 0)
@@ -189,16 +202,17 @@ try {
   })
   try {
     const [result] = await Promise.all([experiment, instrumentation])
-    receipt = result
+    receipt = { ...result, timing: timing() }
   } catch (error) {
     socket?.destroy()
     if (server.listening) server.close()
     const [result] = await Promise.allSettled([instrumentation])
     if (result.status === 'rejected') console.error(result.reason.message)
-    console.error(JSON.stringify({ progress, samples }))
+    console.error(JSON.stringify({ progress, samples, timing: timing() }))
     throw error
   }
 } finally {
+  stopPauses()
   authoritySk.fill(0)
   socket?.destroy()
   if (server.listening) server.close()

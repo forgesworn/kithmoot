@@ -155,8 +155,11 @@ export async function mixedPresenterPair(children) {
       progress('mixed page ' + phase)
       const start = await operator('snapshot')
       const before = await all('sample')
+      const measuring = performance.now()
       send({ ready: true, charts: [references[3], references[7]] })
       const { sample } = JSON.parse(await read())
+      const phaseMs = Math.round(performance.now() - measuring)
+      const routesConfirmed = await operator('connected').then(n => n === 3, () => false)
       const states = await all('sample')
       const end = await operator('snapshot')
       const copies = end.map((r, i) => r.copies.map((v, j) => v - start[i].copies[j]))
@@ -172,7 +175,8 @@ export async function mixedPresenterPair(children) {
         return { relay: row.relay, remote }
       })
       const overlap = (await all('charts', references)).flat().map(n => Math.floor(n * 1000))
-      samples.push({ sample, copies, browsers, overlap })
+      samples.push({ sample, copies, browsers, overlap, phaseMs, routesConfirmed })
+      assert(routesConfirmed, 'Operator routes unconfirmed at end of page')
       assert(overlap.length === 2 && overlap.every(n => n >= 900), 'Browser chart overlap below 90 percent')
       assert(sample.charts.length === 2 && sample.charts.every(c =>
         c.hdFrames >= 3 && c.overlapPermille >= 900 && c.pointerPositions >= 3), 'Android chart or pointer stopped')
