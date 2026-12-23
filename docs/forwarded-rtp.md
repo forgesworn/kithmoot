@@ -1076,3 +1076,20 @@ These are [generated-media observations](evidence/rtp-staged-20261223.json).
 They exclude transport overhead and TURN charges. They give no evidence
 of independent networks, a sustained six-device renewal cycle, human
 intelligibility or 32-person media capacity.
+
+### Normal 45-minute renewal interval
+
+S61 ran on the M4 at 521c1515 before the signed request changes. This
+three-client run passed with two generated charts and separate sound.
+The 22 checkpoints each verified current relay consent and refreshed
+approvals. Each endpoint and the corresponding operator connection
+replaced its 300-second relay allocation 11 times. The last checkpoint
+saw ten changes per side. The final checks confirmed the eleventh.
+
+Maximum continuous quiet was 8 ms in steady play and zero in paging.
+The largest picture gap was 399 ms and chart overlap at least 98.3%.
+The longest gap between listener audio frames was 225 ms. The later
+departure and return interrupted sound by 152 ms and 157 ms respectively.
+Replacement media was observed after 444 ms and 745 ms. This single
+successful run does not resolve the earlier failure at the seventh
+checkpoint, the later accelerated failures or ordinary call behaviour.
