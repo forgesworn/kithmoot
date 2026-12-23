@@ -509,3 +509,23 @@ it.each(['reused publication', 'new presenter', 'extended deadline', 'changed no
     expect(f.opened[0]).toHaveLength(1)
     expect(f.subs[0].signal.aborted).toBe(true)
   })
+
+it('cancels the keeper round if a newer signed decision arrives during collection', async () => {
+  const f = await threeJoins()
+  await f.remove()
+  const approve = f.subs[0].afterRemoval(() => ['mic'])
+  f.subs[1].afterRemoval(() => ['camera'])
+  const newer = f.plan(3)
+  newer.members = newer.members.slice(0, 2)
+  const superseded = f.decide(newer)
+  const start = f.sim.published.length
+  const off = f.sim.subscribe([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [f.node.authority] }], () => {
+    off()
+    f.sim.publish(superseded)
+  })
+  await expect(approve(f.authoritySk, () => true)).rejects.toThrow()
+  expect(f.subs[0].status().serial).toBe(3)
+  expect(f.sim.published.slice(start).some(event =>
+    decisions.readRtpDecision(f.node, event, f.keys[1])?.plan.serial === 2)).toBe(false)
+  for (const groups of f.opened) expect(groups).toHaveLength(1)
+})

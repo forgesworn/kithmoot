@@ -74,7 +74,10 @@ export function removalRound(room: RoomSession, node: NodeRoomRecord, relay: Rel
         const round = { room: old.room, operator: old.operator, call: old.call, serial, epoch,
           nonce: bytesToHex(crypto.getRandomValues(new Uint8Array(16))) }
         const invites = sealRtpChallenges(node, round, roster, authority)
-        await Promise.all(invites.map(event => relay.publish(event)))
+        await Promise.all(invites.map(event => {
+          signal.throwIfAborted()
+          return relay.publish(event)
+        }))
         const requests = await pending.take()
         check(policy)
         const plan = collectRtpRequests(node, round, roster, requests, authority)

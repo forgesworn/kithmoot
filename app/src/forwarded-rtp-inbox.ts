@@ -192,6 +192,12 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       }
       if (plan.serial <= state.serial || (queued && (plan.serial < queued.serial ||
         (plan.serial === queued.serial && permit.expires <= queued.expires)))) return
+      // A superseding approval can arrive while the keeper is still
+      // collecting responses. Stop its collection as well as local playout.
+      if (recovery && (!requested || plan.serial !== recovery.serial)) {
+        state.serial = plan.serial
+        return close()
+      }
       // Even an unsolicited newer decision retires the old senders. It
       // cannot authorise tracks the local user did not ask to publish.
       if (!requested || plan.serial !== requested.serial) {
@@ -269,9 +275,11 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
         return async (authority: Uint8Array, policy: RtpRecoveryPolicy) => {
           if (!live() || recovery !== round || invitation || requested || queued)
             throw Error('Stale keeper recovery')
-          try { return await round.approve(authority, policy) }
-          catch (e) {
-            if (requestEpoch === room.epoch && room.epoch === round.epoch) close()
+          try {
+            return await round.approve(authority, (device, participant, role) =>
+              state.serial <= round.serial && policy(device, participant, role))
+          } catch (e) {
+            if (room.epoch === round.epoch && state.serial <= round.serial) close()
             throw e
           }
         }
