@@ -50,7 +50,7 @@ test('timestamps, avatars, direct search, emoji insertion and encrypted reaction
     await page.locator('#chatInput').fill('before after')
     await page.locator('#chatInput').evaluate((el: HTMLTextAreaElement) => el.setSelectionRange(7, 7))
     await page.locator('#emojiToggle').click(); await (await artworkSearch(page, 'Search emoji')).fill('head against wall')
-    await page.getByRole('button', { name: /🤦 (person )?facepalm/ }).click()
+    await page.getByRole('button', { name: '🤦 Facepalm', exact: true }).click()
     await expect(page.locator('#chatInput')).toHaveValue('before 🤦after')
     await expect(page.locator('.chatArtPicker')).toBeVisible()
     await page.getByRole('button', { name: 'Close emoji picker', exact: true }).click()
