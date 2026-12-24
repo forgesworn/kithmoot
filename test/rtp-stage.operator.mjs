@@ -384,7 +384,7 @@ async function run(method, arg) {
       }
       const fresh = slots.flatMap(({ id }, i) => ids.includes(id) && !gate.allows(id) ? [i] : [])
       if (!gate.select(digest, label, seq, ids)) return false
-      pool?.select(viewer)
+      pool?.select(viewer, ids)
       assert(!gate.select(digest, label, seq - 1, []))
       // A signed member may still be connecting its transport.
       for (const i of fresh) routes[i]?.keyframe()
@@ -443,11 +443,16 @@ async function run(method, arg) {
       return { loopMs: Math.round(loop.max / 1e6), workers: await pool?.samples(), consent, recent: transmit.map(rows => rows.slice(-6)) }
     case 'snapshot': return snapshot()
     case 'reset':
+      // Keep the counter reset and worker markers on the same turn.
+      reset(arg === 'steady')
       await pool?.samples()
-      return reset(arg === 'steady')
+      return
     case 'measure': {
       const result = measure()
       if (pool) {
+        // Snapshot all routes synchronously before any new packet enters
+        // the next interval while these worker replies are in flight.
+        result.states = structuredClone(result.states)
         result.workers = await pool.samples()
         result.operatorLoopMs = Math.max(result.operatorLoopMs, ...result.workers.map(w => w.loopMs))
       }

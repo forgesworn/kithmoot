@@ -536,6 +536,12 @@ try {
   await sampleRelay?.('steady-end')
   const timeline = await all('timeline')
   const { states, transmit, ...operatorStats } = await operator('measure')
+  if (workers) {
+    assert.equal(operatorStats.workers.length, workers)
+    assert(operatorStats.workers.every(w => w.writes > 0 && w.skipped === 0))
+    assert.equal(operatorStats.workers.reduce((n, w) => n + w.writes, 0),
+      states.flatMap(s => s.copies).reduce((a, b) => a + b, 0), 'Inconsistent worker delivery counts')
+  }
   const audioClockSkewMs = states.flatMap((s, i) => slots[i].video ? [] : [s.clockSkewMs])
   assert(audioClockSkewMs.every(Number.isFinite))
   const payload = { ...operatorStats, audioClockSkewMs, controllerPauses, bytesIn: states.reduce((n, s) => n + s.bytesIn, 0),
@@ -723,7 +729,14 @@ try {
         }
         assert(forwarded[i].copies[client] > copies[i][client])
         const m = row.media[i]
-        if (video) assert(m.visible > before[client].media[i].visible, 'Visible video stalled during page change')
+        if (video) {
+          const prior = before[client].media[i]
+          if (m.visible <= prior.visible) assert.fail('Visible video stalled during page change ' + JSON.stringify({
+            i, client, viewer, seq, owner, screen: slots[i].screen, selected, visible: [prior.visible, m.visible],
+            decoded: m.decoded - prior.decoded, frames: m.frames - prior.frames, rejected: m.rejected - prior.rejected,
+            lost: m.lost - prior.lost, sent: forwarded[i].copies[client] - copies[i][client],
+          }))
+        }
         else if (!m.audible) {
           const prior = before[client].media[i]
           missing.push({ i, owner, client, quiet: m.quiet, offsetHz: m.offsetHz,

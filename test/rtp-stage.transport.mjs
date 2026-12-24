@@ -45,8 +45,7 @@ export async function negotiate(peers, media, offer, ice, index, slots) {
     if (direction === 'sendonly') await t.sender.replaceTrack(new MediaStreamTrack({ kind: t.kind }))
   }
   await pc.setLocalDescription(await pc.createAnswer())
-  const result = bundledAnswer(pc, offer)
-  return result
+  return bundledAnswer(pc, offer)
 }
 
 export function clearDirections(peers) {
@@ -80,7 +79,8 @@ export function checkTransport(pc, index, renewed) {
 // One generation per pool. Set the stop bit synchronously before awaiting
 // any close. The two deadlines match the lease's wall and monotonic limits.
 export function relayPool(count, slots, lease, concurrency, input, request) {
-  const shared = new Int32Array(new SharedArrayBuffer(4 * (3 + count)))
+  const depth = 3 + count * slots.length
+  const shared = new Int32Array(new SharedArrayBuffer(4 * (depth + concurrency * 2)))
   function renew({ expires }) {
     const remaining = expires * 1000 - Date.now()
     assert(remaining > 0 && remaining <= 300000)
@@ -90,10 +90,11 @@ export function relayPool(count, slots, lease, concurrency, input, request) {
   renew(lease)
   const workers = Array.from({ length: concurrency }, (_, group) => {
     const worker = new Worker(new URL(import.meta.url), { env: {}, execArgv: [],
-      workerData: { slots, group, concurrency, shared } })
+      workerData: { slots, group, count, depth, concurrency, shared } })
     let serial = 0, ending = false
     const pending = new Map()
     worker.on('message', msg => {
+      if (msg.packet) Atomics.sub(shared, depth + group, 1)
       if (msg.id) {
         const finish = pending.get(msg.id)
         assert(finish)
@@ -103,8 +104,7 @@ export function relayPool(count, slots, lease, concurrency, input, request) {
         if (msg.packet) {
           assert.equal(slots[msg.slot].owner % concurrency, group)
           input(msg.slot, msg.packet)
-        }
-        else request(msg.slot)
+        } else request(msg.slot)
       }
     })
     // Fail the isolated trial on a worker error. Never reroute guests.
@@ -131,16 +131,20 @@ export function relayPool(count, slots, lease, concurrency, input, request) {
     samples: () => Promise.all(workers.map(w => w.call('sample'))),
     // Reject old camera selections at dequeue even while the next page
     // is being negotiated. A speaker and the slides do not change page.
-    select: viewer => Atomics.add(shared, 3 + viewer, 1),
+    select(viewer, ids) {
+      for (const [i, slot] of slots.entries()) if (slot.video && !slot.screen && !ids.includes(slot.id))
+        Atomics.add(shared, 3 + i * count + viewer, 1)
+    },
     keyframe: slot => group(slots[slot].owner).worker.postMessage({ request: slot }),
     send(slot, packet, viewers) {
       const camera = slots[slot].video && !slots[slot].screen
       const batches = []
       for (const viewer of viewers) {
         const targets = batches[viewer % concurrency] ??= []
-        targets.push(viewer, camera ? Atomics.load(shared, 3 + viewer) : -1)
+        targets.push(viewer, camera ? Atomics.load(shared, 3 + slot * count + viewer) : -1)
       }
       for (const [i, targets] of batches.entries()) if (targets) {
+        assert(Atomics.add(shared, depth + concurrency + i, 1) < 512, 'Worker output queue full')
         workers[i].worker.postMessage({ slot, packet, targets })
       }
     },
@@ -152,7 +156,7 @@ export function relayPool(count, slots, lease, concurrency, input, request) {
 }
 
 if (!isMainThread && workerData?.shared && parentPort) {
-  const { group, concurrency, shared, slots } = workerData
+  const { group, count, depth, concurrency, shared, slots } = workerData
   const peers = [], media = [], inputs = [], stops = []
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
@@ -173,6 +177,7 @@ if (!isMainThread && workerData?.shared && parentPort) {
             source.ssrc = ssrc
             // Never copy the backing store of a pooled Node Buffer, the
             // sender's extensions, padding or contributing sources.
+            assert(Atomics.add(shared, depth + group, 1) < 512, 'Worker input queue full')
             parentPort.postMessage({ slot, packet: { at: performance.now(),
               header: { sequenceNumber, timestamp, ssrc, marker, payloadType },
               payload: Uint8Array.from(packet.payload) } })
@@ -206,6 +211,7 @@ if (!isMainThread && workerData?.shared && parentPort) {
       parentPort.postMessage({ id, result: await method(name, args) })
       return
     }
+    if (packet) Atomics.sub(shared, depth + concurrency + group, 1)
     if (!live()) return
     if (request !== undefined) {
       const { receiver, ssrc } = inputs[request]
@@ -219,7 +225,7 @@ if (!isMainThread && workerData?.shared && parentPort) {
     for (let i = 0; i < targets.length; i += 2) {
       const viewer = targets[i], version = targets[i + 1]
       assert(slots[slot].owner !== viewer)
-      if (version >= 0 && version !== Atomics.load(shared, 3 + viewer)) { skipped++; continue }
+      if (version >= 0 && version !== Atomics.load(shared, 3 + slot * count + viewer)) { skipped++; continue }
       const track = media[viewer][slot].sender.track
       const copy = new RtpPacket(new RtpHeader(packet.header), payload)
       if (!live()) return
