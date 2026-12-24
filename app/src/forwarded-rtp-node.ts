@@ -9,6 +9,7 @@ import { KINDS } from '../../src/kinds.js'
 import { guardedWebSocket } from '../../src/guarded-websocket.js'
 import type { RelayPoolClient } from '../../src/relay-pool.js'
 import { gatherRtpRelayOffer } from './forwarded-rtp-route.js'
+import { sameRtpOffer } from '../../src/realtime/rtp-layout.js'
 import { rtpRoster } from './forwarded-rtp-keeper.js'
 
 type Active = ReturnType<SignedRtpCall['open']>
@@ -223,7 +224,7 @@ async function restart(peer: RTCPeerConnection, rotation: RtpRotation, signal: A
   const { answer, proof } = await rotation.exchange(offer, signal)
   check()
   rotation.progress?.('verify')
-  if (peer.localDescription?.sdp !== offer || peer.remoteDescription?.sdp !== remote)
+  if (!sameRtpOffer(offer, peer.localDescription?.sdp) || peer.remoteDescription?.sdp !== remote)
     throw Error('Relay restart superseded')
   rotation.progress?.('relay')
   if (!relayOnly(answer)) throw Error('Invalid restart route')

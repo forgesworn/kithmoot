@@ -132,6 +132,30 @@ it('waits for relay evidence when a prepared browser still reports the previous 
   }
 })
 
+it('goes on once the relay has answered, though another interface still waits for it', async () => {
+  vi.useFakeTimers()
+  const { pc, prepare, setup, sdp, answer } = fixture()
+  pc.iceGatheringState = 'gathering'
+  pc.createOffer.mockResolvedValue({ sdp: sdp(false).replace(/^a=candidate:.*\r\n/m, '') })
+  const ready = vi.fn(), result = prepare(), waiting = result.then(ready)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(ready).not.toHaveBeenCalled()
+  pc.localDescription = { type: 'offer', sdp: sdp(false) }
+  pc.dispatchEvent(new Event('icecandidate'))
+  await vi.advanceTimersByTimeAsync(299)
+  expect(ready).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(1)
+  await waiting
+  const released = pc.localDescription.sdp
+  expect(ready).toHaveBeenCalledWith(expect.objectContaining({ offer: { type: 'offer', sdp: released } }))
+  // The slow interface answers after all. Nobody is told, and nothing breaks.
+  pc.localDescription = { type: 'offer', sdp: released + 'a=candidate:2 1 udp 9 192.0.2.9 10009 typ relay\r\n' }
+  pc.dispatchEvent(new Event('icecandidate'))
+  await (await result).apply(answer, 'proof')
+  expect(setup.authenticate).toHaveBeenCalledWith(expect.objectContaining({ offer: released }))
+  expect(vi.getTimerCount()).toBe(0)
+})
+
 it('never publishes a missing or mixed route and stops pending gathering on withdrawal', async () => {
   vi.useFakeTimers()
   for (const mode of ['timeout', 'withdraw', 'failed', 'mixed']) {

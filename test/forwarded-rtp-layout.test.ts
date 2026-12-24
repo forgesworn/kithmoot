@@ -1,6 +1,7 @@
 import { expect, it } from 'vitest'
 import type { RtpEndpoint } from '../src/realtime/rtp-admission.js'
 import { matchesRtpLayout, rtpEndpointSlots } from '../app/src/forwarded-rtp-layout.js'
+import { sameRtpOffer } from '../src/realtime/rtp-layout.js'
 
 function roster(n: number): RtpEndpoint[] {
   return Array.from({ length: n }, (_, i) => ({ device: 'd' + i, participant: 'p' + (i < 2 ? 0 : i),
@@ -65,4 +66,16 @@ it('only allows matching inert prefixes from a bounded handoff', () => {
   expect(matchesRtpLayout(slots, offer, answer.replace('m=audio', 'm=video'), 18)).toBe(false)
   expect(matchesRtpLayout(slots, offer, answer.replace('inactive', 'recvonly'), 18)).toBe(false)
   expect(matchesRtpLayout(slots, offer.replace('inactive', 'sendonly'), answer, 18)).toBe(false)
+})
+
+it('lets a released offer gain relay candidates and nothing else', () => {
+  const line = 'a=candidate:1 1 udp 10 192.0.2.1 10000 typ relay\r\n'
+  const released = 'v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\nm=audio 9 UDP/TLS/RTP/SAVPF 111\r\nc=IN IP4 0.0.0.0\r\na=rtcp:9 IN IP4 0.0.0.0\r\n' + line + 'a=ice-ufrag:one\r\na=mid:0\r\na=sendonly\r\n'
+  expect(sameRtpOffer(released, released)).toBe(true)
+  expect(sameRtpOffer(released, released.replace(line, line + line.replace('10000', '10001') + 'a=end-of-candidates\r\n')
+    .replace('audio 9', 'audio 10000').replace('IP4 0.0.0.0', 'IP4 192.0.2.1').replace('rtcp:9 IN IP4 0.0.0.0', 'rtcp:10000 IN IP4 192.0.2.1'))).toBe(true)
+  expect(sameRtpOffer(released, undefined)).toBe(false)
+  for (const [from, to] of [['ufrag:one', 'ufrag:two'], ['sendonly', 'sendrecv'], ['mid:0', 'mid:1'], ['audio 9', 'audio 0'], ['111', '96'],
+    [line, line + line.replace('typ relay', 'typ host')], [line, ''], ['a=mid', 'a=extra\r\na=mid']])
+    expect(sameRtpOffer(released, released.replace(from!, to!)), to).toBe(false)
 })

@@ -16,6 +16,16 @@ export function relayOnly(sdp: string): boolean {
   })
 }
 
+/** Whether a peer still stands by the offer it released. Gathering may go on
+ * after that and add relay candidates, which nobody else is told of. It also
+ * moves the default address of each section. Nothing else may change. */
+export function sameRtpOffer(released: string, now: string | undefined): boolean {
+  if (now === undefined || now === released) return now !== undefined
+  const lasting = (sdp: string) => sdp.split(/\r?\n/).filter(line => !/^(?:a=(?:candidate:|end-of-candidates\s*$|rtcp:)|c=)/.test(line))
+    .map(line => line.replace(/^(m=\S+ )[1-9]\d* /, '$1* ')).join('\n')
+  return relayOnly(now) && lasting(released) === lasting(now)
+}
+
 function description(sdp: string, slots: readonly Direction[], retired: number, answer: boolean) {
   if (slots.length < 2 || slots.length > 68 || !Number.isSafeInteger(retired) || retired < 0 || retired > 136) return
   if (typeof sdp !== 'string' || sdp.length > 1_048_576 || /\r(?!\n)|\0/.test(sdp)) return

@@ -1,4 +1,4 @@
-import { relayOnly, matchesRtpLayout } from '../../src/realtime/rtp-layout.js'
+import { relayOnly, matchesRtpLayout, sameRtpOffer } from '../../src/realtime/rtp-layout.js'
 import { boundedRtpSetup as bounded, confirmRtpRelayPair, gatherRtpRelayOffer } from './forwarded-rtp-route.js'
 import { rtpSenderEncoding } from './forwarded-rtp-sources.js'
 import type { RtpEndpointBinding, RtpRelayHandoff } from './forwarded-rtp-handoff.js'
@@ -152,14 +152,14 @@ export async function prepareRtpOffer(peer: RTCPeerConnection, approved: readonl
           check()
           const sdp = answer.sdp
           if (used || answer.type !== 'answer' || !sdp || !relayOnly(sdp) ||
-              !matchesRtpLayout(slots, offer, sdp, retired) || peer.localDescription?.sdp !== offer)
+              !matchesRtpLayout(slots, offer, sdp, retired) || !sameRtpOffer(offer, peer.localDescription?.sdp))
             throw Error('Unexpected relay answer')
           used = true
           if (await bounded(setup.authenticate({ offer, answer: sdp, proof, retired }), signal, 10_000) !== true)
             throw Error('Operator proof required')
           check()
           attached()
-          if (peer.localDescription?.sdp !== offer || peer.signalingState !== 'have-local-offer')
+          if (!sameRtpOffer(offer, peer.localDescription?.sdp) || peer.signalingState !== 'have-local-offer')
             throw Error('Superseded relay offer')
           handoff?.check(offer, sdp, links)
           // Bound the whole connection check, including a stalled stats callback.

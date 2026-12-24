@@ -1,28 +1,36 @@
 import { relayOnly } from '../../src/realtime/rtp-layout.js'
 
+/** An interface that cannot reach the relay keeps gathering for half a
+ * minute, while another found its way at once. Nothing new for this long
+ * means that what can be reached has been. */
+const QUIET_MS = 300
+
 /** A prepared peer or ICE restart can briefly report the previous round
  * as complete before its new local offer contains any candidates. Require
  * both facts on this offer. The renewal path owns its own abort deadline. */
 export function gatherRtpRelayOffer(peer: RTCPeerConnection, signal: AbortSignal, timeoutMs?: number) {
   return new Promise<void>((resolve, reject) => {
     const timer = timeoutMs === undefined ? undefined : setTimeout(failed, timeoutMs)
+    let quiet: ReturnType<typeof setTimeout> | undefined
     function clear() {
       clearTimeout(timer)
+      clearTimeout(quiet)
       peer.removeEventListener('icegatheringstatechange', check)
       peer.removeEventListener('icecandidate', check)
       peer.removeEventListener('connectionstatechange', check)
       signal.removeEventListener('abort', failed)
     }
     function failed() { clear(); reject(Error('Relay gathering interrupted')) }
+    function done() { clear(); resolve() }
     function check() {
       if (signal.aborted || ['closed', 'failed', 'disconnected'].includes(peer.connectionState)) return failed()
-      if (peer.iceGatheringState !== 'complete') return
-      const local = peer.localDescription
-      if (!local || local.type !== 'offer') return failed()
+      const complete = peer.iceGatheringState === 'complete', local = peer.localDescription
+      if (!local || local.type !== 'offer') return complete ? failed() : undefined
       if (!/^\s*a=candidate:/im.test(local.sdp)) return
       if (!relayOnly(local.sdp)) return failed()
-      clear()
-      resolve()
+      if (complete) return done()
+      clearTimeout(quiet)
+      quiet = setTimeout(done, QUIET_MS)
     }
     peer.addEventListener('icegatheringstatechange', check)
     peer.addEventListener('icecandidate', check)
