@@ -1875,3 +1875,40 @@ with HTTP 403 and received no more packets on any of 14 tracks during
 1,134 ms. Continuing listeners measured up to 637 ms of quiet. All
 replacement media was observed by 1,145 ms. One host cannot establish
 independent six-device capacity or physical phone performance.
+
+### Eight clients on a paired private node
+
+[Trial 44](evidence/rtp-room-guests-20261223.json) and
+[trial 45](evidence/rtp-room-removal-20261223.json) used one packaged
+Electron fixture and seven separate Chromium processes on the M4 on
+24 December. Both kept the 64-port relay range and the aggregate limit of
+12,000,000 bytes per second. Each held back gallery video for the first
+second and visited every one of the 56 remote cameras across pages of
+four. The initial 20-second window and paging measured no quiet. The
+largest picture gaps were 269 and 268 ms respectively.
+
+In both runs a struggling viewer reduced its page to one camera and then
+zero before restoring four in steps. During a separate publisher test
+the operator omitted 63 out of 316 microphone packets. In each pause
+sample all 70 sound paths and 14 presentations carried fresh signed
+frames. Both screen shares stayed 1,280 pixels wide with minimum chart
+overlap 98.3%. The camera sent no packets during the 1.8 second check.
+The probes detected no quiet during the loss and pause interval.
+
+| Trial | Camera paused at | Full recovery after loss stopped | Membership change |
+| --- | --- | --- | --- |
+| 44 | 3,886 ms | 35,863 ms | Voluntary departure and retirement |
+| 45 | 3,875 ms | 33,612 ms | Keeper removal with a replacement epoch |
+
+Trial 45 retired 160 directions. The node returned HTTP 403 on the
+queued guest renewal. All 18 guest receiver counters stayed flat for
+1,132 ms while the transport still showed connected. The seven continuing
+listeners measured up to 696 ms of quiet. The replacement audience was
+receiving all selected media by 1,288 ms. All 54 sound paths, 12 screen
+deliveries and 28 selected cameras advanced after recovery. Minimum chart
+overlap reached 94.7%. The other 14 camera views had no signed frames,
+no mounted video and no packets forwarded to those viewers.
+
+These are single-host checks with generated sound and pictures. They
+cannot establish eight independent devices or qualify the ordinary
+client path. The interruption during the membership change remains open.
