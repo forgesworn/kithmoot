@@ -2738,3 +2738,101 @@ Longer packets also increase the time needed to collect samples.
 Independent machines, real speech, physical GrapheneOS and ordinary
 room integration remain outstanding. These results do not change the
 shipping call path or recommend a new default packet duration.
+
+### First room updates and speech after removal, 24 December
+
+[Measured intervals and configuration](evidence/rtp-presence-timing-20261224.json)
+cover local clients on the same M4, one packaged Electron fixture and
+separate Chromium processes. All 32-client runs used eight forwarding
+workers, a private Spry node with a 36 MB/s allowance, a 1,000 ms hold
+and a 3,000 ms sound observation before requesting cameras. Both 720p
+presentations included sound. Each listener selected four remote cameras
+per page. Microphone packets spanned 60 ms unless indicated otherwise.
+
+Trial 140 kept the default room heartbeat. The first 32 signed presence
+updates arrived in 379 ms. During the first page, sound stayed within
+the limit with 104 ms longest quiet. The trial stopped later when the
+monitor took 663 ms to resume against a 500 ms limit. Several earlier
+stalls were near the first update but those runs had no update trace.
+These observations cannot establish that room updates caused a stall.
+
+With `RTP_PRESENCE_SPREAD_MS=8000`, the first update after join or
+resume moves earlier by up to eight seconds. Subsequent updates retain
+the 20-second interval. The initial announcement, authentication,
+expiry, revocation and lapse rules are unchanged. The default advance
+is zero. In 141 and 142 the controller assigned evenly spaced advances.
+The busiest half second in the first ten seconds of steady playback had
+three updates in each run. Later changes to media and membership can
+still cause simultaneous updates.
+
+Both completed all 992 remote camera views across the gallery, 992
+microphone and 62 presentation sound paths, 62 remote presentation
+views, both replacements and removal. The worst steady or paging quiet
+was 8 ms. The maximum group page times were 807 and 772 ms. Both
+removed guests received HTTP 403 on the queued renewal. Both guest
+connections closed. Their final packet counts are unknown after close.
+All 31 remaining clients connected through newly approved relay pairs.
+The new audience received 990 sound paths, 60 presentations and 124
+selected cameras. All 806 hidden camera paths stayed empty.
+
+Trial 147 did not reach the planned microphone change. Monitor resumption
+took 684 ms despite zero measured quiet during the steady check. In both
+140 and 147 the timed poll collected browser statistics across all
+transceivers on all clients. This includes work unrelated to tone
+detection. From dc9b51ce the controller polls playback counters and the
+same tones on every device, including the monitor owner's outgoing
+microphone at every other listener. The 500 ms limit includes control
+delivery and replies. The controller then checks the tones a second
+time alongside the full WebRTC statistics, selected relay pairs and
+rejected frame counts. `confirmedMs` includes that second observation.
+Earlier failures remain failures.
+
+With `RTP_MIC_FIRST=1`, the controller waits for every replacement
+transport to be authorised, connected and selected. All surviving
+microphones start together. Every listener must hear every other
+microphone while all cameras and presentations have zero frames.
+Only then are picture publishers restarted, retaining the original
+per-publisher spacing of 83 ms at 32 and 43 ms at 24. Gallery selection,
+both presentation sound sources, guest exclusion and hidden camera
+checks still apply. During the transition one continuing microphone
+is measured per listener in a ring. The all-microphone and full-media
+times below start at withdrawal and include reauthorisation. The
+earlier trial did not poll every microphone during the publisher ramp.
+
+With `RTP_LOCAL_PRESENCE=1` each worker samples an independent first
+advance from zero through the configured spread. No shared clock,
+membership index or contact identifier is needed. The two timing
+options and longer Opus intervals remain trial settings.
+
+| Trial | Devices | First update | Speech first | Quiet during removal | All microphones heard | Selected media back |
+| --- | ---: | --- | --- | ---: | ---: | ---: |
+| 141 | 32 | Even | No | 5,389 ms | 6,489 ms | 6,738 ms |
+| 142 | 32 | Even | No | 5,152 ms | 6,082 ms | 6,729 ms |
+| 143 | 6 | Even | No | 693 ms | 777 ms | 1,144 ms |
+| 144 | 16 | Even | No | 1,165 ms | 1,306 ms | 1,731 ms |
+| 145 | 24 | Even | No | 2,864 ms | 3,104 ms | 3,453 ms |
+| 146 | 6 | Even | Yes | 677 ms | 757 ms | 1,308 ms |
+| 148 | 32 | Even | Yes | 3,125 ms | 3,550 ms | 7,399 ms |
+| 149 | 32 | Local | Yes | 3,221 ms | 3,916 ms | 7,183 ms |
+| 150 | 32 | Local | Yes | 2,880 ms | 3,323 ms | 6,579 ms |
+| 151 | 24 | Local | Yes | 1,923 ms | 2,219 ms | 3,526 ms |
+| 152 | 16 | Local | Yes | 1,181 ms | 1,305 ms | 1,910 ms |
+| 153 | 6 | Local | Yes | 704 ms | 792 ms | 1,344 ms |
+
+In 149 and 150 the busiest half second had five roster messages in
+the first ten seconds. All 1,054 audio paths passed. Both runs
+completed the 992 camera views and both presentation replacements.
+Worst steady quiet was 8 and 0 ms respectively, with zero during
+paging. The monitor was audible at 196 and 206 ms and the full second
+checks finished at 483 and 502 ms. Both removed guest connections
+closed. The initial group sent about 60 Mbit/s of encrypted payload
+out of the forwarder during steady playback. The figure excludes
+transport overhead and the two legs of TURN. All forwarding was
+local, with no second site or RelaySwarm link.
+
+Five of the seven 32-client runs in this series completed. Even with
+the earlier microphone start, losing three seconds of speech after a
+removal can interrupt a conversation. The tests still rebuild every
+connection. This is short, generated playback on one host, with a
+controller and a local private node. It does not establish performance
+for separate machines, VPNs, phones, long calls or normal app rooms.
