@@ -543,6 +543,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
    * rotates all peers except the remote devices in `keep`, whose connections
    * are rotating in place under proof. Return false to use native recovery. */
   rebuildPeers?: (context?: PeerContext, recovery?: { rearmExhausted: true }, keep?: ReadonlySet<string>) => boolean
+  /** A single approved forwarding peer can gather its private relay while
+   * the other members deliver their media grants. Mesh peers leave this off. */
+  preGatherRelay?: boolean
   /** Register the native connection with the embedding's media receivers
    * without wrapping and losing the pinned node factory's identity. */
   onPeer?: (peer: RTCPeerConnection, context?: PeerContext) => void
@@ -607,7 +610,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   let preferredRoute: string | undefined
   const configuration = (): RTCConfiguration => {
     if (!preferredRoute || !credential.urls.includes(preferredRoute)) preferredRoute = routes()[0]!
-    return { bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay', iceServers: [{ urls: [preferredRoute], username: credential.username, credential: credential.credential }] }
+    return { bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay',
+      ...(options.preGatherRelay === true ? { iceCandidatePoolSize: 1 } : {}),
+      iceServers: [{ urls: [preferredRoute], username: credential.username, credential: credential.credential }] }
   }
   const releaseTransports = () => {
     clearTimeout(timer); clearTimeout(expiryTimer); clearTimeout(retry?.timer); retry = undefined

@@ -4,7 +4,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { buildGrant, parseGroupEvent } from '../src/group-grants.js'
 import { localIdentity } from '../src/identity.js'
 import { signRtpAnswer } from '../src/realtime/rtp-admission.js'
-import { openNodeRtpPeer, type RtpRotation } from '../app/src/forwarded-rtp-node.js'
+import { openNodeRtpPeer, prepareNodeRtpPeer, type RtpRotation } from '../app/src/forwarded-rtp-node.js'
 
 afterEach(() => vi.useRealTimers())
 
@@ -79,13 +79,25 @@ function fixture(delayCandidates = false) {
   })
   const rotation = { digest, label, operator: getPublicKey(signer), proven: vi.fn(),
     exchange: vi.fn(async (offer: string) => signed(offer)) }
-  return { open, lifetime, controller, opened, disposed, login, node, rotation, signed, configured, applied,
+  const prepare = (fetcher: typeof fetch = async () => login(), occupied = false) =>
+    prepareNodeRtpPeer(node, identity, access, lifetime, digest, {
+      now, monotonic: Date.now, fetcher,
+      PeerConnection: class extends TestPeer {
+        constructor(config: RTCConfiguration) {
+          super(config)
+          Object.assign(this, { localDescription: null, remoteDescription: null })
+        }
+        getTransceivers() { return occupied ? [{}] : [] }
+      } as unknown as typeof RTCPeerConnection,
+    })
+  return { open, prepare, lifetime, controller, opened, disposed, login, node, rotation, signed, configured, applied,
     select: (value: string) => { selected = value } }
 }
 
 it('uses only the pinned TURN route and closes it when the signed generation is withdrawn', async () => {
   const f = fixture()
   const peer = await f.open()
+  expect(peer.getConfiguration().iceCandidatePoolSize).toBeUndefined()
   expect(peer.getConfiguration()).toMatchObject({ bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay',
     iceServers: [{ urls: [f.node.turnUrls.find(url => url.endsWith('transport=udp'))] }] })
   f.controller.abort()
@@ -213,3 +225,47 @@ it.each(['fresh', 'old proof', 'retired', 'operator changed', 'changed while wai
     expect(vi.getTimerCount()).toBe(0)
   },
 )
+
+it('prepares one private relay with no media and hands it to the approved successor only once', async () => {
+  const f = fixture()
+  const take = f.prepare()
+  await vi.advanceTimersByTimeAsync(20)
+  expect(f.opened).toHaveBeenCalledOnce()
+  expect(f.opened.mock.calls[0][0]).toMatchObject({ iceCandidatePoolSize: 1, iceTransportPolicy: 'relay',
+    bundlePolicy: 'max-bundle', iceServers: [{ urls: [f.node.turnUrls.find(url => url.endsWith('transport=udp'))] }] })
+  const peer = await take(async () => f.rotation.digest)
+  expect(peer.getTransceivers()).toEqual([])
+  await vi.advanceTimersByTimeAsync(10_001)
+  expect(f.controller.signal.aborted).toBe(false)
+  await expect(take(async () => f.rotation.digest)).rejects.toThrow()
+  expect(f.disposed).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it.each(['missing', 'changed', 'timeout', 'occupied', 'withdrawn', 'refused'])(
+  'closes a pending private relay on %s before any media offer', async mode => {
+    const f = fixture()
+    const take = f.prepare(mode === 'refused' ? async () => new Response('', { status: 403 }) : undefined,
+      mode === 'occupied')
+    await vi.advanceTimersByTimeAsync(mode === 'timeout' ? 10_001 : 10)
+    if (mode === 'withdrawn') f.controller.abort()
+    if (mode === 'timeout') expect(f.controller.signal.aborted).toBe(true)
+    await expect(take(async () => mode === 'missing' ? undefined : mode === 'changed' ? 'dc'.repeat(32) : f.rotation.digest))
+      .rejects.toThrow()
+    expect(f.controller.signal.aborted).toBe(true)
+    expect(f.disposed).toHaveBeenCalledTimes(mode === 'refused' ? 0 : 1)
+    expect(vi.getTimerCount()).toBe(0)
+  })
+
+it.each(['login', 'grants'])('bounds a stalled %s even if the operation never settles', async stage => {
+  const f = fixture()
+  const take = f.prepare(stage === 'login' ? () => new Promise<Response>(() => {}) : undefined)
+  const granted = vi.fn(() => new Promise<string>(() => {}))
+  const done = expect(take(granted)).rejects.toThrow()
+  await vi.advanceTimersByTimeAsync(10_001)
+  await done
+  expect(granted).toHaveBeenCalledTimes(stage === 'login' ? 0 : 1)
+  expect(f.controller.signal.aborted).toBe(true)
+  expect(f.disposed).toHaveBeenCalledTimes(stage === 'login' ? 0 : 1)
+  expect(vi.getTimerCount()).toBe(0)
+})

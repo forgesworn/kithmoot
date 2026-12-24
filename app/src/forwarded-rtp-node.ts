@@ -142,6 +142,65 @@ async function restart(peer: RTCPeerConnection, rotation: RtpRotation, signal: A
   rotation.progress?.('answered')
 }
 
+type NodePeerOptions = Pick<NonNullable<Parameters<typeof nodeCallFactory>[3]>,
+  'PeerConnection' | 'fetcher' | 'now' | 'monotonic' | 'allowed'> & { rotation?: RtpRotation }
+type PeerLifetime = { signal: AbortSignal; retire(): void }
+
+/** Start only after the signed successor decision and teardown of the
+ * previous audience. Gather a single fresh TURN route in parallel with
+ * grant delivery. Never expose a peer to the offer builder until the
+ * local admission worker confirms that exact generation has all grants. */
+export function prepareNodeRtpPeer(
+  node: NodeRoomRecord, identity: ParticipantIdentity, access: () => Promise<NodeDeviceAccess>,
+  lifetime: PeerLifetime, digest: string, options: NodePeerOptions = {},
+) {
+  const { signal } = lifetime
+  signal.throwIfAborted()
+  if (!/^[0-9a-f]{64}$/.test(digest) || (options.rotation && options.rotation.digest !== digest))
+    throw Error('Missing approved relay generation')
+  const now = options.monotonic ?? (() => performance.now())
+  const deadline = now() + 10_000
+  let used = false
+  let expired = false
+  let interrupt: (() => void) | undefined
+  const clear = () => {
+    clearTimeout(timer)
+    signal.removeEventListener('abort', retire)
+    interrupt = undefined
+  }
+  function retire() {
+    if (expired) return
+    expired = true
+    interrupt?.()
+    clear()
+    if (!signal.aborted) lifetime.retire()
+  }
+  const timer = setTimeout(retire, 10_000)
+  signal.addEventListener('abort', retire, { once: true })
+  const opened = createNodeRtpPeer(node, identity, access, lifetime, options, true)
+  // A refusal may arrive before the worker receives its last grant.
+  void opened.catch(retire)
+  return async (granted: () => Promise<string | undefined>) => {
+    try {
+      if (used || expired || signal.aborted || now() >= deadline) throw Error('Unavailable relay preparation')
+      used = true
+      const cancelled = new Promise<never>((_, reject) => {
+        interrupt = () => reject(Error('Relay preparation interrupted'))
+      })
+      const peer = await Promise.race([opened, cancelled])
+      // Recheck the local worker *after* the login, including one that
+      // completed late. A controller's count of delivered events cannot
+      // prove that the recipient has installed the current keys.
+      const current = await Promise.race([granted(), cancelled])
+      if (expired || signal.aborted || current !== digest || now() >= deadline || peer.signalingState !== 'stable' ||
+          peer.localDescription || peer.remoteDescription || peer.getTransceivers().length)
+        throw Error('Unexpected prepared peer state')
+      clear()
+      return peer
+    } catch (error) { retire(); throw error }
+  }
+}
+
 /** The RTP trial owns a dedicated node login and a single relay transport.
  * Call only for an approved generation. A change of route requires a new
  * authenticated offer and answer. Never restart with an unverified answer. */
@@ -149,8 +208,14 @@ export async function openNodeRtpPeer(
   node: NodeRoomRecord,
   identity: ParticipantIdentity,
   access: () => Promise<NodeDeviceAccess>,
-  lifetime: { signal: AbortSignal; retire(): void },
-  options: Pick<NonNullable<Parameters<typeof nodeCallFactory>[3]>, 'PeerConnection' | 'fetcher' | 'now' | 'monotonic' | 'allowed'> & { rotation?: RtpRotation } = {},
+  lifetime: PeerLifetime, options: NodePeerOptions = {},
+): Promise<RTCPeerConnection> {
+  return createNodeRtpPeer(node, identity, access, lifetime, options, false)
+}
+
+async function createNodeRtpPeer(
+  node: NodeRoomRecord, identity: ParticipantIdentity, access: () => Promise<NodeDeviceAccess>,
+  lifetime: PeerLifetime, options: NodePeerOptions, preGatherRelay: boolean,
 ): Promise<RTCPeerConnection> {
   const { signal } = lifetime
   const { rotation, ...configOptions } = options
@@ -164,7 +229,7 @@ export async function openNodeRtpPeer(
   try {
     signal.throwIfAborted()
     managed = await nodeCallFactory(node, identity, access, {
-      ...configOptions, signal, onUnavailable: retired, onCallRefused: retired,
+      ...configOptions, signal, preGatherRelay, onUnavailable: retired, onCallRefused: retired,
       rebuildPeers: (_context, _recovery, keep) => {
         // The factory uses the original local handle for this connection
         // throughout its lifetime. Only the current label signs a restart.

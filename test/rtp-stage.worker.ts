@@ -246,6 +246,8 @@ self.onmessage = async ({ data }) => {
         if (!group?.verify() || plannedChange) throw Error('Inactive trial')
         plannedChange = true
         return self.postMessage(true)
+      case 'grantedDigest':
+        return self.postMessage(group?.grantedDigest())
       case 'binding':
         if (!group?.verify()) throw Error('Missing active group')
         return self.postMessage({ operator, label: group.label, digest: group.digest, nodeId: group.nodeId,

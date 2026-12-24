@@ -66,6 +66,8 @@ const separate = process.env.RTP_SEPARATE_BROWSERS === '1'
 const hex = n => randomBytes(n).toString('hex')
 const rejoin = process.env.RTP_REJOIN === '1'
 const forced = process.env.RTP_REMOVE_MEMBER === '1'
+const prepareRelay = process.env.RTP_PREPARE_RELAY === '1'
+if (prepareRelay) assert(forced && paired && events)
 if (forced) assert(events && !rejoin && !split, 'Keeper removal needs the paired room and no guest return')
 if (rejoin) assert(size === 3, 'Only the three-client trial re-admits a guest')
 if (forced) assert([3, 6, 8, 12].includes(size), 'Measure two, five, seven or eleven continuing devices')
@@ -301,6 +303,12 @@ try {
     await wait('status', values => values.every(v => v.serial === serial), 'private keeper decisions')
     assert((await all('layout')).every(n => n === slots.length))
     phaseMs.delivered = elapsed()
+    if (prepareRelay && recovery) {
+      const credentials = await issuedLogins
+      const armed = await Promise.all(clients.map((page, i) => call(page, 'prepareRelay', credentials[i][0])))
+      assert(armed.every(v => v === true))
+      phaseMs.preparingRelay = elapsed()
+    }
     if (delayed && !recovery) await call(clients.at(-1), 'publish')
     else await all('publish')
     await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
@@ -317,7 +325,7 @@ try {
     const credentials = await issuedLogins
     const staged = retain && serial === 3
     const preparing = clients.map(async (page, i) => ({
-      digest, offer: await call(page, 'offer', credentials[i][0]), ice: credentials[i][1],
+      digest, offer: await call(page, 'offer', prepareRelay && recovery ? null : credentials[i][0]), ice: credentials[i][1],
     }))
     // Observe an early failure on the parallel newcomer while we wait for
     // the first two. Its rejection is propagated at the awaited extension.

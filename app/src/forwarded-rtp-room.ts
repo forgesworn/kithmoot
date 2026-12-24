@@ -88,6 +88,7 @@ export function openApprovedRtp(room: RtpRoom, approval: RtpRoomApproval,
   requireCurrent()
   return {
     signal: group.signal, close: retire, verify,
+    grantsReady: () => verify() && accepted.size === members.length,
     publish(secret: Uint8Array, expiresAt?: number) {
       requireCurrent()
       const events = group.wrapGrants(approved.get(local)!, secret, expiresAt)

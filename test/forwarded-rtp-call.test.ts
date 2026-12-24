@@ -109,9 +109,16 @@ it('renews active media and replaces the audience on departure, rejoin and an au
   const open = (serial: number, size: number, connect = true) => {
     const plan = plans(serial, size), permit = issue(plan)
     const groups = calls.slice(0, size).map(c => c.open(plan, permit, route))
+    expect(groups.every(g => g.grantedDigest() === undefined)).toBe(true)
     const grants = groups.map((g, i) => g.publish(keys[i]))
-    for (const [i, g] of groups.entries()) for (const [j, set] of grants.entries())
-      if (i !== j) expect(g.receive(set.get(rooms[i].device)!, keys[i])).toBe(true)
+    for (const [i, g] of groups.entries()) {
+      for (const [j, set] of grants.entries()) {
+        if (i === j) continue
+        expect(g.grantedDigest()).toBeUndefined()
+        expect(g.receive(set.get(rooms[i].device)!, keys[i])).toBe(true)
+      }
+      expect(g.grantedDigest()).toBe(g.digest)
+    }
     const send = groups[0].transform(rooms[0].device, 'mic')
     const receive = groups.slice(1).map(g => g.transform(rooms[0].device, 'mic'))
     expect(() => send(new ArrayBuffer(48))).toThrow()
@@ -162,7 +169,7 @@ it('renews active media and replaces the audience on departure, rejoin and an au
     await wait(2)
     expect(() => listener.mediaRoles()).toThrow()
     expect(() => listener.watchMediaRoles(() => {})).toThrow()
-    expect(a.groups.every(g => g.signal.aborted)).toBe(true)
+    expect(a.groups.every(g => g.signal.aborted && !g.grantedDigest())).toBe(true)
     expect(() => a.send(voice)).toThrow()
     const b = open(2, 2)
     expect(() => b.receive[0](queued)).toThrow()

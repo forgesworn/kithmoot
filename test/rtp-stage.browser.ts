@@ -4,7 +4,7 @@ import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { parseGroupEvent } from '../src/group-grants.js'
 import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-rtp-handoff.js'
 import { KithmootNodeError, nodeTurnCredentials } from '../src/kithmoot-node.js'
-import { openNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
+import { openNodeRtpPeer, prepareNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { openRtpSources, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
 import { prepareRtpOffer } from '../app/src/forwarded-rtp-offer.js'
 import type { RtpMediaRoles } from '../app/src/forwarded-rtp-audio.js'
@@ -48,6 +48,7 @@ function fail() {
 const links: RTCRtpTransceiver[] = []
 let handoff: RtpRelayHandoff | undefined
 let binding: RtpEndpointBinding | undefined
+let prepared: ReturnType<typeof prepareNodeRtpPeer> | undefined
 let admitted: RtpEndpointBinding | undefined
 let negotiation: Awaited<ReturnType<typeof prepareRtpOffer>> | undefined
 let transportCount = 0
@@ -55,6 +56,7 @@ let retired: Promise<void> | undefined
 function retire(keep = false) {
   mediaRoles = undefined
   admitted = undefined
+  prepared = undefined
   negotiation = undefined
   capture?.abort()
   sources = undefined
@@ -340,7 +342,9 @@ async function queueLogin() {
 
 // Test-only mapping. Run the actual node grant, request signature, login
 // validation and peer factory. Keep both service calls on this machine.
-async function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndpointBinding) {
+function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndpointBinding, prepare: true): ReturnType<typeof prepareNodeRtpPeer>
+function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndpointBinding): Promise<RTCPeerConnection>
+function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndpointBinding, prepare = false) {
   const { node, token } = settings
   const paired = node.origin === 'https://node.example'
   if (paired !== !!window.trialCredentials || paired !== !!ice.grant) throw Error('Unexpected node issuer')
@@ -363,9 +367,11 @@ async function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: R
   const owner = lifetime = new AbortController()
   const identity = { pubkey: device, signEvent: (event: import('../src/identity.js').UnsignedEvent) =>
     rpc('login', event) as Promise<NostrEvent> }
-  return openNodeRtpPeer(node, identity, async () => ({
+  const access: Parameters<typeof openNodeRtpPeer>[2] = async () => ({
     state: 'active', grant: value, offer: { v: 1, endpoint: node.origin, token, expiresAt: value.expiration },
-  }), { signal: owner.signal, retire: () => { owner.abort(); fail() } }, {
+  })
+  const handle = { signal: owner.signal, retire: () => { owner.abort(); fail() } }
+  const config: Parameters<typeof openNodeRtpPeer>[4] = {
     rotation: window.trialRestart && {
       ...binding, current: () => lifetime === owner ? admitted : undefined,
       exchange: offer => window.trialRestart!(offer),
@@ -400,7 +406,9 @@ async function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: R
       constructor(config?: RTCConfiguration) { super(mapped(config)) }
       setConfiguration(config: RTCConfiguration) { super.setConfiguration(mapped(config)) }
     },
-  })
+  }
+  return prepare ? prepareNodeRtpPeer(node, identity, access, handle, binding.digest, config)
+    : openNodeRtpPeer(node, identity, access, handle, config)
 }
 
 // Keep the generated test graph running on an explicit silent output
@@ -414,12 +422,21 @@ async function offer(ice: RTCIceServer | null) {
   context = silentContext()
   await context.resume()
   await context.audioWorklet.addModule('/silence.js')
-  binding = await rpc('binding') as RtpEndpointBinding
+  if (!prepared) binding = await rpc('binding') as RtpEndpointBinding
+  if (!binding) throw Error('Missing signed decision')
   if (handoff) {
-    if (ice) throw Error('Unexpected second login')
+    if (ice || prepared) throw Error('Unexpected second login')
   } else {
-    if (!ice) throw Error('Missing initial login')
-    pc = await pinnedPeer(ice, binding)
+    if (prepared) {
+      if (ice) throw Error('Unexpected duplicate preparation')
+      const claim = prepared
+      prepared = undefined
+      pc = await claim(() => rpc('grantedDigest') as Promise<string | undefined>)
+      if (pc.getConfiguration().iceCandidatePoolSize !== 1) throw Error('Missing relay preparation')
+    } else {
+      if (!ice) throw Error('Missing initial login')
+      pc = await pinnedPeer(ice, binding)
+    }
     transportCount++
     pc.addEventListener('iceconnectionstatechange', () => note(pc.iceConnectionState))
   }
@@ -727,6 +744,16 @@ Object.assign(window, { trial: {
   async layout() {
     slots.push(...await rpc('layout') as typeof slots)
     return slots.length
+  },
+  async prepareRelay(ice: RTCIceServer & { grant: NostrEvent }) {
+    if (binding || prepared || handoff || admitted || negotiation || !slots.length || !lifetime?.signal.aborted ||
+        pc.signalingState !== 'closed' || context.state !== 'closed') throw Error('Previous generation still active')
+    const decision = await rpc('binding') as RtpEndpointBinding
+    if (!ice.grant || decision.serial < 2 || !decision.epoch || decision.device !== device ||
+        decision.nodeId !== settings.node.event.id || await rpc('grantedDigest')) throw Error('Unexpected preparation')
+    binding = decision
+    prepared = pinnedPeer(ice, decision, true)
+    return true
   },
   publish: () => rpc('publish'), status: () => rpc('status'),
   offer,

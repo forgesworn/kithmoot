@@ -156,6 +156,9 @@ export class SignedRtpCall {
         return false
       },
       verify: () => valid() && group.verify(),
+      // Never rely on an envelope count. Only distinct approved senders
+      // accepted by the current room contribute to readiness.
+      grantedDigest: () => valid() && group.grantsReady() ? next.digest : undefined,
       renew: (update: RtpPermit) => {
         if (!valid() || !group.verify()) return false
         const renewed = readRtpPlan(this.#node, snapshot, update, now())
