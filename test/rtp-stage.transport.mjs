@@ -220,7 +220,9 @@ if (!isMainThread && workerData?.shared && parentPort) {
     }
     const age = performance.now() - packet.at
     maxAgeMs = Math.max(maxAgeMs, age)
-    assert(age <= 150, 'Transport worker backlog exceeded 150 ms')
+    if (age > 150) assert.fail('Transport worker backlog exceeded 150 ms ' +
+      JSON.stringify({ group, ageMs: Math.round(age), writes, loopMs: Math.round(loop.max / 1e6),
+        incoming: Atomics.load(shared, depth + group), outgoing: Atomics.load(shared, depth + concurrency + group) }))
     const payload = Buffer.from(packet.payload.buffer, packet.payload.byteOffset, packet.payload.length)
     for (let i = 0; i < targets.length; i += 2) {
       const viewer = targets[i], version = targets[i + 1]
