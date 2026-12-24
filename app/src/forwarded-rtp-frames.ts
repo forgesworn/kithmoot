@@ -12,6 +12,7 @@ type Audience = {
   counts: [number, number][]
   pipes: RtpFramePipes
   until: number
+  expires: number
   timer?: ReturnType<typeof setTimeout>
 }
 
@@ -20,7 +21,7 @@ type Audience = {
 export class RtpFrameKeys {
   readonly #audiences = new Map<string, Audience>()
   #seen = new Set<string>()
-  constructor(private readonly post: (message: FromFrameWorker) => void, private readonly now = () => performance.now()) {}
+  constructor(private readonly post: (message: FromFrameWorker) => void, private readonly time = { now: () => Date.now(), monotonic: () => performance.now() }) {}
 
   receive(message: Exclude<ToFrameWorker, { type: 'module' }>): void {
     const { digest } = message
@@ -29,10 +30,19 @@ export class RtpFrameKeys {
     // A message can cross with this audience's end. Its keys are gone.
     if (!audience) { if (message.type === 'key') wipe(message); return }
     if (message.type === 'close') return this.#close(digest)
+    if (message.type === 'drop') {
+      const index = audience.slots.findIndex(s => s.id === message.id)
+      audience.ciphers.get(index)?.free()
+      audience.ciphers.delete(index)
+      this.post({ type: 'dropped', digest, index })
+      return
+    }
     if (message.type === 'permit') {
-      if (!(message.ms > 0)) return this.#close(digest)
-      const ms = Math.min(300_000, message.ms)
-      audience.until = this.now() + ms
+      // This message may have waited. Only the fixed time shows for how long.
+      const ms = Math.min(300_000, message.ms, message.expires - this.time.now())
+      if (!(ms > 0)) return this.#close(digest)
+      audience.until = this.time.monotonic() + ms
+      audience.expires = message.expires
       clearTimeout(audience.timer)
       audience.timer = setTimeout(() => this.#close(digest), ms)
       return
@@ -49,16 +59,20 @@ export class RtpFrameKeys {
     if (this.#seen.has(digest)) return this.#fail(digest)
     this.#seen.add(digest)
     const controller = new AbortController(), ciphers: Audience['ciphers'] = new Map()
-    const audience: Audience = { controller, slots, ciphers, counts: slots.map(() => [0, 0]), until: 0,
+    const audience: Audience = { controller, slots, ciphers, counts: slots.map(() => [0, 0]), until: 0, expires: 0,
       pipes: new RtpFramePipes({
         signal: controller.signal, digest, slots,
         close: () => this.#fail(digest),
         transform: (sender, role) => {
-          const index = slots.findIndex(s => s.sender === sender && s.role === role), cipher = ciphers.get(index)
-          if (!cipher) throw Error('Missing frame key')
+          const index = slots.findIndex(s => s.sender === sender && s.role === role)
+          if (slots[index]?.local !== false && !ciphers.has(index)) throw Error('Missing frame key')
           const video = SLOT_KINDS[role] === 'video', metadata = rtpFrameMetadata(role)
           return frame => {
-            if (controller.signal.aborted || this.now() >= audience.until) throw Error('No current approval')
+            if (controller.signal.aborted || this.time.monotonic() >= audience.until || this.time.now() >= audience.expires) throw Error('No current approval')
+            // Somebody else's key can still be on its way. Refuse their frames
+            // until it arrives, and do not hold up anybody else's.
+            const cipher = ciphers.get(index)
+            if (!cipher) throw Error('Missing frame key')
             return transformCodecFrame(frame, video, metadata, cipher)
           }
         },

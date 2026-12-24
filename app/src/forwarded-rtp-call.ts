@@ -76,6 +76,10 @@ export class SignedRtpCall {
     let group: ReturnType<typeof openApprovedRtp>
     try { group = openApprovedRtp(room, { ...next, signal: admission.signal }, route, keys) } catch (error) { keys?.close(); throw error }
     if (keys) group.signal.addEventListener('abort', () => keys.close(), { once: true })
+    const waiting = new Set<() => void>()
+    const progress = () => { for (const check of [...waiting]) check() }
+    group.signal.addEventListener('abort', progress, { once: true })
+    keys?.watch(progress)
     const snapshot: RtpPlan = { ...next, nonce: plan.nonce }
     const label = rtpRoutingLabel(next.digest, room.device, this.#join)
     let authenticated = false
@@ -84,6 +88,8 @@ export class SignedRtpCall {
     let timer: ReturnType<typeof setTimeout>
     const stop = () => admission.abort()
     this.#retire = stop
+    if (keys?.signal.aborted) stop()
+    else keys?.signal.addEventListener('abort', stop, { once: true })
     group.signal.addEventListener('abort', () => {
       clearTimeout(timer)
       if (this.#retire === stop) this.#retire = undefined
@@ -155,7 +161,7 @@ export class SignedRtpCall {
             matchesRtpLayout(slots, offer, answer, retired) &&
             verifyRtpAnswer(next.operator, next.digest, label, offer, answer, proof)) {
           authenticated = true
-          keys?.permit(deadline - time.monotonic())
+          keys?.permit(deadline - time.monotonic(), expires * 1000)
           return true
         }
         stop()
@@ -165,23 +171,41 @@ export class SignedRtpCall {
       // Never rely on an envelope count. Only distinct approved senders
       // accepted by the current room contribute to readiness.
       grantedDigest: () => valid() && group.grantsReady() && (!keys || keys.ready()) ? next.digest : undefined,
+      /** Once this device could send: its keys are published, and in use where
+       * frames are sealed. Others are heard as each of their keys arrives, so
+       * that one slow person does not keep everybody waiting. */
+      sendable(): Promise<string> {
+        return new Promise((resolve, reject) => {
+          const check = () => {
+            if (!group.signal.aborted && !(group.published() && (!keys || keys.ready(true)))) return
+            waiting.delete(check)
+            group.signal.aborted ? reject(Error('RTP admission withdrawn')) : resolve(next.digest)
+          }
+          waiting.add(check)
+          check()
+        })
+      },
+      heard: group.heard,
       renew: (update: RtpPermit) => {
         if (!valid() || !group.verify()) return false
         const renewed = readRtpPlan(this.#node, snapshot, update, now())
         if (renewed.digest !== next.digest || renewed.expires <= expires || !valid()) return false
         expires = renewed.expires
         arm()
-        if (authenticated) keys?.permit(deadline - time.monotonic())
+        if (authenticated) keys?.permit(deadline - time.monotonic(), expires * 1000)
         return true
       },
       publish(secret: Uint8Array) {
         if (!valid()) return denied()
         const events = group.publish(secret, expires)
         if (!valid()) return denied()
+        progress()
         return events
       },
       receive(event: Event, secret: Uint8Array) {
-        return valid() && group.receive(event, secret) && valid()
+        if (!valid() || !group.receive(event, secret) || !valid()) return false
+        progress()
+        return true
       },
       transform(sender: string, role: TrackRole) {
         if (!valid()) return denied()

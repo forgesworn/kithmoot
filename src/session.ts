@@ -2378,6 +2378,8 @@ export class RoomSession {
           this.#setAwaitingEpoch(false)
           if (!this.#unsub) this.#refusedWhileJoining = 'removed'
           this.#opts.onRemoved?.({ epoch: notice.epoch, by: notice.by })
+          // Whatever this device was sending must stop now, not at a heartbeat.
+          this.#notify()
           return false
         }
         // Not removed, but not in the room when the authority rekeyed: a
@@ -2664,6 +2666,7 @@ export class RoomSession {
     } else {
       this.#removed.add(this.participant)
       this.#opts.onRemoved?.({ epoch: this.#epoch.epoch })
+      this.#notify()
     }
   }
 
@@ -3153,13 +3156,14 @@ export class RoomSession {
   }
 
   /** Guard the isolated native RTP trial. A live mesh cannot run beside
-   * the trial. Keep the session's existing authenticated node partition. */
-  assertNodeRtpTrial(node: NodeRoomRecord, carrier?: RelayTransport): void {
+   * the trial. Keep the session's existing authenticated node partition.
+   * A keeper may decide who is on a call without being on it. */
+  assertNodeRtpTrial(node: NodeRoomRecord, carrier?: RelayTransport, onCall = true): void {
     if (this.#opts.node?.event.id !== node.event.id || this.#opts.node.authority !== node.authority ||
       (carrier !== undefined && carrier !== this.#admissionTransport) ||
       this.#opts.agent || this.#opts.policy?.quiet || this.#opts.node.existing?.policy?.quiet ||
       (this.#opts.requireFreshEpoch && !this.#freshEpochConfirmed) ||
-      this.#opts.factory || this.#mesh || !this.#opts.fleetwing || !this.callJoin ||
+      this.#opts.factory || this.#mesh || !this.#opts.fleetwing || onCall && !this.callJoin ||
       this.#left || this.#closed || this.awaitingEpoch || this.credentialLapsed)
       throw Error('Exclusive node call admission required')
     assertNodeRoomTransport(this.#admissionTransport, this.#opts.node, this.device)

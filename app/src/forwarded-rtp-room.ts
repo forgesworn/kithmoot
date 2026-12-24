@@ -7,6 +7,26 @@ import type { Publication } from '../../src/realtime/wire.js'
 import { ForwardedFleetwing, type ForwardedAudience, type FrameKeys } from './forwarded-fleetwing.js'
 import { forwardedRtp } from './forwarded-rtp.js'
 
+/** Whether the room shows each of these people on this call, exactly as the
+ * keeper approved them. Say nothing about anybody else who has since come. */
+export function showsRtpMembers(room: Pick<RoomSession, 'participants'>, call: string, members: readonly RtpEndpoint[]): boolean {
+  const remaining = new Map(members.map(m => [m.device, m]))
+  for (const view of room.participants()) {
+    if (view.call?.id !== call) continue
+    for (const device of view.call.devices) {
+      const member = remaining.get(device)
+      // Somebody new holds no key and no place at the forwarder. Carry on
+      // without them until the keeper approves an audience that has them.
+      if (!member && !members.some(m => m.device === device)) continue
+      if (view.agent || !member || !view.devices.includes(device) || view.participant !== member.participant ||
+        view.sids?.[device] !== member.sid || view.callJoins?.[device] !== member.join ||
+        view.callProfiles?.[device] !== 2 || !view.fleetwingDevices?.includes(device)) return false
+      remaining.delete(device)
+    }
+  }
+  return !remaining.size
+}
+
 export type RtpRoom = Pick<RoomSession, 'roomId' | 'device' | 'sid' | 'call' | 'callJoin' | 'epoch' | 'closed' |
   'awaitingEpoch' | 'credentialLapsed' | 'participants' | 'onChange'>
 
@@ -54,23 +74,8 @@ export function openApprovedRtp(room: RtpRoom, approval: RtpRoomApproval,
   const current = () => {
     if (group.signal.aborted || signal.aborted || routeLifetime.aborted || room.closed || room.credentialLapsed || room.awaitingEpoch ||
       room.roomId !== roomId || room.epoch !== epoch || room.device !== local || room.call?.id !== call) return false
-    const remaining = new Map(members.map(m => [m.device, m]))
-    const self = remaining.get(local)
-    if (!self || self.join !== room.callJoin || self.sid !== room.sid) return false
-    for (const view of room.participants()) {
-      if (view.call?.id !== call) continue
-      for (const device of view.call.devices) {
-        const member = remaining.get(device)
-        // Somebody new holds no key and no place at the forwarder. Carry on
-        // without them until the keeper approves an audience that has them.
-        if (!member && !members.some(m => m.device === device)) continue
-        if (view.agent || !member || !view.devices.includes(device) || view.participant !== member.participant ||
-          view.sids?.[device] !== member.sid || view.callJoins?.[device] !== member.join ||
-          view.callProfiles?.[device] !== 2 || !view.fleetwingDevices?.includes(device)) return false
-        remaining.delete(device)
-      }
-    }
-    return !remaining.size
+    const self = members.find(m => m.device === local)
+    return !!self && self.join === room.callJoin && self.sid === room.sid && showsRtpMembers(room, call, members)
   }
   const verify = () => {
     try { if (current()) return true } catch { /* No proof of continued admission. */ }
@@ -92,6 +97,10 @@ export function openApprovedRtp(room: RtpRoom, approval: RtpRoomApproval,
   return {
     signal: group.signal, close: retire, verify,
     grantsReady: () => verify() && accepted.size === members.length,
+    /** This device's own keys are on their way to everybody else. */
+    published: () => verify() && accepted.has(local),
+    /** Whose media this device can open so far. */
+    heard: () => [...accepted],
     publish(secret: Uint8Array, expiresAt?: number) {
       requireCurrent()
       const events = group.wrapGrants(approved.get(local)!, secret, expiresAt)

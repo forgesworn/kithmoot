@@ -60,10 +60,14 @@ it('carries sealed speech and pictures between two workers, and only after appro
   // A sender without approval ends its audience rather than send anything.
   await early.send([speech(1)])
   expect(early.out).toEqual([])
-  expect(a.failed).toHaveBeenCalledOnce()
-  expect(b.failed).not.toHaveBeenCalled()
+  expect(a.keys.signal.aborted).toBe(true)
+  expect(a.keys.ready()).toBe(false)
+  // The next audience still needs this worker.
+  expect(a.failed).not.toHaveBeenCalled()
+  expect(a.port.terminate).not.toHaveBeenCalled()
+  expect(b.keys.signal.aborted).toBe(false)
   const [c, d] = await granted()
-  for (const p of [c, d]) p.keys.permit(60_000)
+  for (const p of [c, d]) p.keys.permit(60_000, Date.now() + 60_000)
   const out = c.through('mic', c.device, [speech(7), speech(8)])
   await settle()
   expect(c.worker.installed(c.digest)).toEqual([true, false, false, false])
@@ -84,14 +88,14 @@ it('carries sealed speech and pictures between two workers, and only after appro
 
 it('stops by its own clock when the page does not', async () => {
   const [a] = await granted()
-  let at = 0
-  const inner = new RtpFrameKeys(() => {}, () => at)
+  let at = 0, wall = 5000
+  const inner = new RtpFrameKeys(() => {}, { now: () => wall, monotonic: () => at })
   for (const message of a.sent) if (message.type !== 'module') inner.receive(structuredClone(message))
   const out: unknown[] = []
   let feed!: ReadableStreamDefaultController
   void inner.connect({ readable: new ReadableStream({ start(c) { feed = c } }), writable: new WritableStream({ write(f) { out.push(f) } }),
     options: { index: 0, digest: a.digest, publication: a.slots[0].id, sending: true } })
-  inner.receive({ type: 'permit', digest: a.digest, ms: 1000 })
+  inner.receive({ type: 'permit', digest: a.digest, ms: 1000, expires: 6500 })
   feed.enqueue({ data: speech(1).buffer }); await settle()
   expect(out).toHaveLength(1)
   at = 999
@@ -102,9 +106,48 @@ it('stops by its own clock when the page does not', async () => {
   expect(out).toHaveLength(2)
 })
 
+it.each([['after a sleep', 100, 6500], ['with an approval that waited', 0, 6000]])('stops at the fixed time %s', async (_, elapsed, when) => {
+  const [a] = await granted()
+  // Elapsed time may stand still while a computer sleeps.
+  let at = 0, wall = 5000
+  const inner = new RtpFrameKeys(() => {}, { now: () => wall, monotonic: () => at }), out: unknown[] = []
+  for (const message of a.sent) if (message.type !== 'module') inner.receive(structuredClone(message))
+  let feed!: ReadableStreamDefaultController
+  void inner.connect({ readable: new ReadableStream({ start(c) { feed = c } }), writable: new WritableStream({ write(f) { out.push(f) } }),
+    options: { index: 0, digest: a.digest, publication: a.slots[0].id, sending: true } })
+  if (!elapsed) wall = when
+  inner.receive({ type: 'permit', digest: a.digest, ms: 1000, expires: when })
+  if (elapsed) { feed.enqueue({ data: speech(1).buffer }); await settle(); expect(out).toHaveLength(1); at = elapsed; wall = when }
+  feed.enqueue({ data: speech(2).buffer }); await settle()
+  expect(out).toHaveLength(elapsed ? 1 : 0)
+})
+
+it('hears each person as their keys arrive, and forgets half of an invalid grant', async () => {
+  const [a, b] = pair()
+  const wraps = [a, b].map(p => p.group.wrapGrants(p.tracks, p.sk))
+  await settle()
+  expect(a.keys.ready(true)).toBe(true)
+  expect(a.keys.ready()).toBe(false)
+  for (const p of [a, b]) p.keys.permit(60_000, Date.now() + 60_000)
+  const out = b.through('mic', b.device, [speech(3)]), heard = a.through('mic', b.device, [])
+  await out.send()
+  await heard.send(out.out)
+  expect(heard.out).toEqual([])
+  expect(a.group.acceptWrapped(wraps[1].get(a.device)!, a.sk, { ...b.expected, ...a.expected, camera: { ...a.expected.camera, id: id(77) } })).toBe(false)
+  await settle()
+  await heard.send(out.out)
+  expect(heard.out).toEqual([])
+  expect(a.group.acceptWrapped(wraps[1].get(a.device)!, a.sk, a.expected)).toBe(true)
+  await settle()
+  expect(a.keys.ready()).toBe(true)
+  expect(a.keys.signal.aborted).toBe(false)
+  await heard.send(out.out)
+  expect(heard.out).toEqual([speech(3)])
+})
+
 it('keeps nothing after an audience closes and never reopens it', async () => {
   const [a, b] = await granted()
-  for (const p of [a, b]) p.keys.permit(60_000)
+  for (const p of [a, b]) p.keys.permit(60_000, Date.now() + 60_000)
   const out = a.through('mic', a.device, [speech(1)])
   await out.send()
   expect(out.out).toHaveLength(1)
@@ -124,11 +167,16 @@ it('keeps nothing after an audience closes and never reopens it', async () => {
   await expect(b.worker.ready).resolves.toBeUndefined()
 })
 
-it('ends all media if the worker fails, and leaves an unknown role unready', async () => {
+it('ends one audience for a key it did not expect, and all media if the worker is lost', async () => {
   const [a, b] = pair()
   expect(SLOT_ORDER).toContain('screen')
   a.keys.receiver({ sender: b.device, id: id(99) }, 'screen', [4, 1n, new Uint8Array(32), new Uint8Array(32), 3n, new Uint8Array(16)], new Uint8Array(32))
   await settle()
+  expect(a.keys.signal.aborted).toBe(true)
+  expect(a.failed).not.toHaveBeenCalled()
+  const next = a.worker.open({ digest: 'f'.repeat(64), slots: a.slots as never })
+  ;(a.port as unknown as { onerror(): void }).onerror()
+  expect(next.signal.aborted).toBe(true)
   expect(a.failed).toHaveBeenCalledOnce()
   expect(a.port.terminate).toHaveBeenCalledOnce()
   expect(() => a.worker.open({ digest: 'e'.repeat(64), slots: a.slots as never })).toThrow('stopped')

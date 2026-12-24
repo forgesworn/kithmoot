@@ -42,6 +42,18 @@ it('follows independent microphone and monitor claims without sibling echo or un
   expect(read('self-phone').audible).toEqual(['guest-computer'])
 })
 
+it('leaves an audience as it is when somebody else joins the room\'s call', () => {
+  const { people, members, read } = room()
+  const before = read()
+  const own = 'self-tablet', stranger = 'other-phone'
+  people[0].devices.push(own); people[0].call!.devices.push(own)
+  people[0].tracks.push({ device: own, role: 'screen', trackId: 'own-screen' })
+  people.push({ participant: 'other', devices: [stranger], mic: stranger, monitor: stranger, call: { id: 'call', since: 2, devices: [stranger] },
+    tracks: [{ device: stranger, role: 'mic', trackId: 'other-mic' }], sids: { [stranger]: 's' }, callJoins: { [stranger]: 'j' } })
+  expect(read()).toEqual(before)
+  expect(() => rtpMediaRoles(stranger, 'call', members, people)).toThrow('Inactive')
+})
+
 it('withholds ambiguous adverts and refuses a changed join even after a switch of speakers', () => {
   const { people, read } = room()
   const guest = people[1]
