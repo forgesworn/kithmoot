@@ -1932,3 +1932,20 @@ The camera sent no packets and the tone probes detected no quiet through
 the impairment sample. Full recovery followed 35,638 ms after loss ended.
 The last member then left voluntarily. This one-host run does not resolve
 the intermittent twelve-client results across two hosts.
+
+[Trial 47](evidence/rtp-room-removal-20261223.json) on 582a1993
+repeated that setup with forced guest removal. All 132 remote camera
+views were visited. After the operator omitted 63 of 319 microphone
+packets, the camera paused at 3,908 ms and recovered 37,743 ms after
+loss ended. The 154 sound paths and 22 presentation views advanced
+during the pause with zero camera packets from the affected sender.
+
+The node refused the queued guest renewal with HTTP 403. The guest
+transport stayed connected with no new packets across 26 counters over
+1,134 ms. All 336 old directions retired. The eleven remaining clients
+verified new relay pairs and received 130 sound paths, 20 screen views
+and 44 selected cameras. All 66 hidden camera views remained silent.
+The longest measured quiet was 784 ms. All selected media returned
+within 1,269 ms with at least 95.0% chart overlap. Both twelve-client
+checks used generated media on one machine. Speech during the change
+of membership remains an open issue.
