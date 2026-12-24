@@ -1,5 +1,13 @@
 [
   {
+    "desktopVersion": "0.1.296",
+    "date": "24 December 2026",
+    "title": "Files open the first time",
+    "changes": [
+      "Show opens a file the first time you press it. Before, pressing it straight after sending sometimes did nothing."
+    ]
+  },
+  {
     "desktopVersion": "0.1.295",
     "date": "24 December 2026",
     "title": "Files send again, and you choose the server",

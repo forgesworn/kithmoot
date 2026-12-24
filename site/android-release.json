@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.270",
-  "versionCode": 293,
+  "versionName": "0.6.271",
+  "versionCode": 294,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 93265351,
-  "apkSha256": "526706d99c5dadc3849cf43d96cbaf9fded233987b8019fa06cf647563bf50d5",
+  "apkSha256": "83d03e6793378deb2c6b0d969537d51cad95a4629ed16b0c931033293d6fe8c1",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.270-production.apk",
+  "downloadFilename": "kithmoot-0.6.271-production.apk",
   "releaseNotes": [
-    "Files, photos and voice notes go to blossom.ditto.pub. The old default now refuses KithMoot's encrypted files.",
-    "Choose Ditto, data.haus or Nostria in Settings → Privacy → Where files go, or use your own server.",
-    "If you had chosen the old default, the next file you send asks first and says why."
+    "In light mode you can now read the words that open a file in your own messages. They were the colour of the bubble.",
+    "Those words are easier to read in dark mode too.",
+    "New files go to blossom.ditto.pub, or choose data.haus, Nostria or your own server in Settings."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-24T17:54:09Z"
+  "published": "2026-12-24T21:11:35Z"
 }
