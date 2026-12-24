@@ -983,6 +983,86 @@ test('the Android app itself takes part, through its own screens', async ({ base
   }
 })
 
+test('the Android app stays on the call behind other apps, and is off it once removed', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.ANDROID_SERIAL, 'needs the disposable emulator that check-rtp-emulator.py starts')
+  test.setTimeout((HOLD_S + 480) * 1000)
+  const trial = await room(baseURL!, info, 'duration')
+  let phone: ReturnType<typeof androidPhone> | undefined
+  try {
+    const owner = await trial.open(), link = owner.url()
+    const native = phone = androidPhone(link, { port: trial.fixture.frontPort!, certificate: trial.fixture.native.certificate }, 'app')
+    const { together, did } = withPhone(trial, native), { look, press } = appScreen(trial, native, info)
+    const remove = async (row: { hasText?: string; hasNotText?: RegExp }) => {
+      await openRoomDetails(owner)
+      if (!await owner.locator('#hostList').isVisible()) await owner.locator('#hostPanel > summary').click()
+      await owner.locator('#hostList .hostRow').filter(row).getByRole('button', { name: 'Remove', exact: true }).click()
+    }
+    await did('open')
+    await press('Ask to join')
+    const card = owner.locator('.approvalCard.knock')
+    await expect(card).toHaveCount(1, { timeout: 60_000 })
+    await card.getByRole('button', { name: 'Let in', exact: true }).click()
+    await turnOnMedia(owner)
+    await expect.poll(async () => (await look('the app opens the room')).some(word => word === 'Answer' || word === 'Join'), { timeout: 60_000, intervals: [2000] }).toBe(true)
+    await native.order('plain camera')
+    await press(native.labels().includes('Answer') ? 'Answer' : 'Join')
+    await press('Camera')
+    const one = await trial.guest('Guest one', owner, link)
+    await expect(one.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+    await turnOnMedia(one)
+    await together('three people talk', [owner, one])
+
+    await native.order('home')
+    await owner.waitForTimeout(3000)
+    await look('behind other apps')
+    const recorded = native.capturing()
+    trial.log('it goes on recording', recorded)
+    expect(recorded).toContain('mic')
+    /** Whether the phone is heard, and hears, without touching it. */
+    const talks = async (label: string, pages: Page[], timeout = 45_000) => {
+      const from = Date.now()
+      let last: unknown
+      try {
+        await expect.poll(async () => {
+          expect(native.running(), 'The phone stopped').toBe(true)
+          const before = native.row(), rows = await reaching(pages), heard = phoneReached(before, native.row()).heard
+          last = { rows: rows.map(row => [row.heard, row.seen]), heard }
+          return rows.every(row => row.heard === pages.length) && heard === pages.length
+        }, { message: label, timeout, intervals: [100] }).toBe(true)
+      } finally { trial.log(label, { at: trial.at(), ms: Date.now() - from, last }) }
+    }
+    let looks = 0, silent = 0
+    for (const until = Date.now() + HOLD_S * 1000; Date.now() < until; looks++) {
+      const before = native.row(), rows = await reaching([owner, one])
+      if (rows.some(row => row.heard !== 2) || phoneReached(before, native.row()).heard !== 2) silent++
+    }
+    trial.log('held behind other apps', { seconds: HOLD_S, looks, silent })
+    expect(silent).toBe(0)
+
+    // The room's key changes while nobody looks at the phone.
+    await remove({ hasText: 'Guest one' })
+    trial.log('somebody else is removed', await cutOff(one, () => owner.locator('#actionConfirm').click()))
+    await talks('the phone goes on by itself', [owner])
+    await look('after somebody else is removed')
+    expect(native.capturing()).toEqual(recorded)
+
+    await remove({ hasNotText: /Guest one/ })
+    const from = Date.now()
+    await owner.locator('#actionConfirm').click()
+    await trial.settled('the phone is removed', [owner], 1)
+    let stoppedMs = 0
+    await expect.poll(async () => { await native.order('look'); stoppedMs = Date.now() - from; return native.capturing() }, { message: 'nothing is recorded', timeout: 20_000, intervals: [250] }).toEqual([])
+    trial.log('nothing is recorded any more', { ms: stoppedMs })
+    await look('after being removed')
+    native.finish()
+    expect(await native.result()).toBe('passed')
+    expect(trial.errors).toEqual([])
+  } finally {
+    if (phone) { trial.log('phone', { stages: phone.stages(), last: phone.row(), labels: phone.labels() }); console.log(phone.log()); if (phone.running()) phone.stop(); console.log(await phone.result()) }
+    await trial.close()
+  }
+})
+
 test('the Android app shares its screen beside a browser that shares, and everybody reads both', async ({ baseURL }, info) => {
   test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.ANDROID_SERIAL, 'needs the disposable emulator that check-rtp-emulator.py starts')
   test.setTimeout(480_000)
