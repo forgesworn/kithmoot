@@ -116,7 +116,7 @@ const sampler = setInterval(() => {
   pressure.longestTimerMs = Math.max(pressure.longestTimerMs, Math.round(now - measured))
   measured = now
 }, 1000).unref()
-let heartbeat
+let heartbeat, roomTraffic
 const desktop = process.env.RTP_ELECTRON_BINARY
 const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
@@ -233,6 +233,7 @@ try {
   assert.equal(new Set(devices).size, size)
   const signalling = events ? await desk.signalling(devices) : await localNodeRelay(node, devices, split?.signal)
   children.push(signalling.close)
+  roomTraffic = signalling.roomTraffic
   const joined = await Promise.all(pages.map(async (page, i) => {
     const access = desk ? await desk.admit(i, devices[i]) : { token: randomBytes(32).toString('base64url'),
       grant: buildGrant({ authoritySk, roomId: node.room, device: devices[i], server: new URL(node.origin).host,
@@ -1252,13 +1253,14 @@ try {
     assert.equal(desk.proof.memberLogins, expectedLogins)
     assert.equal(desk.proof.operatorLogins, expectedLogins)
   }
-  receipt = { pairedNode: desk ? desk.proof : undefined, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
+  receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: roomTraffic?.(), routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
   if (automatic) console.error('Viewer selections ' + JSON.stringify(selections))
+  if (roomTraffic) console.error('Room traffic ' + JSON.stringify(roomTraffic()))
   console.error('Host timing ' + JSON.stringify(pressure))
   if (heartbeat) {
     try { console.error('Operator timing ' + JSON.stringify(await heartbeat())) } catch { /* Operator already gone. */ }
