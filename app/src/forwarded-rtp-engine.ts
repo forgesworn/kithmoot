@@ -298,7 +298,8 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
       },
       expected() {
         const on = new Set(room.participants().flatMap(v => v.tracks.filter(t => !t.muted).map(t => `${t.device}:${t.role}`)))
-        return slots.some(s => !s.local && on.has(`${s.sender}:${s.role}`) && (!s.video || s.role === 'screen' || !!asked?.ids.includes(s.id)))
+        const sent = (role: TrackRole) => slots.filter(s => !s.local && s.role === role && on.has(`${s.sender}:${role}`))
+        return sent('mic').length ? 'sound' : sent('camera').some(s => asked?.ids.includes(s.id)) ? 'picture' : undefined
       },
       // The same page again changes nothing, and has the node look.
       async ask() {

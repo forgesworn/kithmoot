@@ -1,10 +1,10 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
-import { ASK_AFTER, GIVE_UP_AFTER, watchRtpArrival } from '../app/src/forwarded-rtp-arrival.js'
+import { ASK_AFTER, GIVE_UP_AFTER, watchRtpArrival, type RtpArrival } from '../app/src/forwarded-rtp-arrival.js'
 
 beforeEach(() => { vi.useFakeTimers() })
 afterEach(() => { vi.useRealTimers() })
 function watched() {
-  const state = { packets: 100, expected: true }, control = new AbortController()
+  const state: { packets: number; expected: ReturnType<RtpArrival['expected']> } = { packets: 100, expected: 'sound' }, control = new AbortController()
   const ask = vi.fn(async () => {}), lost = vi.fn(), received = vi.fn(async () => state.packets)
   watchRtpArrival({ signal: control.signal, received, expected: () => state.expected, ask, lost })
   return { state, control, ask, lost, received, looks: (n: number) => vi.advanceTimersByTimeAsync(n * 1000) }
@@ -30,10 +30,10 @@ it('starts again with every packet, and expects nothing while nobody sends', asy
   const { state, ask, lost, looks } = watched()
   for (let i = 0; i < 10; i++) { await looks(ASK_AFTER - 1); state.packets++ }
   await looks(1)
-  state.expected = false
+  state.expected = undefined
   await looks(60)
   expect(ask).not.toHaveBeenCalled()
-  state.expected = true
+  state.expected = 'sound'
   await looks(ASK_AFTER)
   expect(ask).toHaveBeenCalledOnce()
   expect(lost).not.toHaveBeenCalled()
@@ -54,5 +54,13 @@ it('keeps the call when it cannot tell, waits for an answer, and stops with the 
   control.abort()
   await looks(60)
   expect(ask).toHaveBeenCalledOnce()
+  expect(lost).not.toHaveBeenCalled()
+})
+
+it('only asks about a picture, which may be missing for a good reason', async () => {
+  const { state, ask, lost, looks } = watched()
+  state.expected = 'picture'
+  await looks(1 + 5 * GIVE_UP_AFTER)
+  expect(ask).toHaveBeenCalledTimes(5 * GIVE_UP_AFTER / ASK_AFTER)
   expect(lost).not.toHaveBeenCalled()
 })

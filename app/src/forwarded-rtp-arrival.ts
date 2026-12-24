@@ -9,12 +9,14 @@ export interface RtpArrival {
   signal: AbortSignal
   /** Packets received so far, of any kind. */
   received(): Promise<number>
-  /** Somebody else is sending something that this device asked for. */
-  expected(): boolean
+  /** What somebody else is sending that this device should be getting. A
+   * microphone that is on always sends. A camera nearly always does. A shared
+   * screen may send nothing while it does not change, so it is not counted. */
+  expected(): 'sound' | 'picture' | undefined
   /** Is this device's place at the node still good? Closes the audience if
    * the node says it is not. */
   ask(): Promise<void>
-  /** The node sees nothing wrong, and still nothing comes. */
+  /** The node sees nothing wrong, and there is still no sound. */
   lost(): void
 }
 
@@ -24,11 +26,11 @@ export function watchRtpArrival({ signal, received, expected, ask, lost }: RtpAr
     if (busy) return
     busy = true
     try {
-      const now = await received()
+      const now = await received(), missing = expected()
       if (signal.aborted) return
-      if (now !== last || !expected()) { last = now; silent = 0; return }
+      if (now !== last || !missing) { last = now; silent = 0; return }
       silent++
-      if (silent >= GIVE_UP_AFTER) { stop(); lost() } else if (silent % ASK_AFTER === 0) await ask()
+      if (silent >= GIVE_UP_AFTER && missing === 'sound') { stop(); lost() } else if (silent % ASK_AFTER === 0) await ask()
     } catch { /* Not knowing is no reason to end a call. */ } finally { busy = false }
   }, everyMs)
   function stop(): void { clearInterval(timer); signal.removeEventListener('abort', stop) }
