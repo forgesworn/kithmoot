@@ -57,6 +57,39 @@ it('keeps participant keys off profile Nostr relays while the saved preference i
   ]), expect.any(Function), expect.any(Function))
 })
 
+it('refuses kind-0 relay lookups and NIP-05 checks for blocked contacts (fail-closed)', async () => {
+  vi.useFakeTimers()
+  const blocked = getPublicKey(generateSecretKey())
+  const allowed = getPublicKey(generateSecretKey())
+  const throwing = getPublicKey(generateSecretKey())
+  let dynamicBlocked = false
+  const subscribe = vi.fn(() => () => {})
+  const transport = vi.fn(() => ({ subscribe, close() {} }) as unknown as NostrRelayPool)
+  const book = new ProfileBook({
+    relays: () => ['wss://room.example/'],
+    publicRelays: () => ['wss://profiles.example/'],
+    transport,
+    onChange: vi.fn(),
+    isBlocked: pubkey => {
+      if (pubkey === throwing) throw new Error('store unavailable')
+      return pubkey === blocked || (dynamicBlocked && pubkey === allowed)
+    },
+  } as ConstructorParameters<typeof ProfileBook>[0])
+  books.push(book)
+
+  book.want([blocked, throwing], 'public')
+  book.want([blocked, throwing], 'room')
+  expect(transport).not.toHaveBeenCalled()
+  expect(subscribe).not.toHaveBeenCalled()
+
+  // Queue allowed key, then block it before retry fires: retry must drop it instead of querying.
+  book.want([allowed], 'public')
+  expect(subscribe).toHaveBeenCalledTimes(1)
+  dynamicBlocked = true
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect(subscribe).toHaveBeenCalledTimes(1)
+})
+
 function fixture() {
   const secret = generateSecretKey()
   const pubkey = getPublicKey(secret)

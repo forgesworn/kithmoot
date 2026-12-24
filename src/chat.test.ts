@@ -1526,3 +1526,154 @@ describe('ChatLog monitored catch-up, tied timestamps and delayed-block filterin
     log.close()
   })
 })
+
+describe('ChatLog pre-crypto flood guard on public relays', () => {
+  it('bounds signature/decrypt work on a 5,000-event #d-tag flood, preserves valid dedup, and delivers legitimate member chat', async () => {
+    const { roomId, roomKey, deviceSk, credential } = await fixture()
+    const alice = await fixture()
+    const { id: streamId } = deriveChannel(roomId, roomKey)
+    let now = NOW
+    let deliver!: (event: Event, via?: string) => void
+    const transport: RelayTransport = {
+      describe: () => [{ url: 'wss://public.example/', read: true, write: true }],
+      publish: async () => {},
+      subscribe: (_filters, onEvent) => {
+        deliver = onEvent
+        return () => {}
+      },
+      close: () => {},
+    }
+
+    const log = new ChatLog({
+      transport,
+      roomId,
+      roomKey,
+      credential,
+      deviceSk,
+      now: () => now,
+      isKnownDevice: pubkey => pubkey === getPublicKey(alice.deviceSk),
+    })
+
+    const decryptSpy = vi.spyOn(nip44.v2, 'decrypt')
+    try {
+      const early = encodeChatEvent(
+        { ...alice.msg, id: 'alice-early', text: 'before flood', sentAt: NOW },
+        { roomId, roomKey, deviceSk: alice.deviceSk },
+      )
+      deliver(early, 'wss://public.example/')
+      expect(log.messages().map(m => m.id)).toEqual(['alice-early'])
+      const beforeFloodDecrypts = decryptSpy.mock.calls.length
+      expect(beforeFloodDecrypts).toBe(1)
+
+      // 5,000 bogus #d-tag events across distinct random keys (100 valid outer Schnorr signatures
+      // with garbage ciphertext + 4,900 malformed-signature #d-tag events).
+      decryptSpy.mockClear()
+      for (let i = 0; i < 5_000; i++) {
+        const bogus: Event = i < 100
+          ? finalizeEvent({
+              kind: KINDS.CHAT,
+              created_at: NOW,
+              tags: [['d', streamId]],
+              content: `not-nip44-${i}`,
+            }, generateSecretKey())
+          : {
+              id: (i + 1).toString(16).padStart(64, '0'),
+              pubkey: (i + 100).toString(16).padStart(64, '0'),
+              created_at: NOW,
+              kind: KINDS.CHAT,
+              tags: [['d', streamId]],
+              content: `bad-sig-${i}`,
+              sig: '00'.repeat(64),
+            }
+        deliver(bogus, 'wss://public.example/')
+      }
+      expect(decryptSpy.mock.calls.length).toBeLessThanOrEqual(64)
+
+      // Re-delivering Alice's valid earlier event must not re-run crypto: #decoded was not evicted.
+      decryptSpy.mockClear()
+      deliver(early, 'wss://public.example/')
+      expect(decryptSpy.mock.calls.length).toBe(0)
+
+      // Legitimate member chat during the flood still arrives uninterrupted.
+      const during = encodeChatEvent(
+        { ...alice.msg, id: 'alice-during', text: 'during flood', sentAt: NOW + 1 },
+        { roomId, roomKey, deviceSk: alice.deviceSk },
+      )
+      deliver(during, 'wss://public.example/')
+      expect(log.messages().map(m => m.id)).toEqual(['alice-early', 'alice-during'])
+
+      // After the window rolls over, even a brand-new sender (not in knownDevices yet) is accepted again.
+      now += 25
+      const bob = await fixture()
+      const after = encodeChatEvent(
+        { ...bob.msg, id: 'bob-after', text: 'after window', sentAt: now },
+        { roomId, roomKey, deviceSk: bob.deviceSk },
+      )
+      deliver(after, 'wss://public.example/')
+      expect(log.messages().map(m => m.id)).toEqual(['alice-early', 'alice-during', 'bob-after'])
+    } finally {
+      decryptSpy.mockRestore()
+      log.close()
+    }
+  })
+
+  it('bounds single-pubkey 5,000-event #d-tag flood and preserves full 500-message EOSE history catch-up', async () => {
+    const { roomId, roomKey, deviceSk, credential } = await fixture()
+    const { id: streamId } = deriveChannel(roomId, roomKey)
+    let deliver!: (event: Event, via?: string) => void
+    const transport: RelayTransport = {
+      describe: () => [{ url: 'wss://public.example/', read: true, write: true }],
+      publish: async () => {},
+      subscribe: (_filters, onEvent) => {
+        deliver = onEvent
+        return () => {}
+      },
+      close: () => {},
+    }
+
+    const log = new ChatLog({ transport, roomId, roomKey, credential, deviceSk, now: () => NOW })
+    const decryptSpy = vi.spyOn(nip44.v2, 'decrypt')
+    try {
+      // Normal EOSE burst of 500 valid messages across 25 senders (20 messages each, well within per-minute cap).
+      for (let s = 0; s < 25; s++) {
+        const member = await fixture()
+        for (let m = 0; m < 20; m++) {
+          const ev = encodeChatEvent(
+            { ...member.msg, id: `hist-${s}-${m}`, text: `history ${s}-${m}`, sentAt: NOW - 500 + s * 20 + m },
+            { roomId, roomKey, deviceSk: member.deviceSk },
+          )
+          deliver(ev, 'wss://public.example/')
+        }
+      }
+      expect(log.messages()).toHaveLength(500)
+
+      // Single attacker pubkey sends 5,000 bogus #d-tag events (50 valid-sig + 4,950 bogus-sig).
+      decryptSpy.mockClear()
+      const attackerSk = generateSecretKey()
+      const attackerPk = getPublicKey(attackerSk)
+      for (let i = 0; i < 5_000; i++) {
+        const bogus: Event = i < 50
+          ? finalizeEvent({
+              kind: KINDS.CHAT,
+              created_at: NOW,
+              tags: [['d', streamId]],
+              content: `spam-${i}`,
+            }, attackerSk)
+          : {
+              id: (i + 50_000).toString(16).padStart(64, '0'),
+              pubkey: attackerPk,
+              created_at: NOW,
+              kind: KINDS.CHAT,
+              tags: [['d', streamId]],
+              content: `spam-${i}`,
+              sig: '11'.repeat(64),
+            }
+        deliver(bogus, 'wss://public.example/')
+      }
+      expect(decryptSpy.mock.calls.length).toBeLessThanOrEqual(8)
+    } finally {
+      decryptSpy.mockRestore()
+      log.close()
+    }
+  }, 15_000)
+})

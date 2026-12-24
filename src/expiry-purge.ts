@@ -31,7 +31,7 @@ export interface ExpiryPurgeReport {
 }
 
 export const DISAPPEARING_LIMITS_NOTE =
-  'People can keep copies. We cannot verify removal from other devices or services.'
+  'People can keep copies. We cannot verify removal from other devices or services. Members who stay offline past the timer may never receive the message.'
 
 export function formatTimerDuration(seconds: MessageTimerSeconds): string {
   switch (seconds) {
