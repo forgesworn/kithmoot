@@ -137,6 +137,57 @@ it('waits for the connection event and a selected relay pair before admitting th
   expect(vi.getTimerCount()).toBe(0)
 })
 
+it('keeps media inactive until the same two relays report a successful check', async () => {
+  vi.useFakeTimers()
+  const { pc, stats, prepare, answer } = fixture()
+  const trial = await prepare()
+  stats.get('chosen')!.state = 'in-progress'
+  const admitted = vi.fn()
+  const applying = trial.apply(answer, 'proof').then(admitted)
+  await vi.advanceTimersByTimeAsync(59)
+  expect(admitted).not.toHaveBeenCalled()
+  expect(pc.getStats).toHaveBeenCalledTimes(2)
+  expect(trial.links[0].sender.track).toBeFalsy()
+  stats.get('chosen')!.state = 'succeeded'
+  await vi.advanceTimersByTimeAsync(1)
+  await applying
+  expect(pc.getStats).toHaveBeenCalledTimes(3)
+  expect(admitted).toHaveBeenCalledWith(2)
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('refuses changed, missing, failed or withdrawn routes while awaiting relay confirmation', async () => {
+  vi.useFakeTimers()
+  for (const mode of ['id', 'candidate', 'host', 'failed', 'unknown', 'missing', 'withdraw', 'owner', 'timeout']) {
+    const { pc, stats, setup, lifetime, prepare, answer } = fixture()
+    const trial = await prepare()
+    const pair = stats.get('chosen')!
+    pair.state = 'in-progress'
+    if (mode === 'host') stats.get('theirs')!.candidateType = 'host'
+    if (mode === 'failed') pair.state = 'failed'
+    if (mode === 'unknown') pair.state = 'unknown'
+    if (mode === 'missing') stats.delete('mine')
+    const result = expect(trial.apply(answer, 'proof')).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(0)
+    if (mode === 'withdraw') lifetime.abort()
+    if (mode === 'owner') setup.current = () => false
+    if (mode === 'id') {
+      stats.get('transport')!.selectedCandidatePairId = 'next'
+      stats.set('next', { ...pair, state: 'succeeded' })
+    }
+    if (mode === 'candidate') {
+      stats.set('next', stats.get('theirs')!)
+      Object.assign(pair, { remoteCandidateId: 'next', state: 'succeeded' })
+    }
+    await vi.advanceTimersByTimeAsync(240)
+    await result
+    expect(pc.getStats).toHaveBeenCalledTimes(mode === 'timeout' ? 5 : ['id', 'candidate'].includes(mode) ? 2 : 1)
+    expect(pc.close).toHaveBeenCalledOnce()
+    expect(setup.retire).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  }
+})
+
 it('rejects a signed answer when the selected route is unverified', async () => {
   for (const mode of ['missing', 'unsettled', 'local', 'remote', 'extra', 'conflict']) {
     const { pc, stats, setup, prepare, answer } = fixture()

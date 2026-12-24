@@ -54,6 +54,14 @@ it('keeps route failures redacted and does not select another transport', async 
   }
 })
 
+it('requires success again at capture even if the selected relay was still checking at setup', async () => {
+  const { open, stats, life, links } = fixture()
+  Object.assign(stats.get('pair')!, { state: 'in-progress' })
+  await expect(open()).rejects.toThrow('Unverified selected RTP route (pair state)')
+  expect(life.signal.aborted).toBe(true)
+  expect(links.every(link => !link.sender.track)).toBe(true)
+})
+
 it('reserves only disabled encoders and refuses to attach without proof of both relays and live transforms', async () => {
   for (const change of ['local', 'remote', 'missing', 'worker', 'duplicate', 'aborted', 'state']) {
     const { open, candidates, links, stats, life, peer } = fixture()

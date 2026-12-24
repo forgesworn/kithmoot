@@ -371,7 +371,7 @@ try {
     }
     const answers = await exchange('open', command)
     phaseMs.answers = elapsed()
-    await Promise.all(first.map((page, i) => call(page, 'answer', answers[i])))
+    const routeResamples = await Promise.all(first.map((page, i) => call(page, 'answer', answers[i])))
     const connected = values => values.every(v => v.relay && v.state === 'connected')
     if (staged) {
       const continuing = onPages(first)
@@ -382,7 +382,7 @@ try {
       await startViewers(first)
       phaseMs.continuingStart = elapsed()
       const extra = await exchange('extend', await preparing[2])
-      await call(clients[2], 'answer', extra)
+      routeResamples.push(await call(clients[2], 'answer', extra))
       answers.push(extra)
     }
     // Observe the continuing microphones even while the returning relay
@@ -421,10 +421,12 @@ try {
       return values.every(ready)
     }, 'signed audio and pictures')
     const mediaMs = Math.round(performance.now() - since)
-    return { slots, start, relayPairs, permit, audience, signedAnswers: answers.length,
+    assert.equal(routeResamples.length, count)
+    assert(routeResamples.every(n => Number.isSafeInteger(n) && n >= 0 && n <= 4))
+    return { slots, start, relayPairs, routeResamples, permit, audience, signedAnswers: answers.length,
       connectedMs, continuingMicsMs, mediaMs, digest, phaseMs, select }
   }
-  const { start, slots, relayPairs, signedAnswers, permit, audience, digest, select } = await connect(joined, 1, performance.now())
+  const { start, slots, relayPairs, routeResamples, signedAnswers, permit, audience, digest, select } = await connect(joined, 1, performance.now())
   const checkAdverts = (withdrawn = []) => until('adverts', rows => rows.every(row =>
     row.length === slots.length && row.every((value, i) => value === (!withdrawn.includes(i) ? 'live'
       : !slots[i].video && !slots[i].screen ? 'muted' : 'absent'))), 'capture reflected in room presence')
@@ -1206,7 +1208,7 @@ try {
       const transports = await each('transports')
       assert.deepEqual(transports, serial === 2 ? Array(continuingCount).fill(retain ? 1 : 2) :
         [retain ? 1 : 3, retain ? 1 : 3, 2])
-      const observed = { count, cleared, coverage, transports, phaseMs: group.phaseMs, listeners, stoppedMs, signedAnswers, relayPairs, connectedMs, continuingMicsMs,
+      const observed = { count, cleared, coverage, transports, routeResamples: group.routeResamples, phaseMs: group.phaseMs, listeners, stoppedMs, signedAnswers, relayPairs, connectedMs, continuingMicsMs,
         mediaMs, renderMs, quietMs, minChartScore }
       assert(quietMs <= 150 && renderMs >= 1045 && minChartScore >= .9, JSON.stringify(observed))
       transitions.push(observed)
@@ -1250,7 +1252,7 @@ try {
     assert.equal(desk.proof.memberLogins, expectedLogins)
     assert.equal(desk.proof.operatorLogins, expectedLogins)
   }
-  receipt = { pairedNode: desk ? desk.proof : undefined, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
+  receipt = { pairedNode: desk ? desk.proof : undefined, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,

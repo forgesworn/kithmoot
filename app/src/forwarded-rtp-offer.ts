@@ -1,5 +1,5 @@
 import { relayOnly, matchesRtpLayout } from '../../src/realtime/rtp-layout.js'
-import { requireRtpRelayPair } from './forwarded-rtp-route.js'
+import { observeRtpRelayPair } from './forwarded-rtp-route.js'
 import { rtpSenderEncoding } from './forwarded-rtp-sources.js'
 import type { RtpEndpointBinding, RtpRelayHandoff } from './forwarded-rtp-handoff.js'
 import type { RtpTransformBinding } from './forwarded-rtp-transforms.js'
@@ -42,6 +42,15 @@ function bounded<T>(result: Promise<T>, signal: AbortSignal, ms: number) {
     signal.addEventListener('abort', failed, { once: true })
     if (signal.aborted) failed()
     result.then(value => { clear(); resolve(value) }, error => { clear(); reject(error) })
+  })
+}
+
+function waitForSample(signal: AbortSignal, delay: number) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => { signal.removeEventListener('abort', cancel); resolve() }, delay)
+    function cancel() { clearTimeout(timer); reject(Error('Relay observation interrupted')) }
+    if (signal.aborted) cancel()
+    else signal.addEventListener('abort', cancel, { once: true })
   })
 }
 
@@ -183,14 +192,29 @@ export async function prepareRtpOffer(peer: RTCPeerConnection, approved: readonl
           await bounded(peer.setRemoteDescription({ type: 'answer', sdp }), signal, 10_000)
           attached()
           await waitForPeer(peer, signal, 'connect', remaining())
-          const timeout = remaining()
-          const stats = await bounded(peer.getStats(), signal, timeout)
-          remaining()
-          attached()
-          if (peer.connectionState !== 'connected' || (peer.signalingState as RTCSignalingState) !== 'stable' ||
-              links.some(link => link.direction !== link.currentDirection)) throw Error('Inactive relay slots')
-          requireRtpRelayPair(stats)
-          handoff?.finish()
+          // Keep sources off until the same selected relay pair actually
+          // succeeds. Retry only a complete in-progress report, within
+          // the existing setup deadline. Never carry a result across peers.
+          let selection: string | undefined
+          const delays = [20, 40, 80, 100]
+          for (let sample = 0; ; sample++) {
+            const timeout = remaining()
+            const stats = await bounded(peer.getStats(), signal, timeout)
+            remaining()
+            attached()
+            if (peer.connectionState !== 'connected' || (peer.signalingState as RTCSignalingState) !== 'stable' ||
+                links.some(link => link.direction !== link.currentDirection)) throw Error('Inactive relay slots')
+            const route = observeRtpRelayPair(stats)
+            if (selection !== undefined && selection !== route.selection)
+              throw Error('Changed selected RTP route')
+            if (route.confirmed) {
+              handoff?.finish()
+              return sample
+            }
+            selection = route.selection
+            if (sample >= delays.length) throw Error('Unverified selected RTP route (pair state)')
+            await waitForSample(signal, Math.min(delays[sample], remaining()))
+          }
         } catch (error) { cancel(); throw error }
       },
     })

@@ -766,10 +766,11 @@ Object.assign(window, { trial: {
     const operation = negotiation
     if (!operation) throw Error('Missing private offer')
     negotiation = undefined
-    await operation.apply(answer, proof)
+    const resamples = await operation.apply(answer, proof)
     if (!binding || lifetime?.signal.aborted) throw Error('Retired during negotiation')
     admitted = binding
     handoff = undefined
+    return resamples
   },
   start,
   adverts: () => rpc('adverts'),
