@@ -161,14 +161,16 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
   function reason(rows: readonly Row[]): 'now' | 'soon' | undefined {
     if (!live) return rows.length >= 2 ? 'now' : undefined
     if (live.lost || live.plan.epoch !== room.epoch || live.expires <= seconds()) return 'now'
-    let why: 'soon' | undefined
+    let why: 'soon' | undefined, asking = 0
     for (const row of live.rows) {
       const at = rows.find(r => same(r, row)), had = live.plan.members.find(m => m.device === row.device)!.tracks
       if (!at || SLOT_ORDER.some(role => had[role] && !options.permits(row.device, row.participant, role))) return 'now'
-      if (at.roles.includes('screen') && !had.screen || (again.get(row.device) ?? Infinity) <= performance.now()) why = 'soon'
+      const due = (again.get(row.device) ?? Infinity) <= performance.now()
+      if (due) asking++
+      if (due || at.roles.includes('screen') && !had.screen) why = 'soon'
     }
     // Not one person's network, then, but what they share.
-    if (again.size * 2 > live.rows.length) return 'now'
+    if (asking * 2 > live.rows.length) return 'now'
     return why ?? (rows.length > live.rows.length ? 'soon' : undefined)
   }
 

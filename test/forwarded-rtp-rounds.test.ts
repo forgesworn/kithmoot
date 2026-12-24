@@ -345,3 +345,21 @@ it('answers a device whose renewal was lost with the approval as it stands', asy
   await vi.waitFor(() => expect(b.member.audience()!.remaining()).toBeGreaterThan(200_000), { timeout: 25000 })
   expect(b.member.audience()!.digest).toBe(first)
 }, 35000)
+
+it('gives two people who never hear each other no more turns than one', async () => {
+  const r = await room(3), [a, b, c] = r.people
+  r.keep()
+  await r.together(r.people)
+  const from = performance.now(), last = new Map<string, string>()
+  // Two of three, so more than half the call. Neither place ever lasts.
+  const spoil = () => { for (const { member } of [b, c]) {
+    const at = member.audience()
+    if (at && at.digest !== last.get(at.label + at.digest)) { last.set(at.label + at.digest, at.digest); at.close(); member.again() }
+  } }
+  const asking = setInterval(spoil, 50)
+  release.push(() => clearInterval(asking))
+  await vi.waitFor(() => expect(r.at.open.mock.calls.length).toBeGreaterThan(1), { timeout: 8000 })
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, 13_000 - (performance.now() - from))))
+  expect(r.at.open.mock.calls.length).toBeLessThanOrEqual(3)
+  expect(a.member.audience()?.digest).toBeTruthy()
+}, 30000)

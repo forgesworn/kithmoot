@@ -90,6 +90,12 @@ export function nodeCallKeeper(node: NodeRoomRecord, authority: ParticipantIdent
     return result
   }
   return {
+    /** Everybody the node would let into a call, and when that ends. */
+    async members(own: NodeCallOptions = {}): Promise<ReadonlyMap<string, number>> {
+      const { members } = await repeated(timeoutMs => nodeCallRequest(node, CALL_ROUTES.members, {}, authority, { ...options, ...own, timeoutMs }), { ...options, ...own })
+      if (!Array.isArray(members) || members.length > 4096 || members.some(m => typeof m?.device !== 'string' || !KEY.test(m.device) || !Number.isSafeInteger(m.expires))) return invalid()
+      return new Map(members.map(m => [m.device, m.expires]))
+    },
     /** Before any member hears of the approval, so that nobody asks early. */
     open({ digest, sources, lease }: CallRoutes, devices: readonly string[], own: NodeCallOptions = {}): Promise<void> {
       if (devices.length !== sources.length || lease.digest !== digest) return Promise.reject(Error('Unmatched call routes'))

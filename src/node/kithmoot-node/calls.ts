@@ -133,6 +133,16 @@ export class NodeCalls {
   admits(room: string, device: string): boolean {
     return !this.#stopped && this.ledger.forwarder(room) !== undefined && !!this.#access(room, device)
   }
+  /** Who may be approved, and until when. Each of the owner's devices admits
+   * people on its own, so none of them can answer this for all. */
+  members(actor: string, value: Record<string, unknown>): { members: { device: string; expires: number }[] } {
+    const record = typeof value.room === 'string' && KEY.test(value.room) ? this.ledger.room(value.room) : undefined
+    if (!record || record.authority !== actor) throw new NodeRefusal(403, 'room-authority-required')
+    const pin = this.ledger.forwarder(record.room)?.device, now = this.now()
+    if (!pin) throw new NodeRefusal(409, 'forwarder-not-reserved')
+    return { members: this.ledger.devices().filter(d => d.room === record.room && d.turn && d.expires > now && d.device !== pin)
+      .map(({ device, expires }) => ({ device, expires })) }
+  }
   /** No approval may outlast the room, the forwarder's grant or any member's. */
   #until(record: NodeRoom & { ends: number }, devices: readonly string[], expires: unknown): number {
     const now = this.now()

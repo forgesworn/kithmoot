@@ -224,7 +224,10 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
         if (supervisor.ledger.forwarder(value.room)?.device === actor) {
           return reply({ state: 'active', event: grant.event, forwarderReserved: true, offer: await supervisor.offer(value.room, actor) })
         }
-        return reply({ state: 'active', event: grant.event, ...bellPolicy, ...(grant.scopes.includes('turn') ? { offer: await supervisor.offer(value.room, actor), ...callsFull() } : {}) })
+        // Said even while this node is not forwarding, so that nobody in the
+        // room tries its calls another way.
+        const reserved = supervisor.ledger.forwarder(value.room) ? { callForwarding: 1 } : {}
+        return reply({ state: 'active', event: grant.event, ...reserved, ...bellPolicy, ...(grant.scopes.includes('turn') ? { offer: await supervisor.offer(value.room, actor), ...callsFull() } : {}) })
       }
       case '/node/v1/close': {
         object(value, ['operation', 'room', 'deadline', 'reset', 'closure', 'events'])
@@ -237,6 +240,9 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
         if (typeof value.room !== 'string' || supervisor.ledger.room(value.room)?.authority !== actor && !forwarding!.admits(value.room, actor)) owner()
         return reply(supervisor.callIdentity(forwarding!.identity(value.room as string), value.room as string))
       }
+      case CALL_ROUTES.members:
+        object(value, ['room'])
+        return reply(forwarding!.members(actor, value))
       case CALL_ROUTES.open:
         object(value, ['room', 'digest', 'sequence', 'expires', 'devices', 'sources'])
         return reply(await forwarding!.open(actor, value))

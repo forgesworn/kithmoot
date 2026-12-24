@@ -87,6 +87,13 @@ it('carries a call from the keeper to each member through signed requests only',
   expect((await post(members[0], CALL_ROUTES.identity, { room: room.id })).body).toMatchObject({ operator, relayDevice })
   expect((await post(generateSecretKey(), CALL_ROUTES.identity, { room: room.id })).status).toBe(403)
   expect((await post(rooms[1].members[0], CALL_ROUTES.identity, { room: room.id })).status).toBe(403)
+  // Only the keeper may see who has access, and never the forwarder's own.
+  expect((await post(members[0], CALL_ROUTES.members, { room: room.id })).status).toBe(403)
+  expect((await post(rooms[1].authority, CALL_ROUTES.members, { room: room.id })).status).toBe(403)
+  const { members: listed } = (await post(room.authority, CALL_ROUTES.members, { room: room.id })).body as { members: { device: string }[] }
+  expect(listed.map(m => m.device).sort()).toEqual(members.map(getPublicKey).sort())
+  // A member is told that nothing else may carry this room's calls.
+  expect((await post(members[0], '/node/v1/access', { room: room.id, grant: room.ids[0] })).body).toMatchObject({ state: 'active', callForwarding: 1 })
   const early = { room: room.id, digest, label: labels[1], offer: 'v=0' }
   expect(await post(members[1], CALL_ROUTES.offer, early)).toEqual({ status: 409, body: { error: 'call-not-open' } })
   expect((await post(owner, CALL_ROUTES.open, opening(room))).status).toBe(403)
@@ -176,6 +183,7 @@ it('opens a call and takes a place in it with the room\'s own client, through lo
   lose(1)
   await keeper.open(routes, devices)
   expect(number).toBe(1)
+  expect([...(await keeper.members()).keys()].sort()).toEqual([...devices].sort())
   const member = nodeCallMember(record, person(room.members[1]), { digest, label: labels[1] }, options)
   sent.length = 0
   lose(2)

@@ -55,7 +55,7 @@ export interface NodePairingLink { origin: string; code: string; expiresAt: numb
 export type NodeDeviceAccess =
   /** `callsFull` is the node's word on whether another call can start; absent
    *  when it does not say, as an older node does not. */
-  | { state: 'active'; grant: ParsedGrant; offer: SpryOffer; callsFull?: boolean; secondBellWatch?: true }
+  | { state: 'active'; grant: ParsedGrant; offer: SpryOffer; callsFull?: boolean; secondBellWatch?: true; /** The node forwards this room's calls, and nothing else may carry them. */ callForwarding?: true }
   | { state: 'removed'; grant: ParsedGrant }
   | { state: 'reset'; reset: ParsedReset }
   | { state: 'closed'; closure: Event }
@@ -408,7 +408,7 @@ export async function queryNodeAccess(record: NodeRoomRecord, grantId: string | 
   if (value.state === 'removed' && grant.status === 'revoked') return { state: 'removed', grant }
   if (value.state !== 'active' || !verifyNodeRoomGrant(value.event, node, device.pubkey, now)) return invalid()
   return { state: 'active', grant, offer: readTurnOffer(node, value.offer, now),
-    ...memberCallsFull(value.callCapacity), ...(value.secondBellWatch === true ? { secondBellWatch: true } : {}) }
+    ...memberCallsFull(value.callCapacity), ...(value.secondBellWatch === true ? { secondBellWatch: true } : {}), ...(value.callForwarding === 1 ? { callForwarding: true } : {}) }
 }
 function readTurnOffer(node: NodeRoomRecord, value: unknown, now: number): SpryOffer {
   const offer = value as Partial<SpryOffer> | undefined
