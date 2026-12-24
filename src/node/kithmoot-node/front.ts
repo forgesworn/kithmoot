@@ -7,8 +7,9 @@ import { isHostName } from '../../group-grants.js'
 import { VEIL_POLL_ROUTES } from '../../veil-room-poll.js'
 import { RECAP_ROUTES } from '../../veil-recap-routes.js'
 import { HOST_ROUTES } from '../../host-routes.js'
+import { CALL_ANSWER_BYTES, CALL_OFFER_BYTES, CALL_ROUTES } from '../../call-routes.js'
 
-export interface NodeFrontRoutes { host: string; relayIp: string; deskPort: number; spryPort: number; shelterPort: number; turnPorts?: NodeTurnPorts; relayPortFirst?: number; relayPortCount?: number; recapPilot?: boolean }
+export interface NodeFrontRoutes { host: string; relayIp: string; deskPort: number; spryPort: number; shelterPort: number; turnPorts?: NodeTurnPorts; relayPortFirst?: number; relayPortCount?: number; recapPilot?: boolean; callForwarding?: boolean }
 type Certificate = Pick<SecureContextOptions, 'cert' | 'key'>
 const methods = new Map<string, readonly string[]>([
   ['/node/v1/info', ['GET', 'OPTIONS']], ['/node/v1/status', ['GET', 'POST', 'OPTIONS']],
@@ -31,6 +32,9 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
   if (Object.hasOwn(routes, 'recapPilot') && routes.recapPilot === true) {
     for (const path of Object.values(RECAP_ROUTES)) allowed.set(path, ['POST', 'OPTIONS'])
   }
+  if (Object.hasOwn(routes, 'callForwarding') && routes.callForwarding === true) {
+    for (const path of Object.values(CALL_ROUTES)) allowed.set(path, ['POST', 'OPTIONS'])
+  }
   const turnHost = `turn.${host}`
   const validate = (value: Certificate) => {
     if (typeof value.cert !== 'string' && !Buffer.isBuffer(value.cert)) throw Error('Invalid node certificate')
@@ -38,7 +42,7 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
     if (!leaf.checkHost(host) || !leaf.checkHost(turnHost) || Date.parse(leaf.validFrom) > Date.now() || Date.parse(leaf.validTo) <= Date.now()) throw Error('Node certificate must cover both hostnames and be current')
     return createSecureContext({ ...value, minVersion: 'TLSv1.2' })
   }
-  let context = validate(certificate), closing = false, requests = 0
+  let context = validate(certificate), closing = false, requests = 0, offers = 0
   const sockets = new Set<Socket>()
   const track = <T extends Socket>(socket: T): T => {
     sockets.add(socket); socket.on('error', () => {}); socket.once('close', () => sockets.delete(socket)); return socket
@@ -63,10 +67,13 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
     const path = request.url ?? ''
     if (!permitted(request)) return fail(421)
     if (!allowed.get(path)?.includes(request.method ?? '')) return fail(404)
-    if (requests >= 16) return fail(503)
-    requests++
+    // Everyone in a group call sends an offer at the same moment. Count those
+    // apart, so a call can start without shutting out other requests.
+    const offer = path === CALL_ROUTES.offer && request.method === 'POST'
+    if (offer ? offers >= 32 : requests >= 16) return fail(503)
+    if (offer) offers++; else requests++
     try {
-      const limit = path === '/node/v1/close' ? 1048576 : path === '/groups/v1/events' || path === HOST_ROUTES.events ? 16384 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : 65536
+      const limit = path === '/node/v1/close' ? 1048576 : path === '/groups/v1/events' || path === HOST_ROUTES.events ? 16384 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : offer ? CALL_OFFER_BYTES : 65536
       const chunks: Buffer[] = []; let bytes = 0
       for await (const chunk of request) { bytes += chunk.length; if (bytes > limit) { fail(413); return }; chunks.push(Buffer.from(chunk)) }
       const body = Buffer.concat(chunks), forwarded = headers(request)
@@ -77,7 +84,7 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
         const upstream = httpRequest({ host: '127.0.0.1', port: path === '/v1/credentials' ? routes.spryPort : routes.deskPort,
           path, method: request.method, headers: forwarded, agent: false, timeout: 10000, maxHeaderSize: 16384 }, reply => {
           const pieces: Buffer[] = []; let size = 0
-          reply.on('data', chunk => { size += chunk.length; if (size > 65536) { upstream.destroy(); fail(502); done() } else pieces.push(Buffer.from(chunk)) })
+          reply.on('data', chunk => { size += chunk.length; if (size > (offer ? CALL_ANSWER_BYTES : 65536)) { upstream.destroy(); fail(502); done() } else pieces.push(Buffer.from(chunk)) })
           reply.once('error', () => { fail(502); done() })
           reply.once('end', () => {
             if (finished) return
@@ -88,7 +95,7 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
         upstream.once('timeout', () => upstream.destroy()); upstream.once('error', () => { fail(502); done() })
         response.once('close', () => { upstream.destroy(); done() }); upstream.end(body)
       })
-    } catch { fail(400) } finally { requests-- }
+    } catch { fail(400) } finally { if (offer) offers--; else requests-- }
   })
   http.keepAliveTimeout = 5000; http.maxRequestsPerSocket = 100
   http.on('clientError', (_, socket) => socket.destroy())

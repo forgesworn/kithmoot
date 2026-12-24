@@ -49,7 +49,10 @@ type CallGrant = {
   pending: 'shelter' | 'forwarder-pending'
   desired: Record<string, number>
 }
-export interface SupervisorOptions { clock?: () => number; sleep?: (ms: number) => Promise<void> }
+export interface SupervisorOptions { clock?: () => number; sleep?: (ms: number) => Promise<void>
+  /** Private group calls. Told of each access change as soon as it is
+   * committed, before the relay is updated, which can take seconds. */
+  forwarding?: { sweep(): void } }
 const budgetRefusal = (error: unknown): boolean => error instanceof NodeRefusal && error.code === 'spry-budget'
 class SpryBudget {
   #tokens = SPRY_BURST
@@ -93,10 +96,12 @@ export class NodeSupervisor {
   #refusedAt?: number
   #refusalReadAt = -Infinity
   readonly #receiptKey: Uint8Array
+  readonly #forwarding?: { sweep(): void }
   constructor(readonly ledger: NodeLedger, readonly calls: CallBackend, readonly relay: RelayBackend,
     readonly host: string, receiptKey: Uint8Array, readonly now = () => Math.floor(Date.now() / 1000), options: SupervisorOptions = {}) {
     this.#receiptKey = receiptKey
     this.#clock = options.clock ?? Date.now
+    this.#forwarding = options.forwarding
     this.#budget = new SpryBudget(this.#clock, options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms))))
   }
   /** Only attest to this node's configured HTTPS origin and a fresh client challenge. */
@@ -106,6 +111,12 @@ export class NodeSupervisor {
     const message = JSON.stringify(['kithmoot-node-move-v1', origin, nonce])
     const hash = createHash('sha256').update(message).digest()
     return { v: 1, sig: Buffer.from(schnorr.sign(hash, this.#receiptKey)).toString('hex') }
+  }
+  /** The keys that forward one room's calls, signed by the key the owner
+   * pinned at pairing. Bound to this origin and room. */
+  callIdentity(keys: { operator: string; relayDevice: string }, room: string): { v: 1; operator: string; relayDevice: string; sig: string } {
+    const message = JSON.stringify(['kithmoot-node-call-v1', `https://${this.host}`, room, keys.operator, keys.relayDevice])
+    return { v: 1, ...keys, sig: Buffer.from(schnorr.sign(createHash('sha256').update(message).digest(), this.#receiptKey)).toString('hex') }
   }
   #serial<T>(work: () => Promise<T>, bounded = true): Promise<T> {
     if (bounded && this.#queued >= 64) return Promise.reject(new NodeRefusal(429, 'node-busy'))
@@ -139,8 +150,9 @@ export class NodeSupervisor {
    * is retried by the tick, and the answer still says the message applied. */
   hostEvent(actor: string, event: unknown): Promise<HostAnswer> {
     return this.#serial(async () => {
-      const answer = this.ledger.hosts.apply(actor, event)
-      await Promise.allSettled(this.#closeHosted().map(op => this.#resume(op)))
+      const answer = this.ledger.hosts.apply(actor, event), closing = this.#closeHosted()
+      this.#forwarding?.sweep()
+      await Promise.allSettled(closing.map(op => this.#resume(op)))
       try { await this.#project() } catch { /* the tick retries the projection */ }
       return answer
     })
@@ -166,7 +178,7 @@ export class NodeSupervisor {
     return this.#serial(() => this.ledger.admitVeil(room, device, request))
   }
   apply(event: unknown): Promise<{ accepted: true }> {
-    return this.#serial(async () => { this.ledger.apply(event) }).then(() => this.#reconcile()).then(() => ({ accepted: true as const }))
+    return this.#serial(async () => { this.ledger.apply(event); this.#forwarding?.sweep() }).then(() => this.#reconcile()).then(() => ({ accepted: true as const }))
   }
   /** Projects every committed mutation. A caller's ledger write has already
    * committed, so any pass that has not started yet covers it: concurrent
@@ -222,6 +234,7 @@ export class NodeSupervisor {
         try { this.ledger.beginOperation(randomBytes(16).toString('hex'), room.room, { type: 'expired', deadline: room.ends }, true) } catch { /* tried again next tick */ }
       }
       this.#closeHosted()
+      this.#forwarding?.sweep()
       // A failed operation must not prevent another room's removal or lease.
       const pending = this.ledger.operations()
       const results = await Promise.allSettled(pending.map(op => this.#resume(op)))
@@ -319,6 +332,8 @@ export class NodeSupervisor {
             || Number(expiration[0]![1]) <= request.deadline || Number(expiration[0]![1]) > now + 30 * 86400) throw new NodeRefusal(400, 'invalid-closing-events')
         }
         this.ledger.beginOperation(operation, room, payload)
+        // Messages may drain until the deadline. A group call ends now.
+        this.#forwarding?.sweep()
       }
       try { await this.#resume(this.ledger.operation(operation)!) } catch { /* durable pending state is returned to the caller */ }
       return this.operation(operation)

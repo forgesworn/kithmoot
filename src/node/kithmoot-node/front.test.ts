@@ -9,6 +9,7 @@ import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import { WebSocket, WebSocketServer } from 'ws'
 import { createNodeFront, type NodeFrontRoutes } from './front.js'
+import { CALL_ANSWER_BYTES, CALL_OFFER_BYTES, CALL_ROUTES } from '../../call-routes.js'
 
 let directory: string, cert: Buffer, key: Buffer
 let routes: NodeFrontRoutes
@@ -134,4 +135,38 @@ it('forwards recap traffic only on the opted-in TLS listener, including prefligh
       }
     }
   } finally { frontPort = original; await enabled.close() }
+})
+it('forwards private call traffic only on the opted-in listener, with its own size and concurrency limits', async () => {
+  const headers = { 'content-type': 'application/json', authorization: 'Nostr public-test-proof' }
+  for (const path of Object.values(CALL_ROUTES)) expect((await request(path, { method: 'POST', body: Buffer.from('{}'), headers })).status).toBe(404)
+  await front.close()
+  let held: (() => void)[] = [], reply = Buffer.from('{}')
+  const deskPort = await listen(httpServer((req, res) => {
+    let size = 0
+    req.on('data', chunk => { size += chunk.length })
+    req.once('end', () => { const answer = () => { res.writeHead(200, { 'x-size': size }); res.end(reply) }; if (req.headers.origin) held.push(answer); else answer() })
+  }))
+  front = createNodeFront({ ...routes, deskPort, callForwarding: true }, { cert, key })
+  await new Promise<void>(r => front.server.listen(0, '127.0.0.1', r)); frontPort = (front.server.address() as { port: number }).port
+  const post = (path: string, bytes: number, more = {}) => request(path, { method: 'POST', body: Buffer.alloc(bytes, 'a'), headers: { ...headers, ...more } })
+  expect((await post(CALL_ROUTES.offer, CALL_OFFER_BYTES)).status).toBe(200)
+  expect((await post(CALL_ROUTES.offer, CALL_OFFER_BYTES + 1)).status).toBe(413)
+  for (const path of [CALL_ROUTES.open, CALL_ROUTES.select]) {
+    expect((await post(path, 65536)).status).toBe(200)
+    expect((await post(path, 65537)).status).toBe(413)
+  }
+  reply = Buffer.alloc(CALL_ANSWER_BYTES, 'a')
+  expect((await post(CALL_ROUTES.offer, 2)).status).toBe(200)
+  expect((await post(CALL_ROUTES.select, 2)).status).toBe(502)
+  reply = Buffer.alloc(CALL_ANSWER_BYTES + 1, 'a')
+  expect((await post(CALL_ROUTES.offer, 2)).status).toBe(502)
+  reply = Buffer.from('{}')
+  // Everyone offers together. The rest of the node stays reachable.
+  const waiting = Array.from({ length: 32 }, () => post(CALL_ROUTES.offer, 2, { origin: 'https://app.example' }))
+  await expect.poll(() => held.length).toBe(32)
+  expect((await post(CALL_ROUTES.offer, 2)).status).toBe(503)
+  expect((await post(CALL_ROUTES.select, 2)).status).toBe(200)
+  for (const answer of held) answer()
+  expect((await Promise.all(waiting)).every(r => r.status === 200)).toBe(true)
+  expect((await post(CALL_ROUTES.offer, 2)).status).toBe(200)
 })

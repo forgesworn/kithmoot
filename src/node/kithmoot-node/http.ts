@@ -8,6 +8,8 @@ import { pollHex, VEIL_POLL_ROUTES } from '../../veil-room-poll.js'
 import { RECAP_ROUTES } from '../../veil-recap-routes.js'
 import { NODE_VERSION } from './version.js'
 import { HOST_ROUTES } from '../../host-routes.js'
+import { CALL_OFFER_BYTES, CALL_ROUTES } from '../../call-routes.js'
+import type { NodeCalls } from './calls.js'
 
 const digest = (value: string | Buffer): string => createHash('sha256').update(value).digest('hex')
 function object(value: unknown, fields: string[]): asserts value is Record<string, unknown> {
@@ -27,6 +29,8 @@ type Rate = { start: number; count: number; strangers: number; preflights: numbe
 export const LIMITS = { inFlight: 64, perAddress: 1200, strangers: 240, addresses: 2048 }
 export function nodeHttp(supervisor: NodeSupervisor, options: {
   origin: string; origins: string[]; serviceKey: string; turnPorts?: NodeTurnPorts; secondBellWatch?: boolean; limits?: typeof LIMITS
+  /** Absent unless this node forwards group calls: the routes then do not exist. */
+  forwarding?: NodeCalls
   /** One line for each refused host request: the path and the reason, never a key or a room. */
   log?: (line: string) => void
 }): Server {
@@ -56,7 +60,8 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
   // A device holding a live call grant learns only whether new calls fit,
   // never the counts. The public info and status answers carry nothing.
   const callsFull = () => { const capacity = supervisor.callCapacity(); return capacity ? { callCapacity: { v: 1, full: capacity.full } } : {} }
-  const recapPaths = new Set<string>(Object.values(RECAP_ROUTES))
+  const recapPaths = new Set<string>(Object.values(RECAP_ROUTES)), forwarding = options.forwarding
+  const callPaths = new Set<string>(forwarding ? Object.values(CALL_ROUTES) : [])
   const bellPolicy = options.secondBellWatch === true ? { secondBellWatch: true } : {}
   const proved = new WeakSet<IncomingMessage>(), logged = new Map<string, number>()
   const dispatch = async (request: IncomingMessage, response: ServerResponse): Promise<void> => {
@@ -78,13 +83,13 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
     const reply = (value: unknown) => { response.writeHead(200, { 'Content-Type': 'application/json' }); response.end(JSON.stringify(value)) }
     if (request.method === 'GET' && path === '/node/v1/info') return reply({ v: 1, profile: 'kithmoot-node/1', version: NODE_VERSION, origin: options.origin,
       serviceKey: options.serviceKey, relay: `wss://${audience.host}/events`, files: 'off', calls: 'relay-only', existingRooms: true, ...(supervisor.ledger.recapPilot ? { recapPilot: true } : {}), hosts: true,
-      ...(supervisor.ledger.collectiveRequests ? { collectiveRequests: true } : {}), ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) })
+      ...(forwarding ? { callForwarding: 1 } : {}), ...(supervisor.ledger.collectiveRequests ? { collectiveRequests: true } : {}), ...(ports.udpTcp === 3478 && ports.tls === 5349 ? {} : { turnPorts: ports }) })
     if (request.method === 'GET' && path === '/node/v1/status') return reply(supervisor.status())
     if (request.method !== 'POST' || !['/node/v1/claim', '/node/v1/move-proof', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
       '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', ...Object.values(HOST_ROUTES),
-      ...Object.values(VEIL_POLL_ROUTES), ...recapPaths].includes(path)) throw new NodeRefusal(404, 'not-found')
+      ...Object.values(VEIL_POLL_ROUTES), ...recapPaths, ...callPaths].includes(path)) throw new NodeRefusal(404, 'not-found')
     if (!/^application\/json(?:;\s*charset=utf-8)?$/i.test(request.headers['content-type'] ?? '') || request.headers['content-encoding']) throw new NodeRefusal(415, 'json-required')
-    const limit = path === '/node/v1/move-proof' ? 128 : path === '/groups/v1/events' || path === HOST_ROUTES.events ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : 65536
+    const limit = path === '/node/v1/move-proof' ? 128 : path === '/groups/v1/events' || path === HOST_ROUTES.events ? 16384 : path === '/node/v1/close' ? 1024 * 1024 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : callPaths.has(path) && path === CALL_ROUTES.offer ? CALL_OFFER_BYTES : 65536
     const chunks: Buffer[] = []; let bytes = 0
     for await (const chunk of request) { bytes += chunk.length; if (bytes > limit) throw new NodeRefusal(413, 'request-too-large'); chunks.push(Buffer.from(chunk)) }
     const body = Buffer.concat(chunks)
@@ -225,6 +230,27 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
         object(value, ['operation', 'room', 'deadline', 'reset', 'closure', 'events'])
         return reply(await supervisor.close(actor, value as unknown as CloseRequest))
       }
+      case CALL_ROUTES.identity: {
+        // The owner needs both public keys before the room is enrolled.
+        object(value, ['room'])
+        if (typeof value.room !== 'string' || supervisor.ledger.room(value.room)?.authority !== actor) owner()
+        return reply(supervisor.callIdentity(forwarding!.identity(value.room as string), value.room as string))
+      }
+      case CALL_ROUTES.open:
+        object(value, ['room', 'digest', 'sequence', 'expires', 'devices', 'sources'])
+        return reply(await forwarding!.open(actor, value))
+      case CALL_ROUTES.renew:
+        object(value, ['room', 'digest', 'sequence', 'expires'])
+        return reply(await forwarding!.renew(actor, value))
+      case CALL_ROUTES.withdraw:
+        object(value, ['room', 'digest', 'sequence'])
+        return reply(forwarding!.withdraw(actor, value))
+      case CALL_ROUTES.offer:
+        object(value, ['room', 'digest', 'label', 'offer'])
+        return reply(await forwarding!.offer(actor, value))
+      case CALL_ROUTES.select:
+        object(value, ['room', 'digest', 'label', 'sequence', 'ids'])
+        return reply(await forwarding!.select(actor, value))
       case '/node/v1/operation': {
         owner(); object(value, ['operation'])
         if (typeof value.operation !== 'string' || !/^[0-9a-f]{32}$/.test(value.operation)) throw new NodeRefusal(400, 'invalid-operation')
