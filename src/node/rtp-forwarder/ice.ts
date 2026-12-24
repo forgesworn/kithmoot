@@ -41,6 +41,7 @@ export interface IceConnection {
   send(data: Buffer): Promise<void>
   checkIncoming(message: { getAttributeValue(name: string): unknown }, address: unknown, protocol: unknown): void
   canSendApplicationData(): boolean
+  onData: { subscribe(run: () => void): unknown }
 }
 
 let checked = false

@@ -33,7 +33,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { pairedFro
   /** Supervisor tick interval. Default 1000; the production supervisor ticks every 2000. */ heartbeatMs?: number;
   now?: () => number;
   /** Forward group calls as `runNode` does. Needs a built `dist`. */ callForwarding?: boolean;
-  /** A module for the forwarder's process to load first, to make it fail in some way. */ forwarderFault?: string;
+  /** Modules for the forwarder's process to load first, to measure it or make it fail. */ forwarderModules?: string[];
   onRequest?: (value: { method: string; path: string; origin?: string }) => void } = {}) {
   const spry = process.env.E2E_NODE_SPRY_BINARY, shelter = process.env.E2E_NODE_SHELTER_BINARY
   if (!shelter || !options.chatOnly && !spry) throw Error('Set checked native fixture executables; chat-only qualification needs Shelter and supplies no real TURN service')
@@ -108,7 +108,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { pairedFro
     if (options.callForwarding) {
       forwarders = forwarderProcesses({
         login: async room => ({ url: `turn:${options.relayIp ?? '127.0.0.1'}:${turnPort}?transport=udp`, ...await forwarding!.relayLogin(room, device => supervisor!.forwarderLogin(room, device)) }),
-        start: () => fork(fileURLToPath(new URL(import.meta.url.includes('/dist/test/') ? '../src/node/rtp-forwarder/child.js' : '../dist/src/node/rtp-forwarder/child.js', import.meta.url)), [], { env: {}, execArgv: options.forwarderFault ? ['--import', options.forwarderFault] : [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }),
+        start: () => fork(fileURLToPath(new URL(import.meta.url.includes('/dist/test/') ? '../src/node/rtp-forwarder/child.js' : '../dist/src/node/rtp-forwarder/child.js', import.meta.url)), [], { env: {}, execArgv: (options.forwarderModules ?? []).flatMap(module => ['--import', module]), stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }),
       })
       forwarding = new NodeCalls(ledger, key, forwarders.open, options.now)
     }

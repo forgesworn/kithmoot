@@ -3,6 +3,7 @@ import { MediaStreamTrack, RTCPeerConnection } from 'werift'
 import type { SourceBinding } from '../../realtime/adapter.js'
 import { RtpOperatorCall } from '../../realtime/rtp-operator.js'
 import { NO_STUN_PLACEHOLDER } from '../webrtc.js'
+import { Backlog, watchTurns } from './backlog.js'
 import { assertWerift, keepRoute, replaceLogin, type IceConnection, type KeptRoute } from './ice.js'
 
 export interface RelayLogin { url: string; username: string; credential: string }
@@ -17,6 +18,8 @@ export type Selection = 'selected' | 'connecting' | 'refused' | 'lost'
 type Port = ReturnType<ReturnType<RtpOperatorCall['prepare']>>
 interface Member {
   readonly pc: Peer
+  /** What this person has sent that is still to be read here. */
+  readonly backlog: Backlog
   kept?: KeptRoute
   /** Sections this connection has already negotiated, in order. */
   layout: readonly string[]
@@ -32,6 +35,11 @@ interface Member {
  * answered, so ask no faster. A request in between is deferred, never lost:
  * the person who made it may have no other way to get a first picture. */
 const KEYFRAME_MS = 400
+/** Beyond this, what waited here is dropped. Pictures go first: passing them
+ * on is most of the work, so that alone usually lets this catch up. Sound is
+ * worth hearing a little late, but not seconds late. */
+const PICTURE_WAIT_MS = 300
+const SOUND_WAIT_MS = 1000
 const connectionOf = (pc: Peer) => pc.iceTransports[0]!.connection as unknown as IceConnection
 const fingerprint = (sdp: string) => [...new Set([...sdp.matchAll(/^a=fingerprint:(.+?)\s*$/gim)].map(m => m[1]!.toLowerCase()))].sort().join('|')
 const username = (sdp: string) => new Set([...sdp.matchAll(/^a=ice-ufrag:(\S+)/gm)].map(m => m[1]))
@@ -58,6 +66,8 @@ export class RtpForwarder {
   #stops: (() => void)[] = []
   #keyframes: ((() => void) | undefined)[] = []
   readonly #control = new AbortController()
+
+  readonly #turns = watchTurns(() => { for (const member of this.#members) member?.backlog.turned() })
 
   constructor() { assertWerift() }
 
@@ -110,6 +120,7 @@ export class RtpForwarder {
     if (this.#control.signal.aborted) return
     this.stop()
     this.#control.abort()
+    this.#turns.close()
     for (const member of this.#members.splice(0)) if (member) this.#drop(member)
   }
   renew(digest: string, expires: number): boolean {
@@ -145,7 +156,7 @@ export class RtpForwarder {
       if (member?.busy) throw Error('Already negotiating')
       const finish = call.prepare(position, route.digest, route.sources[position]![0]!.sender, offer, member?.layout)
       if (!member) {
-        member = { pc: this.#connect(login), layout: [], media: [], active: false, busy: false }
+        member = { pc: this.#connect(login), backlog: new Backlog(), layout: [], media: [], active: false, busy: false }
         this.#members[position] = member
       }
       member.busy = true
@@ -175,6 +186,7 @@ export class RtpForwarder {
     if (pc.iceTransports.length !== 1) throw Error('Expected one bundled transport')
     if (!member.kept) {
       member.kept = keepRoute(connectionOf(pc), () => this.#drop(member))
+      connectionOf(pc).onData.subscribe(() => { member.backlog.read(); this.#turns.read() })
       // Werift stops sending for good when its own checks go unanswered for 30
       // seconds, yet goes on answering the other side's. That person would
       // stay connected and never hear anything again.
@@ -230,7 +242,7 @@ export class RtpForwarder {
     }
   }
   #receive(member: Member, position: number, index: number, video: boolean, t: RTCRtpTransceiver): void {
-    let ssrc: number | undefined, asked = -Infinity, later: ReturnType<typeof setTimeout> | undefined
+    let late = false, ssrc: number | undefined, asked = -Infinity, later: ReturnType<typeof setTimeout> | undefined
     const ask = () => {
       later = undefined
       asked = performance.now()
@@ -253,6 +265,9 @@ export class RtpForwarder {
       ssrc = packet.header.ssrc
       if (this.#members[position] !== member) return
       this.relayed(index, packet)
+      if (member.backlog.waitedMs > (video ? PICTURE_WAIT_MS : SOUND_WAIT_MS)) { late = true; return }
+      // The next pictures build on ones that were dropped.
+      if (late) { late = false; this.#keyframes[index]?.() }
       member.port?.forward(index, viewer => {
         const target = this.#members[viewer]
         if (!target?.active) return

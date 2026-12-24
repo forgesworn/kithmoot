@@ -1,7 +1,7 @@
 import { test, expect, chromium, _electron as electron, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
 import { execFileSync } from 'node:child_process'
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
-import { tmpdir } from 'node:os'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { loadavg, tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { generateSecretKey, getPublicKey, finalizeEvent, type EventTemplate } from 'nostr-tools/pure'
@@ -68,6 +68,34 @@ async function sample(): Promise<Heard> {
   }
   return row
 }
+/** What one page heard of each person since it was last asked, as a share of
+ * the time: packets that came, and sound the browser had to make up. A page
+ * that merely heard something in every look can still have missed half. */
+async function heardSince() {
+  const state = window as unknown as { __pcs: RTCPeerConnection[]; __heard?: Map<string, { at: number; packets: number; concealed: number; total: number }> }
+  const before = state.__heard ?? new Map(), now = new Map<string, { at: number; packets: number; concealed: number; total: number }>(), rows: { rate: number; concealed: number }[] = []
+  for (const pc of state.__pcs) {
+    if (pc.connectionState !== 'connected') continue
+    const report = await pc.getStats().catch(() => undefined)
+    report?.forEach(value => {
+      if (value.type !== 'inbound-rtp' || value.kind !== 'audio' || !value.packetsReceived) return
+      const row = { at: value.timestamp, packets: value.packetsReceived, concealed: (value.concealedSamples ?? 0) - (value.silentConcealedSamples ?? 0), total: value.totalSamplesReceived ?? 0 }
+      now.set(value.trackIdentifier, row)
+      const old = before.get(value.trackIdentifier)
+      if (!old || row.at <= old.at) return
+      rows.push({ rate: Math.round((row.packets - old.packets) / ((row.at - old.at) / 1000)), concealed: row.total > old.total ? Math.round(1000 * (row.concealed - old.concealed) / (row.total - old.total)) / 1000 : 1 })
+    })
+  }
+  state.__heard = now
+  return rows
+}
+/** Everybody's worst since the last call: fewest packets a second from one
+ * person, and the largest part of anybody's sound that was made up. */
+async function listening(pages: Page[]) {
+  const rows = (await Promise.all(pages.map(page => page.evaluate(heardSince)))).map(row => ({ people: row.length, rate: Math.min(...row.map(r => r.rate)), concealed: Math.max(...row.map(r => r.concealed)) }))
+  return { people: Math.min(...rows.map(r => r.people)), rate: Math.min(...rows.map(r => r.rate)), concealed: Math.max(...rows.map(r => r.concealed)) }
+}
+
 /** How many people's sound and moving pictures reached each page in a second. */
 async function reaching(pages: Page[]) {
   const before = await Promise.all(pages.map(page => page.evaluate(sample)))
@@ -109,7 +137,9 @@ async function packets() {
 async function room(baseURL: string, info: TestInfo, ends: string) {
   expect(process.env.E2E_NODE_SPRY_BINARY).toBeTruthy(); expect(process.env.E2E_NODE_SHELTER_BINARY).toBeTruthy()
   const app = new URL(baseURL).origin, ownerKey = generateSecretKey()
-  const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], forwarderFault: new URL('./forwarder-consent-lost.mjs', import.meta.url).href, relayPortFirst: 51400, relayPortCount: 128,
+  const written = info.outputPath('forwarder.jsonl')
+  writeFileSync(written, '')
+  const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], forwarderModules: [new URL('./forwarder-consent-lost.mjs', import.meta.url).href, `${new URL('./forwarder-lateness.mjs', import.meta.url).href}?file=${encodeURIComponent(written)}`], relayPortFirst: 51400, relayPortCount: 128,
     turnPorts: { udpTcp: 34820, tls: 53529 }, aggregateBytesPerSecond: 16_000_000 })
   const browser = await chromium.launch({ args: [...LAUNCH,
     `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`,
@@ -279,20 +309,27 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
     const done = (async () => {
       while (going) {
         const [rows, relay] = await Promise.all([Promise.all(pages.map(page => page.evaluate(packets).catch(() => undefined))), fixture.relayMetrics().catch(error => String(error))])
-        const forwarder = execFileSync('ps', ['-Ao', 'pcpu=,etime=,command='], { encoding: 'utf8', maxBuffer: 1 << 24 }).split('\n').filter(line => line.includes('rtp-forwarder/child')).map(line => line.trim().split(/\s+/).slice(0, 2).join(' '))
-        evidence.push({ label: 'trace', value: { at: at(), rows, relay, forwarder } })
-        console.log('trace', at(), JSON.stringify(rows.map(r => r && [r.audioIn, r.videoIn, r.lost, r.out, r.rtt, r.states.trim()])), JSON.stringify(relay), forwarder.join('; '))
+        const seen = JSON.parse(readFileSync(written, 'utf8').trim().split('\n').at(-1) || '{}')
+        evidence.push({ label: 'trace', value: { at: at(), rows, relay, forwarder: seen } })
+        console.log('trace', at(), JSON.stringify(rows.map(r => r && [r.audioIn, r.videoIn, r.lost, r.out, r.rtt, r.states.trim()])), JSON.stringify(relay), JSON.stringify(seen))
         await new Promise(r => setTimeout(r, everyMs))
       }
     })()
     return async () => { going = false; await done }
   }
-  /** The forwarder's right to send runs out on every connection at once. */
-  function loseConsent() {
+  function forwarder() {
     const child = execFileSync('ps', ['-Ao', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 1 << 24 }).split('\n').map(line => line.trim().split(/\s+/))
       .filter(([, parent, ...command]) => parent === String(process.pid) && command.join(' ').includes('rtp-forwarder/child')).map(([pid]) => Number(pid))
     expect(child).toHaveLength(1)
-    process.kill(child[0]!, 'SIGUSR2')
+    return child[0]!
+  }
+  /** The forwarder's right to send runs out on every connection at once. */
+  const loseConsent = () => process.kill(forwarder(), 'SIGUSR2')
+  /** The worst of the last seconds, as the forwarder's own process saw them. */
+  function measured(seconds: number) {
+    const rows = readFileSync(written, 'utf8').trim().split('\n').slice(-seconds).filter(Boolean).map(line => JSON.parse(line) as Record<string, number>)
+    const worst = (name: string) => Math.max(0, ...rows.map(row => row[name]!))
+    return { soundLateMs: worst('soundLateMs'), pictureLateMs: worst('pictureLateMs'), soundSentLateMs: worst('soundSentLateMs'), pictureSentLateMs: worst('pictureSentLateMs'), heldUpMs: worst('heldUpMs'), cpu: worst('cpu'), unsentBytes: worst('unsentBytes') }
   }
   /** What each page has open at the room's relay, which allows a connection
    * 16 subscriptions, and what the relay turned down. */
@@ -312,7 +349,25 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
     log(label, rows)
     return rows
   }
-  return { fixture, relayUse, trace, loseConsent, device, watch, contexts, errors, refused, log, close, open, enter, guest, settled, at }
+  /** Nobody comes or goes, so nothing may be missed. */
+  async function hold(pages: Page[], people = pages.length) {
+    const until = Date.now() + HOLD_S * 1000, load = () => loadavg().map(n => Math.round(n)).join('/'), loads = [load()]
+    let looks = 0, missed = 0, rate = Infinity, concealed = 0
+    await listening(pages)
+    while (Date.now() < until) {
+      const now = await reaching(pages)
+      await pages[0]!.waitForTimeout(1500)
+      const sound = await listening(pages)
+      looks++; rate = Math.min(rate, sound.rate); concealed = Math.max(concealed, sound.concealed)
+      if (looks % 10 === 0) loads.push(load())
+      if (sound.people !== people - 1 || sound.rate < 45 || sound.concealed > .03 || !now.every(row => row.heard === people - 1 && row.seen === people - 1)) {
+        missed++; log('something was missed', { at: at(), sound, reached: now.map(row => [row.heard, row.seen]), load: load() })
+      }
+    }
+    log('held', { seconds: HOLD_S, looks, missed, worst: { packetsPerSecond: rate, madeUp: concealed }, loads, forwarder: measured(HOLD_S) })
+    expect(missed, 'Everybody must hear and see everybody for as long as nobody comes or goes').toBe(0)
+  }
+  return { fixture, hold, relayUse, trace, loseConsent, forwarder, measured, device, watch, contexts, errors, refused, log, close, open, enter, guest, settled, at }
 }
 
 const saved = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('kithmoot.node-room.'))
@@ -351,17 +406,7 @@ test('a timed room on a node that forwards holds its calls through people coming
     // The owner's other device has the room open but is not on the call.
     expect((await second.evaluate(sample)).open).toBe(0)
 
-    const until = Date.now() + HOLD_S * 1000
-    let interrupted = 0, looks = 0
-    while (Date.now() < until) {
-      const now = await reaching([owner, one, two])
-      looks++
-      if (!now.every(row => row.heard === 2 && row.seen === 2)) { interrupted++; log('not everybody reached everybody', { at: trial.at(), now }) }
-      await owner.waitForTimeout(1500)
-    }
-    log('held', { seconds: HOLD_S, looks, interrupted })
-    expect(interrupted, 'Everybody must reach everybody for as long as nobody comes or goes').toBe(0)
-
+    await trial.hold([owner, one, two])
     await trial.relayUse('relay use, by page and connection')
     // The device that keeps the call goes away. The owner's other one takes over.
     const link2 = owner.url(), ownerContext = owner.context()
@@ -419,15 +464,7 @@ test('the desktop app takes part in the same calls', async ({ baseURL }, info) =
     }
     const rows = await trial.settled('two browsers and the desktop app', [owner, one, mac])
     for (const row of rows) { expect(row.open).toBe(1); expect(row.routes).toEqual(['relay,relay,relay']) }
-    const until = Date.now() + HOLD_S * 1000
-    let interrupted = 0
-    while (Date.now() < until) {
-      const now = await reaching([owner, one, mac])
-      if (!now.every(row => row.heard === 2 && row.seen === 2)) { interrupted++; trial.log('not everybody reached everybody', { at: trial.at(), now }) }
-      await owner.waitForTimeout(1500)
-    }
-    trial.log('held', { seconds: HOLD_S, interrupted })
-    expect(interrupted).toBe(0)
+    await trial.hold([owner, one, mac])
     await trial.relayUse('relay use')
     await one.getByRole('button', { name: 'Leave call', exact: true }).click()
     await trial.settled('a browser leaves', [owner, mac])
@@ -510,22 +547,13 @@ test('a group joins at once, holds, loses somebody and gets them back', async ({
     }))
     const everybody = [owner, ...guests]
     for (const row of await trial.settled('everybody talks', everybody, PEOPLE, 90_000)) { expect(row.open).toBe(1); expect(row.routes).toEqual(['relay,relay,relay']) }
-    const until = Date.now() + HOLD_S * 1000
-    let interrupted = 0, looks = 0
-    while (Date.now() < until) {
-      const now = await reaching(everybody)
-      looks++
-      if (!now.every(row => row.heard === PEOPLE - 1 && row.seen === PEOPLE - 1)) { interrupted++; trial.log('not everybody reached everybody', { at: trial.at(), now: now.map(row => [row.heard, row.seen]) }) }
-      await owner.waitForTimeout(1500)
-    }
-    trial.log('held', { seconds: HOLD_S, looks, interrupted })
+    await trial.hold(everybody)
     await trial.relayUse('relay use')
     const last = guests.at(-1)!
     await last.getByRole('button', { name: 'Leave call', exact: true }).click()
     await trial.settled('one leaves', everybody.filter(page => page !== last), PEOPLE - 1)
     await turnOnMedia(last)
     await trial.settled('and returns', everybody, PEOPLE)
-    expect(interrupted).toBe(0)
     expect(trial.errors).toEqual([])
   } finally { await stop?.(); await trial.close() }
 })
@@ -551,4 +579,92 @@ test('a call comes back by itself when its forwarder may no longer send', async 
     await trial.settled('and everybody is back', [owner, one, two], 3, 40_000)
     expect(trial.errors).toEqual([])
   } finally { await stop?.(); await trial.close() }
+})
+
+/** Hold the forwarder's process up as a busy computer does: of every two
+ * seconds it may run for only a part. */
+function starve(pid: number, runMs: number, everyMs = 2000) {
+  let going = true
+  const signal = (name: 'SIGSTOP' | 'SIGCONT') => { try { process.kill(pid, name) } catch { going = false } }
+  const done = (async () => {
+    while (going) {
+      signal('SIGSTOP')
+      await new Promise(r => setTimeout(r, everyMs - runMs))
+      signal('SIGCONT')
+      await new Promise(r => setTimeout(r, runMs))
+    }
+  })()
+  return async () => { going = false; await done; signal('SIGCONT') }
+}
+
+test('a forwarder that is held up drops what is late and catches up', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || PEOPLE < 3, 'explicit disposable local node check, with E2E_FORWARDED_CALLS_PEOPLE')
+  test.setTimeout(420_000)
+  const trial = await room(baseURL!, info, 'duration')
+  let stop = async () => {}, feed = async () => {}
+  try {
+    const owner = await trial.open(), guests: Page[] = []
+    for (let i = 1; i < PEOPLE; i++) guests.push(await trial.guest(`Guest ${i}`, owner, owner.url()))
+    const everybody = [owner, ...guests]
+    await turnOnMedia(owner)
+    await Promise.all(guests.map(async page => {
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 60_000 })
+      await turnOnMedia(page)
+    }))
+    await trial.settled('everybody talks', everybody, PEOPLE, 60_000)
+    stop = trial.trace(everybody, 2000)
+    await owner.waitForTimeout(10_000)
+    trial.log('held up from here', { at: trial.at() })
+    feed = starve(trial.forwarder(), Number(process.env.E2E_FORWARDED_CALLS_RUN_MS ?? 150))
+    await owner.waitForTimeout(25_000)
+    const during = trial.measured(20)
+    await feed(); feed = async () => {}
+    trial.log('allowed to run again', { at: trial.at(), during })
+    await owner.waitForTimeout(5000)
+    trial.log('five seconds later', trial.measured(3))
+    await trial.settled('everybody is heard and seen again', everybody, PEOPLE, 60_000)
+    // A process that ran a part of the time may lose sound. It may not hold
+    // on to it: what is played must be what was said just now.
+    expect(during.soundSentLateMs, 'sound that waits for seconds is worse than sound that is lost').toBeLessThan(2500)
+    expect(trial.errors).toEqual([])
+  } finally { await feed(); await stop(); await trial.close() }
+})
+
+test('a shared screen that does not change, with everybody quiet, is left alone', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only', 'explicit disposable local node check')
+  test.setTimeout(300_000)
+  const trial = await room(baseURL!, info, 'duration')
+  const audiences = (page: Page) => page.evaluate(() => (window as unknown as { __kithmootForwardedCall(): { audiences: number } }).__kithmootForwardedCall().audiences)
+  try {
+    const owner = await trial.open(), one = await trial.guest('Guest one', owner, owner.url())
+    await turnOnMedia(owner)
+    await expect(one.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+    await turnOnMedia(one)
+    await trial.settled('two people talk', [owner, one])
+    await owner.evaluate(() => {
+      navigator.mediaDevices.getDisplayMedia = async () => {
+        const canvas = document.createElement('canvas'); canvas.width = 1600; canvas.height = 900
+        const context = canvas.getContext('2d')!, stream = canvas.captureStream(12), [track] = stream.getVideoTracks(), settings = track!.getSettings.bind(track!)
+        track!.getSettings = () => ({ ...settings(), displaySurface: 'browser' }) as MediaTrackSettings
+        // A canvas sends a picture only when it is drawn on, even if nothing
+        // on it changes. Draw until the page has surely arrived, then stop.
+        const draw = () => { context.fillStyle = '#123047'; context.fillRect(0, 0, 1600, 900); context.fillStyle = '#fff'; context.font = '70px sans-serif'; context.fillText('A page that does not move', 65, 150) }
+        draw()
+        const drawing = setInterval(draw, 250)
+        setTimeout(() => clearInterval(drawing), 15_000)
+        return stream
+      }
+    })
+    await owner.locator('#toggleScreen').click()
+    await expect.poll(async () => Object.values((await one.evaluate(sample)).widths).some(width => width >= 1280), { message: 'the still page arrives', timeout: 30_000 }).toBe(true)
+    for (const page of [owner, one]) for (const id of ['#toggleMic', '#toggleCamera']) await page.locator(id).click()
+    await owner.waitForTimeout(20_000)
+    const before = await Promise.all([owner, one].map(audiences)), first = await one.evaluate(packets)
+    await owner.waitForTimeout(30_000)
+    const last = await one.evaluate(packets)
+    trial.log('thirty quiet seconds', { before, after: await Promise.all([owner, one].map(audiences)), sound: last.audioIn - first.audioIn, picture: last.videoIn - first.videoIn })
+    expect(last.videoIn - first.videoIn, 'nothing may arrive, or this proves nothing').toBeLessThan(5)
+    expect(await Promise.all([owner, one].map(audiences))).toEqual(before)
+    expect(trial.errors).toEqual([])
+  } finally { await trial.close() }
 })
