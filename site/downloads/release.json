@@ -39,6 +39,6 @@
       "version": "0.1.295"
     }
   ],
-  "applyWhenIdle": false,
+  "applyWhenIdle": true,
   "published": "2026-12-24T17:54:09Z"
 }
