@@ -8071,15 +8071,29 @@ fleetwingSetting.addEventListener('change', () => {
 window.addEventListener('storage', () => renderFleetwingSetting())
 
 const speechSetting = $('speechPriority') as HTMLInputElement
-const SPEECH_PAUSE_TEXT = {
-  connection: 'Your connection is struggling: your camera is paused for some people so you can be heard.',
-  device: 'Your device is struggling: your camera is paused for everyone so you can be heard.',
-  uplink: 'Your connection is struggling: your camera is paused for everyone so you can be heard.',
-} as const
+function pausedRecipients(keys: readonly string[]): string {
+  const room = mediaSession()
+  const people = room?.participants() ?? []
+  const names = [...new Set(keys.map(key => {
+    const pc = openConnections.get(key)
+    const device = pc && connectionDevices.get(pc)
+    const person = people.find(p => device && p.devices.includes(device))
+    if (!person) return 'another device'
+    if (person.participant === room?.participant) return 'your other device'
+    return shownAs(person.participant, person.name, room).name || 'another device'
+  }))]
+  if (names.length > 2) return names[0] + ' and ' + (names.length - 1) + ' others'
+  return names.join(' and ')
+}
+
 const speechPriority = new SpeechPriority(pause => {
   $('speechPriorityStatus').hidden = !pause
   $('speechPauseNote').hidden = !pause
-  if (pause) $('speechPauseMessage').textContent = SPEECH_PAUSE_TEXT[pause]
+  if (!pause) return
+  const why = pause === 'uplink' ? 'the upload was congested' : 'audio packets were lost'
+  $('speechPauseMessage').textContent = pause === 'device'
+    ? 'This device is busy. Your camera will resume for everyone when it catches up.'
+    : `Camera paused for ${pausedRecipients(speechPriority.pausedKeys)} because ${why}. Retrying at low quality after at least 10 seconds of clear audio.`
 })
 $('speechPauseOverride').addEventListener('click', () => speechPriority.override())
 speechSetting.checked = loadSpeechPriority(deviceStore)

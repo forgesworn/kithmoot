@@ -1,6 +1,6 @@
 import { describe, it, expect, vi } from 'vitest'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
-import { capCameraSender, cameraRungFor, CAMERA_RUNG_MEDIUM, CAMERA_RUNG_SMALL } from './camera-budget.js'
+import { type CameraControl, capCameraSender, cameraRungFor, CAMERA_RUNG_MEDIUM, CAMERA_RUNG_SMALL } from './camera-budget.js'
 import { Mesh } from './mesh.js'
 import type { MeshSession } from './mesh.js'
 import { Peer } from './peer.js'
@@ -133,6 +133,17 @@ describe('capCameraSender', () => {
     expect(s.calls.at(-1)!.encodings[0]).toMatchObject({ active: true, maxBitrate: 500_000 })
   })
 
+  it('restores active with the bitrate even when the engine refuses frame limits', async () => {
+    const s = sender(fakeTrack('video'), [{ active: true }])
+    const set = s.setParameters
+    s.setParameters = next => 'maxFramerate' in next.encodings[0]! ? Promise.reject(new Error('unsupported')) : set(next)
+    capCameraSender(s, undefined, () => true, true)
+    await Promise.resolve()
+    capCameraSender(s, CAMERA_RUNG_SMALL)
+    await Promise.resolve()
+    expect(s.calls.at(-1)!.encodings[0]).toEqual({ active: true, maxBitrate: 500_000 })
+  })
+
   it('never touches a screen share, audio, an empty sender or one with no encodings yet', () => {
     for (const s of [sender(share()), sender(fakeTrack('audio')), sender(null), sender(fakeTrack('video'), [])]) {
       expect(capCameraSender(s, CAMERA_RUNG_SMALL)).toBe(false)
@@ -194,7 +205,7 @@ describe('Peer.setCameraRung', () => {
   })
 
   it('stops the camera encoding for speech without renegotiating, and resumes at the latest group ceiling', async () => {
-    let limit!: (on: boolean) => void
+    let limit!: CameraControl
     const factory = Object.assign(createFakeFactory(), {
       onCameraBudgetReady: (_pc: unknown, reduce: typeof limit) => { limit = reduce },
     })
@@ -210,6 +221,13 @@ describe('Peer.setCameraRung', () => {
     peer.setCameraRung(CAMERA_RUNG_SMALL)
     expect(sender.parameters.encodings[0]!.active).toBe(false)
     expect(sender.parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
+    limit(false, 'low')
+    expect(sender.parameters.encodings[0]).toMatchObject({ active: true, maxBitrate: 120_000, maxFramerate: 10 })
+    peer.setCameraRung(CAMERA_RUNG_MEDIUM)
+    expect(sender.parameters.encodings[0]!.maxBitrate).toBe(120_000)
+    limit(false, 'medium')
+    expect(sender.parameters.encodings[0]).toMatchObject({ active: true, maxBitrate: 300_000, maxFramerate: 15 })
+    peer.setCameraRung(CAMERA_RUNG_SMALL)
     limit(false)
     expect(sender.parameters.encodings[0]!.active).toBe(true)
     expect(sender.parameters.encodings[0]!.maxBitrate).toBe(CAMERA_RUNG_SMALL.maxBitrate)
@@ -221,7 +239,7 @@ describe('Peer.setCameraRung', () => {
   })
 
   it('leaves a screen share sending while the camera is stopped, and stops a camera added later', async () => {
-    let limit!: (on: boolean) => void
+    let limit!: CameraControl
     const factory = Object.assign(createFakeFactory(), {
       onCameraBudgetReady: (_pc: unknown, reduce: typeof limit) => { limit = reduce },
     })

@@ -304,17 +304,27 @@ Settings → Calls → Prioritise speech is on by default. This per-device
 setting uses ordinary WebRTC reports for the outgoing microphone. It opens
 no extra connection and does not enable the experimental transport.
 
-- If two consecutive loss samples each show at least three packets missing
-  and at least 5% loss, the sender pauses its camera on that connection for
-  the rest of the call. Sender and receiver reports cover slightly different
-  intervals, so this is an estimate.
+- A fresh receiver report showing at least three packets missing and at
+  least 5% loss reduces the camera on that connection to 120 kbit/s and
+  10 fps. Two such intervals in succession pause it. Sender and receiver
+  reports cover slightly different intervals, so this is an estimate.
+- If every active camera sender is at or below a target of 40 kbit/s and
+  together they send at least twice their total target for two polls,
+  the upload is congested. Pause the remaining cameras straight away.
+- Either network pause can recover. Each step needs at least five fresh
+  intervals covering at least ten seconds, each with microphone packets
+  sent and at most 2% lost. Missing or invalid counters break the run.
+  A paused sender tries 120 kbit/s at 10 fps, then 300 kbit/s at 15 fps,
+  then the current group budget. Start at most one paused sender per ten
+  seconds. If loss crosses the threshold again during a trial, pause
+  immediately and double the required clear time up to 80 seconds.
 - If a majority of measured connections send microphone packets at less
   than 60% of their expected rate for two polls, the camera pauses on all
   connections. Five polls at 80% or more can clear this device pause. Repeated
   pauses have a minimum hold time. The device pause expires if fresh reports
   stop. The app skips this rate check when discontinuous transmission is on.
 
-Screen sharing continues. **Show camera anyway** overrides both rules for
+Screen sharing continues. **Show camera anyway** overrides these rules for
 the rest of this call.
 
 ## Independent operator

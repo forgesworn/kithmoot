@@ -35,7 +35,7 @@ function setup(keys = ['a']) {
   return { priority, changed, reduce: calls.get(keys[0]!)!, calls, connections, poll }
 }
 
-it('stops one camera after two fresh bad intervals and keeps it stopped for the call', () => {
+it('reduces then pauses only the affected camera and recovers in steps on fresh reports', () => {
   const { priority, changed, reduce, calls, connections } = setup(['a', 'b'])
   const bystander = calls.get('b')!
   // Loss on one connection only: b reports clean, a does not.
@@ -43,31 +43,36 @@ it('stops one camera after two fresh bad intervals and keeps it stopped for the 
     priority.update('a', connections.get('a')!, reports(n * 2000, n * 100, lost), 'mic')
     priority.update('b', connections.get('b')!, reports(n * 2000, n * 100, 0), 'mic')
   }
-  split(1, 0); split(2, 6); expect(reduce).not.toHaveBeenCalled(); split(3, 12)
-  expect(reduce.mock.calls).toEqual([[true]])
-  expect(bystander).not.toHaveBeenCalled()
+  split(1, 0); split(2, 6)
+  expect(reduce.mock.calls).toEqual([[false, 'low']])
+  split(3, 12)
+  expect(reduce).toHaveBeenLastCalledWith(true)
   expect(changed).toHaveBeenLastCalledWith('connection')
-  // A clean minute does not bring it back, nor does a stall in the reports.
-  for (let i = 4; i <= 40; i++) { vi.advanceTimersByTime(2000); split(i, 12) }
   vi.advanceTimersByTime(60_000)
-  expect(reduce.mock.calls).toEqual([[true]])
-  expect(changed).toHaveBeenLastCalledWith('connection')
+  for (let i = 4; i <= 7; i++) split(i, 12)
+  expect(reduce).toHaveBeenLastCalledWith(true)
+  split(8, 12)
+  expect(reduce).toHaveBeenLastCalledWith(false, 'low')
+  expect(changed).toHaveBeenLastCalledWith(undefined)
+  for (let i = 9; i <= 18; i++) split(i, 12)
+  expect(reduce.mock.calls).toEqual([[false, 'low'], [true], [false, 'low'], [false, 'medium'], [false]])
+  expect(bystander).not.toHaveBeenCalled()
   expect(vi.getTimerCount()).toBe(0)
 })
 
 it('keeps a loss pause through mute and a new peer connection, and drops it when the connection closes', () => {
   const { priority, reduce, connections, poll, changed } = setup()
   poll(1, 10); poll(2, 20)
-  expect(reduce.mock.calls).toEqual([[true]])
-  // Muted: the watch stops and the encoder is released, the notice stays.
+  expect(reduce.mock.calls).toEqual([[false, 'low'], [true]])
+  // Muted: the watch stops and the encoder is released, the notice clears.
   priority.update('a', connections.get('a'), [], undefined)
-  expect(reduce.mock.calls).toEqual([[true], [false]])
-  expect(changed).toHaveBeenLastCalledWith('connection')
+  expect(reduce.mock.calls).toEqual([[false, 'low'], [true], [false]])
+  expect(changed).toHaveBeenLastCalledWith(undefined)
   // Unmuted: paused again straight away, with no new loss needed.
   poll(3, 20)
-  expect(reduce.mock.calls).toEqual([[true], [false], [true]])
+  expect(reduce.mock.calls).toEqual([[false, 'low'], [true], [false], [true]])
   priority.forget('a')
-  expect(reduce.mock.calls).toEqual([[true], [false], [true], [false]])
+  expect(reduce.mock.calls).toEqual([[false, 'low'], [true], [false], [true], [false]])
   expect(changed).toHaveBeenLastCalledWith(undefined)
 })
 
@@ -80,7 +85,7 @@ it('has no trigger across counter resets, missing streams or a gap in samples', 
   poll(5, 25, 1, 'shared-sound')
   poll(9, 57)
   poll(10, 65)
-  expect(reduce).not.toHaveBeenCalled()
+  expect(reduce.mock.calls).toEqual([[false, 'low']])
 })
 
 it('counts reports eight seconds apart, not repeated polls, as evidence', () => {
@@ -90,7 +95,70 @@ it('counts reports eight seconds apart, not repeated polls, as evidence', () => 
     poll(i * 4, Math.min(2, i) * 30)
     poll(i * 4, Math.min(2, i) * 30)
   }
+  expect(reduce.mock.calls).toEqual([[false, 'low'], [true]])
+})
+
+it('stops a failed trial immediately and requires twice as much clear speech next time', () => {
+  const { poll, reduce, priority } = setup()
+  poll(1, 5); poll(2, 10)
+  for (let n = 3; n <= 7; n++) poll(n, 10)
+  expect(reduce).toHaveBeenLastCalledWith(false, 'low')
+  poll(8, 15)
+  expect(priority.pause).toBe('connection')
+  vi.advanceTimersByTime(20_000)
+  for (let n = 9; n <= 17; n++) poll(n, 15)
+  expect(reduce).toHaveBeenLastCalledWith(true)
+  poll(18, 15)
+  expect(reduce).toHaveBeenLastCalledWith(false, 'low')
+})
+
+it('protects the first window at the normal budget and forgets a stable trial', () => {
+  for (const intervals of [15, 20]) {
+    const { poll, priority } = setup()
+    poll(1, 6); poll(2, 12)
+    for (let i = 3; i <= intervals + 2; i++) poll(i, 12)
+    poll(intervals + 3, 18)
+    expect(priority.pause).toBe(intervals === 15 ? 'connection' : undefined)
+  }
+})
+
+it('starts a new evidence window on a replacement connection', () => {
+  const { priority, poll } = setup()
+  poll(1, 6)
+  for (let i = 2; i <= 6; i++) poll(i, 12)
+  const peer = {}, reduce = vi.fn()
+  priority.register(peer, reduce)
+  for (let i = 0; i <= 4; i++) priority.update('a', peer, reports(i * 2000, i * 100, 0), 'mic')
   expect(reduce.mock.calls).toEqual([[true]])
+  priority.update('a', peer, reports(10_000, 500, 0), 'mic')
+  expect(reduce).toHaveBeenLastCalledWith(false, 'low')
+})
+
+it('requires a fresh run after repeated, missing, stale or reset reports and middling loss', () => {
+  const { poll, priority, connections, reduce } = setup()
+  poll(1, 5); poll(2, 10)
+  for (let n = 3; n <= 6; n++) poll(n, 10)
+  for (let n = 0; n < 10; n++) poll(6, 10)
+  poll(7, 13) // 3% breaks the clean run
+  for (let n = 8; n <= 11; n++) poll(n, 13)
+  priority.update('a', connections.get('a'), [], 'mic')
+  for (let n = 12; n <= 16; n++) poll(n, 13)
+  poll(22, 13)
+  for (let n = 23; n <= 26; n++) poll(n, 13)
+  poll(27, 1)
+  for (let n = 28; n <= 31; n++) poll(n, 1)
+  expect(reduce).toHaveBeenLastCalledWith(true)
+  poll(32, 1)
+  expect(reduce).toHaveBeenLastCalledWith(false, 'low')
+})
+
+it('cannot speed up the recovery by polling more frequently', () => {
+  const { poll, priority } = setup()
+  poll(1, 6); poll(2, 12)
+  for (let i = 1; i < 20; i++) poll(2 + i / 4, 12)
+  expect(priority.pause).toBe('connection')
+  poll(7, 12)
+  expect(priority.pause).toBeUndefined()
 })
 
 it('stops the camera on every connection when the microphone sends well under its packet rate, and says why', () => {
@@ -179,12 +247,12 @@ it('resumes every loss-paused camera together on Show camera anyway, and does no
     for (const key of ['a', 'b']) priority.update(key, connections.get(key)!, reports(n * 2000, n * 100, lost), 'mic')
   }
   both(1, 10); both(2, 20)
-  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[true]], [[true]]])
+  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[false, 'low'], [true]], [[false, 'low'], [true]]])
   priority.override()
-  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[true], [false]], [[true], [false]]])
+  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[false, 'low'], [true], [false]], [[false, 'low'], [true], [false]]])
   expect(changed).toHaveBeenLastCalledWith(undefined)
   for (let n = 3; n <= 9; n++) both(n, 20 + 20 * (n - 2))
-  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[true], [false]], [[true], [false]]])
+  expect([...calls.values()].map(r => r.mock.calls)).toEqual([[[false, 'low'], [true], [false]], [[false, 'low'], [true], [false]]])
   priority.clear()
   for (let n = 10; n <= 12; n++) both(n, 200 + 20 * n)
   expect(calls.get('a')!.mock.calls.at(-1)).toEqual([true])
@@ -247,10 +315,26 @@ it('pauses the camera for everyone once every connection sends twice its floor t
   priority.register(connection, later)
   priority.update('c', connection, reports(12_000, 600, 0), 'mic', 'cam')
   expect(later.mock.calls).toEqual([[true]])
-  // It holds for the call, whatever the targets do next.
-  for (let n = 4; n <= 30; n++) poll(n, () => 2_000_000)
-  for (const reduce of calls.values()) expect(reduce.mock.calls).toEqual([[true]])
+  // Only one camera starts at a time. A connection without reports stays protected.
+  for (let n = 4; n <= 8; n++) { vi.advanceTimersByTime(2000); poll(n, () => 2_000_000) }
+  expect(calls.get('a')).toHaveBeenLastCalledWith(false, 'low')
+  expect(calls.get('b')).toHaveBeenLastCalledWith(true)
+  expect(priority.pausedKeys).toEqual(['b', 'c'])
+  for (let n = 9; n <= 13; n++) { vi.advanceTimersByTime(2000); poll(n, () => 2_000_000) }
+  expect(calls.get('b')).toHaveBeenLastCalledWith(false, 'low')
+  expect(priority.pausedKeys).toEqual(['c'])
+  priority.forget('c')
+  expect(priority.pause).toBeUndefined()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('cannot carry an apparent uplink pause from partial teardown into another call', () => {
+  const { priority, poll, calls } = uplink(['a', 'b'])
+  for (let n = 1; n <= 4; n++) poll(n, key => key === 'a' ? 300_000 : 30_000)
+  priority.clear()
+  poll(5, () => 300_000)
+  for (const reduce of calls.values()) expect(reduce).not.toHaveBeenCalled()
+  expect(priority.pause).toBeUndefined()
 })
 
 it('leaves the camera alone at the floor while it sends within twice its target', () => {
@@ -321,7 +405,7 @@ it('sends the camera while muted with no uplink note, and pauses it again on unm
   expect(changed).toHaveBeenLastCalledWith('uplink')
 })
 
-it('falls back to the loss note while muted when a connection was paused for loss first', () => {
+it('clears both loss and uplink notices while muted', () => {
   const { priority, calls, connections, changed } = uplink(['a', 'b'])
   const step = (n: number, lostA: number) => {
     priority.update('a', connections.get('a')!, [...reports(n * 2000, n * 100, lostA), ...camera(n * 2000, n * 20_000, 300_000)], 'mic', 'cam')
@@ -329,10 +413,10 @@ it('falls back to the loss note while muted when a connection was paused for los
   }
   for (let n = 1; n <= 7; n++) step(n, (n - 1) * 10)
   expect(changed).toHaveBeenLastCalledWith('uplink')
-  // Muted: nothing is paused, but the loss note stays through mute as it always has.
+  // No notice when no camera is paused.
   for (const key of ['a', 'b']) priority.update(key, connections.get(key), [], undefined)
   for (const reduce of calls.values()) expect(reduce.mock.calls.at(-1)).toEqual([false])
-  expect(changed).toHaveBeenLastCalledWith('connection')
+  expect(changed).toHaveBeenLastCalledWith(undefined)
 })
 
 it('counts connections already paused for loss as paused, and says the uplink is the reason', () => {
@@ -343,11 +427,11 @@ it('counts connections already paused for loss as paused, and says the uplink is
     priority.update('b', connections.get('b')!, [...reports(n * 2000, n * 100, 0), ...camera(n * 2000, n * 20_000, n >= 4 ? 30_000 : 300_000)], 'mic', 'cam')
   }
   step(1, 0); step(2, 10); step(3, 20); step(4, 30)
-  expect(calls.get('a')!.mock.calls).toEqual([[true]])
+  expect(calls.get('a')!.mock.calls).toEqual([[false, 'low'], [true]])
   expect(calls.get('b')).not.toHaveBeenCalled()
   expect(changed).toHaveBeenLastCalledWith('connection')
   step(5, 40)
-  expect(calls.get('a')!.mock.calls).toEqual([[true]])
+  expect(calls.get('a')!.mock.calls).toEqual([[false, 'low'], [true]])
   expect(calls.get('b')!.mock.calls).toEqual([[true]])
   expect(changed).toHaveBeenLastCalledWith('uplink')
 })
