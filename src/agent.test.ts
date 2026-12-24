@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { describe, it, expect, vi } from 'vitest'
+import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import { nip44 } from 'nostr-tools'
 import { RoomAgent, AGENT_CHANNEL, TRANSCRIPT_CHANNEL } from './agent.js'
 import { REKEY_JITTER_SECONDS } from './rekey-schedule.js'
@@ -619,6 +619,162 @@ describe('RoomAgent', () => {
     const keeper = await RoomAgent.create({ base: BASE, name: 'Keeper', relays: ['wss://sim'], transport: transportFor(relay), announceJitterMs: 0, identity })
     expect(keeper.participant).toBe(identity.pubkey)
     keeper.leave()
+  })
+})
+
+describe('a removal no relay confirmed', () => {
+  /** What the keeper's connections share: whether the relay's answer to a
+   *  rekey is lost, and its copies of rekeys that are still to come. */
+  class Line {
+    losing = false
+    /** The relay never had them, rather than kept them and lost the answer. */
+    lost = false
+    readonly late: (() => void)[] = []
+    catchUp(): void {
+      this.losing = false
+      for (const deliver of this.late.splice(0)) deliver()
+    }
+  }
+  /** Loses and holds back rekeys only. Everything else goes through. */
+  class LossyTransport extends SimTransport {
+    constructor(relay: SimRelay, readonly line: Line) { super(relay) }
+    override async publish(event: Event): Promise<void> {
+      const losing = this.line.losing && event.kind === KINDS.ROOM_REKEY
+      if (!losing || !this.line.lost) await super.publish(event)
+      if (losing) throw new Error('no relay answered in time')
+    }
+    override subscribe(...[filters, onEvent, onEose]: Parameters<SimTransport['subscribe']>): () => void {
+      return super.subscribe(filters, (event) => {
+        if (this.line.losing && event.kind === KINDS.ROOM_REKEY) this.line.late.push(() => onEvent(event))
+        else onEvent(event)
+      }, onEose)
+    }
+  }
+
+  async function unconfirmed(onState?: (state: KeeperState) => void, lost = false) {
+    const relay = new SimRelay({ replay: true })
+    const wire = new Line()
+    const keeper = await RoomAgent.create({ base: BASE, name: 'Keeper', relays: ['wss://sim'], transport: () => new LossyTransport(relay, wire), announceJitterMs: 0, onState })
+    const join = (name: string) => RoomAgent.join({ link: keeper.url, name, transport: transportFor(relay), announceJitterMs: 0 })
+    const [ada, bob, carol] = [await join('Ada'), await join('Bob'), await join('Carol')]
+    await settleUntil(() => keeper.roster().length === 4)
+    wire.losing = true
+    wire.lost = lost
+    await expect(keeper.remove(bob.participant, ada.participant)).rejects.toThrow('no relay answered')
+    expect(keeper.session.epoch).toBe(0)
+    const rekeys = () => new Set(relay.published.filter((e) => e.kind === KINDS.ROOM_REKEY).map((e) => e.id)).size
+    const leave = async () => { for (const a of [ada, bob, carol, keeper]) await a.leave() }
+    return { wire, keeper, ada, bob, carol, join, rekeys, leave }
+  }
+
+  it('is finished before the next removal, as it was asked for', async () => {
+    const { wire, keeper, ada, bob, carol, rekeys, leave } = await unconfirmed()
+    const seen: RekeyNotice[] = []
+    keeper.onEpoch((notice) => seen.push(notice))
+    // The relay answers again. Its copy of the first rekey is still to come.
+    const removal = keeper.remove(carol.participant)
+    wire.catchUp()
+    await removal
+    await settleUntil(() => ada.session.epoch === 2)
+    expect(rekeys()).toBe(2)
+    expect(seen.map(({ epoch, removed, by }) => ({ epoch, removed, by }))).toEqual([
+      { epoch: 1, removed: [bob.participant], by: ada.participant }, { epoch: 2, removed: [carol.participant], by: undefined },
+    ])
+    expect([...keeper.session.removed].sort()).toEqual([bob.participant, carol.participant].sort())
+    expect([keeper.session.epoch, ada.session.epoch]).toEqual([2, 2])
+    expect(ada.session.epochKeys().key).toEqual(keeper.session.epochKeys().key)
+    await leave()
+  })
+
+  it('is not in the way of closing the room', async () => {
+    const { wire, keeper, ada, rekeys, leave } = await unconfirmed()
+    wire.losing = false
+    await keeper.closeRoom()
+    await settleUntil(() => ada.session.closed)
+    expect(ada.session.closed).toBe(true)
+    expect(rekeys()).toBe(2)
+    await leave()
+  })
+
+  it.each([['kept', false], ['never had', true]])('leaves out nobody who joined while the relay %s it', async (_, lost) => {
+    const { wire, keeper, ada, bob, carol, join, rekeys, leave } = await unconfirmed(undefined, lost)
+    // In the room, and sealed to nobody by the removal already signed.
+    const dave = await join('Dave')
+    await settleUntil(() => keeper.roster().some((e) => e.participant === dave.participant))
+    wire.losing = false
+    const removal = keeper.remove(bob.participant)
+    wire.catchUp()
+    await removal
+    // Dave asks for the key, and again a few seconds later if the keeper had
+    // not moved the first time.
+    await vi.waitFor(() => expect([ada, carol, dave].map((a) => a.session.epoch)).toEqual([1, 1, 1]), { timeout: 15_000 })
+    for (const agent of [ada, carol, dave]) expect(agent.session.epochKeys().key).toEqual(keeper.session.epochKeys().key)
+    expect(bob.session.epoch).toBe(0)
+    expect(rekeys()).toBe(1)
+    await dave.leave()
+    await leave()
+  }, 20_000)
+
+  it('is finished when the admin asks again, and not signed twice when they ask twice at once', async () => {
+    const relay = new SimRelay({ replay: true })
+    const wire = new Line()
+    let sending: Promise<void> | undefined
+    class SlowTransport extends LossyTransport {
+      override async publish(event: Event): Promise<void> {
+        if (event.kind === KINDS.ROOM_REKEY) await sending
+        return super.publish(event)
+      }
+    }
+    const admin = localIdentity(generateSecretKey())
+    const keeper = await RoomAgent.create({ base: BASE, name: 'Keeper', relays: ['wss://sim'], transport: () => new SlowTransport(relay, wire), announceJitterMs: 0, admins: [admin.pubkey] })
+    const join = (name: string, identity?: ParticipantIdentity) => RoomAgent.join({ link: keeper.url, name, identity, transport: transportFor(relay), announceJitterMs: 0 })
+    const [ada, bob, carol] = [await join('Ada', admin), await join('Bob'), await join('Carol')]
+    await settleUntil(() => keeper.roster().length === 4)
+    const rekeys = () => new Set(relay.published.filter((e) => e.kind === KINDS.ROOM_REKEY).map((e) => e.id)).size
+    const ask = (participant: string) => ada.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'remove', participant }))
+
+    // The keeper cannot get it out, and has no way to say so.
+    wire.losing = wire.lost = true
+    await ask(bob.participant)
+    await settleUntil(() => keeper.session.unconfirmedRekey !== undefined)
+    expect(keeper.session.unconfirmedRekey?.removed).toEqual([bob.participant])
+    await settle()
+    expect(ada.session.removed.has(bob.participant)).toBe(false)
+    expect(ada.session.epoch).toBe(0)
+
+    // Asked again once a relay answers.
+    wire.losing = wire.lost = false
+    await ask(bob.participant)
+    await settleUntil(() => ada.session.epoch === 1)
+    expect(ada.session.removed.has(bob.participant)).toBe(true)
+    expect(rekeys()).toBe(1)
+
+    // Asked twice while the first is still on its way.
+    let send = () => {}
+    sending = new Promise((resolve) => { send = resolve })
+    await ask(carol.participant)
+    await ask(carol.participant)
+    await settle()
+    expect(rekeys()).toBe(1)
+    send()
+    await settleUntil(() => ada.session.epoch === 2)
+    await settle()
+    expect([keeper.session.epoch, ada.session.epoch, rekeys()]).toEqual([2, 2, 2])
+    expect(ada.session.epochKeys().key).toEqual(keeper.session.epochKeys().key)
+    for (const agent of [ada, bob, carol, keeper]) await agent.leave()
+  }, 20_000)
+
+  it('is kept across a restart once a relay hands it back, though nobody asks again', async () => {
+    const states: KeeperState[] = []
+    const { wire, keeper, ada, bob, rekeys, leave } = await unconfirmed((state) => { states.push(state) })
+    wire.catchUp()
+    await settleUntil(() => states.at(-1)?.epoch === 1)
+    expect(states.at(-1)).toMatchObject({ epoch: 1, removed: [bob.participant] })
+    expect(ada.session.epochKeys().key).toEqual(keeper.session.epochKeys().key)
+    // Asked for again, it is already done.
+    await keeper.remove(bob.participant)
+    expect(rekeys()).toBe(1)
+    await leave()
   })
 })
 

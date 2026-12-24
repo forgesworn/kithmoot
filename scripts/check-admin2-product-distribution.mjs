@@ -5,8 +5,11 @@ import { createHash } from 'node:crypto'
 import { existsSync, readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { candidatePin, repositoryRoot, verifyCandidateDirectory } from './admin2-product-candidate.mjs'
-const profile = process.argv[2]
-if (profile !== 'default' && profile !== 'admin2') throw new Error('Usage: node scripts/check-admin2-product-distribution.mjs default|admin2')
+const rawProfile = process.argv[2]
+const profile = rawProfile === 'auto'
+  ? (process.env.VITE_MLS_INVITATION_PROFILE === 'admin2' ? 'admin2' : 'default')
+  : rawProfile
+if (profile !== 'default' && profile !== 'admin2') throw new Error('Usage: node scripts/check-admin2-product-distribution.mjs default|admin2|auto')
 const target = process.argv[3] ?? 'web'
 assert.ok(target === 'web' || target === 'desktop', 'Expected web or desktop')
 const dist = resolve(target === 'desktop' ? 'desktop/web' : 'app/dist')

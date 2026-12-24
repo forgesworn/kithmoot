@@ -10,6 +10,6 @@ export default defineConfig({
   webServer: [
     { command: 'RELAY_PORT=7891 node test/ws-relay.mjs', url: 'http://127.0.0.1:7891', reuseExistingServer: false },
     { command: 'VITE_BROWSER_MLS_PREVIEW=true E2E_RELAY_PORT=7891 npx vite --config app/vite.config.ts --port 4915 --strictPort', url: 'https://localhost:4915/j/', ignoreHTTPSErrors: true, reuseExistingServer: false, timeout: 120_000 },
-    { command: 'VITE_BROWSER_MLS_PREVIEW=true npm run build && E2E_RELAY_PORT=7891 npx vite preview --config app/vite.config.ts --port 4916 --strictPort', url: 'https://localhost:4916/j/', ignoreHTTPSErrors: true, reuseExistingServer: false, timeout: 120_000 },
+    { command: 'npm run build && E2E_RELAY_PORT=7891 npx vite preview --config app/vite.config.ts --port 4916 --strictPort', url: 'https://localhost:4916/j/', ignoreHTTPSErrors: true, reuseExistingServer: false, timeout: 120_000 },
   ],
 })

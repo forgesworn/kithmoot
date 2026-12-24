@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
-import { FILE_STORAGE_KEY, LEGACY_FILE_STORAGE_KEY, PUBLIC_FILE_SERVERS, FILE_STORAGE_REQUIRED, isForgeSwornHost, retireForgeSwornConsent, FORGESWORN_STORAGE_CLOSED, sharedFileServer, storedFileServer, chooseFileServer, acceptDefaultFileServer, stopFileUploads, resolveFileDestination, defaultFileServer, destinationLimit, formatLimit, ownFileServer, describeUploadFailure, type FileDestinationInput } from './file-storage.js'
+import { ClosedFileServerError, publicFileChoices, FILE_STORAGE_KEY, LEGACY_FILE_STORAGE_KEY, PUBLIC_FILE_SERVERS, FILE_STORAGE_REQUIRED, isForgeSwornHost, retireClosedFileServer, FORGESWORN_STORAGE_CLOSED, sharedFileServer, storedFileServer, chooseFileServer, acceptDefaultFileServer, stopFileUploads, resolveFileDestination, defaultFileServer, destinationLimit, formatLimit, ownFileServer, describeUploadFailure, type FileDestinationInput } from './file-storage.js'
+import { RETIRED_PUBLIC_FILE_SERVERS } from './public-file-servers.js'
+import { paddedPlaintextLength } from '../../src/attachment.js'
 
 function storage() {
   const values = new Map<string, string>()
@@ -8,6 +10,8 @@ function storage() {
 
 const FORGESWORN_ORIGINS = ['https://kithmoot.forgesworn.dev', 'https://KITHMOOT.forgesworn.dev/', 'https://shelter.forgesworn.dev', 'https://kithmoot.app']
 const DEFAULT = PUBLIC_FILE_SERVERS[0]!.origin
+const LIMIT = PUBLIC_FILE_SERVERS[0]!.maxBytes
+const YAKIHONNE = 'https://blossom.yakihonne.com'
 
 const resolve = (store: ReturnType<typeof storage>, rest: Partial<FileDestinationInput> = {}) =>
   resolveFileDestination({ store, roomUsesBothy: false, ...rest })
@@ -58,13 +62,13 @@ describe('file storage consent', () => {
   it('fails closed if storage cannot be read', () => {
     const store = { ...storage(), getItem: () => { throw new Error('denied') } }
     expect(sharedFileServer(store)).toBe('')
-    expect(retireForgeSwornConsent(store)).toBe(false)
+    expect(retireClosedFileServer(store)).toBeUndefined()
   })
 })
 
 describe('where a file goes', () => {
   it('an empty store resolves to the first public server, to be accepted at Send', () => {
-    expect(resolve(storage())).toEqual({ kind: 'default', origin: DEFAULT, maxBytes: 209715200 })
+    expect(resolve(storage())).toEqual({ kind: 'default', origin: DEFAULT, maxBytes: LIMIT })
   })
   it('a version 2 consent is a typed server', () => {
     const store = storage(); store.setItem(FILE_STORAGE_KEY, JSON.stringify({ mode: 'shared', disclosure: 2, origin: 'https://files.example' }))
@@ -74,7 +78,7 @@ describe('where a file goes', () => {
     const store = storage(); store.setItem(FILE_STORAGE_KEY, JSON.stringify({ mode: 'shared', disclosure: 2, origin: DEFAULT }))
     const destination = resolve(store)
     expect(destination).toEqual({ kind: 'server', origin: DEFAULT, via: 'typed' })
-    expect(destinationLimit(destination)).toBe(209715200)
+    expect(destinationLimit(destination)).toBe(LIMIT)
   })
   it('a version 3 default consent is honoured while it names the default', () => {
     const store = storage(); acceptDefaultFileServer(store, DEFAULT)
@@ -86,7 +90,7 @@ describe('where a file goes', () => {
   })
   it('a default consent naming an older default tells the person again (Q8)', () => {
     const store = storage(); acceptDefaultFileServer(store, 'https://old-default.example')
-    expect(resolve(store)).toEqual({ kind: 'default', origin: DEFAULT, maxBytes: 209715200 })
+    expect(resolve(store)).toEqual({ kind: 'default', origin: DEFAULT, maxBytes: LIMIT })
     // The same consent follows a default that is still the same.
     expect(resolve(store, { deployerDefault: 'https://old-default.example' })).toEqual({ kind: 'server', origin: 'https://old-default.example', via: 'default' })
   })
@@ -102,7 +106,7 @@ describe('where a file goes', () => {
     for (const disclosure of [2, 3]) {
       const store = storage(); store.setItem(FILE_STORAGE_KEY, JSON.stringify({ mode: 'shared', disclosure, origin: 'https://kithmoot.forgesworn.dev', ...(disclosure === 3 ? { via: 'typed' } : {}) }))
       expect(resolve(store).kind).toBe('default')
-      expect(retireForgeSwornConsent(store)).toBe(true)
+      expect(retireClosedFileServer(store)).toBe(FORGESWORN_STORAGE_CLOSED)
       expect(store.getItem(FILE_STORAGE_KEY)).toBeNull()
     }
   })
@@ -118,12 +122,12 @@ describe('where a file goes', () => {
     }
   })
   it.each(FORGESWORN_ORIGINS)('ignores a deployer default of %s', origin => {
-    expect(resolve(storage(), { deployerDefault: origin })).toEqual({ kind: 'default', origin: DEFAULT, maxBytes: 209715200 })
+    expect(resolve(storage(), { deployerDefault: origin })).toEqual({ kind: 'default', origin: DEFAULT, maxBytes: LIMIT })
     expect(defaultFileServer(origin)?.origin).toBe(DEFAULT)
   })
   it('uses a usable deployer default, with no size limit unless it is on the list', () => {
     expect(resolve(storage(), { deployerDefault: ' https://Files.Deployer.example/ ' })).toEqual({ kind: 'default', origin: 'https://files.deployer.example' })
-    expect(resolve(storage(), { deployerDefault: DEFAULT })).toEqual({ kind: 'default', origin: DEFAULT, maxBytes: 209715200 })
+    expect(resolve(storage(), { deployerDefault: DEFAULT })).toEqual({ kind: 'default', origin: DEFAULT, maxBytes: LIMIT })
     for (const bad of ['http://insecure.example', 'https://deployer.example/path', '', 'not a url']) {
       expect(resolve(storage(), { deployerDefault: bad }).kind).toBe('default')
       expect((resolve(storage(), { deployerDefault: bad }) as { origin: string }).origin).toBe(DEFAULT)
@@ -208,8 +212,71 @@ describe('public file servers', () => {
       expect(server.checked).toMatch(/^\d{4}-\d{2}-\d{2}$/)
     }
   })
-  it('lists Yakihonne as checked on 20 October 2026', () => {
-    expect(PUBLIC_FILE_SERVERS).toEqual([{ origin: 'https://blossom.yakihonne.com', operator: 'Yakihonne LLC', maxBytes: 209715200, checked: '2026-10-20' }])
+  it('offers Ditto first, then the others checked on 24 December 2026', () => {
+    expect(PUBLIC_FILE_SERVERS.map(({ origin, operator, checked }) => ({ origin, operator, checked }))).toEqual([
+      { origin: 'https://blossom.ditto.pub', operator: 'Soapbox', checked: '2026-12-24' },
+      { origin: 'https://blossom.data.haus', operator: 'psic4t', checked: '2026-12-24' },
+      { origin: 'https://mibo.nostria.app', operator: 'Nostria', checked: '2026-12-24' },
+    ])
+  })
+  it('a listed size fits the server once the file is encrypted and padded', () => {
+    // Nostria's 20 MiB is for what it is sent: the longest name and type
+    // record goes in with the file, then padding, then the header and tags.
+    const nostria = PUBLIC_FILE_SERVERS.find(server => server.name === 'Nostria')!
+    expect(paddedPlaintextLength(4100 + nostria.maxBytes)).toBe(19 * 1048576)
+    expect(paddedPlaintextLength(4100 + nostria.maxBytes + 1)).toBe(20 * 1048576)
+  })
+  it('gives Settings one choice for each, naming who runs it, the default first', () => {
+    expect(publicFileChoices()).toEqual([
+      { origin: 'https://blossom.ditto.pub', title: 'Ditto (default)', detail: 'A public server at blossom.ditto.pub, run by Soapbox. Files up to 256 MB.' },
+      { origin: 'https://blossom.data.haus', title: 'data.haus', detail: 'A public server at blossom.data.haus, run by psic4t. Files up to 256 MB.' },
+      { origin: 'https://mibo.nostria.app', title: 'Nostria', detail: 'A public server at mibo.nostria.app, run by Nostria. Files up to 19 MB.' },
+    ])
+  })
+  it('puts a deployer’s default first, and does not say it was checked', () => {
+    expect(publicFileChoices('https://files.deployer.example').map(choice => choice.title)).toEqual(['files.deployer.example (default)', 'Ditto', 'data.haus', 'Nostria'])
+    expect(publicFileChoices('https://files.deployer.example')[0]!.detail).toBe('The server chosen by whoever runs this copy of KithMoot.')
+    expect(publicFileChoices('https://mibo.nostria.app').map(choice => choice.title)).toEqual(['Nostria (default)', 'Ditto', 'data.haus'])
+    // A default nobody can use is no default.
+    for (const refused of [YAKIHONNE, 'https://kithmoot.app']) expect(publicFileChoices(refused)).toEqual(publicFileChoices())
+  })
+  it('a public server picked by name stays picked, and is never called the person’s own', () => {
+    for (const { origin, maxBytes } of PUBLIC_FILE_SERVERS.slice(1)) {
+      const store = storage(); chooseFileServer(store, origin)
+      const destination = resolve(store)
+      expect(destination).toEqual({ kind: 'server', origin, via: 'typed' })
+      expect(destinationLimit(destination)).toBe(maxBytes)
+      expect(ownFileServer(destination)).toBe('')
+    }
+  })
+})
+
+describe('a listed server that began refusing encrypted files', () => {
+  it.each([
+    { mode: 'shared', disclosure: 3, origin: YAKIHONNE, via: 'default' },
+    { mode: 'shared', disclosure: 3, origin: YAKIHONNE, via: 'typed' },
+    { mode: 'shared', disclosure: 2, origin: YAKIHONNE },
+    { mode: 'shared', disclosure: 1, origin: YAKIHONNE },
+  ])('is not a destination, and is asked again with the reason: %j', consent => {
+    const store = storage(); store.setItem(FILE_STORAGE_KEY, JSON.stringify(consent))
+    expect(sharedFileServer(store)).toBe('')
+    expect(resolve(store)).toEqual({ kind: 'default', origin: DEFAULT, maxBytes: LIMIT })
+    expect(retireClosedFileServer(store)).toBe('blossom.yakihonne.com no longer takes KithMoot’s encrypted files.')
+    expect(store.getItem(FILE_STORAGE_KEY)).toBeNull()
+    expect(retireClosedFileServer(store)).toBeUndefined()
+  })
+  it('cannot be typed back in, and leaves what was stored', () => {
+    const store = storage(); chooseFileServer(store, 'https://files.example')
+    expect(() => chooseFileServer(store, `${YAKIHONNE}/`)).toThrow(ClosedFileServerError)
+    expect(sharedFileServer(store)).toBe('https://files.example')
+  })
+  it('is never also on the list', () => {
+    for (const origin of RETIRED_PUBLIC_FILE_SERVERS) expect(PUBLIC_FILE_SERVERS.some(server => server.origin === origin)).toBe(false)
+  })
+  it('leaves Nowhere alone', () => {
+    const store = storage(); stopFileUploads(store)
+    expect(retireClosedFileServer(store)).toBeUndefined()
+    expect(resolve(store)).toEqual({ kind: 'off', reason: 'chosen' })
   })
 })
 
@@ -219,61 +286,61 @@ describe('consent written by the old pre-filled suggestion', () => {
   it.each(FORGESWORN_ORIGINS)('does not honour a version 1 consent to %s, and retires it once', origin => {
     const store = storage(); store.setItem(FILE_STORAGE_KEY, v1(origin))
     expect(sharedFileServer(store)).toBe('')
-        expect(retireForgeSwornConsent(store)).toBe(true)
+        expect(retireClosedFileServer(store)).toBe(FORGESWORN_STORAGE_CLOSED)
     expect(store.getItem(FILE_STORAGE_KEY)).toBeNull()
-    expect(retireForgeSwornConsent(store)).toBe(false)
+    expect(retireClosedFileServer(store)).toBeUndefined()
   })
   it('keeps the legacy key when it retires a consent', () => {
     const store = storage(); store.setItem(FILE_STORAGE_KEY, v1('https://kithmoot.forgesworn.dev'))
     store.setItem(LEGACY_FILE_STORAGE_KEY, 'https://old.example')
-    expect(retireForgeSwornConsent(store)).toBe(true)
+    expect(retireClosedFileServer(store)).toBe(FORGESWORN_STORAGE_CLOSED)
     expect(store.getItem(LEGACY_FILE_STORAGE_KEY)).toBe('https://old.example')
   })
   it('still honours a version 1 consent to another host and leaves it alone', () => {
     const store = storage(); store.setItem(FILE_STORAGE_KEY, v1('https://files.example'))
     expect(sharedFileServer(store)).toBe('https://files.example')
-    expect(retireForgeSwornConsent(store)).toBe(false)
+    expect(retireClosedFileServer(store)).toBeUndefined()
     expect(store.getItem(FILE_STORAGE_KEY)).toBe(v1('https://files.example'))
   })
   it('retires a typed consent to a ForgeSworn host too, keeping any other choice', () => {
     const store = storage(); store.setItem(FILE_STORAGE_KEY, JSON.stringify({ mode: 'shared', disclosure: 2, origin: 'https://kithmoot.forgesworn.dev' }))
     expect(sharedFileServer(store)).toBe('')
-    expect(retireForgeSwornConsent(store)).toBe(true)
+    expect(retireClosedFileServer(store)).toBe(FORGESWORN_STORAGE_CLOSED)
     chooseFileServer(store, 'https://files.example')
-    expect(retireForgeSwornConsent(store)).toBe(false)
+    expect(retireClosedFileServer(store)).toBeUndefined()
     expect(sharedFileServer(store)).toBe('https://files.example')
   })
   it.each(['bad json', 'null', '{}', '[]', '{"mode":"private","disclosure":1,"origin":"https://kithmoot.forgesworn.dev"}'])('retires nothing else: %s', raw => {
     const store = storage(); store.setItem(FILE_STORAGE_KEY, raw)
-    expect(retireForgeSwornConsent(store)).toBe(false)
+    expect(retireClosedFileServer(store)).toBeUndefined()
     expect(store.getItem(FILE_STORAGE_KEY)).toBe(raw)
   })
   it('does nothing when there is no consent', () => {
     const store = storage()
-    expect(retireForgeSwornConsent(store)).toBe(false)
+    expect(retireClosedFileServer(store)).toBeUndefined()
   })
 })
 
 describe('describeUploadFailure', () => {
-  const ctx = { host: 'blossom.yakihonne.com', name: 'plan.pdf', online: true, own: false, size: 2400000, sizeText: '2.4 MB', limit: '200 MB' }
+  const ctx = { host: 'blossom.ditto.pub', name: 'plan.pdf', online: true, own: false, size: 2400000, sizeText: '2.4 MB', limit: '200 MB' }
   const say = (message: string, over: Partial<typeof ctx> = {}) => describeUploadFailure(new Error(message), { ...ctx, ...over })
   it('names a network, timeout or server failure and offers both actions', () => {
-    for (const message of ['Could not reach blossom.yakihonne.com.', 'The server answered 503.', 'The server answered 500: busy.']) {
-      expect(say(message)).toEqual({ text: 'blossom.yakihonne.com didn’t take plan.pdf. Check your connection and try again.', retry: true, another: true })
+    for (const message of ['Could not reach blossom.ditto.pub.', 'The server answered 503.', 'The server answered 500: busy.']) {
+      expect(say(message)).toEqual({ text: 'blossom.ditto.pub didn’t take plan.pdf. Check your connection and try again.', retry: true, another: true })
     }
   })
   it('says offline without reading the error, and offers only Try again', () => {
     expect(say('Could not reach x.', { online: false })).toEqual({ text: 'You’re offline. plan.pdf will upload when you try again.', retry: true })
   })
   it('says the limit on a 413 when it is known', () => {
-    expect(say('The server will not take a file this big (413).')).toEqual({ text: 'blossom.yakihonne.com takes files up to 200 MB. plan.pdf is 2.4 MB.' })
+    expect(say('The server will not take a file this big (413).')).toEqual({ text: 'blossom.ditto.pub takes files up to 200 MB. plan.pdf is 2.4 MB.' })
   })
   it('refuses a type on 415', () => {
-    expect(say('The server answered 415.')).toEqual({ text: 'blossom.yakihonne.com won’t store plan.pdf. Choose another server.', another: true })
+    expect(say('The server answered 415.')).toEqual({ text: 'blossom.ditto.pub won’t store plan.pdf. Choose another server.', another: true })
   })
   it('explains 401 and 403 only for a server the person chose', () => {
     const refused = 'The server refused the upload authorisation (401).'
-    expect(say(refused, { own: true })).toEqual({ text: 'blossom.yakihonne.com didn’t let this device upload. If it’s Wildbloom Node, let KithMoot in again in Settings.', another: true })
+    expect(say(refused, { own: true })).toEqual({ text: 'blossom.ditto.pub didn’t let this device upload. If it’s Wildbloom Node, let KithMoot in again in Settings.', another: true })
     expect(say(refused, { own: false })?.retry).toBe(true)
   })
   it('leaves other errors to the caller', () => {

@@ -239,8 +239,11 @@ a second sees it and adds another, both leave, and a third arriving afterwards
 must read both cards. It fails if the site's own headers refuse anything its
 pages ask for, which the acceptance suite cannot see because it never runs
 behind them, and attaches any page errors and failed requests to the report
-for reading. Public relays are weather: run a red result again before
-believing it.
+for reading. `test/live-site-files.spec.ts` has two visitors send each other a
+file through the real default file server, then leave and tidy up. If it is red,
+`node scripts/check-public-file-servers.mjs` (after `npm run build:context`) says
+whether that server is the cause. Public relays are weather: run a red result
+again before believing it.
 
 The release also carries the short-link page at `/n/`, built into
 `app/short-link/dist` by the same `npm run build`. It turns a short (version 7)
@@ -923,6 +926,15 @@ anybody on it who signs in to the app with that key sees a Host panel:
 Remove and Mute per person, and Close room. Remove and Close are enforced
 by the key; Mute is a request the other person's client honours. With no
 admins, only the box's operator can act on the room, from code.
+
+If the keeper is in the room and a Remove has not taken effect after a
+minute, the app tells the admin who asked that it was not confirmed, and they
+can press Remove again. Before that, make sure the keeper can reach its
+relays, without restarting it if you can: it holds the key change it signed
+in memory, and one that has lost it may sign a second, which can leave
+devices on different keys. An older keeper always signs a second, so update
+the keeper before, or together with, a web app that says this. Close room
+says nothing if it fails.
 
 The state file gains the epoch, its secret and the removed set, and a
 keeper restarted by systemd reopens the room in the same epoch, still

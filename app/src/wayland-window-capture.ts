@@ -1,14 +1,17 @@
+import type { SharePointer } from './share-pointer.js'
+
 type WindowFrame = { width: number; height: number; rgba: Uint8Array<ArrayBuffer> }
 
 export interface WaylandWindowBridge {
-  arm(lease: string): Promise<boolean>
+  arm(lease: string, pointer: SharePointer): Promise<boolean>
   disarmIfUnused(lease: string): void
   stop(lease: string): void
   subscribe(lease: string, receive: (message: WindowFrame | { error: string | null }) => void): () => void
 }
 
-/** Convert the frames of one portal-approved window to a track for WindowShares. */
-export function selectWaylandWindow(bridge: WaylandWindowBridge, signal: AbortSignal): Promise<{ id: string; track: MediaStreamTrack } | undefined> {
+/** Convert the frames of one portal-approved window to a track for
+ * WindowShares, with the pointer as the person chose (Settings › Calls). */
+export function selectWaylandWindow(bridge: WaylandWindowBridge, signal: AbortSignal, pointer: SharePointer): Promise<{ id: string; track: MediaStreamTrack } | undefined> {
   if (signal.aborted) return Promise.resolve(undefined)
   const id = crypto.randomUUID()
   const canvas = document.createElement('canvas')
@@ -60,7 +63,7 @@ export function selectWaylandWindow(bridge: WaylandWindowBridge, signal: AbortSi
     })
     signal.addEventListener('abort', cancel, { once: true })
     void (async () => {
-      if (!await bridge.arm(id)) { finish('The system window picker is unavailable.'); return }
+      if (!await bridge.arm(id, pointer)) { finish('The system window picker is unavailable.'); return }
       if (stopped) { bridge.stop(id); return }
       try {
         // Electron sees the activation and starts the portal. Refusing this

@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.265",
-  "versionCode": 288,
+  "versionName": "0.6.270",
+  "versionCode": 293,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 88204781,
-  "apkSha256": "c4197ba9333bd7d8f6f5c293c323ed6e6dd57d5b62fe75f3195246e7f6982696",
+  "apkBytes": 93265351,
+  "apkSha256": "526706d99c5dadc3849cf43d96cbaf9fded233987b8019fa06cf647563bf50d5",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.265-production.apk",
+  "downloadFilename": "kithmoot-0.6.270-production.apk",
   "releaseNotes": [
-    "Unmuting during calls drains pre-mute playback buffers so queued audio does not leak across the mute boundary.",
-    "Plain-text sending and edits stay responsive while media transfers run, with bounded queues and send-stage timings.",
-    "Disappearing messages (including voice notes) stay off disk, plus agent file checks, offline speech hooks and storage grants."
+    "Files, photos and voice notes go to blossom.ditto.pub. The old default now refuses KithMoot's encrypted files.",
+    "Choose Ditto, data.haus or Nostria in Settings → Privacy → Where files go, or use your own server.",
+    "If you had chosen the old default, the next file you send asks first and says why."
   ],
   "applyWhenIdle": false,
-  "published": "2026-12-22T08:32:28Z"
+  "published": "2026-12-24T17:54:09Z"
 }

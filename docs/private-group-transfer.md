@@ -7,10 +7,12 @@ off. Existing rooms and calls keep their current behaviour.
 
 ## Enabling the web and desktop screens
 
-Web and desktop releases include the pinned Admin2 engine. In Settings →
-Relays → Private groups (MLS), the switch starts off and remembers the
-choice on this device. The account network remains a separate choice.
-Turning the switch on leaves existing rooms and calls as they were.
+The app needs an Admin2 build with the pinned engine. Select
+`VITE_MLS_INVITATION_PROFILE=admin2` when building; public releases hold
+the switch and engine off by default. In a selected Admin2 build, go to
+Settings → Relays → Private groups (MLS), where the switch starts off and
+remembers the choice on this device. The account network remains a separate
+choice. Turning the switch on leaves existing rooms and calls as they were.
 
 The switch opens the Private groups settings and the device and restore
 panel. Use a signed-in test account and enrol the device on the same home

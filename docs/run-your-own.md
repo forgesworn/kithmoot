@@ -45,22 +45,35 @@ first time a device sends a file, a notice above the message box names the
 server and says what it sees, and pressing **Send** uploads the file and
 remembers the choice. Nothing is sent to it before that. If a later release
 changes the default server, the notice appears again naming the new one.
-**Settings > Privacy > Where files go** changes it: a public server, your own
-server, or nowhere (you can still open files other people send).
+**Settings > Privacy > Where files go** changes it: any of the public servers
+below, your own server, or nowhere (you can still open files other people
+send).
 
 ### A public server run by somebody else
 
-The app lists public file servers we have checked: the operator is named,
-publishes terms, and an encrypted upload, download and delete worked from
-the app. Today that is one, and it is the default.
+The app lists public file servers we have checked: we can name the operator
+and find its published rules or a contact, and an encrypted upload, download
+and delete worked. The first is the default, and you can pick any of them.
 
 | Server | Run by | Largest file | Checked |
 |---|---|---|---|
-| blossom.yakihonne.com | Yakihonne LLC, United States | 200 MB | 20 October 2026 |
+| blossom.ditto.pub (default) | Soapbox, who make the Ditto app ([safety policy](https://ditto.pub/safety)) | 256 MB | 24 December 2026 |
+| blossom.data.haus | psic4t, who runs data.haus ([terms](https://data.haus/tos.html)) | 256 MB | 24 December 2026 |
+| mibo.nostria.app | Nostria, Norway ([terms](https://www.nostria.app/terms)) | 19 MB | 24 December 2026 |
 
-Its operator, not KithMoot, decides what it keeps and for how long. Other
-public Blossom servers may work; type one in. On 20 October 2026 Primal's
-and nostr.build's servers refused KithMoot's encrypted files.
+256 MB is KithMoot's own limit for a file. The operator, not KithMoot,
+decides what a server keeps and for how long, and none of the three promises
+a time. Keep your own copy of anything that matters.
+
+`node scripts/check-public-file-servers.mjs` repeats the check, and a daily
+job runs it. blossom.yakihonne.com was the default until December 2026, when
+we found it refusing everything but images, audio and video. A device that
+had chosen it is asked again. Files already there still open for as long as
+that server keeps them.
+
+Other public Blossom servers may work; type one in under **My own server**.
+On 24 December 2026 the servers of Primal, nostr.build, blossom.band and
+nostrcheck.me refused KithMoot's encrypted files.
 
 ### Your own file server
 

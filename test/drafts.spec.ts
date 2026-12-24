@@ -21,7 +21,7 @@ async function setup(browser: Browser, baseURL: string, beforeJoin?: (context: B
   return { page, context }
 }
 
-const DEFAULT_ORIGIN = 'https://blossom.yakihonne.com'
+const DEFAULT_ORIGIN = 'https://blossom.ditto.pub'
 const CONSENT_KEY = 'kithmoot.file-storage.v1'
 const readConsent = (page: Page) => page.evaluate(key => localStorage.getItem(key), CONSENT_KEY)
 const pickFile = async (page: Page, file: { name: string; mimeType: string; buffer: Buffer }) => {
@@ -77,7 +77,7 @@ test('a consent made by the old pre-filled ForgeSworn suggestion is retired once
   try {
     expect(await readConsent(page)).toBeNull()
     await pickFile(page, { name: 'private.txt', mimeType: 'text/plain', buffer: Buffer.from('Stay here') })
-    await expect(page.locator('#fileNoticeTitle')).toHaveText('Files you send are stored on blossom.yakihonne.com')
+    await expect(page.locator('#fileNoticeTitle')).toHaveText('Files you send are stored on blossom.ditto.pub')
     await expect(page.locator('#fileTray')).not.toContainText('forgesworn')
     await expect(page.locator('#attachStaged .attachChip .s')).toHaveText('Not uploaded')
     expect(uploads).toBe(0)

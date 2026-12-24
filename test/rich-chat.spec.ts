@@ -206,7 +206,7 @@ test('familiar artwork keeps Unicode, human tones, drafts and links intact', asy
     await expect(dimSingle.locator('.familiarEmoji')).toHaveCSS('width', '80px')
     await page.locator('#emojiToggle').click()
     await selectEmojiCollection(page, 'Pride')
-    await expect(page.locator('.emojiGrid button')).toHaveCount(32)
+    await expect(page.locator('.emojiGrid button')).toHaveCount(49)
     await page.getByRole('button', { name: ':fs_pride_trans_heart: Trans Pride heart', exact: true }).click()
     await expect(page.locator('#chatInput')).toHaveValue(':fs_pride_trans_heart:')
     await page.getByRole('button', { name: 'Close emoji picker', exact: true }).click()
@@ -356,7 +356,7 @@ test('built-in GIF and stickers arrive locally on another client without uploads
     const message = writer.chat.messages().find(message => message.artwork?.[0]?.kind === 'gif')!
     expect(message.text).toBe('GIF: Coffee')
     expect(message.attachments).toBeUndefined()
-    expect(message.artwork).toEqual([{ pack: 'kithmoot-original-v1', id: 'coffee', kind: 'gif', sha256: ORIGINAL_ART.find(item => item.slug === 'coffee')!.gif.sha256, label: 'Coffee' }])
+    expect(message.artwork).toEqual([{ pack: 'kithmoot-original-v1', id: 'coffee', kind: 'gif', sha256: ORIGINAL_ART.find(item => item.slug === 'coffee')!.gif!.sha256, label: 'Coffee' }])
     const coffeeAnimated = page!.locator('#chatLog .chatArtwork img'), coffeeStatic = receiver!.locator('#chatLog .chatArtwork img')
     await expect(coffeeAnimated).toHaveAttribute('src', '/j/chat-art/coffee.gif')
     await expect(coffeeStatic).toHaveAttribute('src', '/j/chat-art/coffee-animation.png')
@@ -404,7 +404,7 @@ test('built-in GIF and stickers arrive locally on another client without uploads
       await expect.poll(() => writer.chat.messages().some(sent => sent.artwork?.[0]?.id === slug)).toBe(true)
       const sent = writer.chat.messages().find(sent => sent.artwork?.[0]?.id === slug)!
       expect(sent.attachments).toBeUndefined()
-      expect(sent.artwork![0]!.sha256).toBe(ORIGINAL_ART.find(item => item.slug === slug)!.gif.sha256)
+      expect(sent.artwork![0]!.sha256).toBe(ORIGINAL_ART.find(item => item.slug === slug)!.gif!.sha256)
       const animated = page!.locator(`#chatLog .chatArtwork[data-artwork-id="${slug}"] img`), still = receiver!.locator(`#chatLog .chatArtwork[data-artwork-id="${slug}"] img`)
       await expect(animated).toHaveAttribute('src', `/j/chat-art/${slug}.gif`)
       await expect(still).toHaveAttribute('src', `/j/chat-art/${slug}.png`)
@@ -442,7 +442,7 @@ test('WebP load failures recover to the pinned original GIF and PNG', async ({ b
     await expect(page.locator('#roomArea')).toBeVisible()
     const coffee = ORIGINAL_ART.find(item => item.slug === 'coffee')!, facepalm = ORIGINAL_ART.find(item => item.slug === 'facepalm')!
     await writer.chat.send('GIF: Coffee; Sticker: Facepalm', { artwork: [
-      { pack: 'kithmoot-original-v1', id: 'coffee', kind: 'gif', sha256: coffee.gif.sha256, label: 'Coffee' },
+      { pack: 'kithmoot-original-v1', id: 'coffee', kind: 'gif', sha256: coffee.gif!.sha256, label: 'Coffee' },
       { pack: 'kithmoot-original-v1', id: 'facepalm', kind: 'sticker', sha256: facepalm.png.sha256, label: 'Facepalm' },
     ] })
     const coffeeImage = page.locator('#chatLog .chatArtwork[data-artwork-id="coffee"] img'), facepalmImage = page.locator('#chatLog .chatArtwork[data-artwork-id="facepalm"] img')

@@ -14,8 +14,7 @@ export function admin2ProductCandidate(): Plugin {
     config(config, { command, mode }) {
       if (command !== 'build') return
       const env = config.envDir === false ? process.env : loadEnv(mode, resolve(config.root ?? '.', config.envDir ?? '.'))
-      selected = mlsInvitationProfile({ ...env, MODE: mode, PROD: true }) === 'admin2'
-      if (!selected && mode !== 'mls-legacy-test') throw new Error('Private groups are required in release builds')
+      selected = mlsInvitationProfile(env) === 'admin2'
       if (selected) return { build: { copyPublicDir: false } }
     },
     configResolved(config) {

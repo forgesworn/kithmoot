@@ -605,8 +605,15 @@ export class GroupGrantKeeper {
   async #sweepTask(): Promise<void> {
     if (this.#closed || this.#closing) return
     const now = this.#host.now()
+    // A removal whose rekey was confirmed only when a relay handed it back has no caller left to say it is done, and its
+    // revocations wait for that. Those the room has removed are, as they are at a start.
+    const gone = this.#host.removed()
+    if (this.#ledger.removing.some((p) => gone.has(p))) {
+      this.#ledger.removing = this.#ledger.removing.filter((p) => !gone.has(p))
+      this.#touch()
+    }
     // Somebody being removed counts as removed from the moment the ledger records it, before their rekey exists.
-    const removed = new Set([...this.#host.removed(), ...this.#ledger.removing])
+    const removed = new Set([...gone, ...this.#ledger.removing])
     const heard = this.#host.devices().filter(d => (this.#until(d.participant) ?? 0) > now)
     const heardBy = new Map(heard.map((d) => [d.device, d.participant]))
     let capHit = false

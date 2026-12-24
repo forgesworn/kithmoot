@@ -733,7 +733,7 @@ jobs:
           retention-days: 7
 
   admin2-candidate-distributions:
-    name: Private groups and legacy upgrades
+    name: Default and guarded Admin2 distributions
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
@@ -749,15 +749,17 @@ jobs:
         run: |
           node --input-type=module -e "import { verifyCandidateDirectory } from './scripts/admin2-product-candidate.mjs'; verifyCandidateDirectory()"
           npm run typecheck
-      - name: Build the legacy upgrade fixture
+      - name: Build and check default distribution
         run: |
-          npm run build:context
-          node scripts/prepare-camera-vision.mjs
-          VITE_MLS_INVITATION_PROFILE=disabled npx vite build --config app/vite.config.ts --mode mls-legacy-test
+          npm run build
           node scripts/check-admin2-product-distribution.mjs default
           mv app/dist "$RUNNER_TEMP/default-dist"
-      - name: Check Private groups without release environment overrides
-        run: npm run build
+      - name: Build and check selected Admin2 distribution
+        env:
+          VITE_MLS_INVITATION_PROFILE: admin2
+        run: |
+          npm run build
+          node scripts/check-admin2-product-distribution.mjs admin2
       - name: Check the worker update and the emitted Admin2 engine in Chromium
         run: |
           npx playwright install --with-deps chromium

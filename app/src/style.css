@@ -2672,6 +2672,16 @@ label.note {
   flex: 1 1 12rem;
   min-width: 0;
 }
+.hostRow .note.removalNote {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.hostRow .removalNote[data-state='unconfirmed'] {
+  color: var(--text);
+}
+.hostRow .removalNote svg {
+  margin-inline-end: 0.35rem;
+}
 .hostRow button.danger {
   border-color: var(--danger);
   color: var(--danger);
@@ -3980,6 +3990,14 @@ button.replyQuote:focus-visible { outline: 2px solid var(--focus); outline-offse
    The words stay reachable through each chip's title. */
 @media (max-width: 480px) { .laneNote { display: none; } }
 .msg.mentionsMe .bubble { box-shadow: inset 3px 0 0 var(--accent); }
+#composerTimerNote {
+  flex: 1 0 100%;
+  max-width: none;
+  min-width: 0;
+  margin: 0;
+  font-size: var(--fs-1);
+  overflow-wrap: anywhere;
+}
 .composerContext {
   flex-basis: 100%;
   display: grid;

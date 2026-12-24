@@ -149,7 +149,7 @@ test('a quiet room shares a file with no kind-1063 announcement, and the other p
     await routeTestBlossom(context, blobOrigin)
     // The default public server, answered by the same local store: this
     // case takes the first-file path, where Send is the act.
-    await routeTestBlossom(context, 'https://blossom.yakihonne.com')
+    await routeTestBlossom(context, 'https://blossom.ditto.pub')
     contexts.push(context)
     return context.newPage()
   }

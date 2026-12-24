@@ -8,7 +8,7 @@ import { encodeRosterEvent } from '../../src/roster.js'
 import { ChatLog, encodeChatEvent } from '../../src/chat.js'
 import { decodeDeliveryReceipt, deliveryReceiptIdHash } from '../../src/delivery-receipt.js'
 import type { ReceiptPublisher } from '../../src/delivery-receipt-writer.js'
-import { deriveEpoch, encodeRekeyEvent, generateEpochSecret, type RoomEpoch } from '../../src/epoch.js'
+import { deriveEpoch, encodeRekeyEvent, encodeRekeyEvents, generateEpochSecret, type RoomEpoch } from '../../src/epoch.js'
 import { generateSealKey } from '../../src/seal.js'
 import { CONTROL_CHANNEL, encodeControl } from '../../src/control.js'
 import { renameRoomOp } from '../../src/room-name.js'
@@ -405,6 +405,34 @@ describe('RoomWatch', () => {
       await transport.publish(encodeRosterEvent(ada.heartbeat(NOW), { roomId, roomKey, deviceSk: ada.deviceSk, epoch: under }))
       expect(watch.present().map((p) => p.name)).toEqual(['Ada'])
       watch.close()
+    })
+
+    it('follows a rekey that did not fit in one event, its parts arriving before the event that names them', async () => {
+      const relay = new SimRelay()
+      const transport = new SimTransport(relay)
+      const one = { epoch: 1, secret: generateEpochSecret() }
+      // This device last, so that its copy is in a part.
+      const others = Array.from({ length: 8 }, () => getPublicKey(generateSecretKey()))
+      const [primary, ...parts] = encodeRekeyEvents({
+        roomId, authoritySk, current: zero, next: one, recipients: [...others, device], removed: [], commit: true, now: NOW - 10, maxBytes: 1_500,
+      })
+      expect(parts.length).toBeGreaterThan(0)
+      const unreachable = vi.fn()
+      const watch = new RoomWatch({ transport: new SimTransport(relay), roomId, roomKey, authority, deviceSk, now: () => NOW, onUnreachable: unreachable })
+      for (const part of parts) await transport.publish(part)
+      expect(watch.epoch).toBe(0)
+      await transport.publish(primary!)
+      expect(watch.epoch).toBe(1)
+      expect(unreachable).not.toHaveBeenCalled()
+      watch.close()
+      // The copy was in a part: with none of them, the watch cannot follow.
+      const bare = new SimRelay()
+      const alone = vi.fn()
+      const without = new RoomWatch({ transport: new SimTransport(bare), roomId, roomKey, authority, deviceSk, now: () => NOW, onUnreachable: alone })
+      await new SimTransport(bare).publish(primary!)
+      expect(without.epoch).toBe(0)
+      expect(alone).toHaveBeenCalledOnce()
+      without.close()
     })
 
     it('catches up through several replayed rekeys, the later ones sealed to its seal key', async () => {

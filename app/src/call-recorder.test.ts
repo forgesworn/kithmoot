@@ -77,3 +77,24 @@ test('a rejected muxer releases its audio context instead of leaving capture wor
   expect(() => new CallRecorder({ maxBytes: 5, createContext: () => context })).toThrow('browser refused the muxer')
   expect(close).toHaveBeenCalledOnce()
 })
+
+test('a stalled MediaRecorder stop resolves within the bounded timeout and closes audio', async () => {
+  class StalledRecorder extends Recorder {
+    override stop(): void {
+      this.state = 'inactive'
+      // Deliberately omit the asynchronous 'stop' event to simulate a hung muxer.
+    }
+  }
+  vi.stubGlobal('MediaRecorder', StalledRecorder)
+  const close = vi.fn(async () => {})
+  const context = {
+    state: 'running', close,
+    createMediaStreamDestination: () => ({ stream: { getTracks: () => [] } }),
+    createConstantSource: () => ({ offset: { value: 0 }, connect() {}, start() {} }),
+  } as unknown as AudioContext
+  const recorder = new CallRecorder({ maxBytes: 1024, createContext: () => context })
+  StalledRecorder.latest.data('buffered audio')
+  const file = await (recorder.stop as (timeoutMs?: number) => Promise<Blob>)(50)
+  expect(await file.text()).toBe('buffered audio')
+  expect(close).toHaveBeenCalledOnce()
+})

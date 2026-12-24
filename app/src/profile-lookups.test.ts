@@ -73,10 +73,11 @@ describe('hostList', () => {
 describe('the app asks only through the wrapper', () => {
   const main = readFileSync(new URL('./main.ts', import.meta.url), 'utf8')
 
-  it('opens directory subscriptions only through the private-room guard', () => {
+  it('opens directory subscriptions only through the private-room and blocked-contact guards', () => {
     expect(main.match(/\bprofiles\.want\(/g)).toHaveLength(1)
     const wrapper = main.slice(main.indexOf('function wantProfiles('), main.indexOf('function renderLookupHosts('))
     expect(wrapper).toContain('if (privateProfileRoute()) return')
+    expect(wrapper).toContain('!contactIsBlocked(pubkey)')
     expect(wrapper).toContain("profiles.want(peers, 'public')")
   })
 })

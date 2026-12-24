@@ -11,11 +11,13 @@ export const ORIGINAL_ART_PACK = 'kithmoot-original-v1'
 
 type OriginalArt = typeof ORIGINAL_ART[number]
 function catalogueImage(art: OriginalArt, extension: 'gif' | 'png'): CatalogueImage {
+  const metadata = art[extension]
+  if (!metadata) throw new Error('Missing artwork file.')
   const previewName = extension === 'gif' ? art.animationPreview : `${art.slug}.png`
   return {
     slug: art.slug, name: `${art.title}.${extension}`, url: localURL(art.slug, extension), preview: artworkURL(previewName),
     displayUrl: localURL(art.slug, extension === 'gif' ? 'animated.webp' : 'webp'), displayPreview: artworkURL(previewName.replace(/\.png$/, '.webp')),
-    type: extension === 'gif' ? 'image/gif' : 'image/png', bytes: art[extension].bytes, sha256: art[extension].sha256,
+    type: extension === 'gif' ? 'image/gif' : 'image/png', bytes: metadata.bytes, sha256: metadata.sha256,
   }
 }
 
@@ -25,7 +27,7 @@ export function resolveCatalogueArtwork(reference: ChatArtwork): CatalogueImage 
   const art = ORIGINAL_ART.find(item => item.slug === reference.id)
   if (!art || (reference.kind === 'gif' && !art.animated)) return undefined
   const extension = reference.kind === 'gif' ? 'gif' : 'png'
-  if (reference.sha256 !== art[extension].sha256) return undefined
+  if (reference.sha256 !== art[extension]?.sha256) return undefined
   return catalogueImage(art, extension)
 }
 
@@ -43,4 +45,10 @@ export async function searchMediaCatalogue(query: string, stickers: boolean, sig
   const words = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean)
   const extension = stickers ? 'png' : 'gif'
   return ORIGINAL_ART.filter(item => (stickers || item.animated) && words.every(word => `${item.title} ${item.keywords} ${item.caption}`.toLocaleLowerCase().includes(word))).map(item => catalogueImage(item, extension))
+}
+
+/** Shortcuts and the tray resolve exactly the same local entries. */
+export function shortcutMedia(slug: string, kind: 'gif' | 'sticker'): CatalogueImage | undefined {
+  const item = ORIGINAL_ART.find(row => row.slug === slug)
+  if (item && (kind === 'sticker' || item.animated)) return catalogueImage(item, kind === 'sticker' ? 'png' : 'gif')
 }

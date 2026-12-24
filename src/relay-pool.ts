@@ -10,6 +10,7 @@ import { AUTH_TIMEOUT_MS, authenticatedWebSocket, type AuthenticationGrant, type
 import { normaliseTorRelayUrl, type NetworkProfile } from './anonymous.js'
 import type { SharedRelaySockets } from './shared-relay-sockets.js'
 import { doublingBackoff, noticeSocketSubscriptionLimit, noticeThrottles, relayDials, relayReason, type RelayDialGate, type RelayDialLease } from './relay-dial-gate.js'
+import { markNothingKept, refusesOutright } from './publish-outcome.js'
 import { guardedWebSocket, handshakeObservedWebSocket } from './guarded-websocket.js'
 export type { RelayAuthentication, RelayPoolOptions } from './relay-auth.js'
 
@@ -75,6 +76,9 @@ export interface MonitoredSubscription {
 
 /** The transport seam shared by real relays and the in-process simulator. */
 export interface RelayTransport {
+  /** Rejects when the event is not known to have been kept. A transport that
+   *  is certain nobody kept it says so with `markNothingKept`; an unmarked
+   *  error leaves it in doubt, and a rekey then holds on to what it sent. */
   publish(event: Event, options?: { allRelays?: boolean }): Promise<void>
   /** Optional guarded carrier; a sensitive decision must fail closed if absent. */
   publishGuarded?(event: Event, current: () => boolean, options?: GuardedPublishOptions): Promise<void>
@@ -676,11 +680,14 @@ export class NostrRelayPool implements RelayTransport {
     if (--this.#publishing === 0) for (const waiter of this.#whenIdle.splice(0)) waiter()
   }
 
+  /** Rejects when no relay said it has the event. The error is marked (see
+   *  `nothingKept`) only when no relay can have it: none was written to, or
+   *  each one turned it away. */
   async publish(event: Event): Promise<void> {
-    if (this.#closed) throw new Error('pool is closed')
-    if (this.#paused) throw new Error('pool is suspended')
+    if (this.#closed) throw markNothingKept(new Error('pool is closed'))
+    if (this.#paused) throw markNothingKept(new Error('pool is suspended'))
     const writable = this.#relays.filter(relay => relay.write).map(relay => relay.url)
-    if (!writable.length) throw new Error('no writable relay is configured')
+    if (!writable.length) throw markNothingKept(new Error('no writable relay is configured'))
     // A relay that asked us to slow down is not written to until its hold
     // ends (relay-dial-gate.ts), by this pool or any other.
     const held = writable.filter(url => this.#dials.writeHeld(url))
@@ -692,7 +699,7 @@ export class NostrRelayPool implements RelayTransport {
       if (isEphemeralKind(event.kind)) return
       // Nothing left this device; to the caller that is a write that could
       // not be made yet, not a relay looking at it and saying no.
-      throw new Error(`no relay could be reached in time (${held.map(url => `${url}: ${WRITE_HELD}`).join('; ')})`)
+      throw markNothingKept(new Error(`no relay could be reached in time (${held.map(url => `${url}: ${WRITE_HELD}`).join('; ')})`))
     }
     const generation = this.#generation
     const start = Date.now()
@@ -708,6 +715,7 @@ export class NostrRelayPool implements RelayTransport {
     // actually finished.
     this.#publishing++
     const results: (PromiseSettledResult<void> | undefined)[] = urls.map(() => undefined)
+    const outcome = { doubt: false }
     let remaining = urls.length
     let settled = false
     const waitingOn = this.#inflight.get(event.id) ?? new Set<string>()
@@ -716,7 +724,7 @@ export class NostrRelayPool implements RelayTransport {
     const finished = (url: string) => { waitingOn.delete(url); if (waitingOn.size === 0 && this.#inflight.get(event.id) === waitingOn) this.#inflight.delete(event.id) }
     return new Promise<void>((resolve, reject) => {
       urls.forEach((url, i) => {
-        this.#publishToRelay(url, event, generation, start).then(
+        this.#publishToRelay(url, event, generation, start, outcome).then(
           () => {
             finished(url)
             results[i] = { status: 'fulfilled', value: undefined }
@@ -734,7 +742,7 @@ export class NostrRelayPool implements RelayTransport {
             // failure.
             if (last && !settled) {
               settled = true
-              try { this.#finishPublish(urls, results as PromiseSettledResult<void>[]); resolve() } catch (err) { reject(err) }
+              try { this.#finishPublish(urls, results as PromiseSettledResult<void>[], outcome.doubt); resolve() } catch (err) { reject(err) }
             }
           },
         )
@@ -808,7 +816,7 @@ export class NostrRelayPool implements RelayTransport {
     }
   }
 
-  #finishPublish(urls: string[], results: PromiseSettledResult<void>[]): void {
+  #finishPublish(urls: string[], results: PromiseSettledResult<void>[], doubt: boolean): void {
     if (!results.some(result => result.status === 'fulfilled')) {
       // Each relay's own words, because they differ and the difference is
       // the diagnosis: a box's drop tier says it holds kind 1059 only, and
@@ -821,17 +829,20 @@ export class NostrRelayPool implements RelayTransport {
       // someone whose relays were simply unreachable a message that read as
       // a hostile refusal.
       const allTimedOut = results.every((result, i) => result.status === 'rejected' && this.#unanswered(urls[i]!, result.reason))
-      throw new Error(allTimedOut
+      const failure = new Error(allTimedOut
         ? `no relay could be reached in time (${reasons.join('; ')})`
         : `every relay rejected the event (${reasons.join('; ')})`)
+      throw doubt ? failure : markNothingKept(failure)
     }
   }
 
   /** Publish to one relay and retry if it never acknowledges the write.
    *  Write acknowledgements seen during the attempt let the retry reuse the
    *  connection. A silent connection is reopened with its subscriptions.
-   *  An explicit rejection ends the attempt. */
-  async #publishToRelay(url: string, event: Event, generation: number, start: number): Promise<void> {
+   *  An explicit rejection ends the attempt. `outcome.doubt` is set once any
+   *  attempt may have left the event here, and a later refusal does not
+   *  clear it. */
+  async #publishToRelay(url: string, event: Event, generation: number, start: number, outcome: { doubt: boolean }): Promise<void> {
     const progress = this.#writeProgress.get(url) ?? { acknowledged: 0, recoveries: 0 }
     this.#writeProgress.set(url, progress)
     for (let attempt = 0; ; attempt++) {
@@ -854,6 +865,7 @@ export class NostrRelayPool implements RelayTransport {
         }
         return
       } catch (error) {
+        if (!leftNothing(error)) outcome.doubt = true
         if (error instanceof Error && error.message === WRITE_HELD) {
           if (generation === this.#generation) this.#mark(url, { lastError: WRITE_HELD_HEALTH })
           throw error
@@ -1917,6 +1929,17 @@ function isTimeoutError(error: unknown): boolean {
   return error === 'connection failure: connection timed out'
     || error === 'connection failure: connection failed'
     || error instanceof Error && (error.message === 'publish timed out' || error.message.startsWith('relay connection closed') || error.name === 'SendingOnClosedConnection')
+}
+
+/** Whether a publish attempt that ended in `error` cannot have left the event
+ *  on the relay: the socket never opened, no dial or write was made, or the
+ *  relay turned the event away. Everything else is doubt, including any close
+ *  or socket error once the connection was open, since the event may have
+ *  been read before it. */
+function leftNothing(error: unknown): boolean {
+  // nostr-tools rejects with a string when it never had a socket to write to.
+  if (typeof error === 'string') return error === DIAL_SKIPPED || error.startsWith('connection failure:')
+  return error instanceof Error && (error.message === WRITE_HELD || refusesOutright(error.message))
 }
 
 function delay(ms: number, signal: AbortSignal): Promise<void> {

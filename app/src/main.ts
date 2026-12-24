@@ -1,7 +1,10 @@
 import { prepareLinuxAppAudio } from './linux-app-audio.js'
+import { leaveCallWithRecordingTeardown } from './call-teardown.js'
+import { joinedChat } from './session-chat.js'
 import { WindowShares } from './window-shares.js'
 import { WindowSharePanel } from './window-share-panel.js'
 import { selectWaylandWindow } from './wayland-window-capture.js'
+import { loadSharePointer, mountSharePointerSetting } from './share-pointer.js'
 import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.js'
 import { ChatCatchUpController, type ConversationCatchUpView } from './chat-catch-up.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
@@ -49,7 +52,9 @@ import { admissionRequestTransport } from './admission-request-transport.js'
 import { prepareInvitationRefusal, type InvitationRefusalAttempt } from './invitation-refusal.js'
 import { ParticipantCard } from './participant-card.js'
 import type { ChatArtPicker } from './chat-art-picker.js'
-import { catalogueArtwork } from './media-catalogue.js'
+import { setLocalImage } from './local-image.js'
+import { completeChat, shortcutText, type Shortcut, type Completion } from './chat-shortcuts.js'
+import { catalogueArtwork, shortcutMedia } from './media-catalogue.js'
 import { artworkCards, artworkMessageText } from './chat-artwork.js'
 import { quoteSnippet, replyQuoteOf, type ReplyQuote } from './reply-quote.js'
 import { compareMessages } from '../../src/message-order.js'
@@ -125,14 +130,14 @@ import { showMobileRoomView } from './mobile-room-view.js'
 import { callElapsed, dockLabel, switchIntent } from './call-dock.js'
 import { CALL_STANCE_LABELS, CALL_STANCE_TITLES, PaneSettler, callPane, callStance, joinDoorOpen, type CallStanceInput } from './call-stance.js'
 import { notificationMode, setNotificationMode, roomNotificationsEnabled, roomNotificationLevel, roomMute, muteRoom, unmuteRoom, pruneMutes, nextMuteEnd, MUTE_FOR, type NotificationScope, type NotificationMode } from './notification-scopes.js'
-import { preferredReaction } from './emoji-preferences.js'
+import { quickReactions, preferredSkinTone } from './emoji-preferences.js'
 import { DEFAULT_PUBLIC_RELAYS, PUBLIC_RELAYS } from '../../src/public-relays.js'
 import { DM_RELAY_SETTINGS_LOOKUP_MS, DmRelayEditorGate } from './dm-relay-editor.js'
 import { lookUpOwnDmRelayList, type DmRelayListLookup } from './dm-relay-lookup.js'
-import { FILE_STORAGE_KEY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, ownFileServer, publicFileServer, resolveFileDestination, retireForgeSwornConsent, FORGESWORN_STORAGE_CLOSED, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
+import { ClosedFileServerError, FILE_STORAGE_KEY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, ownFileServer, publicFileChoices, publicFileServer, resolveFileDestination, retireClosedFileServer, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
 import { attachmentCopyError, copyEnvelopeToWildbloom } from './attachment-copy.js'
 import { composerModels, modelCompletions, prepareModelMessage, type ComposerModel } from './composer-models.js'
-import { createReactionIndex, REACTION_EMOJIS, toggleReaction, reactionText } from '../../src/reactions.js'
+import { createReactionIndex, toggleReaction, reactionText } from '../../src/reactions.js'
 import { planChatRender, type ChatRenderSnapshot } from './chat-render-plan.js'
 import './style.css'
 import { installArtworkDownload } from './offline-artwork-download.js'
@@ -180,6 +185,7 @@ import { wireMenu, menuItem, menuGroups, menuSeparator, menuSubmenu, type MenuHa
 import { MessageActions, type MessageAction } from './message-actions.js'
 import { ConversationSearch } from './conversation-search.js'
 import { AttachmentViewer } from './attachment-viewer.js'
+import { BLOCKED_ATTACHMENT_ERROR, isBlockedAttachmentSender, runUnblockedAttachmentFetch } from './blocked-fetch.js'
 import { NativeAttachmentViewer, nativeAttachmentSupport } from './native-attachment-viewer.js'
 import { destroyAttachmentPreviews, pauseVoicePlayers } from './attachment-preview.js'
 import { paintAttachmentCard, openingErrorText, type OpenedAttachment, type OpenedFile } from './attachment-card.js'
@@ -258,6 +264,7 @@ import {
   type OfflineSpeechSettings,
 } from './offline-speech-ui.js'
 import { describeDelegatedKeeperStatus } from '../../src/delegated-storage-grants.js'
+import { RemovalRequests, type RemovalRequestState } from './removal-requests.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
 import { RoomMessageTimers, signRoomMessageTimer, type MessageTimerSeconds } from '../../src/room-message-timer.js'
 import { DISAPPEARING_LIMITS_NOTE, runExpiryPurge, type ExpiryPurgeReport } from '../../src/expiry-purge.js'
@@ -285,6 +292,7 @@ import { MetadataPanel } from './metadata-panel.js'
 import { metadataConnection } from './metadata-connection.js'
 import { cleanAttachment } from './attachment-metadata.js'
 import { describeShareError, isSystemRefusal } from './share-error.js'
+import { fourMemberPolicy, maySendNamedInvite } from './named-room.js'
 import { inviteLinks, shortLinkPageFor } from './share-link.js'
 import { describeFailure as describeFailureForPerson, isNetworkFailure, isRetryableNodeFailure, nodeCreateRetryDelay, nodeRetryCopy, NODE_CREATE_ATTEMPTS, PersonError,
   NODE_CALLS_FULL_COPY, NODE_CALLS_FULL_GRACE_MS, refuseNodeCallStart, showNodeCallsFull } from './error-copy.js'
@@ -1004,6 +1012,9 @@ const shareMarksOverlay = new ShareMarksOverlay(window.kithmootDesktop, {
 const drawingNoticeGate = new DrawingNoticeGate()
 const participantCard = new ParticipantCard(copyMessageText)
 let packGrant: { pubkey: string; until: number } | undefined
+function memberArtworkAvailable(): boolean {
+  return !!nostrSession && packGrant?.pubkey === nostrSession.pubkey && packGrant.until > Date.now()
+}
 let chatArtPicker: ChatArtPicker | undefined
 let chatArtPickerLoading: Promise<ChatArtPicker> | undefined
 function loadChatArtPicker(): Promise<ChatArtPicker> {
@@ -1011,7 +1022,7 @@ function loadChatArtPicker(): Promise<ChatArtPicker> {
   chatArtPickerLoading ??= import('./chat-art-picker.js')
     .then(({ ChatArtPicker }) => {
       const picker = new ChatArtPicker({
-        available: () => !!nostrSession && packGrant?.pubkey === nostrSession.pubkey && packGrant.until > Date.now(),
+        available: memberArtworkAvailable,
         unlock: async () => {
           const actor = nostrSession
           if (!actor) throw new Error('Connect your Nostr signer to unlock member packs.')
@@ -1323,7 +1334,7 @@ let lastPrivacyChecks = ''
 let privacyRelayTest: 'passed' | 'failed' | undefined
 /** This device's stored choice named a ForgeSworn host and was removed at
  *  start: the one-time notice says why, for this session. */
-let forgeSwornStorageClosed = false
+let closedFileStorage: string | undefined
 /** Whether + opens a menu (a person with their own server) rather than the picker. */
 let attachMenuMode = false
 relayConnections.routeRooms((room, make) => browserRoomRoutes.pool(room, make))
@@ -3297,6 +3308,12 @@ const renderWeeklyEditor = weeklyMeetingEditor(() => {
  * form, while its QR keeps the long link (`inviteLinks`). Kept, synced and
  * address-bar copies go through `encodeRoomUrl` and stay long. */
 function setShareLink(): void {
+  if (roomPolicy?.members?.length) {
+    shareLinks = undefined
+    ;($('shareUrl') as HTMLInputElement).value = ''
+    renderWeeklyEditor()
+    return
+  }
   shareLinks = inviteLinks(SHORT_NODE_LINKS ? shortLinkPageFor(joinLinkBase()) : undefined, nodeRoom?.node.event, nowSeconds(), encodeRoomUrl(joinLinkBase(), relays, iceUrls))
   ;($('shareUrl') as HTMLInputElement).value = shareLinks.shown
   renderWeeklyEditor()
@@ -3975,7 +3992,7 @@ function askToLetIn(request: InvitationRequest & { expiresAt?: number }, kind: K
 function whenRoomJoined(roomId: string, signal: AbortSignal, until: number): Promise<boolean> {
   const joined = () => [session, dockedCall?.session].some(s => {
     if (!s || s.roomId !== roomId || s.closed) return false
-    try { s.chat; return true } catch { return false }
+    return joinedChat(s) !== undefined
   })
   return new Promise(resolve => {
     const finish = (value: boolean) => { clearInterval(timer); signal.removeEventListener('abort', stop); resolve(value) }
@@ -4392,7 +4409,7 @@ function openInviteToRoom(participant: string, name: string | undefined): void {
   invitingPeer = { participant, ...(name ? { name } : {}) }
   const title = $('inviteToRoomTitle')
   title.textContent = name ? `Invite ${name} to a room` : 'Invite to a room'
-  const rooms = contactPageRooms().sort((a, b) => b.openedAt - a.openedAt)
+  const rooms = contactPageRooms().filter(room => mayInviteFromHere(room, participant)).sort((a, b) => b.openedAt - a.openedAt)
   // The day an invite went: from the private chat with the person, and from
   // this room, where an invite sent from a member's sheet is a message too.
   const days = new Map<string, number>()
@@ -4469,6 +4486,24 @@ function openInviteToRoom(participant: string, name: string | undefined): void {
   ;(search.closest('[hidden]') ? list.querySelector<HTMLInputElement>('input:not(:disabled)') : search)?.focus()
 }
 
+/** A sealed invitation still gives its recipient the complete room link.
+ * Check the saved room again after the signer or an outbox wait. */
+function mayInviteFromHere(room: KnownRoom, recipient: string): boolean {
+  if (roomIsEnded(room)) return false
+  const node = nodeRoomOfLink(room)
+  if (node) return !node.existing?.policy?.members?.length
+  try {
+    const { invitation, policy } = parseRoomLink(room.link)
+    if (!policy?.members) return true
+    const stored = knownRoom(roomStore(), room.roomId)
+    if (!stored || stored.link !== room.link || roomIsEnded(stored)) return false
+    if (!invitation?.persistent || !session || session.participant !== nostrSession?.pubkey) return false
+    const held = loadInvitationOwner(invitation)
+    const owns = !!held && deriveRoom(held.roomSecret).roomId === room.roomId && getPublicKey(held.inviterSk) === invitation.inviter
+    return maySendNamedInvite(policy, session.participant, recipient, owns, dmPeer(roomPolicy, session.participant))
+  } catch { return false }
+}
+
 async function sendRoomInvite(room: KnownRoom): Promise<void> {
   const s = session
   const peer = invitingPeer
@@ -4477,7 +4512,7 @@ async function sendRoomInvite(room: KnownRoom): Promise<void> {
   const error = $('inviteToRoomError')
   const fail = (message: string): void => { error.textContent = message; error.hidden = false }
   error.hidden = true
-  if (!s || !peer || contactIsBlocked(peer.participant)) { fail('This invitation is no longer allowed.'); return }
+  if (!s || !peer || contactIsBlocked(peer.participant) || !mayInviteFromHere(room, peer.participant)) { fail('This invitation is no longer allowed.'); return }
   const who = peer.name ?? 'Somebody'
   const crypt = peerCrypt()
   if (!crypt) {
@@ -4493,10 +4528,10 @@ async function sendRoomInvite(room: KnownRoom): Promise<void> {
   try {
     const invite = await sealInvite(room.link, { to: peer.participant, room: room.roomId, crypt })
     const text = 'Invited you to a room.'
-    if (session !== s || contactIsBlocked(peer.participant)) throw new Error('The room or contact permission changed.')
+    if (session !== s || contactIsBlocked(peer.participant) || !mayInviteFromHere(room, peer.participant)) throw new Error('The room or contact permission changed.')
     const prepared = await prepareFresh(s, () => s.chat.prepare(text, { invite }))
     await queueSend(prepared, 'Chat', { publish: async () => {
-      if (session !== s || contactIsBlocked(peer.participant)) throw new Error('This room invitation is no longer allowed.')
+      if (session !== s || contactIsBlocked(peer.participant) || !mayInviteFromHere(room, peer.participant)) throw new Error('This room invitation is no longer allowed.')
       await prepared.publish()
     } })
     noteInvited(room.roomId, peer.participant)
@@ -5814,6 +5849,7 @@ const profiles = new ProfileBook({
   publicRelays: () => PROFILE_RELAYS,
   transport: urls => relayConnections.pool('public-profiles', urls),
   verifyAddress: peer => !peopleNostrPeers.has(peer) || mayMessageContact(peer),
+  isBlocked: contactIsBlocked,
   publicCache: {
     read: authors => {
       const account = nostrSession?.pubkey
@@ -5874,7 +5910,7 @@ function wantProfiles(pubkeys: string[]): void {
   accountProfiles.select(own, accountNetwork.nostr)
   if (!accountNetwork.nostr) return
   profiles.resume()
-  const peers = pubkeys.filter(pubkey => pubkey !== own && !madeHere(pubkey))
+  const peers = pubkeys.filter(pubkey => pubkey !== own && !madeHere(pubkey) && !contactIsBlocked(pubkey))
   if (peers.length) profiles.want(peers, 'public')
 }
 
@@ -8409,7 +8445,28 @@ function initialModerationKey(room: string): string {
   return `kithmoot.pending-moderation.${room}`
 }
 
-async function startNewRoom(moderated: boolean): Promise<void> {
+function namedGroupPolicy(): RoomPolicy | undefined {
+  if (!($('namedGroup') as HTMLInputElement).checked) return
+  const account = nostrSession
+  if (!account?.signer.nip44 || !account.signer.capabilities.canSignEvents ||
+      ($('namedOwner') as HTMLInputElement).value !== npubEncode(account.pubkey)) {
+    throw new PersonError('Reconnect the account that will own this room and reopen New room.')
+  }
+  if (($('roomOnNode') as HTMLInputElement).checked || ($('roomAsk') as HTMLInputElement).checked ||
+      ($('roomEnds') as HTMLSelectElement).value !== '0' || !($('roomCallOpen') as HTMLInputElement).checked) {
+    throw new PersonError('Check the room options. A named group uses Open call and never expires.')
+  }
+  return fourMemberPolicy(account.pubkey, ($('namedPeers') as HTMLTextAreaElement).value, contactIsBlocked)
+}
+
+async function startNewRoom(moderated: boolean, named: RoomPolicy | undefined): Promise<void> {
+  const account = nostrSession
+  const checkForm = () => {
+    if (account !== nostrSession || !newRoomDialog.open || JSON.stringify(named) !== JSON.stringify(namedGroupPolicy())) {
+      throw new PersonError('The account or members changed. Check the room and try again.')
+    }
+  }
+  if (named || ($('namedGroup') as HTMLInputElement).checked) checkForm()
   if (($('roomOnNode') as HTMLInputElement).checked) {
     const owner = nostrSession?.signer, pair = owner && loadPairedNode(deviceStore, owner.pubkey)
     if (!owner || !pair) throw new PersonError('Pair your node under Settings → Calls → Your KithMoot node first.')
@@ -8483,6 +8540,7 @@ async function startNewRoom(moderated: boolean): Promise<void> {
     // usable and never offers a link whose asynchronous admission was not saved.
     storeInvitationOwner(created.invitation, secret, created.inviterSk, endsAt, destruct)
     if (persistent) await publishGroupInvitation(created.invitation, secret, created.inviterSk, RELAYS, { endsAt, destruct, roomRelays })
+    if (named || ($('namedGroup') as HTMLInputElement).checked) checkForm()
     if (moderated) deviceStore.set(initialModerationKey(deriveRoom(secret).roomId), String(Date.now()))
     startedHere = true
     admittedRoom = undefined
@@ -8490,7 +8548,7 @@ async function startNewRoom(moderated: boolean): Promise<void> {
     roomDestruct = destruct
     roomStartsAt = nowSeconds()
     expectedEpoch = 0
-    roomPolicy = undefined
+    roomPolicy = named
     roomSecret = secret
     roomInvitationCapability = created.invitation
     invitationAuthoritySk = created.inviterSk
@@ -9259,9 +9317,6 @@ function stopLocalMedia(): void {
  *  normal Leave keeps the connection warm on purpose, for an instant Join
  *  back. */
 async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
-  // A recording of a call this device has left would be a recording of
-  // nothing, still announced. Stopped first, so the file is kept.
-  if (activeRecording) await stopRecording()
   // Leaving a docked call leaves its room too: nothing of it is on screen.
   if (dockedCall) return endDockedCall(reason)
   stopRecap?.()
@@ -9271,23 +9326,34 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
   // person sees the call go and never sees a door asking them back in.
   leavingCall = true
   try {
-    shareViewer.endCall()
-    floatingSharePreview.close()
-    stopLocalMedia()
-    speakingMonitor.retain([...remoteAudios.keys()])
-    remoteVolume.retain([...remoteAudios.keys()])
-    leftCall = true
-    callWanted = false
-    // A microphone or camera still opening lands after this, and a track
-    // live with no call is exactly what `publishActiveTracks` puts back on
-    // one. Moving the generation on makes it stop itself when it lands.
-    ++callGeneration
-    if (reason === 'preempted') {
-      if (s) await s.farewellCall()
-    } else {
-      publishActiveTracks()
-      if (s) await s.setCall(null)
-    }
+    await leaveCallWithRecordingTeardown({
+      stopLocalMedia: () => {
+        shareViewer.endCall()
+        floatingSharePreview.close()
+        stopLocalMedia()
+        speakingMonitor.retain([...remoteAudios.keys()])
+        remoteVolume.retain([...remoteAudios.keys()])
+        leftCall = true
+        callWanted = false
+        // A microphone or camera still opening lands after this, and a track
+        // live with no call is exactly what `publishActiveTracks` puts back on
+        // one. Moving the generation on makes it stop itself when it lands.
+        ++callGeneration
+      },
+      detachOutboundTracks: () => {
+        if (reason === 'preempted') s?.publishTracks([], { audience })
+        else publishActiveTracks()
+      },
+      stopRecording: activeRecording ? () => stopRecording() : undefined,
+      signOffCall: async () => {
+        if (reason === 'preempted') {
+          if (s) await s.farewellCall()
+        } else {
+          if (s) await s.setCall(null)
+        }
+      },
+      onRecordingError: err => setStatus(describeError(err)),
+    })
     if (s) publicRelayRoutes.get(s)?.end()
     setCallOpen(false)
     void callWakeLock.release()
@@ -9640,6 +9706,14 @@ function renderRoomInfo(): void {
   const me = meParticipant || currentParticipant()
   const peer = me ? dmPeer(roomPolicy, me) : undefined
   $('infoName').textContent = currentRoomLabel()
+  const named = roomPolicy?.members ?? []
+  $('namedRoster').hidden = named.length < 3
+  $('namedRosterList').replaceChildren(...(named.length < 3 ? [] : named.map(key => {
+    const row = document.createElement('li')
+    row.textContent = npubEncode(key)
+    row.style.overflowWrap = 'anywhere'
+    return row
+  })))
   const views = session?.participants() ?? []
   const agents = views.filter(view => view.agent).length
   const people = views.length - agents
@@ -10968,7 +11042,7 @@ async function selectShareWindow(excluded: readonly string[] = []): Promise<{ id
   if (desktop?.waylandWindow) {
     const picker = new AbortController()
     waylandPicker = picker
-    try { return await selectWaylandWindow(desktop.waylandWindow, picker.signal) }
+    try { return await selectWaylandWindow(desktop.waylandWindow, picker.signal, loadSharePointer(deviceStore)) }
     finally { if (waylandPicker === picker) waylandPicker = undefined }
   }
   if (!desktop) {
@@ -14520,6 +14594,7 @@ function sessionEpochWaiting(s: RoomSession, waiting: boolean, why: EpochWaitRea
 function onEpochChange(notice: RekeyNotice): void {
   renderRoomLockState()
   renderHost()
+  if (session) reportRemovals(session, !notice.catchUp)
   // The name rides into the new epoch, carried by whichever member gets
   // there first; and a rename read under the epoch left may no longer count.
   const s = session
@@ -14678,6 +14753,61 @@ function sendHostControl(message: ControlMessage, said: string): void {
     .send(encodeControl(message))
     .then(() => setStatus(said))
     .catch((err) => setStatus(describeError(err)))
+}
+
+/** Removals asked of each open room's keeper and not yet seen to happen. */
+const removalRequests = new WeakMap<RoomSession, RemovalRequests>()
+
+/** Ask the keeper to remove somebody, and say so if the room never shows it. */
+async function askKeeperToRemove(s: RoomSession, participant: string, label: string): Promise<void> {
+  const keeper = keeperParticipant
+  const here = () => keeper !== undefined && s.participants().some((v) => v.participant === keeper)
+  try {
+    // The keeper acts on a Remove up to a day after it was sent, so one
+    // pressed while it is away (a restart, a deploy) waits for it.
+    const said = here() ? `Asked the keeper to remove ${label}.`
+      : `Asked the keeper to remove ${label}. It is not in the room just now; it will act when it is back, if that is within a day.`
+    await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'remove', participant }))
+    let requests = removalRequests.get(s)
+    if (!requests) {
+      requests = new RemovalRequests({
+        removed: (p) => s.removed.has(p),
+        keeperHere: here,
+        open: () => session === s || dockedCall?.session === s,
+        onUnconfirmed: () => reportRemovals(s),
+      })
+      removalRequests.set(s, requests)
+    }
+    requests.asked(participant, label)
+    if (session !== s) return
+    if (!s.removed.has(participant)) setStatus(said, 'progress')
+    renderHost()
+  } catch (err) {
+    if (session === s) setStatus(describeError(err))
+  }
+}
+
+/**
+ * Say which removals the room has now confirmed and which it has not. Called
+ * as either happens and again once the room is back on screen. The line goes
+ * in this device's own view of the chat, so it outlasts the status; nothing
+ * is sent to the room, where the person being removed could read it.
+ * `announced` is whether the chat is about to say who was removed anyway.
+ */
+function reportRemovals(s: RoomSession, announced = false): void {
+  const requests = removalRequests.get(s)
+  if (!requests || session !== s || $('roomArea').hidden) return
+  for (const { label, told } of requests.settle()) {
+    setStatus(`${label} was removed.`, 'done')
+    // The chat says it was not confirmed, so the chat says that it now is.
+    if (told && !announced) addSystemLine(`${label} was removed.`)
+  }
+  for (const label of requests.untold()) {
+    const words = `Removing ${label} was not confirmed. They may still be able to read this room. Press Remove again in Room info.`
+    setStatus(words)
+    addSystemLine(words)
+  }
+  renderHost()
 }
 
 // ---------------------------------------------------------------------------
@@ -16377,7 +16507,9 @@ async function stopRecording(reason?: string): Promise<void> {
   renderRecording()
   renderMeeting()
   try {
-    // The recorder stops before the notice comes down, never after.
+    // Detach live capture tracks from the recorder before flushing final data,
+    // and keep the notice up until the recorder finishes stopping.
+    active.recorder.setTracks([])
     const blob = await active.recorder.stop()
     if (!active.discarded && blob.size > 0) {
       if (pendingRecording) URL.revokeObjectURL(pendingRecording.url)
@@ -17138,7 +17270,10 @@ function renderHost(): void {
   if (!isAdmin) return
   const list = $('hostList')
   list.innerHTML = ''
-  for (const view of session!.participants()) {
+  const s = session!
+  const requests = removalRequests.get(s)
+  const views = s.participants()
+  for (const view of views) {
     if (view.participant === meParticipant) continue
     const row = document.createElement('div')
     row.className = 'hostRow'
@@ -17188,19 +17323,49 @@ function renderHost(): void {
           shareRoomOwner(currentRoomId())
           setStatus(`${label} was removed from this room.`)
         }
-        catch { setStatus('Removal was not confirmed. Retry to finish revoking access and changing the room key.') }
+        catch {
+          // Another person's removal may still be waiting to be confirmed, and nobody else can be removed until it is.
+          const first = session?.unconfirmedRekey?.removed.find(p => p !== view.participant)
+          setStatus(first ? `Removing ${personLabel(first)} was not confirmed. Remove them again first, then ${label}.`
+            : 'Removal was not confirmed. Retry to finish revoking access and changing the room key.')
+        }
         return
       }
       if (!await confirmRoomAction({ title: `Remove ${label}?`, message: 'The room will move to a new key that this person is not given. What they already read stays theirs. If they still have the invite link they can come back under a new name; replace the link as well when that matters.', confirmLabel: 'Remove from room', danger: true })) return
-      // The keeper acts on a Remove up to a day after it was sent, so one
-      // pressed while it is away (a restart, a deploy) waits for it.
-      sendHostControl({ op: 'remove', participant: view.participant }, keeperHere()
-        ? `Asked the keeper to remove ${label}.`
-        : `Asked the keeper to remove ${label}. It is not in the room just now; it will act when it is back, if that is within a day.`)
+      await askKeeperToRemove(s, view.participant, label)
     })
     row.append(mute, remove)
+    const asked = requests?.state(view.participant)
+    if (asked) row.append(removalNote(asked))
     list.append(row)
   }
+  // Somebody who has gone offline since is still not removed.
+  for (const { participant, label, state } of requests?.pending() ?? []) {
+    if (views.some((v) => v.participant === participant)) continue
+    const row = document.createElement('div')
+    row.className = 'hostRow'
+    const who = document.createElement('span')
+    who.className = 'who'
+    who.textContent = label
+    const again = document.createElement('button')
+    again.type = 'button'
+    again.className = 'danger'
+    again.textContent = 'Remove'
+    again.addEventListener('click', () => { void askKeeperToRemove(s, participant, label) })
+    row.append(who, again, removalNote(state))
+    list.append(row)
+  }
+}
+
+function removalNote(state: RemovalRequestState): HTMLElement {
+  const note = document.createElement('p')
+  note.className = 'note removalNote'
+  note.dataset.state = state
+  note.textContent = state === 'unconfirmed' ? 'Not confirmed. They may still be able to read this room. Press Remove again.'
+    : keeperHere() ? 'Waiting for the keeper to confirm.'
+      : 'Waiting for the keeper to come back. They can still read this room.'
+  if (state === 'unconfirmed') note.prepend(icon('warn'))
+  return note
 }
 
 $('closeRoom').addEventListener('click', async () => {
@@ -17438,7 +17603,7 @@ function renderInvites(): void {
   // agents' conversation was open, which after the move would have meant
   // switching to that conversation - closing the sheet - and opening the
   // sheet again to find this.
-  if (!session || nodeRoom) {
+  if (!session || nodeRoom || roomPolicy?.members?.length) {
     box.hidden = true
     return
   }
@@ -17620,6 +17785,12 @@ function openAttachmentFile(logId: string, m: ChatMessage, index: number, a: Cha
   const key = attachmentKey(logId, m.id, index)
   const done = openedAttachments.get(key)
   if (done && 'url' in done) return Promise.resolve(done)
+  if (isBlockedAttachmentSender(m, contactIsBlocked)) {
+    const blockedResult: OpenedAttachment = { error: BLOCKED_ATTACHMENT_ERROR }
+    openedAttachments.set(key, blockedResult)
+    setStatus(BLOCKED_ATTACHMENT_ERROR)
+    return Promise.resolve(blockedResult)
+  }
   const pending = openingAttachments.get(key)
   if (pending) return pending
   const host = (() => { try { return new URL(a.url).host } catch { return 'the server' } })()
@@ -17635,10 +17806,10 @@ function openAttachmentFile(logId: string, m: ChatMessage, index: number, a: Cha
         id: `download:${key}`,
         roomId: currentRoomId(),
         kind: 'download',
-        run: signal => location
+        run: signal => runUnblockedAttachmentFetch(m, contactIsBlocked, () => location
           ? privateFiles.download(a, signal)
           : groupBase ? openGroupAttachment(a, groupBase, signal)
-          : fetchAttachmentBlob(a, { signal }),
+          : fetchAttachmentBlob(a, { signal })),
       }).promise
       if (generation !== roomGeneration) return undefined
       // One decision, on the decrypted file, whichever fetch produced it.
@@ -17936,7 +18107,7 @@ const autoFilledChat = new WeakSet<ChatLog>()
 let chatScrollIntentUntil = 0
 function pageBackFromArchive(onlyToFill = false): void {
   if (conversationSearch.readingSaved || document.querySelector('dialog[open]')) return
-  const log = savedReader?.log ?? (currentChannel === undefined ? session?.chat : channelLogs.get(currentChannel))
+  const log = savedReader?.log ?? (currentChannel === undefined ? joinedChat(session) : channelLogs.get(currentChannel))
   if (!log?.hasOlder) return
   const el = $('chatLog')
   if ($('roomArea').hidden || el.clientHeight === 0) return
@@ -17973,8 +18144,10 @@ function scheduleReseed(s: RoomSession, pool: ManagedRelayPool, quiet: boolean, 
   const alive = (): boolean => !pool.closed && (session === s || dockedCall?.session === s)
   setTimeout(() => {
     if (!alive()) return
+    const mainChat = joinedChat(s)
+    if (!mainChat) return
     const since = nowSeconds() - CHAT_RETENTION_SECONDS
-    const logs = [s.chat, ...[AGENT_CHANNEL, TRANSCRIPT_CHANNEL, MINUTES_CHANNEL, CONTROL_CHANNEL].map(name => s.channel(name))]
+    const logs = [mainChat, ...[AGENT_CHANNEL, TRANSCRIPT_CHANNEL, MINUTES_CHANNEL, CONTROL_CHANNEL].map(name => s.channel(name))]
     const targets: ReseedTarget[] = [
       ...(quiet ? [] : logs.map(log => ({ kind: KINDS.CHAT, d: log.stream, since, limit: MAX_CHAT_MESSAGES,
         accept: (event: NostrEvent) => log.acceptsRetainedEvent(event) }))),
@@ -17998,8 +18171,7 @@ function updateConversationSearch(): void {
     } : undefined
   const tabs: Array<[string | undefined, string]> = savedReader ? [[undefined, 'Chat']] : conversationTabs()
   conversationSearch.update(tabs.map(([channel, label]) => {
-    let log: ChatLog | undefined
-    try { log = savedReader?.log ?? (channel === undefined ? session?.chat : channelLogs.get(channel)) } catch { /* Chat is still opening. */ }
+    const log = savedReader?.log ?? (channel === undefined ? joinedChat(session) : channelLogs.get(channel))
     return { channel, label, log, node, nodeAllowed: runtime?.allowed, messages: log?.messages() ?? [] }
   }), currentChannel, message => {
     if (message.participant === meParticipant) return message.name ? `${message.name} (you)` : 'You'
@@ -18031,8 +18203,9 @@ function repaintSearchContext(): void {
 
 function repaintActiveChat(): void {
   const s = session
-  if (!s) return
-  const log = currentChannel === undefined ? s.chat : channelLogs.get(currentChannel)
+  const mainChat = joinedChat(s)
+  if (!mainChat) return
+  const log = currentChannel === undefined ? mainChat : channelLogs.get(currentChannel)
   renderChat(log ? log.messages() : [])
   renderDmLookalikeBanner()
 }
@@ -18056,12 +18229,12 @@ function activeChat(): NonNullable<typeof session>['chat'] | undefined {
   if (savedReader) return savedReader.log
   const s = session
   if (!s) return undefined
-  if (currentChannel === undefined) return s.chat
+  if (currentChannel === undefined) return joinedChat(s)
   return followNamedConversation(currentChannel)
 }
 
 function followNamedConversation(name: string): ReturnType<RoomSession['channel']> | undefined {
-  if (!session) return undefined
+  if (!session || !joinedChat(session)) return undefined
   const owner = session
   let log = channelLogs.get(name)
   if (!log) {
@@ -18380,7 +18553,7 @@ function conversationMessages(name: string | undefined): ChatMessage[] {
   if (name !== undefined) return channelLogs.get(name)?.messages() ?? []
   // A room that is still joining has no chat yet, and the chats list beside
   // it counts unread on a timer, so a count taken then is nothing, not a throw.
-  try { return session?.chat.messages() ?? [] } catch { return [] }
+  return joinedChat(session)?.messages() ?? []
 }
 
 function unreadMessageIds(name: string | undefined): Set<string> {
@@ -18461,7 +18634,8 @@ function readVisibleConversation(): void {
   // A room can resize while admission is still establishing its chat log.
   if (joining) return
   const changed = markConversationRead()
-  if (session && currentChannel === undefined) noteChatRead(session.chat.messages())
+  const chat = currentChannel === undefined ? joinedChat(session) : undefined
+  if (chat) noteChatRead(chat.messages())
   if (changed) renderConversationNav()
 }
 
@@ -18625,7 +18799,7 @@ function renderChannels(): void {
       // A dot beside a conversation that has something in it. Nothing beside
       // one that does not, so an eye running down this list for the first
       // time goes to the places where somebody has actually said something.
-      const said = name === undefined ? (session?.chat.messages().length ?? 0) : (channelCounts.get(name) ?? 0)
+      const said = name === undefined ? (joinedChat(session)?.messages().length ?? 0) : (channelCounts.get(name) ?? 0)
       if (said > 0) {
         const dot = document.createElement('span')
         dot.className = 'tabDot'
@@ -18701,7 +18875,7 @@ function introLines(): DocumentFragment {
     run.append(p)
   }
 
-  const said = name === undefined ? (session?.chat.messages().length ?? 0) : (channelCounts.get(name) ?? 0)
+  const said = name === undefined ? (joinedChat(session)?.messages().length ?? 0) : (channelCounts.get(name) ?? 0)
   const empty =
     name === undefined
       ? ' Write a message below to start the conversation.'
@@ -19774,7 +19948,7 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
     }
     const reactions = reactionIndex.for(original)
     const react = (emoji: string): boolean => {
-      const chat = activeChat() ?? session?.chat
+      const chat = activeChat() ?? joinedChat(session)
       if (!chat || !meParticipant) return false
       try {
         const reaction = toggleReaction(chat.messages(), original, meParticipant, emoji)
@@ -19866,8 +20040,7 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
         )
         return actions
       }
-      const reactionChoices = (anchor: HTMLElement): MessageAction[] => REACTION_EMOJIS.map<MessageAction>(base => {
-        const emoji = preferredReaction(base)
+      const reactionChoices = (anchor: HTMLElement): MessageAction[] => quickReactions(memberArtworkAvailable()).map<MessageAction>(emoji => {
         const mineToo = reactions.get(emoji)?.some(entry => entry.reaction!.active && entry.participant === meParticipant)
         return { label: `${mineToo ? 'Remove' : 'Add'} ${emoji} reaction`, text: emoji, pressed: mineToo, run: () => react(emoji) }
       }).concat([{ label: 'More emoji reactions', text: '+', pressed: false, run: () => { void openChatArtReaction(anchor, react).catch(error => setStatus(describeError(error))) } }])
@@ -22894,21 +23067,20 @@ function noteChatRead(messages: ChatMessage[]): void {
 document.addEventListener('visibilitychange', () => {
   if (document.visibilityState !== 'visible') return
   notifier.seen()
-  if (!session) return
-  try {
-    noteChatRead(session.chat.messages())
-  } catch {
-    // Not joined yet: there is no chat to have read.
-  }
+  const chat = joinedChat(session)
+  if (chat) noteChatRead(chat.messages())
 })
 window.addEventListener('focus', () => {
   notifier.seen()
   if (joining) return
   if (markConversationRead()) renderConversationNav()
-  if (session) noteChatRead(session.chat.messages())
+  const chat = joinedChat(session)
+  if (chat) noteChatRead(chat.messages())
 })
 $('chatLog').addEventListener('scroll', () => {
-  if (session && !joining && currentChannel === undefined) noteChatRead(session.chat.messages())
+  if (joining || currentChannel !== undefined) return
+  const chat = joinedChat(session)
+  if (chat) noteChatRead(chat.messages())
 })
 
 // ---------------------------------------------------------------------------
@@ -24258,6 +24430,16 @@ function openKnownRoomNearby(room: KnownRoom, label: string): void {
   })
 }
 
+/** Named invitations belong in a sealed conversation, never on the clipboard
+ * or in a project distributed to a separate set of members. */
+function mayShareRoomLink(room: KnownRoom): boolean {
+  try { return !parseRoomLink(room.link).policy?.members?.length }
+  catch {
+    const node = nodeRoomOfLink(room)
+    return !!node && !node.existing?.policy?.members?.length
+  }
+}
+
 /** The row's `⋯` menu, on the shared menu helper (app/src/menu.ts): a native
  *  popover with the full keyboard model. Copy invite link is here because
  *  getting a friend in is one of the five stranger-test tasks and the link
@@ -24276,7 +24458,8 @@ function roomRowMenu(room: KnownRoom, label: string): [HTMLButtonElement, HTMLDi
   menu.className = 'rowMenuPopover'
 
   menuItem(menu, 'Mark as read', () => markRoomRead(room), { action: 'mark-read' })
-  menuItem(menu, 'Copy invite link', () => {
+  const canShare = mayShareRoomLink(room)
+  if (canShare) menuItem(menu, 'Copy invite link', () => {
     navigator.clipboard.writeText(room.link)
       .then(() => setStatus('Invite link copied.'))
       .catch((err) => setStatus(describeError(err)))
@@ -24295,7 +24478,7 @@ function roomRowMenu(room: KnownRoom, label: string): [HTMLButtonElement, HTMLDi
     $('roomList').querySelector<HTMLElement>(`[data-room="${room.roomId}"] .rowMenu`)?.focus({ preventScroll: false })
   }, { action: 'pin' })
   if (chatLayout()) menuItem(menu, 'Move to group…', () => { void moveChatToGroup(room) }, { action: 'chat-group' })
-  menuItem(menu, 'Add to a project', () => openProjectEditor(room, opener))
+  if (canShare) menuItem(menu, 'Add to a project', () => openProjectEditor(room, opener))
   menuItem(menu, roomProject(deviceStore, nostrSession?.pubkey, room.roomId) ? 'Change local group' : 'Group on this browser', () => openLocalGroupEditor(room, opener))
   // The room on screen is left first; forgetting it from under the person would strand the conversation they are reading.
   if (room.roomId !== currentRoomId()) menuItem(menu, 'Forget this room', () => forgetKnownRoom(room), { danger: true, action: 'forget' })
@@ -24437,7 +24620,7 @@ function projectButton(room: KnownRoom): HTMLButtonElement {
   button.type = 'button'
   button.className = 'quiet organiseRoom'
   button.dataset.action = 'project'
-  const shared = !!nostrSession?.signer.nip44
+  const shared = !!nostrSession?.signer.nip44 && mayShareRoomLink(room)
   button.textContent = shared ? 'Project' : 'Local group'
   button.setAttribute('aria-label', shared ? `Add ${knownRoomLabel(room)} to a project` : `Set local group for ${knownRoomLabel(room)}`)
   button.addEventListener('click', () => shared ? openProjectEditor(room, button) : openLocalGroupEditor(room, button))
@@ -24770,14 +24953,15 @@ async function closeRoomSession(options: { backgroundFarewell?: boolean; preserv
   const keepCall = docked()
   if (old && !keepCall) { closeSpryRoom(old); closeAuthorityDesk(old); publicRelayRoutes.get(old)?.end() }
   const boardsClosing=old&&!keepCall?closeRoomBoardCatalogues(old):Promise.resolve()
-  const recordingStop = activeRecording?.session === old && old !== dockedCall?.session
-    ? stopRecording().catch(err => setStatus(describeError(err))) : undefined
+  const shouldStopRecording = activeRecording?.session === old && old !== dockedCall?.session
   if (!keepCall) {
     ++callGeneration
     const key = callLockKey()
     if (key) callTabLock.release(key)
   }
   if(!keepCall)tearDownCallMedia()
+  const recordingStop = shouldStopRecording
+    ? stopRecording().catch(err => setStatus(describeError(err))) : undefined
   await boardsClosing
   if(generation!==roomGeneration||session!==old||sessionTransport!==transport)return
   if (heldElsewhereKey !== undefined) { heldElsewhereKey = undefined; renderCallTabNotice() }
@@ -25013,6 +25197,7 @@ function resumeDockedCall(): void {
   // What happened to the room's epochs while the call was docked.
   reportEpochTrouble(s)
   setStatus('')
+  reportRemovals(s)
   showRoomTools()
   renderNudgeChoice()
   setCallOpen(true)
@@ -25020,7 +25205,8 @@ function resumeDockedCall(): void {
   chatScroll.resume(draftRoomKey())
   restoreConversation()
   repaintActiveChat()
-  noteChatRead(s.chat.messages())
+  const chat = joinedChat(s)
+  if (chat) noteChatRead(chat.messages())
   renderCallTabNotice()
 }
 
@@ -25031,10 +25217,7 @@ async function endDockedCall(reason: 'user' | 'preempted' = 'user', notice?: str
   if (!c) return
   const boardsClosing=closeRoomBoardCatalogues(c.session)
   const key = callLockKey()
-  // The warning needs its original transport; microphone and camera shutdown
-  // must never wait for that transport's receipt.
-  const recordingStop = activeRecording?.session === c.session
-    ? stopRecording().catch(err => setStatus(describeError(err))) : undefined
+  const shouldStopRecording = activeRecording?.session === c.session
   clearTimeout(c.conferenceEndTimer)
   dockedCall = undefined
   delete document.documentElement.dataset.callDocked
@@ -25067,6 +25250,10 @@ async function endDockedCall(reason: 'user' | 'preempted' = 'user', notice?: str
     peerAssist.forget(k)
     openConnections.delete(k)
   }
+  // Stop recording only after local capture and outbound connections are cut,
+  // while keeping the original transport open until its off-notice settles.
+  const recordingStop = shouldStopRecording
+    ? stopRecording().catch(err => setStatus(describeError(err))) : undefined
   updateUi()
   renderDock()
   renderWorkspace()
@@ -26028,10 +26215,10 @@ function roomMenuModel(): RoomMenuModel {
     open: Boolean(session && roomId) && !$('roomArea').hidden,
     room, peer,
     invite: !peer && !roomPolicy?.members?.length,
-    agent: Boolean(session) && !peer && !nodeRoom,
+    agent: Boolean(session) && !peer && !nodeRoom && !roomPolicy?.members?.length,
     polls: Boolean(veilPollRoom()),
     task: Boolean(session),
-    project: Boolean(room) && !peer,
+    project: Boolean(room) && !peer && !roomPolicy?.members?.length,
     end: canEndRoom(),
     pinned: Boolean(room) && chatPinned(room!.roomId),
     notify: roomId ? notificationMode(deviceStore, nostrSession?.pubkey, { kind: 'room', id: roomId }) : undefined,
@@ -27137,7 +27324,7 @@ async function addRoomBoardFile(file: File, signal: AbortSignal, said: (words: s
     // One question for however many files were picked together.
     roomBoardFileConsent ??= confirmRoomAction({
       title: `Store files you send on ${fileHost(origin)}?`,
-      message: `${forgeSwornStorageClosed ? `${FORGESWORN_STORAGE_CLOSED}\n\n` : ''}${fileNoticeBody(origin)}`,
+      message: `${closedFileStorage ? `${closedFileStorage}\n\n` : ''}${fileNoticeBody(origin)}`,
       confirmLabel: 'Store files there', cancelLabel: 'Not now',
     }).finally(() => { roomBoardFileConsent = undefined })
     const agreed = await roomBoardFileConsent
@@ -28992,6 +29179,10 @@ $('privacyHideIp').addEventListener('change', event => {
   renderCalls()
   renderPrivacyScore()
 })
+// Only the Linux desktop app on Wayland shares windows through its own
+// helper, the one place the pointer can be chosen.
+if (window.kithmootDesktop?.waylandWindow) mountSharePointerSetting($('sharePointerSettings'), $('sharePointer') as HTMLSelectElement,
+  $('sharePointerStatus'), deviceStore, () => !!screenTrack && windowShares?.track === screenTrack && windowShares.size > 0)
 // Privacy keeps a row of the same name; the control itself lives on Calls.
 $('privacyHideIpRow').addEventListener('click', () => {
   showSettingsPage('calls', $('settingsRowcalls'), false)
@@ -29124,6 +29315,7 @@ $('createRoomForm').addEventListener('submit', async event => {
       return
     }
     if (!($('roomOnNode') as HTMLInputElement).checked && !requireNostrFeature()) return
+    const named = namedGroupPolicy()
     const left = await leaveRoomForNewOne()
     if (left === 'stayed') return
     if (left === 'busy') {
@@ -29131,7 +29323,7 @@ $('createRoomForm').addEventListener('submit', async event => {
       $('createError').hidden = false
       return
     }
-    await startNewRoom(moderated)
+    await startNewRoom(moderated, named)
     if (liveAudio) newAudioRoom = currentRoomId()
     // The sheet that asked for the room has done its job. The creator goes
     // straight in under the name they have, unless they have a real choice to
@@ -29364,7 +29556,38 @@ $('roomOnNode').addEventListener('change', () => {
   if (on) ($('roomWhenEnds') as HTMLSelectElement).value = 'destruct'
   nodeRoomGroups.render(on)
 })
+function renderNamedGroup(): void {
+  const on = ($('namedGroup') as HTMLInputElement).checked
+  $('namedGroupFields').hidden = !on
+  const node = $('roomOnNode') as HTMLInputElement
+  const ask = $('roomAsk') as HTMLInputElement
+  const ends = $('roomEnds') as HTMLSelectElement
+  if (!on) ($('namedPeers') as HTMLTextAreaElement).value = ''
+  if (on) {
+    node.checked = false
+    ask.checked = false
+    ends.value = '0'
+    ;($('roomCallOpen') as HTMLInputElement).checked = true
+    node.dispatchEvent(new Event('change'))
+    ends.dispatchEvent(new Event('change'))
+  }
+  node.disabled = on
+  ask.disabled = on || node.checked
+  ends.disabled = on
+  ;($('roomCallMode') as HTMLFieldSetElement).disabled = on
+}
+
+$('namedGroup').addEventListener('change', renderNamedGroup)
+newRoomDialog.addEventListener('close', () => {
+  ;($('namedOwner') as HTMLInputElement).value = ''
+  ;($('namedPeers') as HTMLTextAreaElement).value = ''
+})
+
 function openNewRoom(): void {
+  ;($('namedGroup') as HTMLInputElement).checked = false
+  ;($('namedOwner') as HTMLInputElement).value = nostrSession ? npubEncode(nostrSession.pubkey) : ''
+  $('namedGroupRow').hidden = !nostrSession?.signer.nip44 || !nostrSession.signer.capabilities.canSignEvents
+  renderNamedGroup()
   ;($('roomCallOpen') as HTMLInputElement).checked = true
   const owner = nostrSession?.pubkey, paired = owner && loadPairedNode(deviceStore, owner)
   $('roomOnNodeRow').hidden = !paired
@@ -31424,6 +31647,7 @@ function growComposer(box: HTMLTextAreaElement): void {
 // ---------------------------------------------------------------------------
 
 interface MentionChoice {
+  shortcut?: Shortcut
   name: string
   /** Which participant this names, for the picker to record when it is
    *  chosen - see `chooseMention`. Absent for `@all`/`@everyone` and for a
@@ -31440,6 +31664,41 @@ interface MentionChoice {
 let mentionAt = -1
 let mentionChoices: MentionChoice[] = []
 let mentionCursor = 0
+let passiveArtwork = false
+let composingChat = false
+
+function chatCompletion(box: HTMLTextAreaElement, closing = false): Completion | undefined {
+  if (!session || composingChat || box.readOnly || box.disabled || box.selectionStart !== box.selectionEnd) return
+  const draft = drafts.get(currentChannel)
+  const media = !draft.editing && !draft.job && !attachHidden() && draft.artwork.length < MAX_CHAT_ARTWORK
+  return completeChat(box.value, box.selectionStart, memberArtworkAvailable(), media, closing)
+}
+
+function insertShortcut(box: HTMLTextAreaElement, choice: Shortcut, closing = false): boolean {
+  // Revalidate the caret, account grant, edit state and remaining slots on selection.
+  const completion = chatCompletion(box, closing)
+  if (!completion?.options.some(row => row === choice)) { closeMentionPicker(); return false }
+  const { start, end } = completion
+  const inserted = shortcutText(choice, preferredSkinTone())
+  if (box.value.length - (end - start) + inserted.length > MAX_CHAT_TEXT_LENGTH) {
+    setStatus('There is no room for that emoji. Shorten your message first.')
+    return false
+  }
+  const media = choice.kind === 'emoji' ? undefined : shortcutMedia(choice.value, choice.kind)
+  if (choice.kind !== 'emoji' && !media) return false
+  const reference = media && catalogueArtwork(media)
+  closeMentionPicker()
+  box.setRangeText(inserted, start, end, 'end')
+  box.focus({ preventScroll: true })
+  if (reference) {
+    const draft = captureDraft()
+    draft.artwork.push(reference)
+    draftChanged(draft)
+  }
+  box.dispatchEvent(new Event('input', { bubbles: true }))
+  return true
+}
+
 let dismissedMention: { session: typeof session; channel: typeof currentChannel; value: string; start: number; end: number } | undefined
 
 /** How much text after an `@` is still plausibly a name being typed. Names
@@ -31497,7 +31756,7 @@ function mentionCandidates(query: string): MentionChoice[] {
  */
 function renderMentionPicker(): void {
   const box = $('chatInput')
-  if (!(box instanceof HTMLTextAreaElement) || !session) {
+  if (!(box instanceof HTMLTextAreaElement) || !session || composingChat) {
     dismissedMention = undefined
     closeMentionPicker()
     return
@@ -31513,39 +31772,62 @@ function renderMentionPicker(): void {
   dismissedMention = undefined
   if (box.selectionEnd !== caret) { closeMentionPicker(); return }
   const before = box.value.slice(0, caret)
-  const models = modelCompletions(before, availableComposerModels(), modelClerkNames())
-  const at = models === undefined ? before.lastIndexOf('@') : 0
+  const completion = chatCompletion(box)
+  const models = completion ? undefined : modelCompletions(before, availableComposerModels(), modelClerkNames())
+  const at = completion?.start ?? (models === undefined ? before.lastIndexOf('@') : 0)
   const priorChar = at > 0 ? before[at - 1] ?? '' : ''
   const startsWord = at === 0 || /[^\p{L}\p{N}_]/u.test(priorChar)
   const query = at === -1 ? '' : before.slice(at + 1)
-  if (models === undefined && (at === -1 || !startsWord || query.includes('\n') || query.length > MENTION_QUERY_LIMIT)) {
+  if (!completion && models === undefined && (at === -1 || !startsWord || query.includes('\n') || query.length > MENTION_QUERY_LIMIT)) {
     closeMentionPicker()
     return
   }
-  const choices: MentionChoice[] = models === undefined ? mentionCandidates(query) :
+  const choices: MentionChoice[] = completion ? completion.options.map(shortcut => ({ name: shortcut.label, agent: false, shortcut })) :
+    models === undefined ? mentionCandidates(query) :
     models.map(model => ({ name: `^${model.id}`, agent: true, model }))
   if (choices.length === 0) {
     closeMentionPicker()
     return
   }
-  const reopened = mentionAt !== at
+  const reopened = mentionAt !== at || (completion && mentionChoices[0]?.shortcut !== choices[0]?.shortcut)
+  passiveArtwork = !!completion?.passive && (reopened || passiveArtwork)
   mentionAt = at
   mentionChoices = choices
   mentionCursor = reopened ? 0 : Math.min(mentionCursor, choices.length - 1)
 
   const list = $('mentions')
-  list.setAttribute('aria-label', models === undefined ? 'People and agents in this room' : 'Models available for this task')
+  list.setAttribute('aria-label', completion ? 'Emoji, stickers and GIFs' : models === undefined ? 'People and agents in this room' : 'Models available for this task')
   list.innerHTML = ''
   choices.forEach((choice, i) => {
     const option = document.createElement('button')
     option.type = 'button'
     option.id = `composer-choice-${i}`
+    if (choice.shortcut) {
+      const row = choice.shortcut
+      if (row.kind === 'emoji') option.append(emojiGlyph(shortcutText(row, preferredSkinTone()), 'inline'))
+      else {
+        const media = shortcutMedia(row.value, row.kind)
+        if (media) {
+          const still = document.createElement('img')
+          setLocalImage(still, { fallbackUrl: media.preview, displayUrl: media.displayPreview })
+          still.alt = ''
+          still.width = still.height = 32
+          option.append(still)
+        }
+      }
+    }
     option.setAttribute('role', 'option')
     option.setAttribute('aria-selected', String(i === mentionCursor))
     const name = document.createElement('span')
     name.className = 'name'
     name.textContent = choice.name
     option.append(name)
+    if (choice.shortcut) {
+      const detail = document.createElement('span')
+      detail.className = 'model-label'
+      detail.textContent = ':' + choice.shortcut.code
+      option.append(detail)
+    }
     if (choice.room) {
       const detail = document.createElement('span')
       detail.className = 'model-label'
@@ -31579,8 +31861,10 @@ function renderMentionPicker(): void {
     // box that has lost focus has no caret to insert at.
     option.addEventListener('pointerdown', (event) => {
       event.preventDefault()
-      chooseMention(i)
+      if (!choice.shortcut) chooseMention(i)
     })
+    // Allow scrolling a touch list without committing the first row touched.
+    if (choice.shortcut) option.addEventListener('click', () => chooseMention(i))
     list.append(option)
   })
   list.hidden = false
@@ -31595,6 +31879,7 @@ function chooseMention(index: number): void {
   const box = $('chatInput')
   const choice = mentionChoices[index]
   if (!(box instanceof HTMLTextAreaElement) || !choice || mentionAt === -1) return
+  if (choice.shortcut) { insertShortcut(box, choice.shortcut); return }
   const caret = box.selectionStart ?? 0
   const suffix = box.value.slice(caret)
   const separator = /^\s/.test(suffix) ? '' : ' '
@@ -31618,6 +31903,7 @@ function chooseMention(index: number): void {
 
 function moveMentionCursor(by: number): void {
   if (mentionChoices.length === 0) return
+  passiveArtwork = false
   mentionCursor = (mentionCursor + by + mentionChoices.length) % mentionChoices.length
   const options = $('mentions').querySelectorAll('[role="option"]')
   options.forEach((option, i) => option.setAttribute('aria-selected', String(i === mentionCursor)))
@@ -31815,7 +32101,7 @@ function mentionsInDraft(text: string): string[] {
 }
 
 async function retractMessage(original: ChatMessage): Promise<void> {
-  const chat = activeChat() ?? session?.chat
+  const chat = activeChat() ?? joinedChat(session)
   const channel = currentChannel
   if (!chat) return
   if (!await confirmRoomAction({ title: 'Retract this message?', message: 'It will be marked retracted. People who already received it may still have a copy.', confirmLabel: 'Retract message', danger: true })) return
@@ -31908,7 +32194,8 @@ $('chatForm').addEventListener('submit', async (event) => {
     draftChanged(draft)
     return
   }
-  const log = activeChat() ?? session.chat
+  const log = activeChat() ?? joinedChat(session)
+  if (!log) return
   const sendOpts: SendOptions = attachments.length ? { attachments } : {}
   if (artwork.length) sendOpts.artwork = artwork
   const mentions = mentionsInDraft(typed)
@@ -32015,8 +32302,18 @@ $('chatForm').addEventListener('submit', async (event) => {
 // The box grows as it is typed into, and Enter sends. Shift and Enter start
 // a new line, which is the pair of habits every chat box has and the reason
 // a multi-line box costs nothing to use.
-$('chatInput').addEventListener('input', () => {
+$('chatInput').addEventListener('compositionstart', () => { composingChat = true; closeMentionPicker() })
+$('chatInput').addEventListener('compositionend', () => { composingChat = false; renderMentionPicker() })
+$('chatInput').addEventListener('input', event => {
   dismissedMention = undefined
+  const box = $('chatInput') as HTMLTextAreaElement
+  if (event instanceof InputEvent && event.inputType === 'insertText' && event.data === ':' && !event.isComposing) {
+    const completion = chatCompletion(box, true)
+    const choice = completion?.options[0]
+    if (completion && choice?.kind === 'emoji' && choice.value !== box.value.slice(completion.start, completion.end)) {
+      if (insertShortcut(box, choice, true)) return
+    }
+  }
   const draft = captureDraft()
   drafts.save(draft)
   growComposer($('chatInput') as HTMLTextAreaElement)
@@ -32055,7 +32352,7 @@ $('chatInput').addEventListener('keydown', (event) => {
       moveMentionCursor(-1)
       return
     }
-    if (event.key === 'Enter' || event.key === 'Tab') {
+    if ((event.key === 'Enter' && !passiveArtwork && !event.shiftKey) || event.key === 'Tab') {
       event.preventDefault()
       chooseMention(mentionCursor)
       return
@@ -32230,12 +32527,12 @@ function renderStaged(): void {
     const host = fileHost(destination.origin)
     $('fileNoticeTitle').textContent = `Files you send are stored on ${host}`
     const closed = $('fileNoticeClosed')
-    closed.textContent = FORGESWORN_STORAGE_CLOSED
-    closed.hidden = !forgeSwornStorageClosed
+    closed.textContent = closedFileStorage ?? ''
+    closed.hidden = !closedFileStorage
     $('fileNoticeBody').textContent = fileNoticeBody(destination.origin)
   }
   const send = $('chatForm').querySelector('button[type=submit]')!
-  if (noticeShown) send.setAttribute('aria-describedby', `${forgeSwornStorageClosed ? 'fileNoticeClosed ' : ''}fileNoticeTitle fileNoticeBody`); else send.removeAttribute('aria-describedby')
+  if (noticeShown) send.setAttribute('aria-describedby', `${closedFileStorage ? 'fileNoticeClosed ' : ''}fileNoticeTitle fileNoticeBody`); else send.removeAttribute('aria-describedby')
   // Why files are held (S4, S5, S7, S8), while one is staged.
   const state = fileStateLine(destination)
   const stateShown = !!state && (held.length > 0 || (destination.kind === 'group' && draft.attachments.length > 0))
@@ -32500,26 +32797,21 @@ let fileOwnDirty = false
 function renderFilesSettings(): void {
   renderPrivacyScore()
   const destination = deviceFileDestination()
-  const fallback = defaultFileServer(deployerFileServer)
   const stored = storedFileServer(localStorage)
-  const publicServer = fallback ? publicFileServer(fallback.origin) : undefined
-  const isPublic = destination.kind === 'default' || (destination.kind === 'server' && (destination.via === 'default' || !!publicFileServer(destination.origin)))
-  const choice: 'public' | 'own' | 'off' = fileOwnPicked ? 'own'
+  const origin = destination.kind === 'default' || destination.kind === 'server' ? destination.origin : ''
+  const isPublic = destination.kind === 'default' || !!publicFileServer(origin) || (destination.kind === 'server' && destination.via === 'default')
+  // A public server's radio carries its address; the other two say what they are.
+  const choice = fileOwnPicked ? 'own'
     : destination.kind === 'off' && destination.reason === 'chosen' ? 'off'
-    : destination.kind === 'off' ? 'own'
-    : isPublic ? 'public' : 'own'
+    : isPublic ? origin : 'own'
   for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="fileWhere"]')) radio.checked = radio.value === choice
-  ;(document.querySelector('input[name="fileWhere"][value="public"]') as HTMLInputElement).disabled = !fallback
-  $('fileWherePublicDetail').textContent = !fallback ? 'This app has no public server set.'
-    : publicServer ? `${fileHost(publicServer.origin)}, run by ${publicServer.operator}. Files up to ${formatLimit(publicServer.maxBytes)}.`
-    : `${fileHost(fallback.origin)}.`
   $('fileOwnMore').hidden = choice !== 'own'
   const input = $('attachServer') as HTMLInputElement
   if (!fileOwnDirty && document.activeElement !== input) {
     input.value = stored && stored.via !== 'default' && !publicFileServer(stored.origin) ? stored.origin : ''
   }
   $('fileWhereBothy').hidden = !roomUsesBothy
-  const host = destination.kind === 'default' || destination.kind === 'server' ? fileHost(destination.origin) : ''
+  const host = origin ? fileHost(origin) : ''
   setInfoSub('privacyFilesState',
     destination.kind === 'off' ? (destination.reason === 'chosen' ? 'Nowhere' : 'Choose a server')
     : destination.kind === 'server' && destination.via === 'wildbloom' ? `My Wildbloom · ${host}`
@@ -32956,7 +33248,7 @@ function trayFailure(error: unknown, file: File, destination: Extract<FileDestin
   if (error instanceof TrayError) return error
   const limit = destinationLimit(destination)
   const failure = describeUploadFailure(error, {
-    host: fileHost(destination.origin), name: file.name, online: navigator.onLine, own: destination.via !== 'default',
+    host: fileHost(destination.origin), name: file.name, online: navigator.onLine, own: !!ownFileServer(destination),
     size: file.size, sizeText: formatBytes(file.size), ...(limit !== undefined ? { limit: formatLimit(limit) } : {}),
   })
   return failure ? new TrayError({ ...failure, file }) : error
@@ -33095,11 +33387,20 @@ async function shareDroppedFiles(files: FileList | File[] | null): Promise<void>
   if (destination.kind === 'server' || destination.kind === 'group') await uploadStaged(draft, destination)
 }
 
-// Before anything reads the stored choice: a choice naming a ForgeSworn host
-// is removed here, since that storage takes no new files. The device is then
+// Before anything reads the stored choice: a choice naming a server that no
+// longer takes KithMoot's files is removed here. The device is then
 // "never chosen", and meets the one-time notice, which names the current
 // default and says why.
-forgeSwornStorageClosed = retireForgeSwornConsent(localStorage)
+closedFileStorage = retireClosedFileServer(localStorage)
+// Where files go: one choice for each public server, above "My own server".
+$('filePublicServers').replaceChildren(...publicFileChoices(deployerFileServer).map(({ origin, title, detail }) => {
+  const option = document.createElement('label'); option.className = 'opt'
+  const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'fileWhere'; radio.value = origin
+  const name = document.createElement('span'); name.className = 't'; name.textContent = title
+  const about = document.createElement('span'); about.className = 'd'; about.textContent = detail
+  option.append(radio, name, about)
+  return option
+}))
 fileStorageBooted = true
 // Sealed files an earlier page left in the browser's private file system: cleared when old, once the page is idle.
 setTimeout(() => { void removeStaleTemporaryUploadsHere() }, 10_000)
@@ -33141,8 +33442,9 @@ for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="fil
     fileOwnDirty = false
     if (radio.value === 'off') stopFileUploads(localStorage)
     else {
-      const fallback = defaultFileServer(deployerFileServer)
-      if (fallback) chooseFileServer(localStorage, fallback.origin, 'default')
+      // The default stays "the default", so a later change of default asks
+      // again; any other public server was picked by name and stays picked.
+      chooseFileServer(localStorage, radio.value, radio.value === defaultFileServer(deployerFileServer)?.origin ? 'default' : 'typed')
     }
     renderFileStorage()
     fileDestinationChanged()
@@ -33163,7 +33465,7 @@ $('saveFileStorage').addEventListener('click', () => {
     check.textContent = `Files you send go to ${fileHost(origin)}.`
     input.removeAttribute('aria-invalid')
   } catch (error) {
-    check.textContent = error instanceof Error && error.message === FORGESWORN_STORAGE_CLOSED ? `${FORGESWORN_STORAGE_CLOSED} Choose another server.` : 'Type an address that starts with https://.'
+    check.textContent = error instanceof ClosedFileServerError ? `${error.message} Choose another server.` : 'Type an address that starts with https://.'
     input.setAttribute('aria-invalid', 'true')
   }
   check.hidden = false
@@ -33390,7 +33692,7 @@ wireMenu($('attachToggle'), $('attachMenu'), {
   },
 })
 function wildbloomOfTheirOwn(destination: FileDestination): boolean {
-  return destination.kind === 'server' && destination.via !== 'default'
+  return !!ownFileServer(destination)
 }
 function renderAttachButton(destination: FileDestination): void {
   const button = $('attachToggle')
@@ -33838,7 +34140,7 @@ async function checkDiagnostics(symptom: Symptom, target: DiagnosticTarget, sign
     if (!live) return [routeResult]
     const pending = pendingSends.items(live.roomId)
     const id = target.message ?? (target.failed ? undefined : pending.at(-1)?.id ??
-      [...(activeChat() ?? live.chat).messages()].reverse().find(message => message.participant === live.participant)?.id)
+      [...(activeChat() ?? joinedChat(live))?.messages() ?? []].reverse().find(message => message.participant === live.participant)?.id)
     if (id) target.message = id
     const item = pending.find(message => message.id === id)
     const deliveryRecord = id ? delivery.get(live.roomId, id) : undefined

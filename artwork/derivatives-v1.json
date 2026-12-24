@@ -2,11 +2,11 @@
   "version": 1,
   "generator": "scripts/build-artwork-derivatives.mjs",
   "counts": {
-    "chatArtStatic": 30,
-    "chatArtAnimated": 6,
-    "emojiStatic": 163,
+    "chatArtStatic": 42,
+    "chatArtAnimated": 11,
+    "emojiStatic": 217,
     "thumbnails": 16,
-    "total": 215
+    "total": 286
   },
   "tools": {
     "cwebp": {
@@ -2697,6 +2697,1166 @@
             ],
             "format": {
               "size": "2361236"
+            }
+          }
+        }
+      }
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/on-mute.png",
+        "bytes": 52606,
+        "sha256": "89c9c32a85a1f5a86ca8b9ea59a57f9e485f28c76888edc0f26be1a9d6f152ec"
+      },
+      "output": {
+        "path": "app/public/chat-art/on-mute.webp",
+        "bytes": 24280,
+        "sha256": "257c1ee6bb0ac3cefd89f730322f6fbdcc6b182d5ed083ede03b59a24d3c35df"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "animated",
+      "source": {
+        "path": "app/public/chat-art/on-mute.gif",
+        "bytes": 742838,
+        "sha256": "eb8bf69152231e30a0e16aa0926171c0deb0d2be8adaf05eb84d45cdac7122a5"
+      },
+      "output": {
+        "path": "app/public/chat-art/on-mute.animated.webp",
+        "bytes": 382450,
+        "sha256": "e45d4acff6455544a999e7f47194bec89de10274743e5fbe024d4928eed0a588"
+      },
+      "encoder": {
+        "name": "gif2webp",
+        "options": [
+          "-q",
+          "75",
+          "-m",
+          "4",
+          "-mt",
+          "-metadata",
+          "none",
+          "-loop_compatibility",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "animation": {
+        "frameCount": 40,
+        "durationMs": 2000,
+        "loopCount": 0,
+        "frameDurationsMs": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "source": {
+          "frameCount": 40,
+          "durationMs": 2000,
+          "loopCount": 0,
+          "frameDurationsMs": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50
+          ]
+        },
+        "ffprobe": {
+          "source": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "gif",
+                "width": 512,
+                "height": 512,
+                "r_frame_rate": "20/1",
+                "avg_frame_rate": "20/1",
+                "duration": "2.000000",
+                "nb_read_frames": "40"
+              }
+            ],
+            "format": {
+              "duration": "2.000000",
+              "size": "742838"
+            }
+          },
+          "output": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "webp",
+                "width": 0,
+                "height": 0,
+                "r_frame_rate": "25/1",
+                "avg_frame_rate": "25/1"
+              }
+            ],
+            "format": {
+              "size": "382450"
+            }
+          }
+        }
+      }
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/breaking-up.png",
+        "bytes": 23809,
+        "sha256": "31294aa714e2141acd5c12da14f892a61dfeffd27599cc789908c093c05835e2"
+      },
+      "output": {
+        "path": "app/public/chat-art/breaking-up.webp",
+        "bytes": 9738,
+        "sha256": "3a3e884455b0b3e8c1c9ae26fa3f9d9f1e635c0db2ccb527f98a595902d09976"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/hear-you.png",
+        "bytes": 32593,
+        "sha256": "cdba5218265d73f535c4003c2c3110e9a58128169b62010b6a1d91387565bd7f"
+      },
+      "output": {
+        "path": "app/public/chat-art/hear-you.webp",
+        "bytes": 14540,
+        "sha256": "d3f6e9c022431eb01f6eb6c723926d271ce8340dd1d8e42c536f5fae05aee2c3"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/sharing-screen.png",
+        "bytes": 23437,
+        "sha256": "27965df75223079ed94605de8f236f7e10eda65fa2ea0646fd44da341b6fa9a5"
+      },
+      "output": {
+        "path": "app/public/chat-art/sharing-screen.webp",
+        "bytes": 9714,
+        "sha256": "19d44138cc6211bccb93fb3c8acd9c4d117df44ee381adcb6d87a243392260eb"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/take-notes.png",
+        "bytes": 35065,
+        "sha256": "0a41b7353751f86b30319fce7448e248a58766b016d0f38291c0aeb1ce1f43d3"
+      },
+      "output": {
+        "path": "app/public/chat-art/take-notes.webp",
+        "bytes": 16558,
+        "sha256": "9ad641516fb660c27af8ec3bb5a6be10f03c4fc4b81322187c527ef1657836a4"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/kettle.png",
+        "bytes": 31895,
+        "sha256": "ebf967676550339bb16b24df582b8f4c181708e0e4c1e5ac2b201a7f917e85a7"
+      },
+      "output": {
+        "path": "app/public/chat-art/kettle.webp",
+        "bytes": 15922,
+        "sha256": "b4b1f5d654bd0af0830d6dbec3d458080120446ba0000865eb8c74cfd6a4e19b"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/back-five.png",
+        "bytes": 30990,
+        "sha256": "c518004aaf74d7d249ad483cb12520acb93884fe265950218fded51edea1b6bc"
+      },
+      "output": {
+        "path": "app/public/chat-art/back-five.webp",
+        "bytes": 13136,
+        "sha256": "2f6cb699d26c2f7d07136027b21c04a49f7966c7ebbe93b49fbbb1fe5c61cf43"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/sending-hugs.png",
+        "bytes": 53004,
+        "sha256": "88dc71cc0c8515f7af446a14392c0a29fbc021aa123ab1d53fd72a7ddf6a022f"
+      },
+      "output": {
+        "path": "app/public/chat-art/sending-hugs.webp",
+        "bytes": 25966,
+        "sha256": "bc0e23b0165add84278c05ebc7fc27b53a9fdb2bc7b06ef69f320b0ff8fb9a38"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/rabbit-brb.png",
+        "bytes": 43364,
+        "sha256": "aa83f5188302d72dfb4104355fc1d3537e48fab73e5c328d7075cd1ad95fdb5c"
+      },
+      "output": {
+        "path": "app/public/chat-art/rabbit-brb.webp",
+        "bytes": 19900,
+        "sha256": "e6d93ed9bebc6424d36829a40f3747b2210e6e4179b157ba39e45d0953caee1b"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "animated",
+      "source": {
+        "path": "app/public/chat-art/rabbit-brb.gif",
+        "bytes": 572755,
+        "sha256": "33c2201bcf07eeee507f3c2e1573afe4e9fc6a7ffe5c9f48de0bbf97979d605e"
+      },
+      "output": {
+        "path": "app/public/chat-art/rabbit-brb.animated.webp",
+        "bytes": 252908,
+        "sha256": "cc3b3977f315fb767bc545fb62cb576b359321263b41d43c6c7b21b3659e4c0d"
+      },
+      "encoder": {
+        "name": "gif2webp",
+        "options": [
+          "-q",
+          "75",
+          "-m",
+          "4",
+          "-mt",
+          "-metadata",
+          "none",
+          "-loop_compatibility",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "animation": {
+        "frameCount": 40,
+        "durationMs": 2000,
+        "loopCount": 0,
+        "frameDurationsMs": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "source": {
+          "frameCount": 40,
+          "durationMs": 2000,
+          "loopCount": 0,
+          "frameDurationsMs": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50
+          ]
+        },
+        "ffprobe": {
+          "source": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "gif",
+                "width": 512,
+                "height": 512,
+                "r_frame_rate": "20/1",
+                "avg_frame_rate": "20/1",
+                "duration": "2.000000",
+                "nb_read_frames": "40"
+              }
+            ],
+            "format": {
+              "duration": "2.000000",
+              "size": "572755"
+            }
+          },
+          "output": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "webp",
+                "width": 0,
+                "height": 0,
+                "r_frame_rate": "25/1",
+                "avg_frame_rate": "25/1"
+              }
+            ],
+            "format": {
+              "size": "252908"
+            }
+          }
+        }
+      }
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/badger-clap.png",
+        "bytes": 39358,
+        "sha256": "5e34d37b1e9adb9db6fe39f0a8c9616e047e4c4ac2506506905a05d8ea3f77e7"
+      },
+      "output": {
+        "path": "app/public/chat-art/badger-clap.webp",
+        "bytes": 17028,
+        "sha256": "4c4acd584f08d12067d501f3b06b497bc2b88e7852c72e8d00e990a439375ba9"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "animated",
+      "source": {
+        "path": "app/public/chat-art/badger-clap.gif",
+        "bytes": 562366,
+        "sha256": "524bff55c84b5623f38e7a057193647c4db6c9d0231f4e12669fc50c440eb90e"
+      },
+      "output": {
+        "path": "app/public/chat-art/badger-clap.animated.webp",
+        "bytes": 300488,
+        "sha256": "ce81ccacf25a494c12e501fb9d61437de7eb8f851890489add9a1a0691c4da26"
+      },
+      "encoder": {
+        "name": "gif2webp",
+        "options": [
+          "-q",
+          "75",
+          "-m",
+          "4",
+          "-mt",
+          "-metadata",
+          "none",
+          "-loop_compatibility",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "animation": {
+        "frameCount": 40,
+        "durationMs": 2000,
+        "loopCount": 0,
+        "frameDurationsMs": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "source": {
+          "frameCount": 40,
+          "durationMs": 2000,
+          "loopCount": 0,
+          "frameDurationsMs": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50
+          ]
+        },
+        "ffprobe": {
+          "source": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "gif",
+                "width": 512,
+                "height": 512,
+                "r_frame_rate": "20/1",
+                "avg_frame_rate": "20/1",
+                "duration": "2.000000",
+                "nb_read_frames": "40"
+              }
+            ],
+            "format": {
+              "duration": "2.000000",
+              "size": "562366"
+            }
+          },
+          "output": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "webp",
+                "width": 0,
+                "height": 0,
+                "r_frame_rate": "25/1",
+                "avg_frame_rate": "25/1"
+              }
+            ],
+            "format": {
+              "size": "300488"
+            }
+          }
+        }
+      }
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/coffee-nap.png",
+        "bytes": 47322,
+        "sha256": "ac817f667e3d8cbe9e8f53e77135611dc8622c971da0b99906afe0774446de0e"
+      },
+      "output": {
+        "path": "app/public/chat-art/coffee-nap.webp",
+        "bytes": 22252,
+        "sha256": "9585ac1cf3a4ad03f8257f93293e57f7bc49845166925e1f56499995f2c18662"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "animated",
+      "source": {
+        "path": "app/public/chat-art/coffee-nap.gif",
+        "bytes": 638599,
+        "sha256": "d59ed7c1845039ca1a58f326f4dedd0c2de362a38ffc5151b03de4f2a5b341aa"
+      },
+      "output": {
+        "path": "app/public/chat-art/coffee-nap.animated.webp",
+        "bytes": 255242,
+        "sha256": "aa7da12caec07f573bff61c1ad57b11a3f4cba85d89758bdb0aceb5029b3e06f"
+      },
+      "encoder": {
+        "name": "gif2webp",
+        "options": [
+          "-q",
+          "75",
+          "-m",
+          "4",
+          "-mt",
+          "-metadata",
+          "none",
+          "-loop_compatibility",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "animation": {
+        "frameCount": 40,
+        "durationMs": 2000,
+        "loopCount": 0,
+        "frameDurationsMs": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "source": {
+          "frameCount": 40,
+          "durationMs": 2000,
+          "loopCount": 0,
+          "frameDurationsMs": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50
+          ]
+        },
+        "ffprobe": {
+          "source": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "gif",
+                "width": 512,
+                "height": 512,
+                "r_frame_rate": "20/1",
+                "avg_frame_rate": "20/1",
+                "duration": "2.000000",
+                "nb_read_frames": "40"
+              }
+            ],
+            "format": {
+              "duration": "2.000000",
+              "size": "638599"
+            }
+          },
+          "output": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "webp",
+                "width": 0,
+                "height": 0,
+                "r_frame_rate": "25/1",
+                "avg_frame_rate": "25/1"
+              }
+            ],
+            "format": {
+              "size": "255242"
+            }
+          }
+        }
+      }
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/chat-art/spider-peek.png",
+        "bytes": 29580,
+        "sha256": "23a42664f10a0619ee58bca66050f700d1b131642d0a6869894e0aec83b10cc7"
+      },
+      "output": {
+        "path": "app/public/chat-art/spider-peek.webp",
+        "bytes": 13168,
+        "sha256": "e12a160d2e0c94c02d4d343e9d9223c8aa4a57ce703694bee0fcf11519076228"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512
+    },
+    {
+      "category": "animated",
+      "source": {
+        "path": "app/public/chat-art/spider-peek.gif",
+        "bytes": 501237,
+        "sha256": "f32161405d598fbde7ee9a461c2f0eb2d5e5adf3791b3aba22b8ba4012129b16"
+      },
+      "output": {
+        "path": "app/public/chat-art/spider-peek.animated.webp",
+        "bytes": 127880,
+        "sha256": "37cec5686d85d1136792373028647bd07d3825596640f5fd9cb549cf10d850d9"
+      },
+      "encoder": {
+        "name": "gif2webp",
+        "options": [
+          "-q",
+          "75",
+          "-m",
+          "4",
+          "-mt",
+          "-metadata",
+          "none",
+          "-loop_compatibility",
+          "-quiet"
+        ]
+      },
+      "width": 512,
+      "height": 512,
+      "animation": {
+        "frameCount": 40,
+        "durationMs": 2000,
+        "loopCount": 0,
+        "frameDurationsMs": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "source": {
+          "frameCount": 40,
+          "durationMs": 2000,
+          "loopCount": 0,
+          "frameDurationsMs": [
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50,
+            50
+          ]
+        },
+        "ffprobe": {
+          "source": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "gif",
+                "width": 512,
+                "height": 512,
+                "r_frame_rate": "20/1",
+                "avg_frame_rate": "20/1",
+                "duration": "2.000000",
+                "nb_read_frames": "40"
+              }
+            ],
+            "format": {
+              "duration": "2.000000",
+              "size": "501237"
+            }
+          },
+          "output": {
+            "programs": [],
+            "stream_groups": [],
+            "streams": [
+              {
+                "codec_name": "webp",
+                "width": 0,
+                "height": 0,
+                "r_frame_rate": "25/1",
+                "avg_frame_rate": "25/1"
+              }
+            ],
+            "format": {
+              "size": "127880"
             }
           }
         }
@@ -7593,6 +8753,1626 @@
       "height": 192
     },
     {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/facepalm.png",
+        "bytes": 16569,
+        "sha256": "23eed397ea83f804fa9be3a8186a518ae561dc51786ccc43dcf359176b27454a"
+      },
+      "output": {
+        "path": "app/public/emoji/facepalm.webp",
+        "bytes": 10696,
+        "sha256": "ca05fdb8d8511e3850e30e563f0c8b0db8401bf865ebc2e51583fe77bbd6d9f6"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/facepalm-tone1.png",
+        "bytes": 17283,
+        "sha256": "77c7510bae2d4e4a1db138b8172396bea567819d543dbec9435fa77b897ee511"
+      },
+      "output": {
+        "path": "app/public/emoji/facepalm-tone1.webp",
+        "bytes": 10428,
+        "sha256": "527d108d6f7fdb1b07b9039f7467a0181c68589e97b1f8dd6b1fa4268acfb7df"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/facepalm-tone2.png",
+        "bytes": 17737,
+        "sha256": "fca473c79d082618216bfa4bfd5ab52d7d239e9d70e92bd1f94a34fb6bac0c4b"
+      },
+      "output": {
+        "path": "app/public/emoji/facepalm-tone2.webp",
+        "bytes": 10612,
+        "sha256": "32bc78965c4382096313e5d6956013a60820a5a5a02f9a02c21163d0056348ed"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/facepalm-tone3.png",
+        "bytes": 17214,
+        "sha256": "3e537b102d6623e330e2f79e58a53def0777425b81da12377d60387b63f499d1"
+      },
+      "output": {
+        "path": "app/public/emoji/facepalm-tone3.webp",
+        "bytes": 10352,
+        "sha256": "c3fd70c261b23388e906d83d31c63bc11d46b2615419ae8d38a240fe7b1b39e3"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/facepalm-tone4.png",
+        "bytes": 15798,
+        "sha256": "283499d7eb52f16c1933794ce1fbd9bed511b61093c43d0f29d5632ccf26b412"
+      },
+      "output": {
+        "path": "app/public/emoji/facepalm-tone4.webp",
+        "bytes": 9672,
+        "sha256": "816554bfde59aa66e23c790cb3e5650d92415c78e70295eac7c769185e23d61b"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/facepalm-tone5.png",
+        "bytes": 15991,
+        "sha256": "5c57c57a9ef3965c8a3ead7fdd4e70407d56c23625dae4f3299c16109501de6b"
+      },
+      "output": {
+        "path": "app/public/emoji/facepalm-tone5.webp",
+        "bytes": 9512,
+        "sha256": "36b87293586d422fd34ac1a175efd7a248cef4b08bee1ae5c7e56dfa3e0d58c4"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/eyes.png",
+        "bytes": 8289,
+        "sha256": "1d13eacb144aeabf7b53ecf0f5cb703ed2a76c67ed63bcf327d8a80fc1c89020"
+      },
+      "output": {
+        "path": "app/public/emoji/eyes.webp",
+        "bytes": 5816,
+        "sha256": "d63d9211825cef108a4dead09275ed08cd6a3a2725eec767e9f6282b9e4ba68f"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/hundred.png",
+        "bytes": 14473,
+        "sha256": "dd36f08e4ec2ddf378d08a4d6289818285dbead304855ec0f06bfeff8458a509"
+      },
+      "output": {
+        "path": "app/public/emoji/hundred.webp",
+        "bytes": 10230,
+        "sha256": "88d21328b54327eb86d3c4e4f6c6b7a40d2ab283c427f53e3dde62cd054f36c7"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/melting.png",
+        "bytes": 13485,
+        "sha256": "540fbcfa40b3ebd2c878c719234707ad8d9283d02c67e032ad18abad06a17566"
+      },
+      "output": {
+        "path": "app/public/emoji/melting.webp",
+        "bytes": 9266,
+        "sha256": "0b2c46e0c2f712257aff0ed808af9a7a1171841cc8a6a4a37edc5614cf0aadb8"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/salute.png",
+        "bytes": 17437,
+        "sha256": "73e2e631b95a513164024b7b661a7d977810baadebf488d790172a960c10042d"
+      },
+      "output": {
+        "path": "app/public/emoji/salute.webp",
+        "bytes": 11950,
+        "sha256": "33c9ead1fca07ebd0c5b39843b2fcec0bae743ea9e8694ca531fc7692f143b7d"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/holding-tears.png",
+        "bytes": 16383,
+        "sha256": "4a3f5b71d391bf22ba137c6610048e7a1c46a0add24157b2ede473cfdded1504"
+      },
+      "output": {
+        "path": "app/public/emoji/holding-tears.webp",
+        "bytes": 11286,
+        "sha256": "e42ed6dce1ee2ecd0075d25e5a97cb89c21568e6f6adeb2807f3b32cd732d09f"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/heart-hands.png",
+        "bytes": 14404,
+        "sha256": "1a8139e39337092a949e2dc7a98e8fe250d2ab6de453c7c9debf99c84b2a645d"
+      },
+      "output": {
+        "path": "app/public/emoji/heart-hands.webp",
+        "bytes": 9940,
+        "sha256": "cd55a1a2bab77a5293e72c3ddc0bc76901d79bab19f58f278515c0c3a41ec32d"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/heart-hands-tone1.png",
+        "bytes": 15018,
+        "sha256": "021679271f2c08684b71847028cc756990d4eaa408eeb315f601b0a9ebcc9dbb"
+      },
+      "output": {
+        "path": "app/public/emoji/heart-hands-tone1.webp",
+        "bytes": 9964,
+        "sha256": "d387d2486c6747dbedf9791fe1b2d77acbc1573e5f59ec08bc0440eb1cf47999"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/heart-hands-tone2.png",
+        "bytes": 15876,
+        "sha256": "3bd8ceb52b9c3f43099789e56d946b04ce982c42044d6088525fd32bf9dcb936"
+      },
+      "output": {
+        "path": "app/public/emoji/heart-hands-tone2.webp",
+        "bytes": 10602,
+        "sha256": "f9df11c7342d3eabaa1a630b4d813a20fc989c246c15129d2f3649767b1aec23"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/heart-hands-tone3.png",
+        "bytes": 16073,
+        "sha256": "22b29ba42a1b1390cae9f0a8993edb9f8594f00ca05fd66d9b8c69882eb52e45"
+      },
+      "output": {
+        "path": "app/public/emoji/heart-hands-tone3.webp",
+        "bytes": 10624,
+        "sha256": "88c027afe079b2f5ec066f50acfdf5e862d31f971a0138ac6eb2d77290993758"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/heart-hands-tone4.png",
+        "bytes": 14697,
+        "sha256": "b079d4bd8d0af8df92dd7290a8be0b8e89363abc5484dc075035b5e3e89036de"
+      },
+      "output": {
+        "path": "app/public/emoji/heart-hands-tone4.webp",
+        "bytes": 9776,
+        "sha256": "9334e6507696aaa4ac0259b5271d60b4ff92cc72184abb90fe102585c5a262d0"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/heart-hands-tone5.png",
+        "bytes": 15677,
+        "sha256": "a959a9759f6d73743a3e56b0edfcfbe63ee0e8b7a2b924cef2d26e25ff89073b"
+      },
+      "output": {
+        "path": "app/public/emoji/heart-hands-tone5.webp",
+        "bytes": 10150,
+        "sha256": "6c22d5deb1e899816fbcf87e3372ce82d602fa0bdb47b8d89cabdd01a23967db"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/hug.png",
+        "bytes": 15935,
+        "sha256": "3a3a724568df3f4d8b295d152d9377ea9fff84eab054e8a3f51b93ba95d7461e"
+      },
+      "output": {
+        "path": "app/public/emoji/hug.webp",
+        "bytes": 10314,
+        "sha256": "21e9802cd83fbb31ac92eb0e365229ba1f01df782541ddbe7bf95213b3be8af4"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/mending-heart.png",
+        "bytes": 15675,
+        "sha256": "80abd0c3e884472f45b7ffe8e6516891f0c3d09f4b4c9fdbb7e4f34a0f25ed82"
+      },
+      "output": {
+        "path": "app/public/emoji/mending-heart.webp",
+        "bytes": 10948,
+        "sha256": "600bfb603c0e5864aee07a89f1299e5b5068789bdf2f9d7a82bd6b3b5e8cb8e8"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/exhale.png",
+        "bytes": 16000,
+        "sha256": "571b24b9476077c444eee1f8c1977d28bbaa894038ca039630a29ea89497a41a"
+      },
+      "output": {
+        "path": "app/public/emoji/exhale.webp",
+        "bytes": 10760,
+        "sha256": "c534dff56bc2460773397b3bf8e46a282daddb0f4aeacb036feb97b603c6ef18"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/tired.png",
+        "bytes": 16223,
+        "sha256": "5dfa2aaaaa5c168ea347d1be7ad49b7f85e7d6152292a22c788b09fbfa95e499"
+      },
+      "output": {
+        "path": "app/public/emoji/tired.webp",
+        "bytes": 11278,
+        "sha256": "9a2811b37b4c85e275ff396321adfa1724326c7e4561bf8798e6ddc67479ae5d"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/shaking.png",
+        "bytes": 15810,
+        "sha256": "641b395cb471253c74263137469f34da378e46ae6f8522f2584732918a1f4a41"
+      },
+      "output": {
+        "path": "app/public/emoji/shaking.webp",
+        "bytes": 10846,
+        "sha256": "05f36d6156541da303e25fa88b526a5e679f231e381a477a1433ecef99163b6b"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/crossed-fingers.png",
+        "bytes": 15144,
+        "sha256": "b0b6155701d0c46699a1c37718fc9f2f05e383a840b08c36c663409ca4153a80"
+      },
+      "output": {
+        "path": "app/public/emoji/crossed-fingers.webp",
+        "bytes": 10064,
+        "sha256": "7137a3516ebdd413dfc1733979935c0e9504b2516189d7035b4dc6128fc0d7fa"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/crossed-fingers-tone1.png",
+        "bytes": 15971,
+        "sha256": "899ce682dd452cda711cf1bff7a3f10e4b4384996790d7d409845b027132d77f"
+      },
+      "output": {
+        "path": "app/public/emoji/crossed-fingers-tone1.webp",
+        "bytes": 9746,
+        "sha256": "235253c668bd9395a96e1a41b1602b947169ce9fa75b0547d244a43b88281c03"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/crossed-fingers-tone2.png",
+        "bytes": 17044,
+        "sha256": "baa47888bcf9dc8cde4beff42338f050ef465576497828b1827646f9801d50a9"
+      },
+      "output": {
+        "path": "app/public/emoji/crossed-fingers-tone2.webp",
+        "bytes": 10394,
+        "sha256": "a443fa0a3634ec322483639dd9be98d331cb556be13a960c19a1ea83eec01eba"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/crossed-fingers-tone3.png",
+        "bytes": 16790,
+        "sha256": "f3a0d8bb54d30cbf45e192cb18d19aec76f2c99b329feb3b4a6a628b10fa652c"
+      },
+      "output": {
+        "path": "app/public/emoji/crossed-fingers-tone3.webp",
+        "bytes": 10214,
+        "sha256": "fd7346e6dcb9620d209fea414948b1595b4c009771d4fac7b1b745b61f62ce75"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/crossed-fingers-tone4.png",
+        "bytes": 15284,
+        "sha256": "31d0709a9e2e2f7ac4cb86d8f0bf1d649c53ea9d049fefa638903c812e6de848"
+      },
+      "output": {
+        "path": "app/public/emoji/crossed-fingers-tone4.webp",
+        "bytes": 9564,
+        "sha256": "f9e84b29334a75a9c02106875c978a09d7727c11173735618bcdb7c6c14deb76"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/crossed-fingers-tone5.png",
+        "bytes": 16005,
+        "sha256": "95ed27f179bce2e865183d78ea8184826dacaaa254cba457273060626bc680de"
+      },
+      "output": {
+        "path": "app/public/emoji/crossed-fingers-tone5.webp",
+        "bytes": 9430,
+        "sha256": "2e14014813603b5a3d1cf4c3c49b8b467a59ddb20ae7dafc96b7593bc166de08"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/handshake.png",
+        "bytes": 13411,
+        "sha256": "96f63b6f80da52d79aec032120cf0886ce29cbbe76ef05feb39f664e09b018f8"
+      },
+      "output": {
+        "path": "app/public/emoji/handshake.webp",
+        "bytes": 9386,
+        "sha256": "a34022b4a9c3f9b9131228c1b5770f0cd030fd0188484409be44b0eff45618f8"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/handshake-tone1.png",
+        "bytes": 13910,
+        "sha256": "d44f8c2415e125898ff4720b19aa5168baff7022bd0a126ab4f9a48898ae238a"
+      },
+      "output": {
+        "path": "app/public/emoji/handshake-tone1.webp",
+        "bytes": 9090,
+        "sha256": "c5d365a8fb3d7f0fe2089bdff31520aefb7aa05de8d5970214b4c1d033d2a607"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/handshake-tone2.png",
+        "bytes": 14592,
+        "sha256": "9c4178bc56e4b463b3ef276dc1f2b23c0435fa999000b94c35f868a4ed5f080b"
+      },
+      "output": {
+        "path": "app/public/emoji/handshake-tone2.webp",
+        "bytes": 9474,
+        "sha256": "b86857f4f74ccdb9d7253d978b7c2f9abcda8cc9cb2a08bad46d535d17505c99"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/handshake-tone3.png",
+        "bytes": 14551,
+        "sha256": "70efd5e76d2e2d460750e2a884e8fd7ee66333c6875d3ff355045aea22b53552"
+      },
+      "output": {
+        "path": "app/public/emoji/handshake-tone3.webp",
+        "bytes": 9450,
+        "sha256": "75e6a1a00a2039e449e6648866551634b3feb4c318ea610eda70dc480fbfd400"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/handshake-tone4.png",
+        "bytes": 13216,
+        "sha256": "3930ea368df54ae4d359562630efecd49ddd5d7df9798b5915a5e712960a29df"
+      },
+      "output": {
+        "path": "app/public/emoji/handshake-tone4.webp",
+        "bytes": 8480,
+        "sha256": "b6c8c66bc119f793eda65ab97f8359a8f378cb587d4e5d3487f61bea2757f0e7"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/handshake-tone5.png",
+        "bytes": 13745,
+        "sha256": "137b53bbf61e008a7d402b22f12ffd5587f2309ac53459a34184bc673496e7e4"
+      },
+      "output": {
+        "path": "app/public/emoji/handshake-tone5.webp",
+        "bytes": 8772,
+        "sha256": "283fbd783d9d3add0a6feeee7e9b90530d75ead3f772218d14b56cb6e2f6ad8f"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/raised-hands.png",
+        "bytes": 15117,
+        "sha256": "63c9a5289625d5e24adb82988f51980470d335ea45ce7ace6641330e6cad8d28"
+      },
+      "output": {
+        "path": "app/public/emoji/raised-hands.webp",
+        "bytes": 10576,
+        "sha256": "62a3b17d2635ba30df559b8a04add1284a7d7aa398abccb2e63acc479cc6723c"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/raised-hands-tone1.png",
+        "bytes": 15664,
+        "sha256": "8186f7e9442bb2f063daafc09b617ebbecac82f7f7c60c713ef758ca22dc089c"
+      },
+      "output": {
+        "path": "app/public/emoji/raised-hands-tone1.webp",
+        "bytes": 10618,
+        "sha256": "906f51188abe0c78802c8b6c691250f7aca6835943a9bd3cc6ddcd242fc6e163"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/raised-hands-tone2.png",
+        "bytes": 16689,
+        "sha256": "e9d98dcc844790d93b24ee19fa8daa65bc15c6f319c266a1126a1d4c4c76d789"
+      },
+      "output": {
+        "path": "app/public/emoji/raised-hands-tone2.webp",
+        "bytes": 11236,
+        "sha256": "7647e107819ffed150a7797d5c4de4aeb787c7194a2b12243b5e31340bed9155"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/raised-hands-tone3.png",
+        "bytes": 16804,
+        "sha256": "4b8f7cefd7ab73d4869bf0cd5d5223c53700fc51e5c713c6477895a5441b968b"
+      },
+      "output": {
+        "path": "app/public/emoji/raised-hands-tone3.webp",
+        "bytes": 11314,
+        "sha256": "d7b05c6dee2f697f181c452935342818563121756fe0889f81d28605b7b6ad26"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/raised-hands-tone4.png",
+        "bytes": 15186,
+        "sha256": "7c7447508eb847aa2e08b0b71def20c6ed62698722cad643d42ebcf49ea45d4f"
+      },
+      "output": {
+        "path": "app/public/emoji/raised-hands-tone4.webp",
+        "bytes": 10396,
+        "sha256": "1abb53b3aa35a3793b10b0849e38e427df330b046f9ca4078a6f40166d06b35f"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/raised-hands-tone5.png",
+        "bytes": 16287,
+        "sha256": "994328a1024d7338719558f13faeda9d6afb8fe4015319801467bc5c35cd2691"
+      },
+      "output": {
+        "path": "app/public/emoji/raised-hands-tone5.webp",
+        "bytes": 10752,
+        "sha256": "1fa4595b971838b17bee05624293ee48058908cbf541d432e563724753da318b"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/cracking.png",
+        "bytes": 18151,
+        "sha256": "d2366041efcadaf444ec100eca486069d3213c879a5f73d42e790409b79af183"
+      },
+      "output": {
+        "path": "app/public/emoji/cracking.webp",
+        "bytes": 12020,
+        "sha256": "1c9cc072204bfb95bc7d922374c0086bd394f529af0867bac374130253a1816c"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/distorted.png",
+        "bytes": 13910,
+        "sha256": "8eca58b6d48be38506a7318ebc8b1681fafb55d7d9bdeb2e212f5426c56c6726"
+      },
+      "output": {
+        "path": "app/public/emoji/distorted.webp",
+        "bytes": 10000,
+        "sha256": "572b002ce9aaef8588b931d61782c58ae45bbe6e5539fbd7763d5c325506c1b4"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/left-thumb.png",
+        "bytes": 9547,
+        "sha256": "1c2109137aeb49261a9d0c0c36744b9a04d82f29ed734ba8298fcb1461e468e2"
+      },
+      "output": {
+        "path": "app/public/emoji/left-thumb.webp",
+        "bytes": 6754,
+        "sha256": "e030180422a30453616ffd2c2d2c7ddfe2f49036bc737b35ef965dbeb972c8b7"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/left-thumb-tone1.png",
+        "bytes": 10145,
+        "sha256": "5046fe7de44c428324bba16700f6ad4b488e4c357c80d214ce193ceaf8fedd91"
+      },
+      "output": {
+        "path": "app/public/emoji/left-thumb-tone1.webp",
+        "bytes": 6882,
+        "sha256": "56399ad29734ffb7bb2abc5196e008c303c180400d58985aa7db2041c46c9768"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/left-thumb-tone2.png",
+        "bytes": 10918,
+        "sha256": "69d9cbcc68d64b7dcea32f92837bb3eee9f3dd48646fca6762ba3237e1ab5941"
+      },
+      "output": {
+        "path": "app/public/emoji/left-thumb-tone2.webp",
+        "bytes": 7422,
+        "sha256": "f3306c22f66ddf9e285c88e1bef460fff08455cc4fbd07d0eb6aef778cddda33"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/left-thumb-tone3.png",
+        "bytes": 10617,
+        "sha256": "47c6b8c6f59cae61899752faf8fc4ea5bcddbe7ae19d2c8cec56cb746bbae16a"
+      },
+      "output": {
+        "path": "app/public/emoji/left-thumb-tone3.webp",
+        "bytes": 7288,
+        "sha256": "dfcb017fa64d319cc654926a3ab30922628b67b222b0d47d57b9849d15479c91"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/left-thumb-tone4.png",
+        "bytes": 9387,
+        "sha256": "6f5baa0c0e6f4da9f235816e3f656fc293a4b5c66d3323713580c5b8c7204281"
+      },
+      "output": {
+        "path": "app/public/emoji/left-thumb-tone4.webp",
+        "bytes": 6568,
+        "sha256": "72d0019f3c3b1272a7db9f261a164211699a746300204dbe09873eef5e4e7a9b"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/left-thumb-tone5.png",
+        "bytes": 9896,
+        "sha256": "a4ce76e3e45a4d17099ed671c66154b94257c0414dd0710424b63ada245c3d17"
+      },
+      "output": {
+        "path": "app/public/emoji/left-thumb-tone5.webp",
+        "bytes": 6554,
+        "sha256": "5de105c06ff85b5ac61c15a6af5c6f401d06acc476a089c8ac12b21a08b16875"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/right-thumb.png",
+        "bytes": 10322,
+        "sha256": "e902306f90fd6c0035497a8a0071ecd04c77b0d5f63fc638ad9c672e80a29cbe"
+      },
+      "output": {
+        "path": "app/public/emoji/right-thumb.webp",
+        "bytes": 6470,
+        "sha256": "bfafe4f0744db7be8726a0be8145f61f7be04d9251f9d753cfd9aaf22bcec802"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/right-thumb-tone1.png",
+        "bytes": 10841,
+        "sha256": "7dda87d95cb90df6f96140e3fee182d89b6a554ab1115785d53622cdd5c30e28"
+      },
+      "output": {
+        "path": "app/public/emoji/right-thumb-tone1.webp",
+        "bytes": 6580,
+        "sha256": "a6002c8aa41d484f10375e58306e2aa99d0ba757108adb1cb783676a0a084304"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/right-thumb-tone2.png",
+        "bytes": 11760,
+        "sha256": "f11b87505069caae5345b7c5b09a3ad34f94b48d310f5a1a8b56432a61350b25"
+      },
+      "output": {
+        "path": "app/public/emoji/right-thumb-tone2.webp",
+        "bytes": 7000,
+        "sha256": "c9a451d9be281850bf0dcd1851f1fe80ac69408a1a73b86c960ca55218d86083"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/right-thumb-tone3.png",
+        "bytes": 11650,
+        "sha256": "da0d09fe672ea412abe52032f33d40d93417922da49c92f43f1554b188421fc1"
+      },
+      "output": {
+        "path": "app/public/emoji/right-thumb-tone3.webp",
+        "bytes": 7108,
+        "sha256": "4402c79fc6ea02ae3162c19e0942df3dadf53fb2fb7f740a21b404f916cf2104"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/right-thumb-tone4.png",
+        "bytes": 10076,
+        "sha256": "c0d12e4bc9324a3b642de1105f680259ec364936dd99027ab8f53db32d4e38b1"
+      },
+      "output": {
+        "path": "app/public/emoji/right-thumb-tone4.webp",
+        "bytes": 6232,
+        "sha256": "5af648844286cb7c196a25de2a4194d751facd0b520421248220315ad7dd880e"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
+      "category": "static",
+      "source": {
+        "path": "app/public/emoji/right-thumb-tone5.png",
+        "bytes": 10666,
+        "sha256": "acf459d865900cbbc74f889ec432c99360cbdd75a08db47e4b8a497843c09577"
+      },
+      "output": {
+        "path": "app/public/emoji/right-thumb-tone5.webp",
+        "bytes": 6528,
+        "sha256": "429a5d107fb6781a4df585d9a73d906b8796b4bd9d50a01163ca182354d82f99"
+      },
+      "encoder": {
+        "name": "cwebp",
+        "options": [
+          "-lossless",
+          "-q",
+          "100",
+          "-m",
+          "6",
+          "-alpha_q",
+          "100",
+          "-metadata",
+          "none",
+          "-quiet"
+        ]
+      },
+      "width": 192,
+      "height": 192
+    },
+    {
       "category": "thumbnail",
       "source": {
         "path": "app/src/assets/600-original/600-cult-cutout.png",
@@ -8123,14 +10903,14 @@
   ],
   "totals": {
     "static": {
-      "files": 193,
-      "sourceBytes": 13223778,
-      "derivativeBytes": 6334384
+      "files": 259,
+      "sourceBytes": 14442144,
+      "derivativeBytes": 7043970
     },
     "animated": {
-      "files": 6,
-      "sourceBytes": 22457932,
-      "derivativeBytes": 15621598
+      "files": 11,
+      "sourceBytes": 25475727,
+      "derivativeBytes": 16940566
     },
     "thumbnail": {
       "files": 16,
@@ -8138,9 +10918,9 @@
       "derivativeBytes": 759220
     },
     "overall": {
-      "files": 215,
-      "sourceBytes": 55522550,
-      "derivativeBytes": 22715202
+      "files": 286,
+      "sourceBytes": 59758711,
+      "derivativeBytes": 24743756
     }
   }
 }

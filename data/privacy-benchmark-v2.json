@@ -132,7 +132,7 @@
       "id": "kithmoot-default", "app": "KithMoot", "mode": "Standard link rooms and public defaults",
       "messaging": { "content": {"direct": 15, "group": 10, "media": 5}, "keys": {"forwardSecrecy": 0, "removal": 0}, "identity": {"phoneFree": 5, "userIdentity": 10}, "control": {"replaceableDelivery": 5, "messageRoute": 0, "fileRoute": 0}, "metadata": {"discovery": 0, "relationships": 0, "network": 0} },
       "calling": {"callMedia": 5, "discoveryOperator": 0, "mediaOperator": 0, "peerIp": 0, "signalling": 2},
-      "finding": "User-held keys and replaceable relays. Room relays can associate device keys with room activity. The default Yakihonne Blossom server sees connection and upload metadata when used. Direct calls can expose a peer’s address. Default call connectivity can contact Cloudflare STUN and ForgeSworn’s default call service.",
+      "finding": "User-held keys and replaceable relays. Room relays can associate device keys with room activity. The default public Blossom server sees connection and upload metadata when used. Direct calls can expose a peer’s address. Default call connectivity can contact Cloudflare STUN and ForgeSworn’s default call service.",
       "sources": { "KithMoot security model": "https://github.com/forgesworn/kithmoot/blob/a211064017a265ed3599ba17cb965735553b8150/docs/security-model.md", "Call encryption and metadata": "https://github.com/forgesworn/kithmoot/blob/a211064017a265ed3599ba17cb965735553b8150/docs/2026-10-26-call-privacy-and-one-click.md", "Default public file storage": "https://github.com/forgesworn/kithmoot/blob/a211064017a265ed3599ba17cb965735553b8150/app/src/file-storage.ts" }
     },
     {

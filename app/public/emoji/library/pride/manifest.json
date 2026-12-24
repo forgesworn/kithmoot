@@ -303,6 +303,180 @@
       "sha256": "e46af5709f72036c5ebcc2b6865dcf517b465d15c841122acfbed1b4452a3149"
     },
     {
+      "slug": "progress-heart",
+      "label": "Progress Pride heart",
+      "keywords": "love support solidarity Daniel Quasar rainbow chevron inclusive QPOC",
+      "description": "Sends love and solidarity in the colours of the Progress Pride flag.",
+      "file": "progress-heart.svg",
+      "shortcode": ":fs_pride_progress_heart:",
+      "credit": "Progress Pride flag design by Daniel Quasar (CC0)",
+      "bytes": 2319,
+      "sha256": "ea4b9f5607ac79030f6213c7bfd58e7db770a2f7bc013c7c228130c588d8c12c"
+    },
+    {
+      "slug": "intersex-inclusive-heart",
+      "label": "Intersex-Inclusive Pride heart",
+      "keywords": "love support solidarity Valentino Vecchietti Progress rainbow chevron inclusive",
+      "description": "Sends love and solidarity in the colours of the Intersex-Inclusive Pride flag.",
+      "file": "intersex-inclusive-heart.svg",
+      "shortcode": ":fs_pride_intersex_inclusive_heart:",
+      "credit": "Intersex-Inclusive Pride flag design by Valentino Vecchietti, building on the Progress Pride and Intersex Pride flags",
+      "bytes": 2586,
+      "sha256": "901327e4bc0619486f2a674bde692e83eb93e3872f5c8386a60b67f313b1319a"
+    },
+    {
+      "slug": "gay-men-heart",
+      "label": "Gay Men’s Pride heart",
+      "keywords": "love support solidarity MLM gay man vincian teal blue",
+      "description": "Sends love and solidarity in the colours of the Gay Men’s Pride flag.",
+      "file": "gay-men-heart.svg",
+      "shortcode": ":fs_pride_gay_men_heart:",
+      "credit": "Seven-stripe design by gayflagblog, developed from Mod Hermy’s proposal",
+      "bytes": 2195,
+      "sha256": "d1868ec1103dc5e3e90427cf3582d6ff96eb074c901d1ecb34d1cac968c249c0"
+    },
+    {
+      "slug": "intersex-heart",
+      "label": "Intersex Pride heart",
+      "keywords": "love support solidarity intersex yellow purple circle",
+      "description": "Sends love and solidarity in the colours of the Intersex Pride flag.",
+      "file": "intersex-heart.svg",
+      "shortcode": ":fs_pride_intersex_heart:",
+      "credit": "Original Intersex Pride flag design credited in CREDITS.md",
+      "bytes": 1863,
+      "sha256": "9f04c2c07548ecc9bcc6958c3997428bacab6d4234c13d0adbc9e242bf8fa91f"
+    },
+    {
+      "slug": "pansexual-heart",
+      "label": "Pansexual Pride heart",
+      "keywords": "love support solidarity pan m-spec magenta yellow cyan",
+      "description": "Sends love and solidarity in the colours of the Pansexual Pride flag.",
+      "file": "pansexual-heart.svg",
+      "shortcode": ":fs_pride_pansexual_heart:",
+      "bytes": 1860,
+      "sha256": "63d34278ef76f00debc95dfcd54178b59a18e2bb794efc34f9ed93f5dbba6219"
+    },
+    {
+      "slug": "polysexual-heart",
+      "label": "Polysexual Pride heart",
+      "keywords": "love support solidarity ply m-spec pink green blue",
+      "description": "Sends love and solidarity in the colours of the Polysexual Pride flag.",
+      "file": "polysexual-heart.svg",
+      "shortcode": ":fs_pride_polysexual_heart:",
+      "bytes": 1867,
+      "sha256": "4879d9cd6661b8b7bce0de6f1735dfa0d063a0849b9beec5b355edf49f30e968"
+    },
+    {
+      "slug": "omnisexual-heart",
+      "label": "Omnisexual Pride heart",
+      "keywords": "love support solidarity omni m-spec pink violet",
+      "description": "Sends love and solidarity in the colours of the Omnisexual Pride flag.",
+      "file": "omnisexual-heart.svg",
+      "shortcode": ":fs_pride_omnisexual_heart:",
+      "bytes": 1991,
+      "sha256": "e8471961ea17b1e1fdfc04ee92e97ac2c6fbc4b4a0174cb6781502ac7a59e962"
+    },
+    {
+      "slug": "aromantic-heart",
+      "label": "Aromantic Pride heart",
+      "keywords": "love support solidarity aro a-spec green white grey black",
+      "description": "Sends love and solidarity in the colours of the Aromantic Pride flag.",
+      "file": "aromantic-heart.svg",
+      "shortcode": ":fs_pride_aromantic_heart:",
+      "bytes": 1984,
+      "sha256": "32498f80c6cf96b698b164ea3cc121882e2d5249bdc0286407a76e339ca64194"
+    },
+    {
+      "slug": "aroace-heart",
+      "label": "Aroace Pride heart",
+      "keywords": "love support solidarity aromantic asexual sunset a-spec orange blue",
+      "description": "Sends love and solidarity in the colours of the Aroace Pride flag.",
+      "file": "aroace-heart.svg",
+      "shortcode": ":fs_pride_aroace_heart:",
+      "bytes": 1963,
+      "sha256": "b4580ef83c9a245ef3511dcde0c220b93f8001d5b972d280a5bed5fad01d3076"
+    },
+    {
+      "slug": "demisexual-heart",
+      "label": "Demisexual Pride heart",
+      "keywords": "love support solidarity demi ace a-spec black triangle purple",
+      "description": "Sends love and solidarity in the colours of the Demisexual Pride flag.",
+      "file": "demisexual-heart.svg",
+      "shortcode": ":fs_pride_demisexual_heart:",
+      "bytes": 1913,
+      "sha256": "9d732f84a21f686a0398744da10a348c5747ee4ca9b0658cd2fd99f485dc62b4"
+    },
+    {
+      "slug": "demiromantic-heart",
+      "label": "Demiromantic Pride heart",
+      "keywords": "love support solidarity demi aro a-spec black triangle green",
+      "description": "Sends love and solidarity in the colours of the Demiromantic Pride flag.",
+      "file": "demiromantic-heart.svg",
+      "shortcode": ":fs_pride_demiromantic_heart:",
+      "bytes": 1927,
+      "sha256": "2d70431ac1a0f86cb09cc2b8b6766c5dfad59eac1700d9b8dcf850e181f47b05"
+    },
+    {
+      "slug": "genderfluid-heart",
+      "label": "Genderfluid Pride heart",
+      "keywords": "love support solidarity fluid pink white purple black blue",
+      "description": "Sends love and solidarity in the colours of the Genderfluid Pride flag.",
+      "file": "genderfluid-heart.svg",
+      "shortcode": ":fs_pride_genderfluid_heart:",
+      "bytes": 1998,
+      "sha256": "628ebb688e64603be8562981a37062126a2251cc83c82855d4652f18044712d0"
+    },
+    {
+      "slug": "genderqueer-heart",
+      "label": "Genderqueer Pride heart",
+      "keywords": "love support solidarity queer gender lavender white green",
+      "description": "Sends love and solidarity in the colours of the Genderqueer Pride flag.",
+      "file": "genderqueer-heart.svg",
+      "shortcode": ":fs_pride_genderqueer_heart:",
+      "bytes": 1874,
+      "sha256": "ac1e434a055bb872de46108ea99d9c6a79d7954d58c34a9509effbe6ee001541"
+    },
+    {
+      "slug": "agender-heart",
+      "label": "Agender Pride heart",
+      "keywords": "love support solidarity genderless neutral black white green",
+      "description": "Sends love and solidarity in the colours of the Agender Pride flag.",
+      "file": "agender-heart.svg",
+      "shortcode": ":fs_pride_agender_heart:",
+      "bytes": 2109,
+      "sha256": "8911a17c73513a98a6486554ac38fdbd4a723b6f399e8db44e43dec59b1635c9"
+    },
+    {
+      "slug": "demigirl-heart",
+      "label": "Demigirl Pride heart",
+      "keywords": "love support solidarity demiwoman demigender grey pink",
+      "description": "Sends love and solidarity in the colours of the Demigirl Pride flag.",
+      "file": "demigirl-heart.svg",
+      "shortcode": ":fs_pride_demigirl_heart:",
+      "bytes": 2116,
+      "sha256": "e90f149ffdf0005fcd6a9cb2fe26c803666cbae5852477e1920e29d11ab1105e"
+    },
+    {
+      "slug": "demiboy-heart",
+      "label": "Demiboy Pride heart",
+      "keywords": "love support solidarity demiman demigender grey blue",
+      "description": "Sends love and solidarity in the colours of the Demiboy Pride flag.",
+      "file": "demiboy-heart.svg",
+      "shortcode": ":fs_pride_demiboy_heart:",
+      "bytes": 2109,
+      "sha256": "1ef6c49b75bb561101a1ab2215c18e5d4d982c965d0056ced1d5295b0b4e5339"
+    },
+    {
+      "slug": "abrosexual-heart",
+      "label": "Abrosexual Pride heart",
+      "keywords": "love support solidarity abro fluid orientation watermelon green pink",
+      "description": "Sends love and solidarity in the colours of the Abrosexual Pride flag.",
+      "file": "abrosexual-heart.svg",
+      "shortcode": ":fs_pride_abrosexual_heart:",
+      "bytes": 1991,
+      "sha256": "c368babcaa07726ac3da8b285e121147a3d658ad231b5a5a56cbde3398da5210"
+    },
+    {
       "slug": "love-is-love",
       "label": "Love is love",
       "keywords": "two hearts support solidarity celebration",

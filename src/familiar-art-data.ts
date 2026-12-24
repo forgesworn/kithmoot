@@ -1,5 +1,5 @@
 /** Generated from the pinned ForgeMoji artwork snapshot. */
-export const FORGEMOJI_SOURCE = {"repository":"https://github.com/forgesworn/forgemoji","revision":"29fd6e48ec2b229fe6c6a1807b806eb1a5280dec","version":"0.2.2","creator":"TheCryptoDonkey","model":"gpt-image-2.5-sunburst","license":"MIT"} as const
+export const FORGEMOJI_SOURCE = {"repository":"https://github.com/forgesworn/forgemoji","revision":"f6426e8370a2de39f75fe39a452ccd8d91c9cdfb","version":"0.3.0","creator":"TheCryptoDonkey","model":"gpt-image-2.5-sunburst","license":"MIT"} as const
 export const FAMILIAR_ART = [
   {
     "emoji": "👍",
@@ -1074,6 +1074,177 @@ export const FAMILIAR_ART = [
     "category": "forgesworn",
     "toneable": false,
     "kind": "custom"
+  },
+  {
+    "emoji": "🤦",
+    "slug": "facepalm",
+    "title": "Facepalm",
+    "keywords": "oops embarrassed face palm",
+    "category": "Faces",
+    "toneable": true,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "👀",
+    "slug": "eyes",
+    "title": "Eyes",
+    "keywords": "looking watching seen",
+    "category": "Symbols",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "💯",
+    "slug": "hundred",
+    "title": "Hundred",
+    "keywords": "100 perfect points agree",
+    "category": "Symbols",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🫠",
+    "slug": "melting",
+    "title": "Melting face",
+    "keywords": "embarrassed awkward melt hot",
+    "category": "Faces",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🫡",
+    "slug": "salute",
+    "title": "Saluting face",
+    "keywords": "salute respect understood",
+    "category": "Faces",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🥹",
+    "slug": "holding-tears",
+    "title": "Holding back tears",
+    "keywords": "moved emotional grateful",
+    "category": "Faces",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🫶",
+    "slug": "heart-hands",
+    "title": "Heart hands",
+    "keywords": "support love care",
+    "category": "Hands",
+    "toneable": true,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🫂",
+    "slug": "hug",
+    "title": "People hugging",
+    "keywords": "hug cuddle comfort",
+    "category": "Symbols",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "❤️‍🩹",
+    "slug": "mending-heart",
+    "title": "Mending heart",
+    "keywords": "healing care recover",
+    "category": "Symbols",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "😮‍💨",
+    "slug": "exhale",
+    "title": "Face exhaling",
+    "keywords": "sigh relief exhale",
+    "category": "Faces",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🫩",
+    "slug": "tired",
+    "title": "Face with bags under eyes",
+    "keywords": "exhausted tired weary",
+    "category": "Faces",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🫨",
+    "slug": "shaking",
+    "title": "Shaking face",
+    "keywords": "shocked vibration",
+    "category": "Faces",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🤞",
+    "slug": "crossed-fingers",
+    "title": "Crossed fingers",
+    "keywords": "good luck hope fingers crossed",
+    "category": "Hands",
+    "toneable": true,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🤝",
+    "slug": "handshake",
+    "title": "Handshake",
+    "keywords": "deal agreement",
+    "category": "Hands",
+    "toneable": true,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🙌",
+    "slug": "raised-hands",
+    "title": "Raising hands",
+    "keywords": "hooray celebrate praise",
+    "category": "Hands",
+    "toneable": true,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🫫",
+    "slug": "cracking",
+    "title": "Cracking face",
+    "keywords": "crumbling stress cracking",
+    "category": "Faces",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🫪",
+    "slug": "distorted",
+    "title": "Distorted face",
+    "keywords": "anxious panic distorted",
+    "category": "Faces",
+    "toneable": false,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🫹",
+    "slug": "left-thumb",
+    "title": "Leftwards thumb sign",
+    "keywords": "left point this",
+    "category": "Hands",
+    "toneable": true,
+    "source": "chat-vectors"
+  },
+  {
+    "emoji": "🫺",
+    "slug": "right-thumb",
+    "title": "Rightwards thumb sign",
+    "keywords": "right point that",
+    "category": "Hands",
+    "toneable": true,
+    "source": "chat-vectors"
   }
 ] as const
 export const FAMILIAR_DRAWINGS = [
@@ -1728,5 +1899,221 @@ export const FAMILIAR_DRAWINGS = [
   {
     "emoji": ":fs_vitark_record:",
     "file": "fs-vitark-record.png"
+  },
+  {
+    "emoji": "🤦",
+    "file": "facepalm.png"
+  },
+  {
+    "emoji": "🤦🏻",
+    "file": "facepalm-tone1.png"
+  },
+  {
+    "emoji": "🤦🏼",
+    "file": "facepalm-tone2.png"
+  },
+  {
+    "emoji": "🤦🏽",
+    "file": "facepalm-tone3.png"
+  },
+  {
+    "emoji": "🤦🏾",
+    "file": "facepalm-tone4.png"
+  },
+  {
+    "emoji": "🤦🏿",
+    "file": "facepalm-tone5.png"
+  },
+  {
+    "emoji": "👀",
+    "file": "eyes.png"
+  },
+  {
+    "emoji": "💯",
+    "file": "hundred.png"
+  },
+  {
+    "emoji": "🫠",
+    "file": "melting.png"
+  },
+  {
+    "emoji": "🫡",
+    "file": "salute.png"
+  },
+  {
+    "emoji": "🥹",
+    "file": "holding-tears.png"
+  },
+  {
+    "emoji": "🫶",
+    "file": "heart-hands.png"
+  },
+  {
+    "emoji": "🫶🏻",
+    "file": "heart-hands-tone1.png"
+  },
+  {
+    "emoji": "🫶🏼",
+    "file": "heart-hands-tone2.png"
+  },
+  {
+    "emoji": "🫶🏽",
+    "file": "heart-hands-tone3.png"
+  },
+  {
+    "emoji": "🫶🏾",
+    "file": "heart-hands-tone4.png"
+  },
+  {
+    "emoji": "🫶🏿",
+    "file": "heart-hands-tone5.png"
+  },
+  {
+    "emoji": "🫂",
+    "file": "hug.png"
+  },
+  {
+    "emoji": "❤️‍🩹",
+    "file": "mending-heart.png"
+  },
+  {
+    "emoji": "😮‍💨",
+    "file": "exhale.png"
+  },
+  {
+    "emoji": "🫩",
+    "file": "tired.png"
+  },
+  {
+    "emoji": "🫨",
+    "file": "shaking.png"
+  },
+  {
+    "emoji": "🤞",
+    "file": "crossed-fingers.png"
+  },
+  {
+    "emoji": "🤞🏻",
+    "file": "crossed-fingers-tone1.png"
+  },
+  {
+    "emoji": "🤞🏼",
+    "file": "crossed-fingers-tone2.png"
+  },
+  {
+    "emoji": "🤞🏽",
+    "file": "crossed-fingers-tone3.png"
+  },
+  {
+    "emoji": "🤞🏾",
+    "file": "crossed-fingers-tone4.png"
+  },
+  {
+    "emoji": "🤞🏿",
+    "file": "crossed-fingers-tone5.png"
+  },
+  {
+    "emoji": "🤝",
+    "file": "handshake.png"
+  },
+  {
+    "emoji": "🤝🏻",
+    "file": "handshake-tone1.png"
+  },
+  {
+    "emoji": "🤝🏼",
+    "file": "handshake-tone2.png"
+  },
+  {
+    "emoji": "🤝🏽",
+    "file": "handshake-tone3.png"
+  },
+  {
+    "emoji": "🤝🏾",
+    "file": "handshake-tone4.png"
+  },
+  {
+    "emoji": "🤝🏿",
+    "file": "handshake-tone5.png"
+  },
+  {
+    "emoji": "🙌",
+    "file": "raised-hands.png"
+  },
+  {
+    "emoji": "🙌🏻",
+    "file": "raised-hands-tone1.png"
+  },
+  {
+    "emoji": "🙌🏼",
+    "file": "raised-hands-tone2.png"
+  },
+  {
+    "emoji": "🙌🏽",
+    "file": "raised-hands-tone3.png"
+  },
+  {
+    "emoji": "🙌🏾",
+    "file": "raised-hands-tone4.png"
+  },
+  {
+    "emoji": "🙌🏿",
+    "file": "raised-hands-tone5.png"
+  },
+  {
+    "emoji": "🫫",
+    "file": "cracking.png"
+  },
+  {
+    "emoji": "🫪",
+    "file": "distorted.png"
+  },
+  {
+    "emoji": "🫹",
+    "file": "left-thumb.png"
+  },
+  {
+    "emoji": "🫹🏻",
+    "file": "left-thumb-tone1.png"
+  },
+  {
+    "emoji": "🫹🏼",
+    "file": "left-thumb-tone2.png"
+  },
+  {
+    "emoji": "🫹🏽",
+    "file": "left-thumb-tone3.png"
+  },
+  {
+    "emoji": "🫹🏾",
+    "file": "left-thumb-tone4.png"
+  },
+  {
+    "emoji": "🫹🏿",
+    "file": "left-thumb-tone5.png"
+  },
+  {
+    "emoji": "🫺",
+    "file": "right-thumb.png"
+  },
+  {
+    "emoji": "🫺🏻",
+    "file": "right-thumb-tone1.png"
+  },
+  {
+    "emoji": "🫺🏼",
+    "file": "right-thumb-tone2.png"
+  },
+  {
+    "emoji": "🫺🏽",
+    "file": "right-thumb-tone3.png"
+  },
+  {
+    "emoji": "🫺🏾",
+    "file": "right-thumb-tone4.png"
+  },
+  {
+    "emoji": "🫺🏿",
+    "file": "right-thumb-tone5.png"
   }
 ] as const

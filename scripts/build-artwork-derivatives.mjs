@@ -10,6 +10,7 @@ const ANIMATED_OPTIONS = ['-q', '75', '-m', '4', '-mt', '-metadata', 'none', '-l
 const THUMBNAIL_SOURCES = ['600-cult-cutout', '600-facepalm', '600-moon', '600-laser']
 const THUMBNAIL_SIZES = [64, 128, 256, 384]
 const ANIMATION_EXPECTATIONS = new Map([
+  ...['on-mute', 'rabbit-brb', 'badger-clap', 'coffee-nap', 'spider-peek'].map(slug => [slug, { width: 512, height: 512, frameCount: 40, durationMs: 2000, loopCount: 0 }]),
   ['coffee', { width: 512, height: 512, frameCount: 144, durationMs: 6000, loopCount: 0 }],
   ['donkey-laugh', { width: 512, height: 512, frameCount: 120, durationMs: 5000, loopCount: 0 }],
   ['donkey-belly-laugh', { width: 512, height: 512, frameCount: 72, durationMs: 3000, loopCount: 0 }],
@@ -17,7 +18,7 @@ const ANIMATION_EXPECTATIONS = new Map([
   ['donkey-facepalm', { width: 512, height: 512, frameCount: 120, durationMs: 5000, loopCount: 0 }],
   ['donkey-bitcoin', { width: 512, height: 512, frameCount: 120, durationMs: 5000, loopCount: 0 }],
 ])
-const EXPECTED_COUNTS = { chatArtStatic: 30, chatArtAnimated: 6, emojiStatic: 163, thumbnails: 16, total: 215 }
+const EXPECTED_COUNTS = { chatArtStatic: 42, chatArtAnimated: 11, emojiStatic: 217, thumbnails: 16, total: 286 }
 
 function assert(condition, message) {
   if (!condition) throw new Error(message)
@@ -186,7 +187,8 @@ function loadModel() {
   for (const art of chat) {
     const source = resolve(root, `app/public/chat-art/${art.slug}.png`)
     add('static', 'chat-art', source, resolve(root, `app/public/chat-art/${art.slug}.webp`))
-    originalPublic.push(source, resolve(root, `app/public/chat-art/${art.slug}.gif`))
+    originalPublic.push(source)
+    if (art.gif) originalPublic.push(resolve(root, `app/public/chat-art/${art.slug}.gif`))
     if (art.slug === 'coffee') {
       const preview = resolve(root, `app/public/chat-art/${art.animationPreview}`)
       add('static', 'chat-art', preview, resolve(root, 'app/public/chat-art/coffee-animation.webp'))
@@ -221,6 +223,7 @@ function loadModel() {
 
 function validateOriginals(model) {
   for (const art of model.chat) for (const kind of ['png', 'gif']) {
+    if (kind === 'gif' && !art.animated && art.gif === null) continue
     verifyDetail(resolve(root, `app/public/chat-art/${art.slug}.${kind}`), art[kind], `chat-art/${art.slug}.${kind}`)
   }
   for (const task of model.tasks) if (task.collection === 'emoji') verifyDetail(task.source, task.manifest, pathFromRoot(task.source))
