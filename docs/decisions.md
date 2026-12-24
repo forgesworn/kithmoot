@@ -2681,3 +2681,17 @@ report by the message's authenticated device and recomputes the hints itself.
 Android does not yet show the state or answer, and an agent member cannot yet
 ask; the paste lists every device that did not answer as "no report" rather
 than read silence as a fault.
+
+## Public STUN stays the default for ordinary calls, with an off switch (24 December 2026)
+
+Ordinary calls keep a public STUN server out of the box: Cloudflare on web and
+desktop, Google then Cloudflare on Android. Without one, two people on
+different networks who have no call relay often cannot connect.
+
+The cost is stated where the choice is made. Settings › Calls › STUN settings
+names the server and what it sees, and offers the person's own server or none.
+The privacy score gives a public server nothing, the person's own server part
+of the points, and STUN off all of them.
+
+Rooms whose calls go through a node, forwarded or not, use that node's relay
+only and never ask a public server.

@@ -48,6 +48,14 @@ describe('saving and loading', () => {
     expect(loadCallStun(store)).toBeUndefined()
   })
 
+  it('saves an explicit off choice separately from using the default', () => {
+    const store = memoryStore()
+    saveCallStun(store, [])
+    expect(loadCallStun(store)).toEqual([])
+    saveCallStun(store, undefined)
+    expect(loadCallStun(store)).toBeUndefined()
+  })
+
   it('ignores a saved value that no longer parses, so the default applies', () => {
     expect(loadCallStun(memoryStore({ [CALL_STUN_KEY]: '["turn:relay.example"]' }))).toBeUndefined()
     expect(loadCallStun(memoryStore({ [CALL_STUN_KEY]: 'not json' }))).toBeUndefined()
@@ -65,6 +73,13 @@ describe('withDeviceStun', () => {
   it('leaves the list alone when nothing is chosen', () => {
     const servers = [{ urls: 'stun:stun.cloudflare.com:3478' }, relay]
     expect(withDeviceStun(servers, undefined)).toBe(servers)
+  })
+
+  it('turns off all STUN while preserving credentialed relay entries', () => {
+    const servers = [{ urls: 'stun:stun.cloudflare.com:3478' }, { urls: 'stuns:room.example' }, relay]
+    const result = withDeviceStun(servers, [])
+    expect(result).toEqual([relay])
+    expect(result[0]).toBe(relay)
   })
 
   it('replaces the default and any room or relay-derived STUN, keeping the relay and its login', () => {

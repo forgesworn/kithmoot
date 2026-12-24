@@ -493,7 +493,7 @@ import { messageFindings, routeFinding } from './diagnostic-results.js'
 import './diagnostics.css'
 
 import { populatePrivacyBenchmark } from './privacy-benchmark-view.js'
-import { privacyChecks, privacyIceHosts, roomPrivacyChecks, PRIVACY_PROMPT, PRIVACY_REFERENCES, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
+import { privacyChecks, privacyIceHosts, privacyStunRoute, roomPrivacyChecks, PRIVACY_PROMPT, PRIVACY_REFERENCES, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
 import { dialAngle } from './privacy-dial-input.js'
 import { renderPrivacyDial, type QuickPrivacyAction } from './privacy-dial.js'
 import { devicePrivacyJourney, KEEPER_DID_NOT_ANSWER, KEEPER_DID_NOT_CHANGE, keeperAskFirstSwitch, privacyLevel, roomPrivacyJourney, type KeeperAskFirst, type RoomDoor, type RoomPowers } from './privacy-journey.js'
@@ -28618,12 +28618,12 @@ function callPathInput(): CallPathInput {
     const relay = loadCallRelay(localStorage)
     if (relay) server = { state: 'saved', host: addressHost(relay.urls[0]) }
   } catch { server = { state: 'unreadable' } }
-  let stun: string | undefined
-  try { stun = loadCallStun(localStorage)?.[0] } catch { stun = undefined }
+  let stun: string[] | undefined
+  try { stun = loadCallStun(localStorage) } catch { stun = undefined }
   const built = relayPage?.view
   return {
     ...(built ? { builtIn: { running: built.running, rowSub: built.rowSub } } : {}),
-    spry, server, ...(stun ? { stun } : {}),
+    spry, server, stun: stun?.[0], stunOff: stun?.length === 0,
     publicRelays: { enabled: publicCallRelays.enabled, chosen: !!(publicCallRelays.selected ?? publicCallRelays.lastGood?.key) },
     hideIp: hideIpDefault(),
     defaultRelay: !!TURN_CREDENTIAL_ENDPOINT,
@@ -29085,12 +29085,27 @@ function renderCallStun(): void {
   try { urls = loadCallStun(localStorage) } catch { urls = undefined }
   ;($('callStun') as HTMLInputElement).value = urls?.join(', ') ?? ''
   $('callStun').removeAttribute('aria-invalid')
-  $('callStunStatus').textContent = stunUsing(urls)
+  $('callStunOff').hidden = urls?.length === 0
+  $('callStunDefault').hidden = urls === undefined
+  $('callStunStatus').textContent = urls === undefined ? "Default STUN fallback is Cloudflare."
+    : urls.length === 0 ? 'STUN is off on this device.'
+    : `Using your STUN server: ${urls.map(addressHost).join(', ')}.`
   renderCalls()
 }
-function stunUsing(urls: string[] | undefined): string {
-  return urls?.length ? `Using your STUN server: ${addressHost(urls[0])}.` : "Using Cloudflare's public STUN server."
+
+function setCallStun(urls: string[] | undefined): void {
+  try {
+    saveCallStun(localStorage, urls)
+  } catch {
+    $('callStunStatus').textContent = 'This browser would not save it. Check its storage settings and try again.'
+    return
+  }
+  renderCallStun()
+  renderPrivacyScore()
 }
+
+$('callStunOff').addEventListener('click', () => setCallStun([]))
+$('callStunDefault').addEventListener('click', () => setCallStun(undefined))
 
 $('callStun').addEventListener('change', () => {
   const input = $('callStun') as HTMLInputElement
@@ -29103,17 +29118,7 @@ $('callStun').addEventListener('change', () => {
     status.textContent = error instanceof Error ? error.message : 'That is not a STUN address.'
     return
   }
-  input.removeAttribute('aria-invalid')
-  try {
-    saveCallStun(localStorage, urls)
-  } catch {
-    status.textContent = 'This browser would not save it. Check its storage settings and try again.'
-    return
-  }
-  input.value = urls?.join(', ') ?? ''
-  status.textContent = stunUsing(urls)
-  renderCalls()
-  renderPrivacyScore()
+  setCallStun(urls)
 })
 
 function enterSettings(): void {
@@ -35051,21 +35056,9 @@ function privacyCalls(inRoom = false): CallPrivacy {
   const original = custom ?? (deviceRelay
     ? deviceRelay.urls.flatMap(url => stunFromTurnUrl(url) ?? [])
     : roomIce ?? originStunGuess(location))
-  const stunUrls = original.filter(url => /^stuns?:/i.test(url))
-  const hosts = privacyIceHosts(stunUrls)
-  const publicProviders = new Map([['stun.cloudflare.com', 'Cloudflare']])
-  for (const host of privacyIceHosts(LEGACY_DEFAULT_ICE_URLS)) publicProviders.set(host, 'Google')
-  const anyPublic = hosts.some(host => publicProviders.has(host))
-  const label = hosts.map(host => {
-    const provider = publicProviders.get(host)
-    return provider ? `${provider} (${host})` : host
-  }).join(', ')
   const additionalDiscovery = !custom && !deviceRelay && !roomIce && input.defaultRelay && accountNetwork.nostr
     ? ' The default call relay may also supply a STUN address.' : ''
-  const stun: PrivacyRoute = hosts.length
-    ? { trust: anyPublic ? 'public' : 'chosen', service: `${anyPublic ? 'Includes public STUN' : 'Configured STUN'} · ${label}.${additionalDiscovery}` }
-    : { trust: 'unknown', service: `No STUN address is visible in these settings.${additionalDiscovery}` }
-  return { hideIp, turn, stun }
+  return { hideIp, turn, stun: privacyStunRoute(original, custom?.length === 0, additionalDiscovery) }
 }
 
 function renderPrivacyScore(): void {

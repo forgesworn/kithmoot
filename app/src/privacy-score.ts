@@ -1,3 +1,4 @@
+import { DEFAULT_STUN_URLS, LEGACY_DEFAULT_ICE_URLS } from '../../src/ice-defaults.js'
 import { admin2ProductSelected } from './mls-invitation-profile.js'
 
 export type PrivacyCheckId = 'calls' | 'stun' | 'turn' | 'relays' | 'network' | 'profiles' | 'files' | 'delivery'
@@ -70,6 +71,20 @@ export function privacyIceHosts(addresses: readonly string[]): string[] {
     return match ? [match[1]!.toLowerCase().replace(/\.$/, '')] : []
   })
   return [...new Set(hosts)]
+}
+
+/** Who tells this device its public address on a direct call. `off` is the
+ * person's own choice, which is not the same as knowing of no server. */
+export function privacyStunRoute(addresses: readonly string[], off: boolean, additional = ''): PrivacyRoute {
+  if (off) return { trust: 'off', service: 'STUN is off on this device.' }
+  const hosts = privacyIceHosts(addresses.filter(address => /^stuns?:/i.test(address)))
+  const providers = new Map<string, string>()
+  for (const host of privacyIceHosts(LEGACY_DEFAULT_ICE_URLS)) providers.set(host, 'Google')
+  for (const host of privacyIceHosts(DEFAULT_STUN_URLS)) providers.set(host, 'Cloudflare')
+  if (!hosts.length) return { trust: 'unknown', service: `No STUN address is visible in these settings.${additional}` }
+  const anyPublic = hosts.some(host => providers.has(host))
+  const label = hosts.map(host => providers.has(host) ? `${providers.get(host)} (${host})` : host).join(', ')
+  return { trust: anyPublic ? 'public' : 'chosen', service: `${anyPublic ? 'Includes public STUN' : 'Configured STUN'} · ${label}.${additional}` }
 }
 
 function routePoints(route: PrivacyRoute, max: number, storage = false): number {
