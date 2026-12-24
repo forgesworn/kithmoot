@@ -120,7 +120,7 @@ const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
 const impair = process.env.RTP_IMPAIR_VIEWER === '1'
 const impairUpload = process.env.RTP_IMPAIR_PUBLISHER === '1'
-if (impairUpload) assert(size === 3 && paired && events && !split)
+if (impairUpload) assert([3, 6].includes(size) && paired && events && !split)
 const automatic = process.env.RTP_AUTOMATIC === '1'
 if (automatic) assert(impair, 'Autonomous feedback needs a loss and recovery phase')
 const selections = []
@@ -883,7 +883,7 @@ try {
     await waitForUpload(true, 200_000, 3000)
     await all('continuity', 'reset')
     await operator('uploadFault', true)
-    let loss, paused, recovered
+    let loss, paused
     try {
       await waitForUpload(false, 0, 30_000)
       assert(stages.some(r => r.bitrate === 120_000 && r.fps === 4))
@@ -896,16 +896,24 @@ try {
       const current = await all('sample')
       assert.equal(after[1].input, before[1].input, 'Camera still uploading')
       for (const i of [0, 2, 3]) assert(after[i].input > before[i].input, 'Publisher stopped sound or presentation')
+      let soundPaths = 0, screens = 0
       for (const [i, row] of current.entries()) {
         assert(row.relay)
-        if (i === 0) continue
-        assert(row.media[3].width === 1280 && row.media[3].visible > pictures[i].media[3].visible)
+        for (const [j, slot] of slots.entries()) {
+          if (slot.owner === i || slot.video && !slot.screen) continue
+          const now = row.media[j], prev = pictures[i].media[j]
+          assert(now.frames > prev.frames && !now.rejected, 'Missing signed frame progress during camera pause')
+          if (slot.video) {
+            assert(now.width === 1280 && now.visible > prev.visible)
+            screens++
+          } else soundPaths++
+        }
       }
       const scores = (await all('charts', Object.assign({}, ...await all('references')))).flat()
-      assert(scores.length === 4 && Math.min(...scores) >= .9)
+      assert(screens === 2 * (size - 1) && scores.length === screens && Math.min(...scores) >= .9)
       const audio = (await all('continuity', 'report')).flat()
-      assert(audio.length === 10)
-      paused = { input: after.slice(0, 4).map((r, i) => r.input - before[i].input),
+      assert(soundPaths === (size + 2) * (size - 1) && audio.length === soundPaths)
+      paused = { soundPaths, screens, input: after.slice(0, 4).map((r, i) => r.input - before[i].input),
         quietMs: Math.max(...audio.map(a => a.longestMs)), minChartScore: Math.floor(Math.min(...scores) * 1000) / 1000 }
     } finally { loss = await operator('uploadFault', false) }
     const clearedMs = elapsed()
@@ -917,7 +925,7 @@ try {
     const initial = await all('sample')
     await until('sample', rows => rows.slice(1).every((r, i) =>
       r.media[1].visible > initial[i + 1].media[1].visible && r.media[0].audible && r.media[2].audible), 'publisher recovery')
-    recovered = elapsed()
+    const recovered = elapsed()
     upload = { loss, stages, paused, clearedMs, recovered }
     console.error('Publisher feedback ' + JSON.stringify(upload))
   }

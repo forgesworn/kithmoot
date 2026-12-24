@@ -431,7 +431,7 @@ function run(method, arg) {
     case 'uploadFault': {
       // Local lab only. Drop generated microphone packets before Werift
       // counts them, so its normal receiver reports reach the publisher.
-      assert(peers.length === 3 && slots[0].owner === 0 && !slots[0].video && !slots[0].screen)
+      assert([3, 6].includes(peers.length) && slots[0].owner === 0 && !slots[0].video && !slots[0].screen)
       const receiver = media[0][0].receiver
       if (arg === true) {
         assert(!routes[0].restore)
