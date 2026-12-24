@@ -1,0 +1,230 @@
+// Private transport workers for the generated load trial. Each worker owns
+// its peer connections. The operator keeps the signing key and subscriptions.
+// No invitation, identity, frame key or application environment enters here.
+import { strict as assert } from 'node:assert'
+import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
+import { monitorEventLoopDelay } from 'node:perf_hooks'
+import { MediaStreamTrack, RTCPeerConnection, RtpPacket, RtpHeader } from 'werift'
+
+// Werift serialises every inactive section with port zero. Rejecting
+// the live BUNDLE tag also rejects the added slots in Chromium. Keep
+// offered inactive slots in the bundle with no send or receive rights.
+// Never reopen a rejected section or alter a candidate or DTLS identity.
+function bundledAnswer(pc, offer) {
+  const description = pc.localDescription
+  const original = offer.sdp.split(/(?=^m=)/m)
+  const parts = description.sdp.split(/(?=^m=)/m)
+  assert.equal(parts.length, original.length)
+  return { type: 'answer', sdp: parts.map((part, i) => {
+    if (!i || !/^a=inactive\s*$/m.test(part) || !/^a=inactive\s*$/m.test(original[i]) ||
+        /^m=\S+ 0 /.test(original[i])) return part
+    return part.replace(/^(m=\S+) 0 /, '$1 9 ')
+  }).join('') }
+}
+
+export async function negotiate(peers, media, offer, ice, index, slots) {
+  const pc = peers[index] ?? new RTCPeerConnection({ iceTransportPolicy: 'relay', bundlePolicy: 'max-bundle', iceUseIpv6: false,
+    iceServers: [{ urls: 'stun:127.0.0.1:9' }, ice] })
+  peers[index] = pc
+  await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp })
+  const all = pc.getTransceivers()
+  const transceivers = media[index] = all.filter(t => t.offerDirection !== 'inactive')
+  for (const t of all) if (t.offerDirection === 'inactive') {
+    // Werift otherwise recycles former recvonly slots on the next offer.
+    // Reserve every retired MID. None may carry the new audience.
+    t.usedForSender = true
+    t.setDirection('inactive')
+  }
+  assert.equal(transceivers.length, slots.length)
+  for (const [i, t] of transceivers.entries()) {
+    const { owner, video } = slots[i]
+    const direction = owner === index ? 'recvonly' : 'sendonly'
+    assert.equal(t.kind, video ? 'video' : 'audio')
+    assert.equal(t.offerDirection, direction)
+    t.setDirection(direction)
+    if (direction === 'sendonly') await t.sender.replaceTrack(new MediaStreamTrack({ kind: t.kind }))
+  }
+  await pc.setLocalDescription(await pc.createAnswer())
+  const result = bundledAnswer(pc, offer)
+  return result
+}
+
+export function clearDirections(peers) {
+  let cleared = 0
+  for (const pc of peers) for (const t of pc.getTransceivers()) {
+    t.receiver.stop()
+    t.sender.track?.stop()
+    t.sender.stop()
+    t.sender.replaceRTP({ sequenceNumber: 0, timestamp: 0 })
+    assert(!t.sender.track && t.sender.stopped && t.receiver.stopped && t.sender.rtpCache.length === 0)
+    cleared++
+  }
+  return cleared
+}
+
+export function checkTransport(pc, index, renewed) {
+  const pair = pc.iceTransports[0].getSelectedCandidatePair()
+  assert(pair, 'Missing selected operator pair at ' + index)
+  for (const side of ['local', 'remote']) {
+    const candidate = pair[side].candidate.trim().split(/\s+/)
+    const kind = candidate[6] === 'typ' && ['host', 'relay', 'srflx', 'prflx'].includes(candidate[7])
+      ? candidate[7] : 'unknown'
+    assert(kind === 'relay', 'Unexpected ' + side + ' candidate at ' + index + ' (' + kind + ')')
+  }
+  if (renewed) assert(pc.iceTransports[0].connection.nominated?.localCandidate === renewed,
+    'Operator has not moved to the new allocation')
+  assert.equal(pc.connectionState, 'connected')
+  assert(pc.iceTransports[0].connection.canSendApplicationData(), 'Waiting for operator consent')
+}
+
+// One generation per pool. Set the stop bit synchronously before awaiting
+// any close. The two deadlines match the lease's wall and monotonic limits.
+export function relayPool(count, slots, lease, concurrency, input, request) {
+  const shared = new Int32Array(new SharedArrayBuffer(4 * (3 + count)))
+  function renew({ expires }) {
+    const remaining = expires * 1000 - Date.now()
+    assert(remaining > 0 && remaining <= 300000)
+    Atomics.store(shared, 1, expires)
+    Atomics.store(shared, 2, Math.floor(performance.now() + remaining))
+  }
+  renew(lease)
+  const workers = Array.from({ length: concurrency }, (_, group) => {
+    const worker = new Worker(new URL(import.meta.url), { env: {}, execArgv: [],
+      workerData: { slots, group, concurrency, shared } })
+    let serial = 0, ending = false
+    const pending = new Map()
+    worker.on('message', msg => {
+      if (msg.id) {
+        const finish = pending.get(msg.id)
+        assert(finish)
+        pending.delete(msg.id)
+        finish(msg.result)
+      } else if (!Atomics.load(shared, 0)) {
+        if (msg.packet) {
+          assert.equal(slots[msg.slot].owner % concurrency, group)
+          input(msg.slot, msg.packet)
+        }
+        else request(msg.slot)
+      }
+    })
+    // Fail the isolated trial on a worker error. Never reroute guests.
+    worker.on('exit', () => assert(ending, 'A transport worker exited early'))
+    function call(method, args) {
+      return new Promise(resolve => {
+        const id = ++serial
+        pending.set(id, resolve)
+        worker.postMessage({ id, method, args })
+      })
+    }
+    return { worker, call, async stop() {
+      const n = await call('close')
+      ending = true
+      await worker.terminate()
+      return n
+    } }
+  })
+  const group = index => workers[index % concurrency]
+  return {
+    renew,
+    answer: (index, offer, ice) => group(index).call('answer', { index, offer, ice }),
+    check: () => Promise.all(workers.map(w => w.call('check'))),
+    samples: () => Promise.all(workers.map(w => w.call('sample'))),
+    // Reject old camera selections at dequeue even while the next page
+    // is being negotiated. A speaker and the slides do not change page.
+    select: viewer => Atomics.add(shared, 3 + viewer, 1),
+    keyframe: slot => group(slots[slot].owner).worker.postMessage({ request: slot }),
+    send(slot, packet, viewers) {
+      const camera = slots[slot].video && !slots[slot].screen
+      const batches = []
+      for (const viewer of viewers) {
+        const targets = batches[viewer % concurrency] ??= []
+        targets.push(viewer, camera ? Atomics.load(shared, 3 + viewer) : -1)
+      }
+      for (const [i, targets] of batches.entries()) if (targets) {
+        workers[i].worker.postMessage({ slot, packet, targets })
+      }
+    },
+    async stop() {
+      Atomics.store(shared, 0, 1)
+      return (await Promise.all(workers.map(w => w.stop()))).reduce((a, b) => a + b, 0)
+    },
+  }
+}
+
+if (!isMainThread && workerData?.shared && parentPort) {
+  const { group, concurrency, shared, slots } = workerData
+  const peers = [], media = [], inputs = [], stops = []
+  const loop = monitorEventLoopDelay({ resolution: 10 })
+  loop.enable()
+  let maxAgeMs = 0, writes = 0, skipped = 0
+  const live = () => !Atomics.load(shared, 0) && Date.now() < Atomics.load(shared, 1) * 1000 &&
+    performance.now() < Atomics.load(shared, 2)
+  async function method(name, args) {
+    if (name === 'answer') {
+      const { index, offer, ice } = args
+      assert(index % concurrency === group && !peers[index] && ice)
+      const answer = await negotiate(peers, media, offer, ice, index, slots)
+      for (const [slot, t] of media[index].entries()) {
+        if (slots[slot].owner === index) {
+          const source = inputs[slot] = { receiver: t.receiver }
+          stops.push(t.receiver.track.onReceiveRtp.subscribe(packet => {
+            if (!live()) return
+            const { sequenceNumber, timestamp, ssrc, marker, payloadType } = packet.header
+            source.ssrc = ssrc
+            // Never copy the backing store of a pooled Node Buffer, the
+            // sender's extensions, padding or contributing sources.
+            parentPort.postMessage({ slot, packet: { at: performance.now(),
+              header: { sequenceNumber, timestamp, ssrc, marker, payloadType },
+              payload: Uint8Array.from(packet.payload) } })
+          }))
+        } else if (slots[slot].video) stops.push(t.sender.onPictureLossIndication.subscribe(() => {
+          if (live()) parentPort.postMessage({ slot })
+        }))
+      }
+      return answer
+    }
+    if (name === 'check') {
+      for (const [i, pc] of peers.entries()) if (pc) checkTransport(pc, i)
+      return true
+    }
+    if (name === 'sample') {
+      const sample = { loopMs: Math.round(loop.max / 1e6), maxAgeMs: Math.ceil(maxAgeMs), writes, skipped }
+      loop.reset()
+      maxAgeMs = writes = skipped = 0
+      return sample
+    }
+    assert.equal(name, 'close')
+    loop.disable()
+    for (const stop of stops) stop.unSubscribe()
+    const active = peers.filter(Boolean)
+    const count = clearDirections(active)
+    await Promise.all(active.map(p => p.close()))
+    return count
+  }
+  parentPort.on('message', async ({ id, method: name, args, slot, packet, targets, request }) => {
+    if (id) {
+      parentPort.postMessage({ id, result: await method(name, args) })
+      return
+    }
+    if (!live()) return
+    if (request !== undefined) {
+      const { receiver, ssrc } = inputs[request]
+      if (ssrc !== undefined) void receiver.sendRtcpPLI(ssrc).catch(() => {})
+      return
+    }
+    const age = performance.now() - packet.at
+    maxAgeMs = Math.max(maxAgeMs, age)
+    assert(age <= 150, 'Transport worker backlog exceeded 150 ms')
+    const payload = Buffer.from(packet.payload.buffer, packet.payload.byteOffset, packet.payload.length)
+    for (let i = 0; i < targets.length; i += 2) {
+      const viewer = targets[i], version = targets[i + 1]
+      assert(slots[slot].owner !== viewer)
+      if (version >= 0 && version !== Atomics.load(shared, 3 + viewer)) { skipped++; continue }
+      const track = media[viewer][slot].sender.track
+      const copy = new RtpPacket(new RtpHeader(packet.header), payload)
+      if (!live()) return
+      track.writeRtp(copy)
+      writes++
+    }
+  })
+}

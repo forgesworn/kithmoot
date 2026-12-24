@@ -38,8 +38,8 @@ export function rtpLab({ binary, children, maxWait, split }) {
   }
   // The operator has its own event loop and no inherited application environment.
   // Only test control uses IPC. Media stays on the relay-only WebRTC transports.
-  function startOperator() {
-    const proc = fork(new URL('./rtp-stage.operator.mjs', import.meta.url), [], { env: {}, execArgv: [] })
+  function startOperator(workers = 0) {
+    const proc = fork(new URL('./rtp-stage.operator.mjs', import.meta.url), [String(workers)], { env: {}, execArgv: [] })
     const closed = once(proc, 'exit')
     let sequence = 0
     const pending = new Map()

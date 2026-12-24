@@ -7,76 +7,42 @@ import { strict as assert } from 'node:assert'
 import { loopPauses } from './rtp-loop-pauses.mjs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
-import { MediaStreamTrack, RTCPeerConnection } from 'werift'
+import { negotiate, checkTransport, clearDirections, relayPool } from './rtp-stage.transport.mjs'
 import { RtpOperatorCall } from '../dist/src/realtime/rtp-operator.js'
 
 assert(process.send, 'Start via rtp-stage.mjs')
 const secret = generateSecretKey()
+const workers = Number(process.argv[2] ?? 0)
+assert([0, 2, 4].includes(workers))
+let pool
 const peers = [], stops = []
 const negotiated = new WeakMap()
 const control = new AbortController()
 let audience
 const loop = monitorEventLoopDelay({ resolution: 10 })
 let media = [], bindings = [], subscriptions = [], slots = [], routes = [], started, cpu
-// Werift serialises every inactive section with port zero. Rejecting
-// the live BUNDLE tag also rejects the added slots in Chromium. Keep
-// offered inactive slots in the bundle with no send or receive rights.
-// Never reopen a rejected section or alter a candidate or DTLS identity.
-function bundledAnswer(pc, offer) {
-  const description = pc.localDescription
-  const original = offer.sdp.split(/(?=^m=)/m)
-  const parts = description.sdp.split(/(?=^m=)/m)
-  assert.equal(parts.length, original.length)
-  return { type: 'answer', sdp: parts.map((part, i) => {
-    if (!i || !/^a=inactive\s*$/m.test(part) || !/^a=inactive\s*$/m.test(original[i]) ||
-        /^m=\S+ 0 /.test(original[i])) return part
-    return part.replace(/^(m=\S+) 0 /, '$1 9 ')
-  }).join('') }
-}
-
 async function answer(offer, ice, index, slots) {
   assert.equal(!!ice, !peers[index])
   assert.equal(offer.type, 'offer')
   const { digest, label } = bindings[index]
   const finish = audience.prepare(index, digest, label, offer.sdp, negotiated.get(peers[index]))
-  const pc = peers[index] ?? new RTCPeerConnection({ iceTransportPolicy: 'relay', bundlePolicy: 'max-bundle', iceUseIpv6: false,
-    iceServers: [{ urls: 'stun:127.0.0.1:9' }, ice] })
-  peers[index] = pc
-  await pc.setRemoteDescription({ type: 'offer', sdp: offer.sdp })
-  const all = pc.getTransceivers()
-  const transceivers = media[index] = all.filter(t => t.offerDirection !== 'inactive')
-  for (const t of all) if (t.offerDirection === 'inactive') {
-    // Werift otherwise recycles former recvonly slots on the next offer.
-    // Reserve every retired MID. None may carry the new audience.
-    t.usedForSender = true
-    t.setDirection('inactive')
-  }
-  assert.equal(transceivers.length, slots.length)
-  for (const [i, t] of transceivers.entries()) {
-    const { owner, video } = slots[i]
-    const direction = owner === index ? 'recvonly' : 'sendonly'
-    assert.equal(t.kind, video ? 'video' : 'audio')
-    assert.equal(t.offerDirection, direction)
-    t.setDirection(direction)
-    if (direction === 'sendonly') await t.sender.replaceTrack(new MediaStreamTrack({ kind: t.kind }))
-  }
-  await pc.setLocalDescription(await pc.createAnswer())
-  const result = bundledAnswer(pc, offer)
+  const result = pool ? await pool.answer(index, offer, ice) : await negotiate(peers, media, offer, ice, index, slots)
   const port = finish(result.sdp)
-  negotiated.set(pc, port.layout)
+  if (!pool) negotiated.set(peers[index], port.layout)
   return { result, port }
 }
 
 function route(slots, subscriptions) {
   return slots.map(({ owner, video }, i) => {
-    const inbound = media[owner][i].receiver
-    const state = { last: 0, gap: 0, gapEndMs: 0, bytesIn: 0, bytesOut: 0, input: 0, omitFor: -1, omitted: 0, requests: 0, copies: peers.map(() => 0) }
+    const inbound = pool ? undefined : media[owner][i].receiver
+    const state = { last: 0, gap: 0, gapEndMs: 0, bytesIn: 0, bytesOut: 0, input: 0, omitFor: -1, omitted: 0, requests: 0, copies: subscriptions.map(() => 0) }
     let ssrc, requested = -Infinity
     function keyframe() {
       if (!video || ssrc === undefined || performance.now() - requested < 200) return
       state.requests++
       requested = performance.now()
-      void inbound.sendRtcpPLI(ssrc).catch(() => {})
+      if (pool) pool.keyframe(i)
+      else void inbound.sendRtcpPLI(ssrc).catch(() => {})
     }
     const outputs = peers.map((pc, index) => {
       if (index === owner) return
@@ -85,7 +51,7 @@ function route(slots, subscriptions) {
       return out.track
     })
     let firstPacket, lastPacket
-    stops.push(inbound.track.onReceiveRtp.subscribe(packet => {
+    function receive(packet) {
       const now = performance.now()
       if (!state.last && started) {
         state.firstMs = Math.round(now - started)
@@ -115,23 +81,28 @@ function route(slots, subscriptions) {
       state.input++
       state.bytesIn += packet.payload.length
       ssrc = packet.header.ssrc
+      const viewers = pool ? [] : undefined
       subscriptions[owner].forward(i, index => {
-        const output = outputs[index]
         if (state.dropInitialPicture && index === 2) { state.droppedPicturePackets++; return }
         // Controlled fault only on the generated first microphone and
         // only for the chosen viewer during the impairment phase.
         if (index === state.omitFor && state.input % 10 < 2) { state.omitted++; return }
         // Werift rewrites the header in place for each receiver. Never reuse
         // a sibling's header or pass the publisher's extension metadata on.
-        const copy = packet.clone()
-        copy.header.extensions = []
-        copy.header.extension = false
-        output.writeRtp(copy)
+        if (pool) viewers.push(index)
+        else {
+          const copy = packet.clone()
+          copy.header.extensions = []
+          copy.header.extension = false
+          outputs[index].writeRtp(copy)
+        }
         state.copies[index]++
         state.bytesOut += packet.payload.length
       })
-    }))
-    return { state, keyframe }
+      if (viewers?.length) pool.send(i, packet, viewers)
+    }
+    if (inbound) stops.push(inbound.track.onReceiveRtp.subscribe(receive))
+    return { state, keyframe, receive }
   })
 }
 
@@ -145,11 +116,16 @@ async function open({ offers, sources, lease }) {
   const generation = audience = new RtpOperatorCall(getPublicKey(secret), lease, sources, control.signal,
     () => { void close() })
   slots = generation.slots
+  if (workers) {
+    assert(offers.length === size && size >= 5 && !pool)
+    pool = relayPool(size, slots, lease, workers,
+      (slot, packet) => routes[slot]?.receive(packet), slot => routes[slot]?.keyframe())
+  }
   bindings = sources.map(list => ({ digest: lease.digest, label: list[0].sender }))
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
   assert(generation === audience && generation.live)
   for (let i = 0; i < answers.length; i++) subscriptions[i] = answers[i].port
-  routes = route(slots.filter(s => s.owner < peers.length), subscriptions)
+  routes = route(slots.filter(s => s.owner < subscriptions.length), subscriptions)
   return answers.map(({ result: answer }, i) => ({
     answer,
     proof: signRtpAnswer(secret, offers[i].digest, sources[i][0].sender, offers[i].offer.sdp, answer.sdp),
@@ -327,15 +303,8 @@ async function clear(keep = 0) {
   // Stopping a Werift sender alone leaves its retransmission history.
   // End every retired direction and flush that history before keeping
   // an empty transport. No future group may replay a cached packet.
-  let cleared = 0
-  for (const pc of peers) for (const t of pc.getTransceivers()) {
-    t.receiver.stop()
-    t.sender.track?.stop()
-    t.sender.stop()
-    t.sender.replaceRTP({ sequenceNumber: 0, timestamp: 0 })
-    assert(!t.sender.track && t.sender.stopped && t.receiver.stopped && t.sender.rtpCache.length === 0)
-    cleared++
-  }
+  const cleared = pool ? await pool.stop() : clearDirections(peers)
+  pool = undefined
   await Promise.all(peers.splice(keep).map(p => p.close()))
   media = []
   bindings = []
@@ -356,46 +325,38 @@ function close() {
   })()
 }
 
-function run(method, arg) {
+async function run(method, arg) {
   if (closing && method !== 'close') throw Error('Operator closed')
   switch (method) {
     case 'identity': return getPublicKey(secret)
     case 'open': return open(arg)
-    case 'permit': return audience.renew(arg)
+    case 'permit':
+      if (!audience.renew(arg)) return false
+      pool?.renew(arg)
+      return true
     case 'extend': return extend(arg)
     case 'rotate': return rotate(arg)
     case 'activate':
-    case 'connected':
-      for (const [index, pc] of peers.entries()) {
-        const pair = pc.iceTransports[0].getSelectedCandidatePair()
-        assert(pair, 'Missing selected operator pair at ' + index)
-        for (const side of ['local', 'remote']) {
-          const candidate = pair[side].candidate.trim().split(/\s+/)
-          const kind = candidate[6] === 'typ' && ['host', 'relay', 'srflx', 'prflx'].includes(candidate[7])
-            ? candidate[7] : 'unknown'
-          assert(kind === 'relay', 'Unexpected ' + side + ' candidate at ' + index + ' (' + kind + ')')
-        }
-        const renewed = bindings[index].renewed
-        if (renewed) assert(pc.iceTransports[0].connection.nominated?.localCandidate === renewed,
-          'Operator has not moved to the new allocation')
-        assert.equal(pc.connectionState, 'connected')
-        assert(pc.iceTransports[0].connection.canSendApplicationData(), 'Waiting for operator consent')
-      }
+    case 'connected': {
+      if (pool) await pool.check()
+      else for (const [index, pc] of peers.entries()) checkTransport(pc, index, bindings[index].renewed)
+      const count = pool ? subscriptions.length : peers.length
       // Only the private controller can grant routing after the clients
       // verify the answers. Observing connected pairs never grants it.
       if (method === 'activate') {
-        assert(audience?.live && peers.length && subscriptions.length === peers.length)
-        assert(Array.isArray(arg.labels) && arg.labels.length === peers.length)
-        for (let i = 0; i < peers.length; i++) {
+        assert(audience?.live && count && subscriptions.length === count)
+        assert(Array.isArray(arg.labels) && arg.labels.length === count)
+        for (let i = 0; i < count; i++) {
           assert(arg.digest === bindings[i].digest && arg.labels[i] === bindings[i].label)
         }
-        for (let i = 0; i < peers.length; i++) {
+        for (let i = 0; i < count; i++) {
           if (bindings[i].active) continue
           assert(subscriptions[i].activate(arg.digest, arg.labels[i]))
           bindings[i].active = true
         }
       }
-      return peers.length
+      return count
+    }
     case 'renewed':
       return bindings.map((b, i) => {
         if (b.renewed) {
@@ -423,6 +384,7 @@ function run(method, arg) {
       }
       const fresh = slots.flatMap(({ id }, i) => ids.includes(id) && !gate.allows(id) ? [i] : [])
       if (!gate.select(digest, label, seq, ids)) return false
+      pool?.select(viewer)
       assert(!gate.select(digest, label, seq - 1, []))
       // A signed member may still be connecting its transport.
       for (const i of fresh) routes[i]?.keyframe()
@@ -478,10 +440,19 @@ function run(method, arg) {
       for (const i of arg) routes[i].keyframe()
       return
     case 'heartbeat':
-      return { loopMs: Math.round(loop.max / 1e6), consent, recent: transmit.map(rows => rows.slice(-6)) }
+      return { loopMs: Math.round(loop.max / 1e6), workers: await pool?.samples(), consent, recent: transmit.map(rows => rows.slice(-6)) }
     case 'snapshot': return snapshot()
-    case 'reset': return reset(arg === 'steady')
-    case 'measure': return measure()
+    case 'reset':
+      await pool?.samples()
+      return reset(arg === 'steady')
+    case 'measure': {
+      const result = measure()
+      if (pool) {
+        result.workers = await pool.samples()
+        result.operatorLoopMs = Math.max(result.operatorLoopMs, ...result.workers.map(w => w.loopMs))
+      }
+      return result
+    }
     case 'clear': return clear(arg)
     case 'close': return close()
     default: throw Error('Unknown operator command')

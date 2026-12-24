@@ -208,7 +208,9 @@ try {
     pages.push(page)
   }
   const callId = hex(16)
-  const operator = startOperator()
+  const workers = Number(process.env.RTP_TRANSPORT_WORKERS ?? 0)
+  assert(workers === 0 || ([2, 4].includes(workers) && forced && !impair && !impairUpload && size >= 6))
+  const operator = startOperator(workers)
   heartbeat = () => operator('heartbeat')
   const restarts = pages.map(() => 0)
   if (renewalTrial) await Promise.all(pages.map(async (page, index) => {
