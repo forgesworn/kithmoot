@@ -39,8 +39,8 @@ function fixtureRequests(fixture: Awaited<ReturnType<typeof nodeBrowserFixture>>
 // cannot prove that the host has stopped reaching the guest.
 const connected = { toHost: true, toGuest: true }
 const stopped = { toHost: false, toGuest: false }
-async function channel(page: Page, guest: SpryCredential, host: SpryCredential, guestRoute: 'udp' | 'tcp' = 'udp') {
-  return page.evaluateHandle(async ({ logins, guestRoute }) => {
+async function channel(page: Page, guest: SpryCredential, host: SpryCredential, guestRoute: 'udp' | 'tcp' = 'udp', withMedia = false) {
+  return page.evaluateHandle(async ({ logins, guestRoute, withMedia }) => {
     const protocols = [guestRoute, 'udp']
     const [a, b] = logins.map((login, i) => {
       const url = login.urls.find(u => /^turn:node\.example:\d+\?transport=(udp|tcp)$/.exec(u)?.[1] === protocols[i])
@@ -49,6 +49,36 @@ async function channel(page: Page, guest: SpryCredential, host: SpryCredential, 
         urls: url.replace('node.example', '127.0.0.1'), username: login.username, credential: login.credential,
       }] })
     })
+    // Keep the sources running on both sides during withdrawal. These
+    // are synthetic tracks in the transport test, with no hardware input,
+    // speaker output or access to an ordinary room's media.
+    const stop: (() => void)[] = []
+    if (withMedia) {
+      const audio = new AudioContext()
+      await audio.resume()
+      for (const [i, peer] of [a, b].entries()) {
+        const tone = audio.createOscillator(), sink = audio.createMediaStreamDestination()
+        tone.frequency.value = 440 + 110 * i
+        tone.connect(sink)
+        tone.start()
+        peer.addTrack(sink.stream.getAudioTracks()[0]!)
+        const canvas = document.createElement('canvas')
+        canvas.width = 320
+        canvas.height = 180
+        const ctx = canvas.getContext('2d')!
+        let x = 0
+        const timer = setInterval(() => {
+          ctx.fillStyle = i ? 'navy' : 'teal'
+          ctx.fillRect(0, 0, 320, 180)
+          ctx.fillStyle = 'white'
+          ctx.fillRect(x++ * 8 % 320, 60, 24, 60)
+        }, 80)
+        const track = canvas.captureStream(12).getVideoTracks()[0]!
+        peer.addTrack(track)
+        stop.push(() => { clearInterval(timer); track.stop(); tone.stop(); sink.stream.getAudioTracks()[0]!.stop() })
+      }
+      stop.push(() => { void audio.close() })
+    }
     const remote = new Promise<RTCDataChannel>(resolve => { b.ondatachannel = e => resolve(e.channel) })
     const send = a.createDataChannel('guest check', { ordered: false, maxRetransmits: 0 })
     async function signal(from: RTCPeerConnection, to: RTCPeerConnection) {
@@ -71,6 +101,24 @@ async function channel(page: Page, guest: SpryCredential, host: SpryCredential, 
       if (!selected || selected.candidateType !== 'relay' || selected.relayProtocol !== protocols[i])
         throw Error('Unexpected selected relay protocol')
     }
+    async function media() {
+      if (!withMedia) throw Error('No synthetic tracks')
+      return Promise.all([a, b].map(async peer => {
+        const stats = await peer.getStats()
+        const received: number[] = [], sent: number[] = []
+        for (const kind of ['audio', 'video']) {
+          const rows = [...stats.values()].filter(row => row.kind === kind)
+          const incoming = rows.filter(row => row.type === 'inbound-rtp')
+          const outgoing = rows.filter(row => row.type === 'outbound-rtp')
+          if (incoming.length !== 1 || outgoing.length !== 1) throw Error('Missing or ambiguous media stream')
+          received.push(incoming[0].packetsReceived)
+          if (kind === 'video') received.push(incoming[0].framesDecoded)
+          sent.push(outgoing[0].packetsSent)
+        }
+        if (![...received, ...sent].every(Number.isSafeInteger)) throw Error('Missing media counters')
+        return { received, sent }
+      }))
+    }
     let serial = 0
     // Each observation uses a new marker. A delayed packet cannot count
     // as fresh traffic on the continuing connection in another room.
@@ -88,9 +136,10 @@ async function channel(page: Page, guest: SpryCredential, host: SpryCredential, 
         const [toHost, toGuest] = await Promise.all([direction(send, receive), direction(receive, send)])
         return { toHost, toGuest }
       },
-      close: () => { a.close(); b.close() },
+      media,
+      close: () => { a.close(); b.close(); for (const end of stop) end() },
     }
-  }, { logins: [guest, host], guestRoute })
+  }, { logins: [guest, host], guestRoute, withMedia })
 }
 
 test('one private node serves the same guest independently in two rooms', async ({ page, baseURL, browserName }) => {
@@ -207,7 +256,7 @@ test('one private node serves the same guest independently in two rooms', async 
   } finally { await fixture.close() }
 })
 
-test('the keeper admits the same guest account separately in two browser rooms', async ({ page, baseURL, browserName }) => {
+test('the keeper admits the same guest separately and ending one room leaves the other room’s media running', async ({ page, baseURL, browserName }) => {
   test.skip(browserName !== 'chromium' || !process.env.E2E_NODE_SPRY_BINARY || !process.env.E2E_NODE_SHELTER_BINARY,
     'Requires local Spry and Shelter binaries')
   test.setTimeout(60000)
@@ -260,20 +309,51 @@ test('the keeper admits the same guest account separately in two browser rooms',
         expect(deriveRoom(answer.secret).roomId === node.room).toBe(true)
         answer.secret.fill(0)
         const visitor = await login(deviceSk, answer.grant), host = await login(state.deviceSk, state.grant!)
-        const path = await channel(page, visitor.login, host.login, route)
+        const path = await channel(page, visitor.login, host.login, route, true)
         const check = () => path.evaluate(p => p.marker())
         await expect.poll(check).toEqual(connected)
-        return { ...visitor, check, close: () => path.evaluate(p => p.close()) }
+        const media = () => path.evaluate(p => p.media())
+        return { ...visitor, check, media, close: () => path.evaluate(p => p.close()) }
       }
-      return { node, ask, keeper, enter }
+      async function closeEarly() {
+        const request = prepareNodeRoomClose({ node, authoritySk: state.authoritySk!, roomSecret: state.secret,
+          current: { epoch: 0, secret: state.secret }, now: now(), drainSeconds: 2 })
+        // Owning the shared service does not confer a room's authority.
+        await expect(closeNodeRoom(node, request, owner, options)).rejects.toMatchObject({ reason: 'invalid' })
+        await closeNodeRoom(node, request, localIdentity(state.authoritySk!), options)
+        await expect.poll(async () => (await queryNodeCloseOperation(pair, request.operation, owner, options)).phase,
+          { timeout: 10000 }).toBe('done')
+      }
+      return { node, ask, keeper, enter, closeEarly }
     }
     const a = await meeting(now() + 600), b = await meeting()
+    // Sample the two meetings concurrently. Confirm both endpoints
+    // are still sending. Missing stats or a stopped source must never
+    // be interpreted as successful removal at the relay.
+    type Live = Awaited<ReturnType<typeof a.enter>>
+    async function compare(ongoing: Live, timed: Live, ended: boolean) {
+      const sample = () => Promise.all([ongoing.media(), timed.media()])
+      const before = await sample()
+      await new Promise(resolve => setTimeout(resolve, 800))
+      const after = await sample()
+      for (const [i, room] of after.entries()) {
+        for (const [j, peer] of room.entries()) {
+          const prior = before[i]![j]!
+          for (const [n, packets] of peer.sent.entries()) expect(packets).toBeGreaterThan(prior.sent[n]!)
+          for (const [n, count] of peer.received.entries()) {
+            if (i === 1 && ended) expect(count).toBe(prior.received[n])
+            else expect(count).toBeGreaterThan(prior.received[n]!)
+          }
+        }
+      }
+    }
     expect(a.node.authority === b.node.authority).toBe(false)
     const one = await a.enter('tcp')
     expect(b.keeper.inspect(a.ask.event)).toBeNull()
     const two = await b.enter('udp')
     await privateOnly()
     expect(one.login.accessExpiresAt).toBe(a.node.endsAt)
+    await expect(async () => compare(two, one, false)).toPass({ timeout: 5000 })
     await a.keeper.remove(guest.pubkey)
     expect((await one.access()).state).toBe('removed')
     await expect(one.renew()).rejects.toMatchObject({ reason: 'refused' })
@@ -281,7 +361,21 @@ test('the keeper admits the same guest account separately in two browser rooms',
     expect((await two.access()).state).toBe('active')
     await two.renew()
     expect(await two.check()).toEqual(connected)
+    await compare(two, one, true)
     await one.close()
+
+    // An owner can also finish a meeting early. Keep both sets of
+    // tracks live through the signed close and the purge receipt.
+    const short = await meeting(now() + 600)
+    const closing = await short.enter('tcp')
+    await expect(async () => compare(two, closing, false)).toPass({ timeout: 5000 })
+    await short.closeEarly()
+    await expect(closing.renew()).rejects.toMatchObject({ reason: 'refused' })
+    expect(await closing.check()).toEqual(stopped)
+    await two.renew()
+    expect(await two.check()).toEqual(connected)
+    await compare(two, closing, true)
+    await closing.close()
 
     // A separately approved, time-limited meeting can end on its own
     // while the same guest stays in the ongoing room on the same node.
@@ -292,6 +386,7 @@ test('the keeper admits the same guest account separately in two browser rooms',
     expect(three.login.expiresAt).toBeLessThanOrEqual(c.node.endsAt!)
     expect(await two.check()).toEqual(connected)
     expect(await three.check()).toEqual(connected)
+    await expect(async () => compare(two, three, false)).toPass({ timeout: 5000 })
     await expect.poll(now, { timeout: 22000 }).toBeGreaterThanOrEqual(c.node.endsAt!)
     expect((await three.access()).state).toBe('ended')
     await privateOnly()
@@ -302,6 +397,7 @@ test('the keeper admits the same guest account separately in two browser rooms',
     }
     expect((await two.access()).state).toBe('active')
     await two.renew()
+    await compare(two, three, true)
     await Promise.all([three.close(), two.close()])
   } finally {
     for (const keeper of keepers) keeper.close()

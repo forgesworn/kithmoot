@@ -666,21 +666,32 @@ A working connection must deliver both.
 For a withdrawn connection, delivery in either direction fails the test.
 This does not exercise the public Internet, physical devices or media.
 
-A second test creates a timed room and an open-ended room using the
-browser room code, one host account and one guest account. It delivers
-the signed invitation requests and encrypted answers in process. Each
-keeper requires a separate approval. Before admission, with both guest
-connections active and after the last timed meeting ends, the fixture
-also checks that the public credential endpoint returns HTTP 404.
-The guest requests TURN over TCP
-in the timed room and UDP in the persistent room. Chromium reports
-the selected relay protocol on each end before traffic is measured.
-Removing the participant in the timed room leaves the other connection
-and its renewal working. The same guest then joins a new 18-second
-meeting on that node after another keeper approval. At the deadline the
-guest cannot renew that login. No new marker crosses the old connection
-in either direction in three checks. In the persistent room both sides
-receive all three markers and the guest renews access.
+The second test keeps one ongoing room open while the same host
+and guest join three successive timed meetings on that node. Each
+meeting needs a separate keeper approval. It uses the browser room
+code and delivers signed requests and encrypted answers in process.
+The public credential endpoint must return HTTP 404 before admission,
+while both rooms have active connections and after the last meeting.
+Chromium verifies TURN over TCP for the guest in each timed meeting
+and UDP for the ongoing room.
+
+The keeper removes the guest from the first meeting and closes the
+second meeting early. The client refuses to use the node owner's
+identity for the close request. The room authority signs the request
+and the node owner can check its completion. The third meeting ends
+at its signed 18-second deadline. Each time the old login cannot
+renew and fresh markers stop in both directions. The ongoing room
+continues to exchange markers and renew its own login.
+
+Both endpoints also send generated audio and moving video over each
+connection. The test samples both rooms together for 800 ms before
+and after each change. Both senders must continue to send. Inbound
+audio packets, video packets and decoded pictures must advance at
+both ends of the ongoing room. They must also advance in the timed
+meeting before the change and stay flat there afterwards. A missing
+counter fails the check. This measures local TURN isolation after
+the change, without establishing a maximum cut-off delay, audible
+speech, physical device performance or the encrypted group call path.
 
 An open-ended room has no automatic meeting deadline. Close it or remove
 the guest to end continuing access. If visitors should have access for a

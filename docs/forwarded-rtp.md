@@ -2415,8 +2415,10 @@ on one node with the same guest and independent forwarder keys.
 Removal stopped only the first guest connection. That room could
 admit a guest again. Closing the first room stopped both its guest
 and forwarder paths while the second room continued until expiry.
-The data markers exercise the private TURN service independently
-of the encrypted media trial.
+A second check keeps the ongoing room active during removal, early
+closure and expiry of separate meetings. The [guest checks](kithmoot-node-operations.md#room-guests-on-one-private-call-relay)
+use data markers and synthetic two-way audio and video over private
+TURN. They run independently of the encrypted forwarding trial.
 
 For media, take the sixteen-client command and add
 `RTP_FORWARDER_GRANT=1 RTP_TRANSPORT_WORKERS=4 RTP_PREPARE_RELAY=0`
