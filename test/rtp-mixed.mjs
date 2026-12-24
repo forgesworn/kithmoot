@@ -352,8 +352,8 @@ export async function mixedPresenterPair(children) {
       exclusion.catch(() => {}) // Awaited with the first replacement sample.
       desk.proof.survivors = { baseline, controllerMs, nativeMs, cleared, confirmedMs, gathered: refreshed.gathered, ...refreshed.recovery }
     }
-    const confirmAdverts = mic => wait('adverts', row => row.length === 10 &&
-      row.every((value, i) => value === (i === 8 ? mic : 'live')))
+    const confirmAdverts = (mic, camera = 'live') => wait('adverts', row => row.length === 10 &&
+      row.every((value, i) => value === (i === 8 ? mic : i === 9 ? camera : 'live')))
     const cameras = sources.slice(0, 2).map(rows => rows[0].video.id)
     const pinned = cameras.slice().reverse()
     let references
@@ -469,6 +469,8 @@ export async function mixedPresenterPair(children) {
       }
       send({ recorded: true })
     }
+    const uploadTrial = process.env.RTP_NATIVE_UPLOAD === '1'
+    if (uploadTrial) assert(desk, 'Native publisher feedback needs the private room fixture')
     progress('Android audio feedback')
     assert.equal(JSON.parse(await read()).impaired, true)
     const pressure = { updates: [], reports: [], omitted: 0, pinnedSecond: true }
@@ -512,7 +514,7 @@ export async function mixedPresenterPair(children) {
             impaired = false
           }
         }
-        send({ recorded: true })
+        send({ recorded: true, uploadTrial })
         if (page === 2 && !impaired) break
       }
     } finally {
@@ -524,6 +526,65 @@ export async function mixedPresenterPair(children) {
       r.progress.every(p => p.samples > p.concealed && p.concealed >= 0 && p.signal === true)),
       'Expected four active Android audio decoders')
     // Native checks both cameras again for 30 ticks after recovery.
+    let upload
+    if (uploadTrial) {
+      progress('Android publisher feedback')
+      assert.equal(JSON.parse(await read()).uploadReady, true)
+      upload = { stages: [], reports: [] }
+      const stages = ['LOW', 'PAUSED', 'LOW', 'MEDIUM', 'NORMAL']
+      const started = performance.now()
+      const elapsed = () => Math.round(performance.now() - started)
+      let previous = await operator('snapshot'), mode = 'NORMAL', quiet = 0, resumedViews
+      await operator('nativeUploadFault', true)
+      send({ ready: true })
+      try {
+        for (let second = 1; second <= 62; second++) {
+          const { upload: row } = JSON.parse(await read())
+          const next = await operator('snapshot')
+          const delta = i => next[i].input - previous[i].input
+          const report = { ...row, ms: elapsed(), voicePackets: delta(8), cameraPackets: delta(9) }
+          upload.reports.push(report)
+          previous = next
+          assert(row.second === second && row.relay && row.voice >= 10 && report.voicePackets >= 10)
+          assert(row.sounds.length === 4 && row.sounds.every(n => n >= 10))
+          assert(row.slides.length === 2 && row.slides.every(n => n >= 3))
+          if (row.mode !== mode) {
+            assert.equal(row.mode, stages[upload.stages.length], 'Unexpected Android publisher feedback')
+            mode = row.mode
+            upload.stages.push({ mode, ms: report.ms, second, loss: row.loss })
+            await confirmAdverts('live', mode === 'PAUSED' ? 'absent' : 'live')
+            if (mode === 'NORMAL') resumedViews = (await all('sample')).map(r => r.media[9].visible)
+            progress('Android camera ' + mode)
+          } else if (mode === 'PAUSED') {
+            // A response interval may still include the last in-flight packets.
+            if (second - upload.stages.at(-1).second >= 2) {
+              assert(row.camera === 0 && report.cameraPackets === 0, 'Paused camera still publishing')
+              if (++quiet === 2) {
+                upload.loss = await operator('nativeUploadFault', false)
+                upload.clearedMs = elapsed()
+                assert(upload.loss.omitted > 0 && upload.loss.omitted === Math.floor(upload.loss.seen / 5))
+              }
+            }
+          } else if (row.camera > 0 && report.cameraPackets > 0 && upload.stages.length === stages.length) {
+            assert(quiet >= 2 && row.loss >= upload.loss.omitted)
+            // A blocked control socket cannot generate the next test image.
+            // Compare successive native intervals before declaring recovery.
+            const images = await all('sample')
+            if (images.every((r, i) => r.relay && r.media[9].visible > resumedViews[i])) {
+              upload.recoveredMs = elapsed()
+              send({ recorded: true, complete: true })
+              break
+            }
+          }
+          if (second === 20 && upload.stages.length < 2)
+            assert.fail('Android microphone loss not observed ' + JSON.stringify({ mode, loss: row.loss, voice: row.voice }))
+          send({ recorded: true, complete: false })
+        }
+      } finally {
+        if (!upload.loss) await operator('nativeUploadFault', false)
+      }
+      assert(upload.recoveredMs && upload.stages.length === stages.length)
+    }
     const recovered = performance.now()
     progress('presentation withdrawal')
     assert.equal(JSON.parse(await read()).observing, true)
@@ -640,6 +701,6 @@ export async function mixedPresenterPair(children) {
     checkAdmissions(guest ? 2 : 1, 'end')
     return { pairedNode: desk ? desk.proof : undefined, admissions, fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
       privateRequests: true, delayed, buffered, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
-      publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, roles, presentation, samples: samples.slice(0, 3) }
+      publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, upload, roles, presentation, samples: samples.slice(0, 3) }
   }
 }

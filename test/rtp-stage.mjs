@@ -85,7 +85,7 @@ if (after) assert(retain && !rotate && seconds <= 10)
 const renewalTrial = rotate || after
 if (paired) {
   assert(isAbsolute(process.env.E2E_NODE_SHELTER_BINARY ?? ''), 'Set the local Shelter executable')
-  assert(!split && !renewalTrial && !soak && size <= 6, 'Paired trial uses local clients and regular short-lived logins')
+  assert(!split && !renewalTrial && !soak && size <= 8, 'Paired trial uses local clients and regular short-lived logins')
 }
 const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
 // Compress the time between real login changes. Never change the
@@ -120,7 +120,7 @@ const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
 const impair = process.env.RTP_IMPAIR_VIEWER === '1'
 const impairUpload = process.env.RTP_IMPAIR_PUBLISHER === '1'
-if (impairUpload) assert([3, 6].includes(size) && paired && events && !split)
+if (impairUpload) assert([3, 6, 8].includes(size) && paired && events && !split)
 const automatic = process.env.RTP_AUTOMATIC === '1'
 if (automatic) assert(impair, 'Autonomous feedback needs a loss and recovery phase')
 const selections = []
