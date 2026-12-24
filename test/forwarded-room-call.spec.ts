@@ -682,6 +682,74 @@ test('a group joins at once, holds, loses somebody and gets them back', async ({
   } finally { await stop?.(); await trial.close() }
 })
 
+/** How long two people are without each other's sound, looked at every 200 ms,
+ * until this is called. A third person's sound counts too, so use it while that person is away. */
+function quietBetween(owner: Page, one: Page) {
+  let going = true, quietMs = 0, worst = 0
+  const last = Date.now(), heard = async (page: Page) => Object.values((await page.evaluate(sample)).audio).reduce((n, energy) => Math.max(n, energy), 0)
+  const watch = async (page: Page) => {
+    let at = last, energy = await heard(page)
+    while (going) {
+      await page.waitForTimeout(200)
+      const now = await heard(page)
+      if (now !== energy) { quietMs = Date.now() - at; worst = Math.max(worst, quietMs); at = Date.now(); energy = now }
+    }
+  }
+  const done = Promise.all([watch(owner), watch(one)])
+  return async () => { going = false; await done; return worst }
+}
+
+test('short outages cost the others nothing, and nobody who is removed during one gets back in', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.E2E_FORWARDED_PACKAGE, 'needs the packaged desktop app')
+  test.setTimeout(420_000)
+  const trial = await room(baseURL!, info, 'duration')
+  try {
+    const owner = await trial.open(), link = owner.url()
+    const one = await trial.guest('Guest one', owner, link), away = await trial.guest('Desktop guest', owner, link, true), box = trial.boxes[0]!
+    await turnOnMedia(owner)
+    for (const page of [one, away]) {
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+      await turnOnMedia(page)
+    }
+    await trial.settled('three people talk', [owner, one, away])
+    const audiences = () => Promise.all([owner, one, away].map(page => page.evaluate(() => (window as unknown as { __kithmootForwardedCall?(): { audiences: number } }).__kithmootForwardedCall?.().audiences)))
+    const gone = async (label: string) => {
+      box.network('none')
+      await expect.poll(async () => (await reaching([owner, one])).map(row => row.heard), { message: `${label}: nobody hears it`, timeout: 15_000, intervals: [50] }).toEqual([1, 1])
+    }
+    const before = await audiences()
+    for (const n of [1, 2, 3]) {
+      const quiet = quietBetween(owner, one), from = Date.now()
+      await gone(`outage ${n}`)
+      await new Promise(done => setTimeout(done, Math.max(0, 10_000 - (Date.now() - from))))
+      box.network('whole')
+      const back = Date.now()
+      try { await trial.settled(`back from outage ${n}`, [owner, one, away], 3, 45_000) }
+      finally { trial.log(`outage ${n}`, { backMs: Date.now() - back, othersQuietMs: await quiet(), audiences: await audiences() }) }
+      await owner.waitForTimeout(15_000)
+    }
+    // Nobody had to start again.
+    expect(await audiences()).toEqual(before)
+
+    await openRoomDetails(owner)
+    if (!await owner.locator('#hostList').isVisible()) await owner.locator('#hostPanel > summary').click()
+    await owner.locator('#hostList .hostRow').filter({ hasText: 'Desktop guest' }).getByRole('button', { name: 'Remove', exact: true }).click()
+    await gone('removed while away')
+    await owner.locator('#actionConfirm').click()
+    await trial.settled('the others go on', [owner, one])
+    box.network('whole')
+    // Longer than it may be mended for, and than the forwarder keeps a connection.
+    const looks: number[][] = []
+    for (const until = Date.now() + 40_000; Date.now() < until;) {
+      looks.push([...(await reaching([owner, one])).map(row => row.heard), (await reaching([away]))[0]!.heard])
+      await owner.waitForTimeout(500)
+    }
+    trial.log('after the removal', { looks: looks.length, heard: [0, 1, 2].map(i => Math.max(...looks.map(row => row[i]!))) })
+    expect(looks.every(([a, b, c]) => a === 1 && b === 1 && c === 0), 'Somebody removed must stay out').toBe(true)
+    expect(trial.errors).toEqual([])
+  } finally { await trial.close() }
+})
+
 test('the desktop app comes back by itself from sleep, from an outage and to a network without UDP', async ({ baseURL }, info) => {
   test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.E2E_FORWARDED_PACKAGE, 'needs the packaged desktop app')
   test.setTimeout(600_000)
@@ -695,21 +763,7 @@ test('the desktop app comes back by itself from sleep, from an outage and to a n
       await turnOnMedia(page)
     }
     await trial.settled('three people talk', [owner, one, away])
-    /** How long the other two are without each other's sound, looked at every 200 ms. */
-    const others = () => {
-      let going = true, quietMs = 0, worst = 0
-      const last = Date.now(), heard = async (page: Page) => Object.values((await page.evaluate(sample)).audio).reduce((n, energy) => Math.max(n, energy), 0)
-      const watch = async (page: Page) => {
-        let at = last, energy = await heard(page)
-        while (going) {
-          await page.waitForTimeout(200)
-          const now = await heard(page)
-          if (now !== energy) { quietMs = Date.now() - at; worst = Math.max(worst, quietMs); at = Date.now(); energy = now }
-        }
-      }
-      const done = Promise.all([watch(owner), watch(one)])
-      return async () => { going = false; await done; return worst }
-    }
+    const others = () => quietBetween(owner, one)
     for (const { label, seconds, begin, end } of [
       { label: 'sleep', seconds: 45, begin: () => box.sleep(true), end: () => box.sleep(false) },
       { label: 'an outage', seconds: 25, begin: () => box.network('none'), end: () => box.network('whole') },
