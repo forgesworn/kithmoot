@@ -44,7 +44,9 @@ async function join({ url, invitation, call, node, operatorKey, token }: {
   relay = nodeRoomTransport(node, localIdentity(secret), 'room', { websocketImplementation })
   room = new RoomSession({
     identity: localIdentity(generateSecretKey()), deviceSk: secret, secret: hexToBytes(invitation),
-    announceJitterMs: 0, epochSettleMs: 0, fleetwing: () => { throw Error('Unexpected mesh') },
+    // Keep the normal room reply jitter. Simultaneous arrivals can
+    // share a single presence answer on the keeper's room connection.
+    epochSettleMs: 0, fleetwing: () => { throw Error('Unexpected mesh') },
     node, authority: node.authority, transport: relay,
   })
   await room.join([], {})
