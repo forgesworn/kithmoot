@@ -271,6 +271,8 @@ try {
   if (audioWindowMs) console.error('Presence spread ' + spread)
   if (localTiming) console.error('Presence timing local')
   const micFirst = process.env.RTP_MIC_FIRST === '1'
+  const concurrentLogins = process.env.RTP_CONCURRENT_LOGINS === '1'
+  if (concurrentLogins) assert(forwarderGrant && paired && forced && events && !retain && !rejoin)
   if (micFirst) assert(audioWindowMs && forced && !retain && !rejoin)
   assert(audioWindowMs === 0 || (!split && forwarderGrant && workers && initialHold >= 1000 &&
     Number.isInteger(audioWindowMs) && audioWindowMs >= 2000 && audioWindowMs <= 5000))
@@ -348,9 +350,17 @@ try {
         i >= localCount ? split.turnPorts?.[i - localCount] : undefined),
       login(hex(12), false, operatorRotation && serial === 1 ? initialTtl(i) : soak && !operatorRotation ? 1200 : 300),
     ]))
-    const issuedLogins = Promise.all(logins)
-    if (recovery) await issuedLogins
-    else if (delayed) {
+    // Only after keeper approval. The operator has its own TURN-only
+    // reservation. Its logins can progress while participants exchange
+    // grants. No offer may leave a browser before both checks complete.
+    const concurrent = recovery && concurrentLogins
+    const issuedLogins = Promise.all(logins).then(result => {
+      if (recovery) phaseMs.operatorLogins = elapsed()
+      return result
+    })
+    if (recovery) {
+      if (!concurrent) await issuedLogins
+    } else if (delayed) {
       // Send every other grant to the final listener while its private
       // decision is still withheld. It must have installed none of them.
       await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions.slice(0, -1))])
@@ -362,18 +372,31 @@ try {
       }, 'early sealed grants')
       await call(clients[0], 'distribute', decisions.slice(-1))
     } else await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
-    await wait('status', values => values.every(v => v.serial === serial), 'private keeper decisions')
-    assert((await all('layout')).every(n => n === slots.length))
-    phaseMs.delivered = elapsed()
-    if (prepareRelay && recovery) {
-      const credentials = await issuedLogins
-      const armed = await Promise.all(clients.map((page, i) => call(page, 'prepareRelay', credentials[i][0])))
-      assert(armed.every(v => v === true))
-      phaseMs.preparingRelay = elapsed()
+    let stopped = false
+    const current = () => assert(!stopped, 'Relay setup cancelled')
+    async function deliver() {
+      await wait('status', values => values.every(v => v.serial === serial), 'private keeper decisions')
+      current()
+      assert((await all('layout')).every(n => n === slots.length))
+      current()
+      phaseMs.delivered = elapsed()
+      if (prepareRelay && recovery) {
+        const members = concurrent ? clients.map((_, i) => desk.memberRoute(i)) : (await issuedLogins).map(pair => pair[0])
+        const armed = await Promise.all(clients.map((page, i) => call(page, 'prepareRelay', members[i])))
+        assert(armed.every(v => v === true))
+        phaseMs.preparingRelay = elapsed()
+      }
+      current()
+      if (delayed && !recovery) await call(clients.at(-1), 'publish')
+      else await all('publish')
+      await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
+      phaseMs.grants = elapsed()
     }
-    if (delayed && !recovery) await call(clients.at(-1), 'publish')
-    else await all('publish')
-    await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
+    try {
+      await Promise.all([issuedLogins, deliver()])
+    } finally {
+      stopped = true
+    }
     // Only the keeper adds one writer for each generation. A returning
     // guest whose node access was revoked must authenticate afresh.
     const expectedLogins = size + serial
@@ -383,7 +406,6 @@ try {
       const total = index === 0 ? serial + 1 : 1 + Number(serial === 3 && index === size - 1)
       assert.equal(signalling.logins(device), total, 'Expected each participant to authenticate independently')
     }
-    phaseMs.grants = elapsed()
     const credentials = await issuedLogins
     const staged = retain && serial === 3
     const preparing = clients.map(async (page, i) => ({
@@ -513,6 +535,7 @@ try {
     const answers = await exchange('open', command)
     phaseMs.answers = elapsed()
     const routeResamples = await Promise.all(first.map((page, i) => call(page, 'answer', answers[i])))
+    if (recovery) phaseMs.applied = elapsed()
     const connected = values => values.every(v => v.relay && v.state === 'connected')
     if (staged) {
       const continuing = onPages(first)
@@ -538,6 +561,7 @@ try {
       if (staged) observeMics(rows)
       return connected(rows)
     }, 'browser relay pairs')
+    if (recovery) phaseMs.pairs = elapsed()
     const relayPairs = await operator('activate', { digest, labels: routes.map(s => s[0].sender) })
     assert.equal(relayPairs, count)
     const connectedMs = elapsed()
@@ -1506,7 +1530,7 @@ try {
       'Exceeded the room signalling budget')
   }
   receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: finalTraffic, beforeDeparture, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    separate, micPacketMs, micPacketRates, publishSpacingMs, micFirst, presenceSpreadMs: spread, localTiming, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    separate, micPacketMs, micPacketRates, publishSpacingMs, micFirst, concurrentLogins, prepareRelay, presenceSpreadMs: spread, localTiming, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }

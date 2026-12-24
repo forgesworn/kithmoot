@@ -315,14 +315,17 @@ export async function pairedRoom({ room, authoritySk, children, pages, events, o
     await assert.rejects(fixture.supervisor.offer(room, member.device), /access-required/)
     proof.removals++
   }
-  async function logins(index) {
+  function memberRoute(index) {
     const member = members.get(index)
     assert(member && !member.removed)
     // The last browsers use separate loopback tunnels to this same
     // node's TURN/TCP listener. The operator always stays on local UDP.
     const port = forwards[index - (pages.length - forwards.length)]
     const address = port ? 'turn:127.0.0.1:' + port + '?transport=tcp' : urls
-    return [{ urls: address, grant: member.grant }, await operatorLogin()]
+    return { urls: address, grant: member.grant }
+  }
+  async function logins(index) {
+    return [memberRoute(index), await operatorLogin()]
   }
   // Isolated capacity probe, with no browser or operator process.
   async function probeLogin(index, key, other = false) {
@@ -331,5 +334,5 @@ export async function pairedRoom({ room, authoritySk, children, pages, events, o
     const offer = other ? infrastructure.offer : member.offer
     await spryCredentials(offer, Buffer.from(key).toString('hex'), fetcher)
   }
-  return { node, admit, native, logins, operatorLogin, retireOperator, probeLogin, withdraw, proof, sampleRelay, signalling: devices => nodeEvents(fixture, devices, node, members, signalPort) }
+  return { node, admit, native, logins, memberRoute, operatorLogin, retireOperator, probeLogin, withdraw, proof, sampleRelay, signalling: devices => nodeEvents(fixture, devices, node, members, signalPort) }
 }
