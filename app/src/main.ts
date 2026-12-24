@@ -33387,9 +33387,9 @@ function trayFailure(error: unknown, file: File, destination: Extract<FileDestin
 }
 
 /**
- * A server that refuses a file can hang up while the file is still being
- * sent, and the browser then reports a lost connection and never the refusal
- * (Wildbloom Node does this). The person's own server is asked which it was.
+ * A server that refuses a file can hang up while the rest is still being
+ * sent. With a file of a few megabytes Firefox then reports a lost connection
+ * and never the refusal. The person's own server is asked which it was.
  */
 async function refusalBehind(error: unknown, destination: Extract<FileDestination, { kind: 'server' }>, signal: AbortSignal): Promise<unknown> {
   const own = ownFileServer(destination)

@@ -272,7 +272,7 @@ test.describe('a real Wildbloom Node', () => {
       // The grant is gone, as it is a year on: the refusal offers the fix where it shows.
       await node.halt()
       await node.start()
-      // Too big to be sent before the node says no: it hangs up part way.
+      // Too big to be sent before the node says no.
       await pick(ada.page, 'shed.txt', 'Rakes\n'.repeat(1_000_000))
       await expect(ada.page.locator('#fileTrayErrorText')).toHaveText(`${host} didn’t let this device store shed.txt.`, { timeout: 30_000 })
       await ada.page.screenshot({ path: testInfo.outputPath('refused-in-chat.png') })
