@@ -108,7 +108,7 @@ const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
 // requires a rebuild. Leave room for that recheck on every change.
 if (rapid) assert(seconds === 600 && operatorRotation)
 const restartDelayMs = Number(process.env.RTP_RESTART_DELAY_MS ?? 0)
-assert(restartDelayMs === 0 || (rotate && !soak && [150, 300].includes(restartDelayMs)))
+assert(restartDelayMs === 0 || (rotate && [150, 300].includes(restartDelayMs)))
 // Compare the forwarder's normal restart with one that keeps sending on
 // the verified pair until its replacement is ready.
 const carryRestart = process.env.RTP_CARRY_RESTART === '1'
