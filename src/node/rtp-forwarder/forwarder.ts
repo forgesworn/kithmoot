@@ -12,7 +12,8 @@ export interface AudienceRoute {
   expires: number
   sources: readonly (readonly SourceBinding[])[]
 }
-export type Selection = 'selected' | 'connecting' | 'refused'
+/** `lost` once a connection that was up has ended. Its person needs a new place. */
+export type Selection = 'selected' | 'connecting' | 'refused' | 'lost'
 type Port = ReturnType<ReturnType<RtpOperatorCall['prepare']>>
 interface Member {
   readonly pc: Peer
@@ -50,6 +51,8 @@ function bundled(pc: Peer, offer: string): string {
  * as positions. [RtpOperatorCall] decides who may receive what. */
 export class RtpForwarder {
   #members: (Member | undefined)[] = []
+  /** Positions of the present audience whose connection has ended. */
+  readonly #lost = new Set<number>()
   #call?: RtpOperatorCall
   #route?: AudienceRoute
   #stops: (() => void)[] = []
@@ -71,6 +74,7 @@ export class RtpForwarder {
       return old[position]
     })
     for (const member of old) if (member && !this.#members.includes(member)) this.#drop(member)
+    this.#lost.clear()
     const { digest, operator, expires, sources } = route
     this.#route = route
     this.#call = new RtpOperatorCall(operator, { digest, operator, expires }, sources, this.#control.signal, () => this.stop())
@@ -114,7 +118,10 @@ export class RtpForwarder {
   }
   #drop(member: Member): void {
     const position = this.#members.indexOf(member)
-    if (position >= 0) this.#members[position] = undefined
+    if (position >= 0) {
+      this.#members[position] = undefined
+      if (member.port) this.#lost.add(position)
+    }
     member.active = false
     member.port = undefined
     member.kept?.release()
@@ -166,7 +173,13 @@ export class RtpForwarder {
     const { pc } = member
     await pc.setRemoteDescription({ type: 'offer', sdp: offer })
     if (pc.iceTransports.length !== 1) throw Error('Expected one bundled transport')
-    member.kept ??= keepRoute(connectionOf(pc), () => this.#drop(member))
+    if (!member.kept) {
+      member.kept = keepRoute(connectionOf(pc), () => this.#drop(member))
+      // Werift stops sending for good when its own checks go unanswered for 30
+      // seconds, yet goes on answering the other side's. That person would
+      // stay connected and never hear anything again.
+      pc.iceConnectionStateChange.subscribe(state => { if (state === 'failed') this.#drop(member) })
+    }
     const all = pc.getTransceivers(), offered = (t: RTCRtpTransceiver) => t.offerDirection
     member.media = all.filter(t => offered(t) !== 'inactive')
     for (const t of all) if (offered(t) === 'inactive') {
@@ -258,7 +271,7 @@ export class RtpForwarder {
   select(digest: string, position: number, sequence: number, ids: readonly string[]): Selection {
     const call = this.#call, route = this.#route, member = this.#members[position], port = member?.port
     if (route?.digest !== digest || !call?.live || !route.sources[position]) return 'refused'
-    if (!member || !port) return 'connecting'
+    if (!member || !port) return this.#lost.has(position) ? 'lost' : 'connecting'
     const page = JSON.stringify([sequence, ids])
     if (member.active && member.page === page) return 'selected'
     const label = route.sources[position]![0]!.sender

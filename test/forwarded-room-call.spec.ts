@@ -1,4 +1,5 @@
 import { test, expect, chromium, _electron as electron, type BrowserContext, type Page, type TestInfo } from '@playwright/test'
+import { execFileSync } from 'node:child_process'
 import { mkdtempSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -19,6 +20,7 @@ import { nodeBrowserFixture } from './node-browser-fixture.js'
 // pictures and a loopback relay say nothing about quality or capacity.
 // Build with VITE_FORWARDED_CALLS=true.
 const HOLD_S = Number(process.env.E2E_FORWARDED_CALLS_SECONDS ?? 60)
+const PEOPLE = Number(process.env.E2E_FORWARDED_CALLS_PEOPLE ?? 0)
 
 const LAUNCH = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output',
   '--autoplay-policy=no-user-gesture-required', '--allow-loopback-in-peer-connection']
@@ -88,10 +90,26 @@ async function arriving(page: Page) {
     shares: moving.filter(width => width >= 1280).length, cameras: moving.filter(width => width < 1280).length, widths: moving, open: after.open, notice: after.notice }
 }
 
+/** Packets at one page so far, as the browser counts them. */
+async function packets() {
+  const row = { audioIn: 0, videoIn: 0, lost: 0, out: 0, states: '', rtt: 0 }
+  for (const pc of (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs) {
+    if (pc.signalingState === 'closed') continue
+    row.states += `${pc.connectionState}/${pc.iceConnectionState} `
+    const report = await pc.getStats().catch(() => undefined)
+    report?.forEach(value => {
+      if (value.type === 'inbound-rtp') { row[value.kind === 'audio' ? 'audioIn' : 'videoIn'] += value.packetsReceived ?? 0; row.lost += value.packetsLost ?? 0 }
+      if (value.type === 'outbound-rtp') row.out += value.packetsSent ?? 0
+      if (value.type === 'candidate-pair' && value.nominated && value.currentRoundTripTime) row.rtt = value.currentRoundTripTime
+    })
+  }
+  return row
+}
+
 async function room(baseURL: string, info: TestInfo, ends: string) {
   expect(process.env.E2E_NODE_SPRY_BINARY).toBeTruthy(); expect(process.env.E2E_NODE_SHELTER_BINARY).toBeTruthy()
   const app = new URL(baseURL).origin, ownerKey = generateSecretKey()
-  const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], relayPortFirst: 51400, relayPortCount: 128,
+  const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], forwarderFault: new URL('./forwarder-consent-lost.mjs', import.meta.url).href, relayPortFirst: 51400, relayPortCount: 128,
     turnPorts: { udpTcp: 34820, tls: 53529 }, aggregateBytesPerSecond: 16_000_000 })
   const browser = await chromium.launch({ args: [...LAUNCH,
     `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`,
@@ -255,6 +273,27 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
     } finally { log(label, { at: at(), ms: Date.now() - from, rows }) }
     return rows
   }
+  /** Follow packets at every page and at the node's relay until stopped. */
+  function trace(pages: Page[], everyMs = 3000) {
+    let going = true
+    const done = (async () => {
+      while (going) {
+        const [rows, relay] = await Promise.all([Promise.all(pages.map(page => page.evaluate(packets).catch(() => undefined))), fixture.relayMetrics().catch(error => String(error))])
+        const forwarder = execFileSync('ps', ['-Ao', 'pcpu=,etime=,command='], { encoding: 'utf8', maxBuffer: 1 << 24 }).split('\n').filter(line => line.includes('rtp-forwarder/child')).map(line => line.trim().split(/\s+/).slice(0, 2).join(' '))
+        evidence.push({ label: 'trace', value: { at: at(), rows, relay, forwarder } })
+        console.log('trace', at(), JSON.stringify(rows.map(r => r && [r.audioIn, r.videoIn, r.lost, r.out, r.rtt, r.states.trim()])), JSON.stringify(relay), forwarder.join('; '))
+        await new Promise(r => setTimeout(r, everyMs))
+      }
+    })()
+    return async () => { going = false; await done }
+  }
+  /** The forwarder's right to send runs out on every connection at once. */
+  function loseConsent() {
+    const child = execFileSync('ps', ['-Ao', 'pid=,ppid=,command='], { encoding: 'utf8', maxBuffer: 1 << 24 }).split('\n').map(line => line.trim().split(/\s+/))
+      .filter(([, parent, ...command]) => parent === String(process.pid) && command.join(' ').includes('rtp-forwarder/child')).map(([pid]) => Number(pid))
+    expect(child).toHaveLength(1)
+    process.kill(child[0]!, 'SIGUSR2')
+  }
   /** What each page has open at the room's relay, which allows a connection
    * 16 subscriptions, and what the relay turned down. */
   async function relayUse(label: string) {
@@ -273,7 +312,7 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
     log(label, rows)
     return rows
   }
-  return { fixture, relayUse, device, watch, contexts, errors, refused, log, close, open, enter, guest, settled, at }
+  return { fixture, relayUse, trace, loseConsent, device, watch, contexts, errors, refused, log, close, open, enter, guest, settled, at }
 }
 
 const saved = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('kithmoot.node-room.'))
@@ -451,4 +490,65 @@ test('two people share at once with sound, a third waits, and cameras off the pa
     await expect(two.locator('#fleetwingCall')).not.toContainText('Two people are already sharing')
     expect(trial.errors).toEqual([])
   } finally { await trial.close() }
+})
+
+test('a group joins at once, holds, loses somebody and gets them back', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || PEOPLE < 4, 'explicit disposable local node check, with E2E_FORWARDED_CALLS_PEOPLE')
+  test.setTimeout((HOLD_S + 60 * PEOPLE + 240) * 1000)
+  const trial = await room(baseURL!, info, 'duration')
+  let stop: (() => Promise<void>) | undefined
+  try {
+    const owner = await trial.open(), link = owner.url(), guests: Page[] = []
+    // Admission is one at a time, as the owner approves each. The call is not.
+    for (let i = 1; i < PEOPLE; i++) guests.push(await trial.guest(`Guest ${i}`, owner, link, i === 1 && !!process.env.E2E_FORWARDED_DESKTOP))
+    trial.log('everybody is in the room', { at: trial.at(), people: PEOPLE })
+    stop = trial.trace([owner, ...guests])
+    await turnOnMedia(owner)
+    await Promise.all(guests.map(async page => {
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+      await turnOnMedia(page)
+    }))
+    const everybody = [owner, ...guests]
+    for (const row of await trial.settled('everybody talks', everybody, PEOPLE, 90_000)) { expect(row.open).toBe(1); expect(row.routes).toEqual(['relay,relay,relay']) }
+    const until = Date.now() + HOLD_S * 1000
+    let interrupted = 0, looks = 0
+    while (Date.now() < until) {
+      const now = await reaching(everybody)
+      looks++
+      if (!now.every(row => row.heard === PEOPLE - 1 && row.seen === PEOPLE - 1)) { interrupted++; trial.log('not everybody reached everybody', { at: trial.at(), now: now.map(row => [row.heard, row.seen]) }) }
+      await owner.waitForTimeout(1500)
+    }
+    trial.log('held', { seconds: HOLD_S, looks, interrupted })
+    await trial.relayUse('relay use')
+    const last = guests.at(-1)!
+    await last.getByRole('button', { name: 'Leave call', exact: true }).click()
+    await trial.settled('one leaves', everybody.filter(page => page !== last), PEOPLE - 1)
+    await turnOnMedia(last)
+    await trial.settled('and returns', everybody, PEOPLE)
+    expect(interrupted).toBe(0)
+    expect(trial.errors).toEqual([])
+  } finally { await stop?.(); await trial.close() }
+})
+
+test('a call comes back by itself when its forwarder may no longer send', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only', 'explicit disposable local node check')
+  test.setTimeout(360_000)
+  const trial = await room(baseURL!, info, 'duration')
+  let stop: (() => Promise<void>) | undefined
+  try {
+    const owner = await trial.open(), link = owner.url()
+    const one = await trial.guest('Guest one', owner, link), two = await trial.guest('Guest two', owner, link)
+    await turnOnMedia(owner)
+    for (const page of [one, two]) {
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+      await turnOnMedia(page)
+    }
+    await trial.settled('three people talk', [owner, one, two])
+    stop = trial.trace([owner, one, two])
+    trial.loseConsent()
+    await expect.poll(async () => (await reaching([owner, one, two])).every(row => row.heard === 0), { message: 'nobody hears anybody', timeout: 10_000, intervals: [50] }).toBe(true)
+    trial.log('nobody hears anybody', { at: trial.at() })
+    await trial.settled('and everybody is back', [owner, one, two], 3, 40_000)
+    expect(trial.errors).toEqual([])
+  } finally { await stop?.(); await trial.close() }
 })

@@ -76,7 +76,7 @@ export function forwarderProcesses(options: ForwarderProcessOptions): { open: Op
       },
       select: async (digest, position, sequence, ids) => {
         const selection = await call({ method: 'select', digest, position, sequence, ids })
-        return selection === 'selected' || selection === 'connecting' ? selection : 'refused'
+        return selection === 'selected' || selection === 'connecting' || selection === 'lost' ? selection : 'refused'
       },
       renew: async (digest, expires) => await call({ method: 'renew', digest, expires }) === true,
       stop: gone => { void call({ method: 'stop', gone }, STOP_MS).catch(() => {}) },

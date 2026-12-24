@@ -8,6 +8,7 @@ import type { RelayPoolClient } from '../../src/relay-pool.js'
 import type { RoomSession } from '../../src/session.js'
 import type { SingularRole, TrackAdvert, TrackRole } from '../../src/types.js'
 import type { RtpMediaRoles } from './forwarded-rtp-audio.js'
+import { watchRtpArrival } from './forwarded-rtp-arrival.js'
 import { followRtpGallery } from './forwarded-rtp-gallery.js'
 import type { OpenRtpKeys, RtpFrameWorker } from './forwarded-rtp-keys.js'
 import { takePartInRtpCall, type RtpAudience } from './forwarded-rtp-member.js'
@@ -203,12 +204,13 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
     const viewer = new RtpViewer(slots, setup.links, limit, signal, media)
     const sounds = new Map(slots.filter(s => !s.local && !s.video && !s.sibling).map(s => [s.id, 1]))
     for (const [index, slot] of slots.entries()) if (sounds.has(slot.id)) media(index, setup.links[index].receiver.track, signal)
+    let asked: { sequence: number; ids: readonly string[] } | undefined
     const gallery = followRtpGallery(viewer, {
       signal, stats: () => peer.getStats(), retire: () => audience.close(),
       async select({ sequence, ids }) {
         // A slow network must not cost anybody their sound. The next choice
         // replaces this one.
-        try { await place.select(sequence, ids, { within: 8000 }) } catch (error) {
+        try { await place.select(sequence, ids, { within: 8000 }); asked = { sequence, ids } } catch (error) {
           if (signal.aborted) return
           if (callEnded(error) || mustRejoin(error)) { trouble = 'forwarder'; throw error }
           setTimeout(() => { chosen = undefined; if (active()) own.show() }, 2000)
@@ -287,6 +289,27 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
     own.sync = () => { void sync() }
     await sync()
     if (signal.aborted) throw Error('Audience ended')
+    watchRtpArrival({
+      signal, lost,
+      async received() {
+        let packets = 0
+        for (const value of (await peer.getStats()).values()) if (value.type === 'inbound-rtp') packets += value.packetsReceived ?? 0
+        return packets
+      },
+      expected() {
+        const on = new Set(room.participants().flatMap(v => v.tracks.filter(t => !t.muted).map(t => `${t.device}:${t.role}`)))
+        return slots.some(s => !s.local && on.has(`${s.sender}:${s.role}`) && (!s.video || s.role === 'screen' || !!asked?.ids.includes(s.id)))
+      },
+      // The same page again changes nothing, and has the node look.
+      async ask() {
+        if (!asked) return
+        try { await place.select(asked.sequence, asked.ids, { within: 3000 }) } catch (error) {
+          if (signal.aborted || !callEnded(error) && !mustRejoin(error)) return
+          trouble = 'forwarder'
+          audience.close()
+        }
+      },
+    })
     last = { offerMs: Math.round(offered - from), answerMs: Math.round(answered - offered), connectMs: Math.round(connected - answered), readyMs: Math.round(performance.now() - connected) }
   }
 

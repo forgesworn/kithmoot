@@ -16,7 +16,7 @@ export interface ForwardingRoute {
   readonly expires: number
   readonly sources: readonly (readonly SourceBinding[])[]
 }
-export type Selection = 'selected' | 'connecting' | 'refused'
+export type Selection = 'selected' | 'connecting' | 'refused' | 'lost'
 /** One room's forwarder. It outlives a change of audience, so that people who
  * stay can keep their connections. It holds no key and learns no room, device
  * or person: positions, routing labels and publications only. The caller has
@@ -34,7 +34,8 @@ export interface ForwarderCall {
   answer(digest: string, position: number, offer: string): Promise<string>
   /** The first accepted page also starts forwarding for this position. The
    * forwarder must first confirm a relay at both ends of its own pair, and
-   * says `connecting` until then. Repeating the last accepted page is fine. */
+   * says `connecting` until then, and `lost` if that connection has ended.
+   * Repeating the last accepted page is fine. */
   select(digest: string, position: number, sequence: number, ids: readonly string[]): Promise<Selection>
   renew(digest: string, expires: number): Promise<boolean>
   /** Ask for every route to end, before returning. Empty connections may wait
@@ -312,6 +313,7 @@ export class NodeCalls {
     const selection = await call.held.running!.select(call.digest, position, sequence as number, ids as string[]).catch(() => 'refused' as const)
     if (call.closed) throw new NodeRefusal(409, 'call-not-open')
     if (selection === 'connecting') throw new NodeRefusal(409, 'call-connecting')
+    if (selection === 'lost') { call.failed.add(position); throw new NodeRefusal(409, 'call-rejoin') }
     return { selected: selection === 'selected' }
   }
 

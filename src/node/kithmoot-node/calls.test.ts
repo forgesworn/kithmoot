@@ -289,9 +289,18 @@ it('says whether to ask again for a page of cameras or that it was refused', asy
   expect(await calls.select(devices[0], page)).toEqual({ selected: true })
   select.mockResolvedValueOnce('refused')
   expect(await calls.select(devices[0], page)).toEqual({ selected: false })
+  // Its connection ended here, whatever that device still sees. Only a new
+  // approval helps, and nobody else is affected.
+  select.mockResolvedValueOnce('lost')
+  await expect(calls.select(devices[0], page)).rejects.toEqual(refused('call-rejoin'))
+  await expect(calls.select(devices[0], page)).rejects.toEqual(refused('call-rejoin'))
+  await expect(calls.offer(devices[0], member(0, { offer: 'again' }))).rejects.toEqual(refused('call-rejoin'))
+  expect(await calls.select(devices[1], member(1, { sequence: 1, ids: [] }))).toEqual({ selected: true })
+  expect(select).toHaveBeenCalledTimes(5)
+  Object.assign(page, member(2))
   let finish!: (value: Selection) => void
   select.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-  const late = calls.select(devices[0], page)
+  const late = calls.select(devices[2], page)
   calls.withdraw(authority, { room, digest, sequence: 2 })
   finish('selected')
   await expect(late).rejects.toEqual(refused('call-not-open'))
