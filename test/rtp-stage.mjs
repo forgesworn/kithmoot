@@ -213,7 +213,7 @@ try {
   if (size === 32) assert(workers >= 6 && delayed && pairedTone && soundProbe && initialHold >= 1000,
     'Use the bounded worker trial with delayed approval and full sound checks for 32 clients')
   const publishSpacingMs = Number(process.env.RTP_PUBLISH_SPACING_MS ?? 0)
-  assert(publishSpacingMs === 0 || (workers && [23, 43].includes(publishSpacingMs)))
+  assert(publishSpacingMs === 0 || (workers && [23, 43, 83].includes(publishSpacingMs)))
   const operator = startOperator(workers)
   heartbeat = () => operator('heartbeat')
   const restarts = pages.map(() => 0)
@@ -362,11 +362,21 @@ try {
     const select = (viewer, seq, ids) => operator('select',
       { viewer, digest, label: routes[viewer][0].sender, seq, ids })
     async function startViewers(current, offset = 0) {
+      const startTime = performance.now()
+      let started = 0
       // Optional burst diagnostic. Apply to both generations and count
       // the entire ramp in the recovery and continuing audio timings.
       const choices = await Promise.all(current.map(async (client, i) => {
         if (publishSpacingMs && i) await delay(publishSpacingMs * i)
-        return call(client, 'start')
+        try {
+          const selection = await call(client, 'start')
+          started++
+          return selection
+        } catch (error) {
+          console.error('Publisher start ' + JSON.stringify({ serial, index: i, started,
+            elapsedMs: Math.round(performance.now() - startTime) }))
+          throw error
+        }
       }))
       if (serial === 1 && initialHold) {
         await delay(initialHold)

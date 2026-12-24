@@ -36,7 +36,7 @@ export async function confirmRtpRelayPair(peer: RTCPeerConnection, signal: Abort
     if (selection !== undefined && selection !== route.selection) throw Error('Changed selected RTP route')
     if (route.confirmed) return sample
     selection = route.selection
-    if (sample >= delays.length) throw Error('Unverified selected RTP route (pair state)')
+    if (sample >= delays.length) throw Error('Unverified selected RTP route (pair state) after five checks')
     await waitForSample(signal, Math.min(delays[sample], remaining()))
   }
 }
