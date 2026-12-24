@@ -51,6 +51,20 @@ function publishingEncoding(slot: Slot, pressure: Pressure): RTCRtpEncodingParam
   return { ...encoding, maxFramerate: pressure === 'low' ? 6 : 9, maxBitrate: pressure === 'low' ? 120_000 : 160_000 }
 }
 
+// Chromium can apply media-level a=ptime without including it in the
+// codec's fmtp statistics. Only use the duration from the active mic in
+// this generation's applied answer. The share has its own audio section.
+function microphoneDuration(answer: RTCSessionDescription | null, mid: string): 40 | undefined {
+  if (answer?.type !== 'answer') return
+  const sections = answer.sdp.split(/^m=/m).slice(1).map(section => section.trimEnd().split(/\r?\n/))
+    .filter(lines => lines.includes('a=mid:' + mid))
+  if (sections.length !== 1) return
+  const [lines] = sections
+  if (!/^audio [1-9]\d* /.test(lines[0]) || !lines.includes('a=recvonly')) return
+  const times = lines.filter(line => line.startsWith('a=ptime:'))
+  if (times.length === 1 && times[0] === 'a=ptime:40') return 40
+}
+
 interface RtpSourceAuthority {
   /** The current verified generation. Abort before detaching its peer. */
   signal: AbortSignal
@@ -77,6 +91,7 @@ export async function openRtpSources(
   const live = new Set<TrackRole>()
   const speech = new SpeechPriority(() => {})
   let pressure: Pressure
+  let micPacketMs: 40 | undefined
   let polling: ReturnType<typeof setInterval> | undefined
   let reading = false
   let closed = false
@@ -140,6 +155,7 @@ export async function openRtpSources(
       if (local.has(role) || !link.mid || link.direction !== 'sendonly' || link.currentDirection !== 'sendonly' ||
           link.receiver.track.kind !== (slot.video ? 'video' : 'audio') || link.sender.track || !link.sender.transform)
         throw Error('Unbound RTP sender')
+      if (role === 'mic') micPacketMs = microphoneDuration(peer.currentRemoteDescription, link.mid)
       local.set(role, { link, slot: Object.freeze({ ...slot }) })
     }
     if (!local.size || (local.has('screen-audio') && !local.has('screen'))) throw Error('Missing RTP publisher')
@@ -239,7 +255,7 @@ export async function openRtpSources(
       try { report = await peer.getStats() } catch { return }
       if (!current('mic', mic)) return
       const video = camera && owned.get('camera') === camera && live.has('camera') ? camera.track.id : undefined
-      speech.update('publisher', peer, [...report.values()], mic.track.id, video)
+      speech.update('publisher', peer, [...report.values()], mic.track.id, video, micPacketMs)
     } catch { fail() }
     finally { reading = false }
   }

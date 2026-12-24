@@ -283,9 +283,10 @@ it('retires all capture when room presence cannot be updated', async () => {
   expect([mic.readyState, camera.readyState]).toEqual(['ended', 'ended'])
 })
 
-async function publishing() {
+async function publishing(sdp?: string) {
   const setup = fixture()
   const { open, links, consent, stats } = setup
+  if (sdp) Object.assign(setup.peer, { currentRemoteDescription: { type: 'answer', sdp } })
   const sources = await open(), mic = track(), sound = track()
   consent.add('screen-audio')
   await sources.start('mic', mic)
@@ -294,15 +295,46 @@ async function publishing() {
   await sources.start('screen-audio', sound)
   const encoding = (i: number) => links[i].sender.getParameters().encodings[0]
   let n = 0
-  async function tick(lost: number, source = mic) {
+  let packetsSent = 0
+  async function tick(lost: number, source = mic, packets = 100) {
+    packetsSent += packets
     const timestamp = n++ * 2000
     stats.set('input', { type: 'media-source', id: 'input', kind: 'audio', trackIdentifier: source.id })
-    stats.set('audio', { type: 'outbound-rtp', kind: 'audio', id: 'audio', mediaSourceId: 'input', timestamp, packetsSent: n * 100 })
+    stats.set('audio', { type: 'outbound-rtp', kind: 'audio', id: 'audio', mediaSourceId: 'input', timestamp, packetsSent })
     stats.set('report', { type: 'remote-inbound-rtp', kind: 'audio', id: 'report', localId: 'audio', timestamp, packetsLost: lost })
     await vi.advanceTimersByTimeAsync(2000)
   }
   return { ...setup, sources, mic, sound, tick, encoding }
 }
+
+it('counts 25 packets per second as healthy only on the approved 40 ms mic and still pauses below it', async () => {
+  vi.useFakeTimers()
+  try {
+    const { life, tick, encoding } = await publishing('m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=recvonly\r\na=ptime:40\r\n')
+    for (let i = 0; i < 5; i++) await tick(0, undefined, 50)
+    expect(encoding(1).active).toBe(true)
+    expect(encoding(3).maxFramerate).toBe(12)
+    for (let i = 0; i < 3; i++) await tick(0, undefined, 20)
+    expect(encoding(1).active).toBe(false)
+    expect(encoding(3).maxFramerate).toBe(2)
+    life.abort()
+  } finally { vi.useRealTimers() }
+})
+
+it.each([
+  'a=mid:2\na=recvonly\na=ptime:40',
+  'a=mid:0\na=inactive\na=ptime:40',
+  'a=mid:0\na=recvonly\na=fmtp:111 minptime=40',
+  'a=mid:0\na=recvonly\na=ptime:40\na=ptime:20',
+])('ignores unrelated and ambiguous packet durations in %s', async section => {
+  vi.useFakeTimers()
+  try {
+    const { life, tick, encoding } = await publishing('m=audio 9 UDP/TLS/RTP/SAVPF 111\n' + section)
+    for (let i = 0; i < 4; i++) await tick(0, undefined, 50)
+    expect(encoding(1).active).toBe(false)
+    life.abort()
+  } finally { vi.useRealTimers() }
+})
 
 it('protects only the publishing microphone, slowing presentation motion and recovering on fresh reports', async () => {
   vi.useFakeTimers()
