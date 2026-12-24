@@ -3,7 +3,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { SimRelay, SimTransport } from '../test/sim-relay.js'
 import { createFakeFactory } from '../test/fake-rtc.js'
 import { RoomSession as OpenedSession } from './session.js'
-import type { PrimaryRoomSessionOptions } from './session.js'
+import type { PrimaryRoomSessionOptions, SessionTiming } from './session.js'
 import { issueKindredProof } from './access.js'
 import { createDeviceCredential } from './credential.js'
 import { localIdentity } from './identity.js'
@@ -1248,7 +1248,7 @@ describe('RoomSession member-side access gating', () => {
 })
 
 describe('RoomSession presence lifetime', () => {
-  function room(clock: () => number, relay: SimRelay, timing?: Partial<{ heartbeatIntervalMs: number; presenceTtlSeconds: number; sweepIntervalMs: number }>) {
+  function room(clock: () => number, relay: SimRelay, timing?: SessionTiming) {
     return new RoomSession({
       transport: new SimTransport(relay),
       secret: secret(),
@@ -1317,6 +1317,42 @@ describe('RoomSession presence lifetime', () => {
       expect(afterWaiting).toBeGreaterThan(afterJoin)
     })
     mine.leave()
+  })
+
+  it.each([8000, 10000, 0, -1, 10001, NaN])('phases only the first heartbeat with advance %i ms', async advance => {
+    vi.useFakeTimers()
+    const relay = new SimRelay()
+    const mine = room(now, relay, { heartbeatIntervalMs: 20000, heartbeatAdvanceMs: advance })
+    const count = () => relay.published.filter(e => e.kind === KINDS.ROSTER).length
+    const first = advance === 8000 || advance === 10000 ? 20000 - advance : 20000
+    try {
+      await mine.join([], {})
+      const initial = count()
+      await vi.advanceTimersByTimeAsync(first - 1)
+      expect(count()).toBe(initial)
+      mine.pausePresence()
+      await vi.advanceTimersByTimeAsync(20001)
+      expect(count()).toBe(initial)
+      mine.resumePresence()
+      mine.resumePresence()
+      await vi.advanceTimersByTimeAsync(first - 1)
+      expect(count()).toBe(initial)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(count()).toBe(initial + 1)
+      await vi.advanceTimersByTimeAsync(19999)
+      expect(count()).toBe(initial + 1)
+      await vi.advanceTimersByTimeAsync(1)
+      expect(count()).toBe(initial + 2)
+      mine.pausePresence()
+      mine.resumePresence()
+      mine.leave()
+      const departed = count()
+      await vi.advanceTimersByTimeAsync(40000)
+      expect(count()).toBe(departed)
+    } finally {
+      mine.leave()
+      vi.useRealTimers()
+    }
   })
 
   it('pausePresence stops the heartbeat without leaving; resumePresence restarts it', async () => {

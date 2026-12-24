@@ -264,6 +264,9 @@ try {
   const operatorRoom = process.env.RTP_OPERATOR_ROOM === '1'
   const forwarderGrant = process.env.RTP_FORWARDER_GRANT === '1'
   const audioWindowMs = Number(process.env.RTP_AUDIO_WINDOW_MS ?? 0)
+  const spread = Number(process.env.RTP_PRESENCE_SPREAD_MS ?? 0)
+  assert(spread === 0 || (audioWindowMs && size > 1 && [4000, 8000, 10000].includes(spread)))
+  if (audioWindowMs) console.error('Presence spread ' + spread)
   assert(audioWindowMs === 0 || (!split && forwarderGrant && workers && initialHold >= 1000 &&
     Number.isInteger(audioWindowMs) && audioWindowMs >= 2000 && audioWindowMs <= 5000))
   if (forwarderGrant) assert(!operatorRoom && forced && paired && events)
@@ -287,7 +290,7 @@ try {
       grant: buildGrant({ authoritySk, roomId: node.room, device: devices[i], server: new URL(node.origin).host,
       scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 }) }
     return call(page, 'identity', { url: signalling.url, invitation, call: callId, pairedTone, node, operatorKey, galleryLimit,
-      clockAudio: !!audioWindowMs, ...access })
+      clockAudio: !!audioWindowMs, heartbeatAdvanceMs: Math.round(spread * i / (size - 1)), ...access })
   }))
   assert.equal(signalling.count(), size)
   const { room, epoch } = joined[0]

@@ -778,6 +778,9 @@ export class CredentialRenewalError extends Error {
  *  them changes what is correct. Matches the Android client's `SessionTiming`. */
 export interface SessionTiming {
   heartbeatIntervalMs?: number
+  /** Bring just the first restatement after join or resume forward by
+   * up to half an interval. Zero by default. Lapse times are unchanged. */
+  heartbeatAdvanceMs?: number
   presenceTtlSeconds?: number
   sweepIntervalMs?: number
   /** How long the credential a primary device mints for itself lasts, and
@@ -1852,8 +1855,8 @@ export class RoomSession {
     // see `PRESENCE_TTL_SECONDS`. Both timers are unreferenced where the
     // runtime allows it, because a library keeping a Node process alive after
     // its caller has finished is a bug in the library.
+    this.#startHeartbeat()
     if (this.#protocolTimers) {
-      this.#startOwnedHeartbeat()
       const interval = this.#opts.timing?.sweepIntervalMs ?? SWEEP_INTERVAL_MS
       this.#protocolTimers.schedule('sweep', interval, () => {
         if (this.#left) return
@@ -1861,16 +1864,10 @@ export class RoomSession {
         if (this.#noteLapse() || evicted) this.#notify()
       }, interval)
     } else {
-    this.#heartbeatTimer = this.#every(
-      this.#opts.timing?.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS,
-      () => {
-        this.#heartbeat().catch(() => {})
-      },
-    )
-    this.#sweepTimer = this.#every(this.#opts.timing?.sweepIntervalMs ?? SWEEP_INTERVAL_MS, () => {
-      const evicted = this.#evictLapsed()
-      if (this.#noteLapse() || evicted) this.#notify()
-    })
+      this.#sweepTimer = this.#every(this.#opts.timing?.sweepIntervalMs ?? SWEEP_INTERVAL_MS, () => {
+        const evicted = this.#evictLapsed()
+        if (this.#noteLapse() || evicted) this.#notify()
+      })
     }
     if (this.#opts.identity) this.#scheduleRenewal(this.#renewalDelayMs(credential))
     this.#openMemberDesk()
@@ -3539,9 +3536,29 @@ export class RoomSession {
     return timer
   }
 
-  #startOwnedHeartbeat(): void {
+  #startHeartbeat(): void {
+    if (this.#heartbeatTimer !== undefined || this.#protocolTimers?.has('heartbeat')) return
     const interval = this.#opts.timing?.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS
-    this.#protocolTimers!.schedule('heartbeat', interval, execution => this.#heartbeat(execution), interval)
+    const advance = this.#opts.timing?.heartbeatAdvanceMs ?? 0
+    const first = Number.isSafeInteger(advance) && advance > 0 && advance <= interval / 2
+      ? interval - advance : interval
+    if (this.#protocolTimers) {
+      this.#protocolTimers.schedule('heartbeat', first, execution => this.#heartbeat(execution), interval)
+      return
+    }
+    const run = () => { this.#heartbeat().catch(() => {}) }
+    if (first === interval) {
+      this.#heartbeatTimer = this.#every(interval, run)
+      return
+    }
+    // Keep a single cancellable handle through pause, resume and leave.
+    const initial = this.#every(first, () => {
+      if (this.#heartbeatTimer !== initial) return
+      clearInterval(initial)
+      this.#heartbeatTimer = this.#every(interval, run)
+      run()
+    })
+    this.#heartbeatTimer = initial
   }
 
   /**
@@ -3960,17 +3977,7 @@ export class RoomSession {
    *  call repeatedly. */
   resumePresence(): void {
     this.#mesh?.standUp()
-    if (this.#protocolTimers) {
-      if (!this.#protocolTimers.has('heartbeat') && !this.#left && this.#self) this.#startOwnedHeartbeat()
-      return
-    }
-    if (this.#heartbeatTimer !== undefined || this.#left || !this.#self) return
-    this.#heartbeatTimer = this.#every(
-      this.#opts.timing?.heartbeatIntervalMs ?? HEARTBEAT_INTERVAL_MS,
-      () => {
-        this.#heartbeat().catch(() => {})
-      },
-    )
+    if (!this.#left && this.#self) this.#startHeartbeat()
   }
 
   /**
