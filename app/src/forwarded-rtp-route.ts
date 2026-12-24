@@ -64,6 +64,10 @@ export async function confirmRtpRelayPair(peer: Pick<RTCPeerConnection, 'getStat
   // During a staggered startup another device can already be sending.
   // Recheck that exact pair within the one-second capture deadline.
   const delays = phase === 'capture' ? [20, 40, 80, 100, 150, 200, 250] : [20, 40, 80, 100]
+  // Some WebRTC versions show a healthy pair as checking for a whole round
+  // trip after each keepalive. Setup sends no media yet, so it can wait
+  // longer for that same pair on a slow path. It never accepts another.
+  if (phase === 'offer') while (delays.length < 26) delays.push(100)
   for (let sample = 0; ; sample++) {
     const timeout = remaining()
     const stats = await boundedRtpSetup(peer.getStats(), signal, timeout)

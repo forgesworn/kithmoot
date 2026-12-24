@@ -213,6 +213,24 @@ it('keeps media inactive until the same two relays report a successful check', a
   expect(vi.getTimerCount()).toBe(0)
 })
 
+it('waits for the same relay pair through a slow keepalive round trip', async () => {
+  vi.useFakeTimers()
+  const { pc, stats, prepare, answer } = fixture()
+  const trial = await prepare()
+  stats.get('chosen')!.state = 'in-progress'
+  const admitted = vi.fn()
+  const applying = trial.apply(answer, 'proof').then(admitted)
+  await vi.advanceTimersByTimeAsync(800)
+  expect(admitted).not.toHaveBeenCalled()
+  expect(trial.links[0].sender.track).toBeFalsy()
+  stats.get('chosen')!.state = 'succeeded'
+  await vi.advanceTimersByTimeAsync(100)
+  await applying
+  expect(admitted).toHaveBeenCalledOnce()
+  expect(pc.close).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
 it('refuses changed, missing, failed or withdrawn routes while awaiting relay confirmation', async () => {
   vi.useFakeTimers()
   for (const mode of ['id', 'candidate', 'host', 'failed', 'unknown', 'missing', 'withdraw', 'owner', 'timeout']) {
@@ -236,9 +254,9 @@ it('refuses changed, missing, failed or withdrawn routes while awaiting relay co
       stats.set('next', stats.get('theirs')!)
       Object.assign(pair, { remoteCandidateId: 'next', state: 'succeeded' })
     }
-    await vi.advanceTimersByTimeAsync(240)
+    await vi.advanceTimersByTimeAsync(2440)
     await result
-    expect(pc.getStats).toHaveBeenCalledTimes(mode === 'timeout' ? 5 : ['id', 'candidate'].includes(mode) ? 2 : 1)
+    expect(pc.getStats).toHaveBeenCalledTimes(mode === 'timeout' ? 27 : ['id', 'candidate'].includes(mode) ? 2 : 1)
     expect(pc.close).toHaveBeenCalledOnce()
     expect(setup.retire).toHaveBeenCalledOnce()
     expect(vi.getTimerCount()).toBe(0)
