@@ -5,6 +5,7 @@ import { strict as assert } from 'node:assert'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
 import { monitorEventLoopDelay, PerformanceObserver } from 'node:perf_hooks'
 import { MediaStreamTrack, RTCPeerConnection, RtpPacket, RtpHeader } from 'werift'
+import { PacketRing } from './rtp-stage.trace.mjs'
 
 // Werift serialises every inactive section with port zero. Rejecting
 // the live BUNDLE tag also rejects the added slots in Chromium. Keep
@@ -78,7 +79,7 @@ export function checkTransport(pc, index, renewed) {
 
 // One generation per pool. Set the stop bit synchronously before awaiting
 // any close. The two deadlines match the lease's wall and monotonic limits.
-export function relayPool(count, slots, lease, concurrency, input, request) {
+export function relayPool(count, slots, lease, concurrency, input, request, trace = false) {
   const depth = 3 + count * slots.length
   const shared = new Int32Array(new SharedArrayBuffer(4 * (depth + concurrency * 2)))
   function renew({ expires }) {
@@ -90,7 +91,7 @@ export function relayPool(count, slots, lease, concurrency, input, request) {
   renew(lease)
   const workers = Array.from({ length: concurrency }, (_, group) => {
     const worker = new Worker(new URL(import.meta.url), { env: {}, execArgv: [],
-      workerData: { slots, group, count, depth, concurrency, shared } })
+      workerData: { slots, group, count, depth, concurrency, shared, trace } })
     let serial = 0, ending = false
     const pending = new Map()
     worker.on('message', msg => {
@@ -135,6 +136,7 @@ export function relayPool(count, slots, lease, concurrency, input, request) {
     answer: (index, offer, ice) => group(index).call('answer', { index, offer, ice }),
     check: () => Promise.all(workers.map(w => w.call('check'))),
     samples: () => Promise.all(workers.map(w => w.call('sample'))),
+    trace: () => Promise.all(workers.map(w => w.call('trace'))),
     // Reject old camera selections at dequeue even while the next page
     // is being negotiated. A speaker and the slides do not change page.
     select(viewer, ids) {
@@ -182,7 +184,8 @@ export function packetBatches(post) {
 }
 
 if (!isMainThread && workerData?.shared && parentPort) {
-  const { group, count, depth, concurrency, shared, slots } = workerData
+  const { group, count, depth, concurrency, shared, slots, trace } = workerData
+  const sent = slots.map(s => trace && !s.video ? new PacketRing() : undefined)
   const peers = [], media = [], inputs = [], stops = []
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
@@ -233,6 +236,7 @@ if (!isMainThread && workerData?.shared && parentPort) {
       for (const [i, pc] of peers.entries()) if (pc) checkTransport(pc, i)
       return true
     }
+    if (name === 'trace') return sent.flatMap((ring, slot) => ring ? [[slot, ring.rows()]] : [])
     if (name === 'sample') {
       const sample = { loopMs: Math.round(loop.max / 1e6), maxAgeMs: Math.ceil(maxAgeMs), writes, skipped, ...usage() }
       cpu = process.threadCpuUsage?.()
@@ -288,5 +292,6 @@ if (!isMainThread && workerData?.shared && parentPort) {
       track.writeRtp(copy)
       writes++
     }
+    sent[slot]?.add(packet.header.timestamp, performance.timeOrigin + now, performance.timeOrigin + performance.now())
   }
 }

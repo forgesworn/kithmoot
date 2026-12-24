@@ -18,8 +18,9 @@ import { trialServer } from './rtp-stage.server.mjs'
 import { rtpLab } from './rtp-stage.lab.mjs'
 import { siteTraffic } from './rtp-site-traffic.mjs'
 import { loopPauses } from './rtp-loop-pauses.mjs'
+import { controlSpans } from './rtp-stage.trace.mjs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
-import { mkdtemp, rm, readFile } from 'node:fs/promises'
+import { mkdtemp, rm, readFile, writeFile } from 'node:fs/promises'
 import { tmpdir, loadavg } from 'node:os'
 import { isAbsolute, join } from 'node:path'
 import { setTimeout as delay } from 'node:timers/promises'
@@ -141,8 +142,29 @@ let browser, electron, electronVersion, profile, receipt
 const { spry, startOperator } = rtpLab({ binary, children, maxWait, split })
 
 const call = (page, method, arg) => page.evaluate(({ method, arg }) => window.trial[method](arg), { method, arg })
-const onPages = clients => (method, arg) => Promise.all(clients.map(page => call(page, method, arg)))
+// Diagnostic for a single host and generated sound. The file stays local
+// and holds relative RTP clocks and times only. It changes no threshold.
+const tracePath = process.env.RTP_AUDIO_TRACE
+const spans = tracePath ? controlSpans() : undefined
+const context = {}
+const onPages = clients => (method, arg) => {
+  const done = spans?.begin(method, clients.length)
+  const work = Promise.all(clients.map(page => call(page, method, arg)))
+  return done ? work.finally(done) : work
+}
+async function saveTrace(reason) {
+  if (!tracePath || !context.operator || context.saved) return
+  context.saved = true
+  const settle = async work => { try { return await work } catch (error) { return { failed: error.message } } }
+  const [operator, clients] = await Promise.all([settle(context.operator('audioTrace')),
+    Promise.all(pages.map(page => settle(call(page, 'audioTrace'))))])
+  await writeFile(tracePath, JSON.stringify({ reason, savedAt: performance.timeOrigin + performance.now(),
+    slots: context.slots?.map(({ owner, video, screen }) => ({ owner, video: !!video, screen: !!screen })),
+    pagingAt: context.pagingAt, steadyAt: context.steadyAt, samples: context.samples, missing: context.missing,
+    spans: spans.rows(), operator, clients }))
+}
 const all = onPages(pages)
+if (tracePath) assert(isAbsolute(tracePath) && !remoteEndpoints.length, 'Audio traces need one host and a local file')
 async function until(method, ok, label, observe = all) {
   const start = performance.now()
   for (;;) {
@@ -241,7 +263,8 @@ try {
   assert(publishSpacingMs === 0 || (workers && [23, 43, 83].includes(publishSpacingMs)))
   const micPacketMs = Number(process.env.RTP_MIC_PACKET_MS ?? 20)
   assert(micPacketMs === 20 || ([40, 60].includes(micPacketMs) && workers && soundProbe))
-  const operator = startOperator(workers, micPacketMs)
+  const operator = startOperator(workers, micPacketMs, !!tracePath)
+  if (tracePath) context.operator = operator
   heartbeat = () => operator('heartbeat')
   const restarts = pages.map(() => 0)
   if (renewalTrial) await Promise.all(pages.map(async (page, index) => {
@@ -303,7 +326,7 @@ try {
       grant: buildGrant({ authoritySk, roomId: node.room, device: devices[i], server: new URL(node.origin).host,
       scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 }) }
     return call(page, 'identity', { url: signalling.url, invitation, call: callId, pairedTone, node, operatorKey, galleryLimit,
-      clockAudio: !!audioWindowMs, ...access, ...(localTiming
+      clockAudio: !!audioWindowMs, traceAudio: !!tracePath, ...access, ...(localTiming
         ? { heartbeatWindowMs: spread }
         : { heartbeatAdvanceMs: spread ? Math.round(spread * i / (size - 1)) : 0 }) })
   }))
@@ -633,6 +656,7 @@ try {
     row.length === slots.length && row.every((value, i) => value === (!withdrawn.includes(i) ? 'live'
       : !slots[i].video && !slots[i].screen ? 'muted' : 'absent'))), 'capture reflected in room presence')
   await checkAdverts()
+  context.slots = slots
   const initial = pages.map((_, client) => initialPage(slots, client))
   const expected = slots.map(({ owner, video, screen }, i) => initial.map((page, client) =>
     client !== owner && (!video || screen || page.includes(i))))
@@ -669,6 +693,7 @@ try {
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
   const steadyAt = performance.now()
+  context.steadyAt = performance.timeOrigin + steadyAt
   if (audioWindowMs) presenceTrace = signalling.observePresence(steadyAt)
   const endPauses = loopPauses(steadyAt)
   const renewals = soak ? Math.floor(seconds / 120) : 1
@@ -861,9 +886,31 @@ try {
       packetsForwarded: forwarded[i].copies[client] - previousCopies,
       frames: m.frames - prior.frames, rejected: m.rejected - prior.rejected,
       samples: m.total - prior.total, lost: m.lost - prior.lost, concealed: m.concealed - prior.concealed,
-      sourceGapMs: after[owner].media[i].gapMs, operatorGapMs: Math.round(forwarded[i].gap), listenerGapMs: m.gapMs }
+      sourceGapMs: after[owner].media[i].gapMs, operatorGapMs: Math.round(forwarded[i].gap), listenerGapMs: m.gapMs,
+      sourceEndMs: after[owner].media[i].atMs, operatorEndMs: forwarded[i].gapEndMs, listenerEndMs: m.atMs,
+      ...(tracePath && { sourceOpenMs: after[owner].media[i].openMs, operatorOpenMs: forwarded[i].openMs, listenerOpenMs: m.openMs }) }
+  }
+  // Every intended sound path, including those that passed the marker.
+  // A tone can survive while its receiver conceals part of the speech.
+  const concealment = []
+  function observeSound(before, after, label) {
+    if (!tracePath) return
+    context.samples = { before: before.map(r => r.at), after: after.map(r => r.at) }
+    const paths = after.flatMap((row, client) => row.media.flatMap((m, i) => {
+      const { owner, video } = slots[i], prior = before[client].media[i]
+      if (video || owner === client || !(m.total > prior.total)) return []
+      return [{ i, client, percent: 100 * (m.concealed - prior.concealed) / (m.total - prior.total), audible: m.audible }]
+    }))
+    const sorted = paths.map(p => p.percent).sort((a, b) => a - b)
+    const pick = p => Math.round(10 * (sorted[Math.ceil(p * sorted.length) - 1] ?? 0)) / 10
+    const over = paths.filter(p => p.percent > 5)
+    concealment.push({ label, ms: Math.round(performance.now() - pagingAt), paths: paths.length, median: pick(.5), p95: pick(.95),
+      max: pick(1), over5: over.length, sources: [...new Set(over.map(p => p.i))], missed: paths.filter(p => !p.audible).length })
+    context.concealment = concealment
   }
   async function failSound(missing, selection, at) {
+    context.missing = missing
+    await saveTrace('missing sound')
     const reports = await all('continuity', 'report')
     const failures = missing.map(row => {
       const audio = reports[row.client].find(m => m.index === row.i)
@@ -907,6 +954,7 @@ try {
     await delay(350)
     const after = await all('sample')
     const routes = await operator('snapshot')
+    observeSound(before, after, 'all-page-' + page)
     const missing = []
     for (const [viewer, row] of after.entries()) {
       for (const i of allCameras[viewer]) {
@@ -940,6 +988,7 @@ try {
   const steps = []
   const mark = step => steps.push({ step, ms: Math.round(performance.now() - pagingAt) })
   const pagingAt = performance.now()
+  context.pagingAt = performance.timeOrigin + pagingAt
   await all('continuity', 'reset')
   loop.reset()
   loop.enable()
@@ -970,6 +1019,7 @@ try {
     await delay(650)
     const after = await all('sample')
     const forwarded = await operator('snapshot')
+    observeSound(before, after, 'cameras-' + selected.length)
     const missing = []
     for (const [i, { owner, video }] of slots.entries()) {
       for (const [client, row] of after.entries()) {
@@ -1111,6 +1161,7 @@ try {
     for (let i = 0; i < pageSize * 5; i++) await report(0)
     assert.equal(pagesSeen.at(-1), pageSize)
   }
+  await saveTrace('paging complete')
   const pageAudio = (await all('continuity', 'report')).flatMap((rows, client) => rows.map(r => ({ ...r, client })))
   loop.disable()
   const pageControllerLoopMs = Math.round(loop.max / 1e6)
@@ -1581,11 +1632,13 @@ try {
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
+  try { await saveTrace(error.message.slice(0, 200)) } catch { /* Retain the trial error. */ }
   if (automatic) console.error('Viewer selections ' + JSON.stringify(selections))
   if (sampleRelay) {
     try { console.error('Relay counters ' + JSON.stringify(await sampleRelay('stopped'))) } catch { /* Retain the trial error. */ }
   }
   if (roomTraffic) console.error('Room traffic ' + JSON.stringify(roomTraffic()))
+  if (context.concealment) console.error('Paging concealment ' + JSON.stringify(context.concealment))
   console.error('Host timing ' + JSON.stringify(pressure))
   if (heartbeat) {
     try { console.error('Operator timing ' + JSON.stringify(await heartbeat())) } catch { /* Operator already gone. */ }

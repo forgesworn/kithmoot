@@ -31,7 +31,7 @@ export class RtpFramePipes {
   }
 
   async connect({ options, readable, writable }: RtpFrameTransformer,
-      count?: (accepted: boolean) => void): Promise<void> {
+      count?: (accepted: boolean, frame?: Frame) => void): Promise<void> {
     const { signal, digest, slots } = this.group
     try {
       signal.throwIfAborted()
@@ -51,7 +51,7 @@ export class RtpFramePipes {
           }
           if (signal.aborted) return
           output.enqueue(frame)
-          count?.(true)
+          count?.(true, frame)
         },
       })
       const finished = readable.pipeThrough(stream).pipeTo(writable, { signal })

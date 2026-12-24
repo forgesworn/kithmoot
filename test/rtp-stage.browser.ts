@@ -14,7 +14,7 @@ import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
 let pc: RTCPeerConnection, device: string, context: AudioContext
-type Settings = { clockAudio?: boolean; galleryLimit?: number; pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
+type Settings = { clockAudio?: boolean; traceAudio?: boolean; galleryLimit?: number; pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
 let settings: Settings, lifetime: AbortController | undefined
 let mediaRoles: RtpMediaRoles | undefined
 let failure = false
@@ -688,7 +688,8 @@ async function sample(proof = false) {
     ms: Math.round(performance.now()), ...unconfirmed, consent, sameSelection: key === lastPair,
   }))
   lastPair = key
-  return { state: pc.connectionState, relay, consent, unconfirmed, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
+  return { state: pc.connectionState, relay, consent, unconfirmed, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media,
+    ...(settings.traceAudio && { at: performance.timeOrigin + performance.now() }) }
 }
 
 // Sample once on either side of a generated sound replacement. The
@@ -745,6 +746,7 @@ Object.assign(window, { trial: {
   beginSoundWindow, endSoundWindow,
   device: () => rpc('device'),
   timeline: () => events,
+  audioTrace: () => rpc('audio-trace'),
   rotation: () => ({ rotations, refreshed, failure }),
   async identity(options: Settings) {
     settings = options

@@ -9,6 +9,7 @@ import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
 import { negotiate, checkTransport, clearDirections, relayPool } from './rtp-stage.transport.mjs'
 import { RtpOperatorCall } from '../dist/src/realtime/rtp-operator.js'
+import { PacketRing } from './rtp-stage.trace.mjs'
 
 assert(process.send, 'Start via rtp-stage.mjs')
 const secret = generateSecretKey()
@@ -16,6 +17,8 @@ const workers = Number(process.argv[2] ?? 0)
 assert([0, 2, 4, 6, 8].includes(workers))
 const micPacketMs = Number(process.argv[3] ?? 20)
 assert(micPacketMs === 20 || ([40, 60].includes(micPacketMs) && workers))
+const trace = process.argv[4] === 'trace'
+assert(!trace || workers)
 let pool
 const peers = [], stops = []
 const negotiated = new WeakMap()
@@ -66,8 +69,10 @@ function route(slots, subscriptions) {
       return out.track
     })
     let firstPacket, lastPacket
+    const routed = trace && !video ? new PacketRing() : undefined
     function receive(packet) {
       const now = performance.now()
+      routed?.add(packet.header.timestamp, performance.timeOrigin + packet.at, performance.timeOrigin + now)
       if (!state.last && started) {
         state.firstMs = Math.round(now - started)
         if (lastPacket) state.restartGap = {
@@ -117,7 +122,7 @@ function route(slots, subscriptions) {
       if (viewers?.length) pool.send(i, packet, viewers)
     }
     if (inbound) stops.push(inbound.track.onReceiveRtp.subscribe(receive))
-    return { state, keyframe, receive }
+    return { state, keyframe, receive, routed }
   })
 }
 
@@ -134,7 +139,7 @@ async function open({ offers, sources, lease }) {
   if (workers) {
     assert(offers.length === size && size >= 5 && !pool)
     pool = relayPool(size, slots, lease, workers,
-      (slot, packet) => routes[slot]?.receive(packet), slot => routes[slot]?.keyframe())
+      (slot, packet) => routes[slot]?.receive(packet), slot => routes[slot]?.keyframe(), trace)
   }
   bindings = sources.map(list => ({ digest: lease.digest, label: list[0].sender }))
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
@@ -463,7 +468,9 @@ async function run(method, arg) {
       return
     case 'heartbeat':
       return { loopMs: Math.round(loop.max / 1e6), workers: await pool?.samples(), consent, recent: transmit.map(rows => rows.slice(-6)) }
-    case 'snapshot': return snapshot()
+    case 'snapshot': return !trace ? snapshot()
+      : snapshot().map(state => ({ ...state, openMs: state.last ? Math.round(performance.now() - state.last) : undefined }))
+    case 'audioTrace': return { router: routes.flatMap((r, i) => r.routed ? [[i, r.routed.rows()]] : []), egress: await pool.trace() }
     case 'reset':
       // Keep the counter reset and worker markers on the same turn.
       reset(arg === 'steady')

@@ -18,6 +18,7 @@ import init from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
 import type { SingularRole, TrackAdvert, TrackRole } from '../src/types.js'
 import { rtpSourceAdverts } from '../app/src/forwarded-rtp-sources.js'
 import { newPublication, type Publication } from '../src/realtime/wire.js'
+import { PacketRing } from './rtp-stage.trace.mjs'
 
 const secret = generateSecretKey()
 const local = getPublicKey(secret)
@@ -132,6 +133,10 @@ async function watch() {
 
 // Wall time inside the signed transforms in the opt-in synthetic run.
 let clockAudio = false
+// Opt-in on one test host. Keep recent RTP clock values and arrival times
+// for generated audio. No samples, keys, identifiers or addresses.
+let traceAudio = false
+const traces = new Map<number, PacketRing>()
 let soundCost: { at: number; openMs: number; sealMs: number; videoMs: number } | undefined
 function listen(current: ReturnType<SignedRtpCall['open']>) {
   group = current
@@ -255,6 +260,7 @@ self.onmessage = async ({ data }) => {
       }
       case 'identity':
         clockAudio = data.arg.clockAudio === true
+        traceAudio = data.arg.traceAudio === true
         return self.postMessage(await join(data.arg))
       case 'present': return self.postMessage(room.participants().filter(v => v.call?.id === room.call?.id)
         .reduce((n, v) => n + Object.keys(v.callJoins ?? {}).length, 0))
@@ -263,6 +269,7 @@ self.onmessage = async ({ data }) => {
         group = pipes = undefined
         initialDecision = undefined
         slots.length = gaps.length = 0
+        traces.clear()
         if (!room.call) {
           inbox.close()
           // A fresh room grant can arrive after the node closed the old
@@ -447,7 +454,10 @@ self.onmessage = async ({ data }) => {
         for (const gap of gaps) if (gap) { gap.peak = gap.at = 0; gap.last = resetAt }
         return self.postMessage(true)
       case 'counts': return self.postMessage(slots.map(({ frames, rejected }, i) =>
-        ({ frames, rejected, installed: pipes?.installed(i), gapMs: Math.round(gaps[i]?.peak ?? 0), atMs: gaps[i]?.at })))
+        ({ frames, rejected, installed: pipes?.installed(i), gapMs: Math.round(gaps[i]?.peak ?? 0), atMs: gaps[i]?.at,
+          // A gap still open at this reading is not in the peak yet.
+          ...(traceAudio && { openMs: gaps[i]?.last ? Math.round(performance.now() - gaps[i].last) : undefined }) })))
+      case 'audio-trace': return self.postMessage([...traces].map(([slot, ring]) => [slot, ring.rows()]))
       case 'withdraw': {
         const ok = group?.signal.aborted
         route.abort()
@@ -481,9 +491,12 @@ async function protect({ options, readable, writable }: RtpFrameTransformer) {
       },
     }))
   }
-  await pipes.connect({ options, readable, writable }, accepted => {
+  const trace = traceAudio && (slot.role === 'mic' || slot.role === 'screen-audio') ? new PacketRing() : undefined
+  if (trace) traces.set(options.index, trace)
+  await pipes.connect({ options, readable, writable }, (accepted, frame) => {
     if (!accepted) { slot.rejected++; return }
     const now = performance.now()
+    trace?.add(frame!.getMetadata().rtpTimestamp ?? -1, performance.timeOrigin + now)
     if (restarting && restarting.index === options.index) restarting.first ??= performance.timeOrigin + now
     if (gap.last && now - gap.last > gap.peak) { gap.peak = now - gap.last; gap.at = Math.round(now - resetAt) }
     gap.last = now
