@@ -1949,3 +1949,122 @@ The longest measured quiet was 784 ms. All selected media returned
 within 1,269 ms with at least 95.0% chart overlap. Both twelve-client
 checks used generated media on one machine. Speech during the change
 of membership remains an open issue.
+
+### Preparing a replacement relay on 24 December
+
+The optional trial switch `RTP_PREPARE_RELAY=1` starts a new empty
+peer with a one-candidate pool once the replacement room decision is
+verified. All previous media and transports have retired. This can
+consume a relay allocation earlier. It cannot start capture or negotiate
+the next offer. That requires the approved publishers' encrypted grants
+for the same decision. A withdrawn or stale decision, expired login,
+late claim or ten-second timeout closes the peer.
+
+Use the paired node and packaged presenter paths above. Repeat with
+`RTP_PREPARE_RELAY=0` for the control. For three clients use ten seconds
+and set `RTP_PIN_PAGE=0`. Six, eight and twelve use twenty seconds.
+
+```sh
+export RTP_PAIRED_NODE=1 RTP_NODE_EVENTS=1 RTP_REMOVE_MEMBER=1 RTP_DELAY_APPROVAL=1
+export RTP_SEPARATE_BROWSERS=1 RTP_GALLERY_LIMIT=4 RTP_PAGE_HOLD_MS=1000
+export RTP_AUTOMATIC=0 RTP_IMPAIR_VIEWER=0 RTP_IMPAIR_PUBLISHER=0
+export RTP_DUAL_TONE=1 RTP_PROBE_SOUND=1 RTP_PIN_PAGE=1
+RTP_CLIENTS=6 RTP_SECONDS=20 RTP_PREPARE_RELAY=1 node test/rtp-stage.mjs
+```
+
+These [paired trials](evidence/rtp-room-removal-20261223.json) used a single
+M4. Three clients ran for ten steady seconds and larger groups for
+twenty. The middle columns measure the time from grants to all offers,
+the longest quiet on a continuing listener and the time from guest
+removal until every selected stream returned. Times are milliseconds.
+
+| Attempt | Clients | Early preparation | Grants to offers | Longest quiet | Media returned | Guest after removal |
+| --- | --- | --- | ---: | ---: | ---: | --- |
+| 48 | 3 | Yes | 108 | 419 | 763 | Connected, counters flat |
+| 49 | 3 | No | 149 | 451 | 775 | Connected, counters flat |
+| 50 | 6 | No | 159 | 712 | 1,319 | Connected, counters flat |
+| 51 | 6 | Yes | 92 | 627 | 1,175 | Connected, counters flat |
+| 52 | 8 | Yes | 285 | 853 | 1,344 | Closed |
+| 53 | 8 | No | 182 | 832 | 1,381 | Closed |
+| 54 | 12 | No | — | — | — | Restart failed |
+| 55 | 12 | Never reached | — | — | — | Stopped before media |
+| 56 | 12 | No | — | — | — | Subscription ended |
+| 57 | 12 | Yes | — | — | — | Subscription ended |
+| 58 | 12 | No | — | — | — | Subscription ended |
+| 59 | 12 | No | 188 | 792 | 1,292 | Counters flat, extra login |
+| 60 | 12 | Yes | 66 | 792 | 1,285 | Counters flat, extra login |
+| 61 | 12 | No | 180 | 797 | 1,346 | Connected, counters flat |
+| 62 | 12 | Yes | 76 | 795 | 1,289 | Connected, counters flat |
+
+Attempt 54 stopped during a capture advert when the replacement group
+was no longer active. The cause remains unknown. All 132 remote camera
+views had been visited. Subsequent trials report the category of
+retirement and transform failures without including room identifiers.
+
+Attempt 55 stopped during initial admission because a selected pair
+had yet to show success. The precise state was not recorded. From
+692e91d1 only a complete, unambiguous selection of two relay candidates
+in the in-progress state can wait for another reading. Up to four more
+samples follow after waits of 20, 40, 80 and 100 ms within the original
+setup deadline. Each checks the owner and bindings again. A changed
+selection, missing proof or failure closes the connection. Success is
+still required before completion and checked again before capture.
+
+### Signalling load during removal
+
+In attempts 56, 57 and 58, all twelve publishers started and the
+gallery visited all 132 remote camera views. The room subscription
+ended during a replacement capture announcement. In 58 the adapter
+saw the keeper's connection close after 100 events, 13 requests,
+seven other messages and one automatic pong. That is 121 frames in
+under a minute. The local room server allows 120 per connection per
+minute. The busiest other participant sent 41. The measurement
+counts frames forwarded by the adapter and cannot establish which
+individual message the server processed last.
+
+In 59 and 60 the fixture restored the ordinary room's reply jitter
+so one presence announcement can answer several arrivals. Both
+returned eleven clients to the call. The guest received HTTP 403
+and its 26 counters stayed flat for 1,128 and 1,137 ms respectively.
+Neither needed another route sample. The fixture recorded 36 logins
+instead of the expected 35 by shutdown and 125 frames sent on the
+first keeper connection including teardown. The old assertions had
+already passed. Both results remain inconclusive for signalling.
+
+From db00cbbe the keeper feeds a sealed invitation or decision for
+its own device through its local authenticated reader. It checks
+the current subscription, authority, room and join. Other devices
+still require individual delivery, including a second device on the
+same account. All signed requests and media grants still traverse
+the node. This saves six messages in the compressed trial, which
+includes a deliberate stale renewal and a new round on removal.
+The harness now samples the keeper before departure, checks the
+number of logins again after shutdown and rejects a keeper peak
+above 120. No server limit changed.
+
+Attempts 61 and 62 each used 111 frames on the first keeper connection
+before departure and 119 including shutdown. Both recorded the expected
+35 authenticated connections and no additional login. The original and
+replacement pairs all succeeded on the first sample. The keeper removed
+a guest while presenting. Each guest's 26 counters stayed flat for
+1,134 and 1,131 ms respectively. All 336 old directions retired. The
+eleven remaining clients verified 130 sound paths, 20 presentation
+views and 44 selected cameras with at least 95% chart overlap. All
+66 hidden camera paths were silent. The steady and paging intervals
+recorded no quiet. One remaining frame in the keeper budget gives very
+little margin for concurrent room activity.
+
+The measurements use short single-host calls and generated media.
+Early relay preparation did not consistently reduce the longest quiet.
+The option remains off. A closed guest is observed for another
+1.1 seconds after closure. Missing receiver counters never count
+as zero. In completed trials all queued guest renewals were refused
+with HTTP 403.
+
+Even omitting the keeper's own envelopes, a 32-person setup needs
+31 invitations and 31 decisions. Immediately replacing that audience
+after a removal needs 30 of each. Those 122 messages alone would
+exceed the same one-minute window, before room changes, ordinary
+discussion or subscriptions. A larger trial needs a signalling design
+that can handle both operations within a bounded private service.
+The cap and the measured interruption remain open issues.
