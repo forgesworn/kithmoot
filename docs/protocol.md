@@ -307,9 +307,12 @@ device, rekey copies (`1462`/`1466`), epoch grants (`20469`), member grants
 (`20472`), and 0-RTT invitation grants (`20467`) are hybrid-sealed as
 `pq1.<b64u(ct)>.<nip44>` (combining secp256k1 ECDH and the ML-KEM-768 shared
 secret via HKDF-SHA256 under `kithmoot/v1/hybrid-seal-mlkem768`). When `1462`
-exceeds 64 KiB with PQ seals, overflow recipient maps split into `1466` shard
+exceeds 64 KiB, overflow recipient maps split into `1466` shard
 events linked via `["e", <primaryId>]` and verified against the authority's
-epoch `commit` in the primary body. Legacy credentials without `pqseal` continue
+epoch `commit` in the primary body. An authority publishes every shard before
+the primary, so a send that stops part way moves nobody: a shard means nothing
+without the primary that names it. Relays promise no order, so a reader keeps a
+shard that arrives before its primary and one that arrives after it. Legacy credentials without `pqseal` continue
 with classical NIP-44 sealing. Direct message invites encrypted to a PQ-capable
 recipient use `pqdm1.<b64u(ct)>.<outerNip44>` over the inner `PeerCrypt`
 payload (`kithmoot/v1/pq-dm-invite-mlkem768`). See fold-kit's `docs/seal-key.md`,

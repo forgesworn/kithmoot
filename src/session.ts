@@ -495,7 +495,9 @@ export interface RoomSessionBaseOptions {
   onUnknownAsking?: (asker: { participant: string; device: string }) => void
   /** An exclusive authority owner persists and hands off this exact transition
    * before the session moves. Failure terminates this session: reopen durable
-   * state rather than minting another secret for the same epoch. */
+   * state rather than minting another secret for the same epoch. The parts of
+   * a split rekey are published before this is called; a part that cannot be
+   * sent fails the rekey, not the session, since nothing was handed over. */
   commitRekey?: (event: Event, next: RoomEpoch, notice: RekeyNotice) => Promise<void>
   /** Called on every epoch this session moves to, with what the rekey said:
    *  the number, who was removed and by whom. Also on this session's own
@@ -2872,13 +2874,20 @@ export class RoomSession {
     // publish is still out is recognised as this device's own rekey and not
     // taken for one sealed to somebody else.
     this.#followed.set(next.epoch, event.id)
+    // The parts go first. Nothing acts on a part until the event that names
+    // it arrives, so a send that stops here has moved nobody.
+    try {
+      for (const shard of shards) await this.#opts.transport.publish(shard)
+    } catch (err) {
+      this.#followed.delete(next.epoch)
+      throw err
+    }
     try {
       if (this.#opts.commitRekey) {
         await this.#opts.commitRekey(event, next, notice)
         if (this.#left) throw new Error('room left during durable rekey')
-        for (const shard of shards) await this.#opts.transport.publish(shard)
       } else {
-        for (const ev of events) await this.#opts.transport.publish(ev)
+        await this.#opts.transport.publish(event)
       }
     } catch (err) {
       if (this.#opts.commitRekey) {
