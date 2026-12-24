@@ -13,6 +13,7 @@ import { stopIsolatedApp } from '../desktop/test/isolated-app.mjs'
 import { INSTRUMENT, chooseCallLayout, newDeviceContext, openCallSettings, closeSettings, openNewRoomForm, openRoomDetails, turnOnMedia, SYNTHETIC_MIC, SYNTHETIC_SCREEN_WITH_AUDIO } from './browser.js'
 import { signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
+import { androidPhone, type PhoneRow } from './forwarded-phone.js'
 
 // Opt-in, disposable local node only. The built app, unaltered, in a room whose
 // node forwards its calls: pages reach the node through its own TLS front, so
@@ -668,3 +669,87 @@ test('a shared screen that does not change, with everybody quiet, is left alone'
     expect(trial.errors).toEqual([])
   } finally { await trial.close() }
 })
+
+test('an Android phone takes part, through people coming and going, until it is removed', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.ANDROID_SERIAL, 'needs the disposable emulator that check-rtp-emulator.py starts')
+  test.setTimeout((HOLD_S + 420) * 1000)
+  const trial = await room(baseURL!, info, 'duration')
+  let phone: ReturnType<typeof androidPhone> | undefined
+  try {
+    const owner = await trial.open(), link = owner.url()
+    const native = phone = androidPhone(link, { port: trial.fixture.frontPort!, certificate: trial.fixture.native.certificate })
+    /** The phone hears and sees this many others, and each of these pages hears and sees everybody. */
+    const together = async (label: string, pages: Page[], timeout = 45_000) => {
+      const from = Date.now()
+      let last: unknown
+      try {
+        await expect.poll(async () => {
+          expect(native.running(), 'The phone stopped').toBe(true)
+          const before = native.row(), rows = await reaching(pages), after = native.row()
+          const reached = phoneReached(before, after)
+          last = { rows, phone: after, reached }
+          return rows.every(row => row.heard === pages.length && row.seen === pages.length) && reached.heard === pages.length && reached.seen === pages.length
+        }, { message: label, timeout, intervals: [100] }).toBe(true)
+      } finally { trial.log(label, { at: trial.at(), ms: Date.now() - from, last }) }
+    }
+    const did = (what: string) => expect.poll(() => { if (!native.running()) throw Error('The phone stopped'); return native.stages().at(-1) }, { message: `the phone did ${what}`, timeout: 60_000, intervals: [100] }).toBe(what)
+
+    const card = owner.locator('.approvalCard.knock')
+    await expect(card).toHaveCount(1, { timeout: 90_000 })
+    await card.getByRole('button', { name: 'Let in', exact: true }).click()
+    await did('in the room')
+    await turnOnMedia(owner)
+    native.order('join'); await did('did join')
+    await together('the owner and the phone', [owner])
+    expect(native.row()!.routes.every(route => /TURN relay/.test(route) && /other end also uses a relay/.test(route)) && native.row()!.routes.length === 1, JSON.stringify(native.row()!.routes)).toBe(true)
+
+    const one = await trial.guest('Guest one', owner, link)
+    await expect(one.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+    await turnOnMedia(one)
+    await together('a browser joins them', [owner, one])
+    const until = Date.now() + HOLD_S * 1000
+    let looks = 0, missed = 0
+    while (Date.now() < until) {
+      const before = native.row(), rows = await reaching([owner, one])
+      await owner.waitForTimeout(1000)
+      const reached = phoneReached(before, native.row())
+      looks++
+      if (reached.heard !== 2 || reached.seen !== 2 || !rows.every(row => row.heard === 2 && row.seen === 2)) {
+        missed++; trial.log('something was missed', { at: trial.at(), reached, rows: rows.map(row => [row.heard, row.seen]), load: loadavg().map(Math.round) })
+      }
+    }
+    trial.log('held', { seconds: HOLD_S, looks, missed, load: loadavg().map(Math.round), phone: native.row() })
+
+    native.order('mute'); await did('did mute')
+    await expect.poll(async () => (await reaching([owner, one])).map(row => row.heard).join(), { message: 'only the browsers are heard', timeout: 20_000, intervals: [100] }).toBe('1,1')
+    native.order('unmute'); await did('did unmute')
+    await together('the phone speaks again', [owner, one])
+
+    await one.getByRole('button', { name: 'Leave call', exact: true }).click()
+    await together('the browser leaves', [owner])
+    native.order('leave'); await did('did leave')
+    await expect.poll(() => native.row()!.others, { message: 'the phone has let go', timeout: 10_000 }).toBe(0)
+    native.order('join'); await did('did join')
+    await together('the phone returns', [owner])
+
+    await openRoomDetails(owner)
+    await owner.locator('#hostPanel > summary').click()
+    await owner.locator('#hostList .hostRow').filter({ hasNotText: 'Guest one' }).getByRole('button', { name: 'Remove', exact: true }).click()
+    const from = Date.now()
+    await owner.locator('#actionConfirm').click()
+    await did('removed')
+    trial.log('the phone is removed', { ms: Date.now() - from })
+    expect(await native.result()).toBe('passed')
+    expect(missed, 'Everybody must hear and see everybody for as long as nobody comes or goes').toBe(0)
+    expect(trial.errors).toEqual([])
+  } finally {
+    if (phone) { trial.log('phone', { stages: phone.stages(), last: phone.row() }); console.log(phone.log()); if (phone.running()) phone.stop(); console.log(await phone.result()) }
+    await trial.close()
+  }
+})
+
+/** How many others' sound and pictures came between two of the phone's rows. */
+function phoneReached(before: PhoneRow | undefined, after: PhoneRow | undefined) {
+  const grew = Object.entries(after?.received ?? {}).filter(([key, count]) => count > (before?.received[key] ?? Infinity)).map(([key]) => key.split(' ')[1])
+  return { heard: grew.filter(role => role === 'mic').length, seen: grew.filter(role => role === 'camera').length }
+}

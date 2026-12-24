@@ -1,7 +1,8 @@
 # Calls that a room's node forwards
 
 Experimental, and off by default. Not qualified on real networks, on separate
-machines, in a packaged desktop app or on Android.
+machines or in a packaged desktop app. The Android app can take part, but has
+done so only as an emulator on the same computer.
 
 In an ordinary call every device connects to every other. Here each device
 keeps one connection, to its room's own node, and sends one encrypted copy of
@@ -44,6 +45,21 @@ about 0.4 s with two or three people on one computer.
 An approval lasts at most 270 seconds and never longer than the access of
 anybody in it. The keeper renews it with 110 seconds left.
 
+## When something goes wrong
+
+- A device gives its own relay login a new life every few minutes, on the same
+  connection. A connection that loses the right to send for 30 seconds is
+  closed by the forwarder, and that device is told to ask for a place again.
+- A connection can look healthy and bring nothing. Each device watches for the
+  sound and pictures that others say they are sending. It asks the node again
+  after four seconds and starts over after twelve.
+- A device looks for its way to the relay on every network interface it has,
+  and goes on as soon as one has answered and nothing new has come for a
+  moment. An interface that cannot reach the relay holds nobody up.
+- When the forwarder is held up, what waits too long is dropped instead of
+  being sent late: sound after one second, pictures after 0.3 seconds. It then
+  asks for a fresh picture.
+
 ## What the room's relay allows
 
 A connection to the room's relay may hold 16 subscriptions and send 120 frames
@@ -60,14 +76,16 @@ Call messages are not stored. A device that misses one asks for it again.
 - Rooms without an end cannot use this.
 - Drawing on a shared screen is not offered.
 - Every arrival interrupts everybody briefly.
+- An Android device cannot be the keeper yet. It takes part when one of the
+  owner's browsers or desktop apps has the room open.
 
 ## Checking it
 
 `test/forwarded-room-call.spec.ts` drives the built app in Chromium against a
 disposable paired node behind its own TLS front, with generated sound and
 pictures. It covers joining, leaving, removal, two owner devices, paging, two
-shares with sound and a third that waits. It needs checked `spry-node` and `wok-roomd` binaries and the built
-library.
+shares with sound and a third that waits. It needs checked `spry-node` and `wok-roomd` binaries
+and the built library.
 
 ```sh
 npm run build:lib
@@ -82,4 +100,19 @@ With a desktop build (`npm --prefix desktop run build`, same setting) and
 desktop app, unpackaged.
 
 `E2E_FORWARDED_CALLS_SECONDS` sets how long the call is held. Above 300 it
-crosses a relay login renewal. One computer says nothing about capacity.
+crosses a relay login renewal. `E2E_FORWARDED_CALLS_PEOPLE` runs the tests
+that take a group: one holds a call that long and lets somebody leave and
+return, the other stops the forwarder's process for most of the time
+(`E2E_FORWARDED_CALLS_RUN_MS` is how long it may run in every two seconds) and
+checks that nothing is sent late. One computer says nothing about capacity.
+
+An Android phone takes part when `ANDROID_SERIAL` names an emulator. The
+Android repository's `scripts/check-rtp-emulator.py` boots a fresh one without
+Google apps, installs its probe build and runs the command it is given:
+
+```sh
+python3 scripts/check-rtp-emulator.py /path/to/this/repository \
+  npx playwright test --config playwright.forwarded-calls.config.ts -g "Android phone"
+```
+
+That is the app's own call code without its screens, with generated sound.
