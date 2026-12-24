@@ -73,6 +73,7 @@ export async function mixedPresenterPair(children) {
       await guest.goto(origin)
       await guest.waitForFunction(() => !!window.trial, undefined, { timeout: 10000 })
     }
+    const localPresenceTiming = process.env.RTP_LOCAL_PRESENCE === '1'
     const nativeTcp = process.env.RTP_NATIVE_TCP === '1'
     if (nativeTcp) assert(desk)
     const dropPicture = process.env.RTP_DROP_INITIAL_PICTURE === '1'
@@ -104,10 +105,11 @@ export async function mixedPresenterPair(children) {
         token: randomBytes(32).toString('base64url'),
       }
       return execute(page, 'identity', { node, ...access, call, operatorKey, url: signalling.url,
-        invitation, pairedTone: false })
+        invitation, pairedTone: false, heartbeatWindowMs: localPresenceTiming ? 8000 : 0 })
     }))
     const ready = JSON.parse(await read())
     assert(ready.listening && !ready.continuing)
+    if (localPresenceTiming) assert.equal(ready.presenceWindowMs, 8000)
     await wait('present', n => n === ids.length, web)
     assert.equal(signalling.count(), ids.length)
     const round = { room: node.room, call, epoch: 0, serial: 1, nonce: hex(16), operator: operatorKey }
@@ -730,7 +732,7 @@ export async function mixedPresenterPair(children) {
     assert((await all('close')).every(Boolean))
     send({ complete: true })
     checkAdmissions(guest ? 2 : 1, 'end')
-    return { pairedNode: desk ? desk.proof : undefined, admissions, fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
+    return { pairedNode: desk ? desk.proof : undefined, localPresenceTiming, admissions, fixture: 'Android, packaged Electron and Chromium', chromium: browser.version(), electron: version,
       privateRequests: true, delayed, buffered, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered,
       publications: 10, relayPairs: 3, recoveryAndRetirementMs, cleared, pressure, upload, roles, presentation, samples: samples.slice(0, 3) }
   }

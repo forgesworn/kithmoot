@@ -105,7 +105,9 @@ try {
     if (prepareRelay) assert(remain && paired && mixedPair)
     const presenterUpload = process.env.RTP_ANDROID_PRESENTER_UPLOAD === '1'
     if (presenterUpload) assert(!mixedPair, 'Presenter trial needs three native sessions')
-    send({ mixed: !!mixedPair, paired, remain, prepareRelay, presenterUpload, nativeTcp, operator: operatorKey, event, call, invitation, authority: node.authority,
+    const localPresenceTiming = process.env.RTP_LOCAL_PRESENCE === '1'
+    if (localPresenceTiming) assert(paired && mixedPair)
+    send({ mixed: !!mixedPair, paired, remain, prepareRelay, presenterUpload, nativeTcp, localPresenceTiming, operator: operatorKey, event, call, invitation, authority: node.authority,
       logins: paired ? undefined : logins.map(({ username, credential }) => ({ username, credential })) })
     const { devices } = JSON.parse(await read())
     if (mixedPair) return mixedPair({ desk, devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
