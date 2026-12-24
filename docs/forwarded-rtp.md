@@ -85,15 +85,16 @@ The shared fixture is `test/fixtures/forwarded-rtp-admission.json`.
 The authenticated test uses the existing node transport and call factory.
 The room rejects running the trial alongside the mesh. A fixture keeper
 collects the test joins, signs the plan and encrypts one decision for each
-approved device. The first approved client's authenticated room socket
-publishes those envelopes. Each receiver opens its own decision and checks
-it against the pinned keeper, node, call and live roster. The relay can
-see the publishing connection, recipients and timing. A disposable local
-relay checks device challenges against a test allowlist. A separate
-authenticated socket per publisher carries all its individually wrapped
-grants for this generation. The publisher checks continued authority on
-each write. The test maps only the signed fixture relay and TURN addresses
-to loopback. No live node or external room is involved.
+approved device. The keeper's device authenticates one writer for
+each generation to send invitations, decisions and its own addressed
+grants. It reads its own invitation and decision locally. Other publishers
+send their grants over their monitored room connection. Each receiver
+checks its decision against the pinned keeper, node, call and live roster.
+The relay can see the publishing connection, recipients and timing.
+The trial maps the signed fixture relay and TURN addresses to loopback.
+A local relay checks an allowlist in the standalone tests. Paired tests
+with node events use the actual private grant desk and room relay.
+No live node or external room is involved.
 
 Keeper renewal and TURN renewal are different operations. The trial
 retains media during a longer permit for the same plan. A scheduled TURN
@@ -2065,6 +2066,333 @@ Even omitting the keeper's own envelopes, a 32-person setup needs
 31 invitations and 31 decisions. Immediately replacing that audience
 after a removal needs 30 of each. Those 122 messages alone would
 exceed the same one-minute window, before room changes, ordinary
-discussion or subscriptions. A larger trial needs a signalling design
-that can handle both operations within a bounded private service.
-The cap and the measured interruption remain open issues.
+discussion or subscriptions. This ruled out using the same keeper
+room socket for every invitation and decision.
+
+### Private signalling with one immediate removal, 24 December
+
+Run `RTP_CLIENTS=32 RTP_PAIRED_NODE=1 RTP_REMOVE_MEMBER=1 node test/rtp-control.mjs`
+after the library build with the local paired executables in
+`E2E_NODE_SPRY_BINARY` and `E2E_NODE_SHELTER_BINARY`. This starts an
+isolated grant desk, TLS front, room relay and Spry. The signalling
+checks make no TURN allocations and carry no media.
+
+At 24 devices the original keeper connection closed while attempting
+the replacement. The adapter recorded 130 frames towards a maximum
+of 120 per minute. Moving the keeper's envelopes to its generation
+writer exposed the second limit. One address could open only 60
+connections per minute. With a new writer for every device the test
+needed 71. A first run sharing the other members' existing room
+connections lost three continuing sockets during grant delivery.
+That run did not record the server reason.
+
+From 1e32cb74, only the keeper needs a generation writer. The other
+devices check the exact pending envelope and its current authority
+at the socket write, including after authentication or retries.
+Registration ends on completion, failure or cancellation. The keeper
+writer allows two control envelopes and one media grant per other
+live join. It closes on a changed roster, grant withdrawal or timeout.
+A delayed final decision may follow early media grants. Only an
+approved recipient can install them. A sender at size N can have
+at most min(N−1, floor(96/N)) outstanding grant writes. At 32 that
+leaves 32 of the node's 128 live queue positions outside the initial
+burst. Acknowledgements can precede delivery. This bound cannot prevent
+every slow receiver from falling behind.
+
+All eight sizes passed on one M1 with a separate Chromium worker and
+device identity for each participant. Repeats at 3, 24 and 32 also
+passed. At 32 the last recipient held 31 encrypted grants and installed
+none before approval. The keeper then revoked that device's node grant
+and signed its removal. All continuing devices retired the first group
+and installed fresh grants with a new epoch, digest and publication IDs.
+There were 992 addressed grants followed by 930, 34 logins in total,
+and no recorded refusals or interrupted-stream notices. The busiest
+connection reached 106 and 110 frames through shutdown. Series 8
+repeated the 32-device run after the login accounting changes. It
+passed in 31.4 seconds with 108 frames at peak and no refusals. Existing
+room limits and the server binaries were unchanged.
+
+The first two 32-device runs took 30.2 and 31.1 seconds. Preparing test
+identities and enrolling them serially consumed 17.7 seconds in each.
+After the old group retired, replacement grants took 2.50 and 2.43
+seconds. These are signalling measurements. Repeated churn, ordinary
+room traffic, independent networks and 32 simultaneous media senders
+remain unqualified. A separate local relay test covered voluntary
+departure and return at 3 and 32 with three different approvals.
+See the [paired signalling measurements](evidence/rtp-control-node-20261224.json).
+
+### Sixteen-client media on the paired node, 24 December
+
+The media checks ran on one M4 with separate Chromium processes
+and a packaged Electron test presenter. To exercise the sixteen-client
+stage with the paired binaries and packaged test shell above, run
+
+```sh
+RTP_CLIENTS=16 RTP_SECONDS=20 RTP_SEPARATE_BROWSERS=1 \
+RTP_PAIRED_NODE=1 RTP_NODE_EVENTS=1 RTP_REMOVE_MEMBER=1 \
+RTP_GALLERY_LIMIT=4 RTP_PIN_PAGE=1 RTP_PAGE_HOLD_MS=1000 \
+RTP_PROBE_SOUND=1 RTP_DELAY_APPROVAL=1 RTP_DUAL_TONE=1 \
+node test/rtp-stage.mjs
+```
+
+All clients published generated camera and microphone tracks, with
+two presenters adding 720p screen video and presentation sound. The
+forwarder remained outside room membership with only its TURN grant.
+A queued guest renewal received HTTP 403. The listener timings below
+are the longest silence per run during removal. The room logins
+include the two keeper writers. The peak includes shutdown.
+
+| Trial | Clients | Steady seconds | Room logins | Peak frames | Guest observation | Longest silence | All selected media back |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| 63 | 6 → 5 | 10 | 8 | 64 | 1,136 ms | 536 ms | 1,096 ms |
+| 64 | 12 → 11 | 20 | 14 | 78 | 1,135 ms | 869 ms | 1,420 ms |
+| 66 | 16 → 15 | 20 | 18 | 87 | 1,135 ms | 1,128 ms | 1,754 ms |
+| 67 | 16 → 15 | 20 | 18 | 87 | 1,137 ms | 1,365 ms | 1,848 ms |
+
+Trial 65 is a failure. It reached the 270 sound paths and four pages
+but recorded a refused room message. Its sender and cause are unknown.
+From 66 the fixture counts refusals by sender role, message category
+and a fixed list of relay responses. No room message was refused in
+66 or 67.
+
+Both completed sixteen-client trials visited all 240 remote cameras.
+Generated audio showed no quiet during steady playback or gallery
+changes. During removal all 576 old directions retired. All 34
+guest counters stayed flat throughout each observation window while
+the guest transport still reported connected. The 15 continuing
+clients recovered 238 sound paths, 28 presentation views and 60
+visible camera paths. None of the 150 hidden camera paths received
+packets. Minimum chart overlap after recovery was 95.5% and 95.6%.
+Human readability and speech quality need separate assessment.
+One immediate removal already interrupts speech for over a second.
+
+In a separate four-to-three trial on the M1 the Android emulator
+retained its own room login through replacement. Trial 71 failed
+because the test expected the keeper's replacement login only after
+the new challenge. Trial 72 checks before the challenge and after the
+signed response. It passed with six total logins. The emulator verified
+the successor relay at 3,268 ms. The two presenters saw up to 1,400 ms
+of quiet. Under generated microphone loss Android paused its camera
+at 3,611 ms and reached normal mode at 38,935 ms. This was a disposable
+API 35 emulator with generated inputs. Physical GrapheneOS capacity
+remains unmeasured for this workload.
+
+### Transport workers and the relay budget, 24 December
+
+At 24 clients a single Werift event loop failed twice before steady
+playback. In trials 68 and 69 all 142 selected pictures appeared,
+including the 46 remote presentations, but the last samples detected
+only 53 and 143 of 598 remote sound markers. In 69 the paired Spry
+counters advanced by 151,624,846 UDP bytes in 18,120 ms. No additional
+relay drops appeared in that interval. That works out to 8.37 MB/s
+against a 12 MB/s cap. The stall by itself cannot establish whether
+a real phone, VPN or deployed relay has the same problem.
+
+The optional `RTP_TRANSPORT_WORKERS=4` trial splits WebRTC connections
+evenly across four Node worker threads in the same local operator.
+The keeper still approves the generation. One coordinator verifies
+the offer layout and the answer, signs the answer and applies each
+subscription. Workers check both selected candidates and ICE consent
+before the coordinator activates any port. A worker sends the
+coordinator a copy of the encrypted payload and a small set of RTP
+fields. The coordinator groups approved recipients by worker. Each
+worker builds a fresh header per recipient. The threads share a
+process and trust boundary. There is no cross-host offload in this test.
+
+Trial 70 passed at six clients. Trial 71 reached all 270 sound paths
+and four group gallery pages at sixteen clients, then a visible video
+stalled during an individual page change. One worker skipped one
+packet. It is unknown whether that caused the stall. A page change
+could invalidate a packet for a camera that stayed visible. From 72
+the worker checks a separate version for each viewer and camera and
+invalidates only the cameras left off the page. A revoked generation
+stops all its workers and clears each sender's retransmission cache.
+A new group gets new workers. The test fails on backlogs exceeding
+150 ms or 512 packets in either worker queue. The steady interval
+also compares the sum of the approved copies with the worker writes.
+A write is a call into WebRTC. Separate receiver checks measure
+playback, video progress, chart overlap and quiet.
+
+Trial 72 passed at sixteen clients with four workers. In the steady
+interval they wrote 306,410 packets and skipped none. The longest
+observed worker transit was 33 ms. All 240 camera views advanced.
+The maximum quiet during removal was 1,077 ms and all selected media
+returned by 1,740 ms. The counters cover one relay at both ends of
+each WebRTC link and are unsuitable for estimating external traffic
+without accounting for that topology.
+
+At 24 clients the local fixture reserves 96 relay ports, enough for
+two ends and two generations. Trials 73 and 74 used four workers
+and a 12 MB/s aggregate allowance. Both stopped during the initial
+burst. Raising just the local allowance to 24 MB/s in 75 still hit
+the worker transit guard at 156 ms. In these three cases the operator
+exited and the cleanup check failed. The fixture now records that
+secondary error separately so it cannot obscure the first failure.
+
+In 76 the harness delayed starting the next publisher by 43 ms.
+One client could not prove a successful relay pair when opening its
+sources. That report did not distinguish an ongoing check from other
+states. Capture stayed off. From 8e714530 source opening shares the
+same strict relay test used during setup. It retries only a complete
+in-progress selection. The two relay candidates, pair identifier,
+peer, transceivers, sender transforms, directions and authority must
+stay valid. Four bounded waits still require actual success. The
+capture check has a one-second deadline including a stalled stats
+request. Both generations include the publisher spacing in their
+startup times.
+
+Trial 77 reached 598 incoming sound markers, 96 cameras and 46
+presentations with no measured steady quiet. It stopped on the
+fourth change of gallery page. One of the four workers measured a
+151 ms transit and a 471 ms event loop delay. Operator exit again
+caused a cleanup error. A subsequent process check found no test
+operator, packaged shell or other process using the trial directory.
+
+### Twenty-four publishers sharing one private node
+
+Use the sixteen-client command above with `RTP_CLIENTS=24` and add
+`RTP_TRANSPORT_WORKERS=6 RTP_RELAY_BYTES_PER_SECOND=24000000 RTP_PUBLISH_SPACING_MS=43`.
+Each endpoint still has one upload per publication. The delayed
+publisher start, four-camera pages, generated input and loopback
+transport are part of the workload. The bandwidth allowance changes
+only the test relay. Do not infer a deployment size from these results.
+
+| Trial | Steady quiet | Paging quiet | Slowest group page | Microphone restart | Quiet on removal | Media recovered |
+| --- | --- | --- | --- | --- | --- | --- |
+| 78 | 67 ms | 69 ms | 1,242 ms | 399 ms | 2,755 ms | 3,644 ms |
+| 81 | 8 ms | 0 ms | 1,096 ms | 418 ms | 2,515 ms | 3,854 ms |
+
+Both completed 20 steady seconds with 52 publications. The 598 remote
+audio paths include 552 microphones and 46 screen sound paths. Both
+720p shares stayed visible to all 23 other viewers. The gallery visited
+552 remote camera views. The operator recorded 6.58 and 6.57 MB/s of
+outgoing payload and Spry recorded 16.03 and 16.09 MB/s across both
+ends of the links. The relay drop count stayed flat during both steady
+windows. Values here are decimal bytes per second.
+
+A removed guest could not renew its login (HTTP 403). All 50 observed
+counters stayed flat for 1,149 and 1,160 ms while the old transport
+still reported connected. All 1,248 old directions retired. The
+23 remaining devices recovered 550 sound paths, 44 presentations
+and 92 visible camera paths, with 414 hidden camera paths idle.
+The worst chart overlap after recovery was 96.4% and 97.4%. The
+interruption on removal is long enough to lose several words.
+
+Trials 79 and 80 failed between the two completed runs. Trial 79
+reached every page but took 504 ms to restart the microphone against
+a 500 ms target. In 80 media recovered and one login was refused with
+an access removed response. The observer associated a device only
+after a successful login. Its identity cannot be established for 80.
+From 87ca6f9b a separate counter requires a verified signed login from
+a previously admitted device already revoked at request time and the
+matching refusal. All other refusals fail the check. A successful
+login for that withdrawn device also fails. Trial 81 saw no refusals.
+The slowest microphone listener in 81 accepted a signed frame 34 ms
+after its local command and detected the new marker at 410 ms. Its mean
+jitter buffer delay during recovery was 303 ms. This does not explain
+the earlier 504 ms observation conclusively.
+
+A separate three-client regression on the M1 used the original
+single-loop operator with the shared relay proof. It passed with no
+steady or paging quiet. Neither these tests nor the signalling runs
+establish independent host capacity, human intelligibility, physical
+Android performance or support in ordinary rooms.
+
+### The 32-device grant boundary
+
+Trial 82 requested a paired login for 32 browser devices and a
+TURN-only infrastructure identity in one signed room. One client
+reported the node unreachable while fetching a login. The browser
+fixture hid the HTTP status. Spry recorded no media. The paired node
+room connection had already delivered 93 invitation, decision and grant messages
+from the keeper writer without reporting a refusal.
+
+Run `node test/rtp-grant-capacity.mjs` with the same two local
+executables to isolate the limit. This test needs no WebRTC or
+physical devices. On the tested Spry binary, a separate registered
+operator key and 31 member keys obtained credentials. The next
+admitted member received HTTP 429. The keeper withdrew a previous
+registration and its key then received HTTP 403. The waiting member
+could then obtain a login. Spry's per-grant limit counts recently
+active devices, including the operator. A second device for the same
+person can also occupy a place.
+
+The second check explicitly enrolled two expiring records on that
+same private node. The second room had just the infrastructure key,
+with TURN scope only. Both records had the same keeper, service key,
+approved relay URLs and end time. The keys could not obtain each
+other's logins. The operator and all 32 members obtained their own.
+Revoking the operator blocked its renewal while the 32nd member
+could still renew. The test changes no service limit and never
+creates an extra room in response to a refusal.
+
+This separate room is an experiment. It consumes an extra room
+registration and has a distinct lifetime if the first room closes
+early. It is unsuitable as an automatic fallback. A deployable
+operator grant needs explicit owner authorisation, binding to the
+meeting, withdrawal on close and recovery after a failed withdrawal.
+An operator still needs approval of the current media generation.
+TURN authorisation alone grants no ability to join it.
+
+### Attempts with 32 publishers and a separate operator grant
+
+Use the sixteen-client media command with `RTP_CLIENTS=32` and add
+`RTP_OPERATOR_ROOM=1 RTP_TRANSPORT_WORKERS=8 RTP_RELAY_BYTES_PER_SECOND=36000000 RTP_PUBLISH_SPACING_MS=83`.
+The fixture allocates 128 relay ports. It requires the separate
+operator room to be explicitly requested. Use the packaged fixture
+binary for the first presenter via `RTP_ELECTRON_BINARY`.
+
+| Trial | Publisher spacing | Last observation |
+| --- | --- | --- |
+| 83 | 43 ms | 64 allocations present. A publisher could not confirm its route at capture. |
+| 84 | 23 ms | Worker transit reached 168 ms before the first gallery selection. |
+| 85 | 83 ms | 25 publishers started. The next selected pair remained in progress after five checks. |
+| 86 | 83 ms | All publishers started. Worker transit reached 163 ms before a complete media sample. |
+
+From 60bcc833, the capture check can spend up to 840 ms waiting
+between observations of the same selected relay pair, within the
+existing one-second deadline. Capture still requires a successful
+observation. A changed pair fails. The operator stopped on each
+breach of the 150 ms queue limit. No run qualified 32 publishers.
+
+### Microphone packet duration and guest observation
+
+For the six-client comparison set `RTP_CLIENTS=6 RTP_SECONDS=10` in
+the sixteen-client media command and add `RTP_TRANSPORT_WORKERS=4`.
+Use one room and no publisher spacing. The node allowance is 12 MB/s.
+The optional `RTP_MIC_PACKET_MS=40` requests 40 ms packets for the
+sending microphone in the signed answer. Presentation audio keeps
+its usual settings. Actual packet rates come from the sending browsers.
+
+All six microphone senders measured 25 packets per second in trials
+87 and 88. All 24 visible cameras and ten screen views missed the
+500 ms presentation deadline in both runs. The largest gaps between
+video callbacks were 5,532 and 5,541 ms for cameras and 702 and 701 ms
+for screens. Frame counters advanced over each ten-second interval.
+The cause is unresolved. Do not promote the 40 ms setting.
+
+Trial 89 returned to the default 20 ms. The longest picture gap was
+268 ms. One withdrawn device tried to reconnect and its signed login
+was refused. A final check expected zero new packets and found no
+packet count. This failed run lacks a full exclusion receipt.
+
+From 1164e779 every forced paired signalling run with media checks
+the renewal refusal and requires an explicit exclusion result. Either
+each guest receiver counter stays flat or the connection stays closed
+for at least 1,100 ms. If closure occurs during sampling the clock
+starts again. A closed connection loses its counters. The test never
+substitutes a zero in this case. Missing counters on an open connection,
+reopening or one new packet fail the test. Run
+`node --test test/rtp-stage.exclusion.test.mjs` for those cases.
+
+Trial 90 measured 50 microphone packets per second per sender. The
+longest picture gap was 268 ms. All 30 remote camera views were
+visited with no measured quiet during steady playback or paging.
+The withdrawn guest received HTTP 403 and all 14 counters stayed
+flat across 1,135 ms. The longest interruption on removal was 611 ms.
+The five remaining clients recovered all selected media in 1,116 ms.
+A separate three-client single-loop check on the M1 measured 8 ms
+of steady quiet, no paging quiet, a refused guest renewal, unchanged
+guest counters and recovery in 932 ms. Both used generated media.
+See the [paired trial records](evidence/rtp-control-node-20261224.json)
+for failures as well as completed runs.
