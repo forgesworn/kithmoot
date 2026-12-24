@@ -445,3 +445,46 @@ it('discards microphone statistics collected while the device gives up its mic',
     life.abort()
   } finally { vi.useRealTimers() }
 })
+
+it('keeps every source through a login renewal and accepts changes while its answer is outstanding', async () => {
+  vi.useFakeTimers()
+  try {
+    const { open, links, peer, authority } = fixture()
+    const media = await open()
+    const mic = track(), camera = track(true)
+    await media.start('mic', mic)
+    // Two microphone samples land while the member waits for the answer.
+    Object.assign(peer, { signalingState: 'have-local-offer', currentLocalDescription: {}, currentRemoteDescription: {} })
+    await vi.advanceTimersByTimeAsync(4000)
+    await media.start('camera', camera)
+    await media.recheck()
+    await media.stop('camera')
+    Object.assign(peer, { signalingState: 'stable' })
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(authority.retire).not.toHaveBeenCalled()
+    expect(links[0].sender.track).toBe(mic)
+    expect(mic.readyState).toBe('live')
+    expect(camera.readyState).toBe('ended')
+  } finally { vi.useRealTimers() }
+})
+
+it('still refuses a source without a negotiated transport or on a changed direction', async () => {
+  for (const mode of ['remote-offer', 'unnegotiated', 'direction', 'closed']) {
+    const { open, links, peer, authority } = fixture()
+    const media = await open()
+    if (mode === 'remote-offer') Object.assign(peer, { signalingState: 'have-remote-offer', currentLocalDescription: {}, currentRemoteDescription: {} })
+    if (mode === 'unnegotiated') Object.assign(peer, { signalingState: 'have-local-offer', currentLocalDescription: null, currentRemoteDescription: null })
+    if (mode === 'direction') {
+      Object.assign(peer, { signalingState: 'have-local-offer', currentLocalDescription: {}, currentRemoteDescription: {} })
+      links[0].currentDirection = 'inactive'
+    }
+    if (mode === 'closed') Object.assign(peer, { signalingState: 'closed' })
+    const mic = track()
+    await expect(media.start('mic', mic)).rejects.toThrow()
+    expect(mic.readyState).toBe('ended')
+    if (mode === 'direction') expect(authority.retire).toHaveBeenCalled()
+  }
+  const { open, peer } = fixture()
+  Object.assign(peer, { signalingState: 'have-local-offer', currentLocalDescription: {}, currentRemoteDescription: {} })
+  await expect(open()).rejects.toThrow()
+})

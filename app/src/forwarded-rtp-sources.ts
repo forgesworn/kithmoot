@@ -140,9 +140,19 @@ export async function openRtpSources(
       authority.retire()
     }
   }
+  // A login renewal leaves our own offer outstanding for a round trip or
+  // more, every few minutes. The negotiated descriptions still apply, and
+  // media stays on the verified relay pair until a signed answer replaces
+  // it. The renewal checks its own offer, answer and deadline. Capture may
+  // only be opened on a settled connection.
+  let opened = false
+  function negotiated() {
+    return peer.signalingState === 'stable' || (opened && peer.signalingState === 'have-local-offer' &&
+      !!peer.currentLocalDescription && !!peer.currentRemoteDescription)
+  }
   function check() {
     if (closed || signal.aborted || !authority.current() || peer.connectionState !== 'connected' ||
-        peer.signalingState !== 'stable' || peer.getConfiguration().iceTransportPolicy !== 'relay' ||
+        !negotiated() || peer.getConfiguration().iceTransportPolicy !== 'relay' ||
         peer.getConfiguration().bundlePolicy !== 'max-bundle') throw Error('Inactive RTP transport')
   }
   try {
@@ -178,6 +188,7 @@ export async function openRtpSources(
     }
     await confirmRtpRelayPair(peer, signal, remaining, 'capture')
     remaining()
+    opened = true
     signal.addEventListener('abort', close, { once: true })
   } catch (error) { fail(); throw error }
 
