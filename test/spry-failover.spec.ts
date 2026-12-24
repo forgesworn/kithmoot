@@ -349,8 +349,11 @@ for (const delayed of [false, true]) for (const fault of ['stop', 'blackhole'] a
         await freshCamera(rowan)
         // A replacement peer starts on standby without the old backlog.
         // On the original peer the muted microphone must stop encoding.
-        const switched = await selectedMedia(ada, profiles[0].standby)
-        expect(switched).toBeDefined()
+        // Chromium reports a working pair as in progress while a check is out,
+        // so one reading can miss it.
+        let switched: Awaited<ReturnType<typeof selectedMedia>>
+        await expect.poll(async () => (switched = await selectedMedia(ada, profiles[0].standby)) !== undefined,
+          { message: 'Ada is on the standby relay' }).toBe(true)
         if (switched?.connection === primary[0].connection) {
           expect(await ada.evaluate(index => {
             const pc = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs[index]
