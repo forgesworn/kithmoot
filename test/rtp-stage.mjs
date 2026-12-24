@@ -445,14 +445,29 @@ try {
     const ready = (state, client) => state.media.every((m, i) => hidden(i, client)
       ? !m.frames && !m.visible && !m.attached
       : m.frames && (slots[i].owner === client || (slots[i].video ? m.visible > 0 : m.audible)))
-    const start = await wait('sample', async values => {
+    // During initial playback, requesting every transceiver's WebRTC
+    // report from every client on each poll competes with the media.
+    // Still require simultaneous full observations for the baseline.
+    let start
+    const readyAt = elapsed()
+    let lastProgress = -Infinity
+    await wait(workers ? 'playback' : 'sample', async values => {
       observeMics(values)
+      if (workers && elapsed() - lastProgress >= 1000) {
+        lastProgress = elapsed()
+        const tones = slots.map((slot, i) => slot.video ? null :
+          values.filter((v, client) => slot.owner !== client && v.media[i].audible).length)
+        console.error('Playback markers ' + JSON.stringify({ serial, ms: lastProgress - readyAt,
+          ready: values.filter(ready).length, tones: tones.filter(t => t !== null) }))
+      }
       const missing = new Set()
       for (const [client, row] of values.entries()) for (const [i, value] of row.media.entries()) {
         if (slots[i].video && slots[i].owner !== client && value.frames > 3 && !value.visible) missing.add(i)
       }
       if (missing.size) await operator('keyframes', [...missing])
-      return values.every(ready)
+      if (!values.every(ready)) return false
+      start = workers ? await all('sample') : values
+      return start.every(ready)
     }, 'signed audio and pictures')
     const mediaMs = Math.round(performance.now() - since)
     assert.equal(routeResamples.length, count)

@@ -534,6 +534,24 @@ async function audioFeedback() {
   return { update: viewer.sample(stats) ?? null, totals }
 }
 
+function displayed(tile?: HTMLVideoElement) {
+  const q = tile?.getVideoPlaybackQuality()
+  return q && tile?.style.visibility !== 'hidden' ? q.totalVideoFrames - q.droppedVideoFrames : 0
+}
+
+// A short poll while sources come up. The controller still takes a
+// complete WebRTC sample and checks the same markers before measuring.
+async function playback() {
+  const counts = await rpc('counts') as { frames: number }[]
+  const media = slots.map((slot, i) => {
+    const frames = counts[i].frames
+    if (!slot.video) return { frames, audible: marker(i).audible }
+    const tile = displays.get(i)
+    return { frames, visible: displayed(tile), attached: !!tile?.srcObject }
+  })
+  return { media }
+}
+
 let lastPair: string | undefined, observation = 0
 async function sample() {
   const counts = await rpc('counts') as { frames: number; rejected: number }[]
@@ -556,7 +574,6 @@ async function sample() {
       throw Error('Camera receiver disagrees with the current gallery')
     const tile = displays.get(i)
     const { audible, quiet, offsetHz } = marker(i)
-    const q = tile?.getVideoPlaybackQuality()
     const mid = links[i].mid
     const rx = slot.local || mid === null ? undefined : inbound.get(mid)
     const timing = pictures.get(i)
@@ -565,7 +582,7 @@ async function sample() {
     const pictureEndMs = timing && (now - timing.last > timing.longest ? Math.round(now - steadyStart) : timing.end)
     return { ...counts[i], lost: rx?.packetsLost, concealed: rx?.concealedSamples, total: rx?.totalSamplesReceived,
       decoded: rx?.framesDecoded, keys: rx?.keyFramesDecoded, audible, quiet, ...(!slot.video && !slot.local && !audible && { offsetHz }), pictureGapMs, pictureEndMs,
-      attached: !!tile?.srcObject, visible: q && tile?.style.visibility !== 'hidden' ? q.totalVideoFrames - q.droppedVideoFrames : 0, width: tile?.videoWidth }
+      attached: !!tile?.srcObject, visible: displayed(tile), width: tile?.videoWidth }
   })
   // A selected pair is not sufficient evidence of current consent.
   const consent = pair && { state: pair.state, sent: pair.requestsSent, responses: pair.responsesReceived,
@@ -845,7 +862,7 @@ Object.assign(window, { trial: {
   references: () => references,
   charts: (want: Record<number, string>) => [...displays.entries()].flatMap(([i, tile]) =>
     slots[i].screen ? [chartScore(tile, want[i])] : []),
-  sample, async close() {
+  sample, playback, async close() {
     const ok = await rpc('withdraw')
     await retired
     if (observer) {
