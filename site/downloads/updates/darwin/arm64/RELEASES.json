@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.294",
+  "currentRelease": "0.1.295",
   "releases": [
     {
-      "version": "0.1.294",
+      "version": "0.1.295",
       "updateTo": {
-        "version": "0.1.294",
-        "name": "0.1.294",
-        "pub_date": "2026-12-24T12:40:37Z",
-        "notes": "Leaving or ending a call now stops your microphone and camera immediately before recording teardown finishes, with a five-second limit on waiting for the recorder. Public-relay chat floods are rate-limited before signature checks and decryption, blocked contacts no longer fetch profiles or attachments, and disappearing-message notices explain offline-recipient limits. Camera video restores in stages after microphone delivery recovers, persistent rooms can be created for four named Nostr accounts, and split rekeys and unconfirmed room closes recover cleanly.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.294/KithMoot-0.1.294-mac-arm64.zip",
-        "sha256": "431ea57ab0e3d13b4a99fbe5e67a438b69f0fa7657d0f929a89868f5d7ad9837",
-        "size": 218582595
+        "version": "0.1.295",
+        "name": "0.1.295",
+        "pub_date": "2026-12-24T17:54:09Z",
+        "notes": "Files, photos and voice notes go to blossom.ditto.pub, a public server run by Soapbox. The old default, blossom.yakihonne.com, now refuses KithMoot’s encrypted files. If you had chosen it, the next file you send asks first and says why. Choose between Ditto, data.haus and Nostria in Settings → Privacy → Where files go. Each says who runs it and how big a file it takes. Your own server and Nowhere are still there. On Linux with Wayland, choose whether people see your pointer in a window you share. If you remove someone and the room’s keeper can’t confirm it, KithMoot tells you, so you can try again.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.295/KithMoot-0.1.295-mac-arm64.zip",
+        "sha256": "d5e84dc84286db708ad8222832cbf5d23af2e335198c7d57b8b418640bc8ee35",
+        "size": 219974853
       }
     }
   ]

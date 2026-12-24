@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.269",
-  "versionCode": 292,
+  "versionName": "0.6.270",
+  "versionCode": 293,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93261255,
-  "apkSha256": "305deb4c723cb4cb68e15655c9f6c6e35916ef74e1148ff25c827e8e984a61cd",
+  "apkBytes": 93265351,
+  "apkSha256": "526706d99c5dadc3849cf43d96cbaf9fded233987b8019fa06cf647563bf50d5",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.269-production.apk",
+  "downloadFilename": "kithmoot-0.6.270-production.apk",
   "releaseNotes": [
-    "Recover outgoing camera video gradually after speech stabilises during a call.",
-    "Rate-limit public-relay chat floods before crypto checks and block profile and attachment fetches for blocked contacts.",
-    "Resume interrupted update downloads with full SHA-256 verification, reset relay backoff on network changes and clarify timer limits."
+    "Files, photos and voice notes go to blossom.ditto.pub. The old default now refuses KithMoot's encrypted files.",
+    "Choose Ditto, data.haus or Nostria in Settings → Privacy → Where files go, or use your own server.",
+    "If you had chosen the old default, the next file you send asks first and says why."
   ],
-  "applyWhenIdle": true,
-  "published": "2026-12-24T12:40:37Z"
+  "applyWhenIdle": false,
+  "published": "2026-12-24T17:54:09Z"
 }
