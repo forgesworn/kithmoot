@@ -30,6 +30,6 @@
     "Choose Ditto, data.haus or Nostria in Settings → Privacy → Where files go, or use your own server.",
     "If you had chosen the old default, the next file you send asks first and says why."
   ],
-  "applyWhenIdle": false,
+  "applyWhenIdle": true,
   "published": "2026-12-24T17:54:09Z"
 }
