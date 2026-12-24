@@ -33387,6 +33387,21 @@ function trayFailure(error: unknown, file: File, destination: Extract<FileDestin
 }
 
 /**
+ * A server that refuses a file can hang up while the file is still being
+ * sent, and the browser then reports a lost connection and never the refusal
+ * (Wildbloom Node does this). The person's own server is asked which it was.
+ */
+async function refusalBehind(error: unknown, destination: Extract<FileDestination, { kind: 'server' }>, signal: AbortSignal): Promise<unknown> {
+  const own = ownFileServer(destination)
+  if (!own || error instanceof TrayError || !(error instanceof Error) || !/^Could not reach /.test(error.message)) return error
+  signal.throwIfAborted()
+  const key = signsWithFileKey(own) ? savedFileKey(localStorage) : undefined
+  const result = await checkFileServer(own, { now: nowSeconds, signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]), ...(key ? { fileKey: key } : {}) }).catch(() => 'unreachable')
+  signal.throwIfAborted()
+  return result === 'not-let-in' ? new Error(`${fileHost(own)} refused the upload (401)`) : error
+}
+
+/**
  * Upload what a draft is holding, one file after another, to the server the
  * person has allowed. Each file becomes an attachment as it lands and leaves
  * the held list. Stops at the first that fails, with the tray's words for why
@@ -33413,7 +33428,7 @@ async function uploadStaged(draft: ConversationDraft, destination: Extract<FileD
       try {
         if (destination.kind === 'group') await shareDroppedFileToGroup(file, draft, signal, done)
         else await shareDroppedFile(file, draft, signal, destination.origin, done)
-      } catch (error) { throw destination.kind === 'group' ? error : trayFailure(error, file, destination) }
+      } catch (error) { throw destination.kind === 'group' ? error : trayFailure(await refusalBehind(error, destination, signal), file, destination) }
       draft.uploading = undefined
     }
   }, { tray: true })

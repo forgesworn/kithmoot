@@ -48,7 +48,7 @@ const signerOf = (authorisation: string | undefined): string => authorisation
   ? (JSON.parse(Buffer.from(authorisation.slice('Nostr '.length), 'base64').toString()) as Event).pubkey : ''
 
 /** The person's own server, answering uploads by who signs them. */
-async function ownServer(context: BrowserContext, allowed: Set<string>, answers: { status?: number; down?: boolean } = {}): Promise<Ask[]> {
+async function ownServer(context: BrowserContext, allowed: Set<string>, answers: { status?: number; down?: boolean; hangsUp?: boolean } = {}): Promise<Ask[]> {
   const asks: Ask[] = []
   await context.route(url => url.origin === OWN, async route => {
     const request = route.request(), path = new URL(request.url()).pathname
@@ -58,6 +58,7 @@ async function ownServer(context: BrowserContext, allowed: Set<string>, answers:
     const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization,content-type,x-sha-256,x-content-length,x-content-type', 'access-control-allow-methods': 'GET,HEAD,PUT,DELETE' }
     if (request.method() === 'OPTIONS') return route.fulfill({ status: 200, headers: cors, body: '' })
     if (path === '/upload' && answers.status) return route.fulfill({ status: answers.status, headers: cors, body: '' })
+    if (answers.hangsUp && request.method() === 'PUT' && !allowed.has(pubkey)) return route.abort('connectionreset')
     if (path === '/upload' && !allowed.has(pubkey)) return route.fulfill({ status: 401, headers: cors, body: '' })
     if (request.method() === 'HEAD' && path === '/upload') return route.fulfill({ status: 200, headers: cors, body: '' })
     return route.fulfill({ response: await fetchFromTestBlossom(route, OWN) })
@@ -151,6 +152,29 @@ test('a server that takes files from any key is used at once and never sees the 
     expect(JSON.parse((await read(page, CONSENT))!)).toMatchObject({ origin: OWN, via: 'typed' })
     expect(asks).toHaveLength(1)
     expect(await read(page, FILE_KEY)).toBeNull()
+  } finally { await context.close() }
+})
+
+test('a server that hangs up on a file it refuses is still understood, and one that is down is not blamed', async ({ browser, baseURL }) => {
+  const { page, context } = await enter(browser, baseURL!, 'Ada')
+  const allowed = new Set<string>(), answers: { down?: boolean; hangsUp?: boolean } = { hangsUp: true }
+  await ownServer(context, allowed, answers)
+  try {
+    await openWhere(page)
+    await use(page, OWN)
+    allowed.add(await copyLine(page))
+    await comeBack(page)
+    await expect(page.locator('#fileOwnCheck')).toHaveText('Files you send go to files.example.net.')
+    await closeSettings(page)
+    allowed.clear()
+    await pick(page, 'garden.txt', 'Beans, peas')
+    await expect(page.locator('#fileTrayErrorText')).toHaveText('files.example.net didn’t let this device store garden.txt.', { timeout: 30_000 })
+    await expect(page.getByRole('button', { name: 'Let this device in' })).toBeVisible()
+    answers.down = true
+    await page.locator('#attachStaged .attachChip button').first().click()
+    await pick(page, 'shed.txt', 'Rakes')
+    await expect(page.locator('#fileTrayErrorText')).toHaveText('files.example.net didn’t take shed.txt. Check your connection and try again.', { timeout: 30_000 })
+    await expect(page.getByRole('button', { name: 'Let this device in' })).toBeHidden()
   } finally { await context.close() }
 })
 
@@ -248,7 +272,8 @@ test.describe('a real Wildbloom Node', () => {
       // The grant is gone, as it is a year on: the refusal offers the fix where it shows.
       await node.halt()
       await node.start()
-      await pick(ada.page, 'shed.txt', 'Rakes')
+      // Too big to be sent before the node says no: it hangs up part way.
+      await pick(ada.page, 'shed.txt', 'Rakes\n'.repeat(1_000_000))
       await expect(ada.page.locator('#fileTrayErrorText')).toHaveText(`${host} didn’t let this device store shed.txt.`, { timeout: 30_000 })
       await ada.page.screenshot({ path: testInfo.outputPath('refused-in-chat.png') })
       await ada.page.getByRole('button', { name: 'Let this device in' }).click()
@@ -262,7 +287,7 @@ test.describe('a real Wildbloom Node', () => {
       await expect(ada.page.locator('#fileOwnCheck')).toHaveText(`Files you send go to ${host}.`)
       await closeSettings(ada.page)
       // The refused file went as soon as it was let in.
-      await expect(ada.page.locator('#attachStaged .attachChip .s')).toHaveText('64 KB', { timeout: 30_000 })
+      await expect(ada.page.locator('#attachStaged .attachChip .s')).toHaveText(/MB$/, { timeout: 30_000 })
 
       await ada.page.locator('#chatForm button[type=submit]').click()
       await expect(ada.page.locator('#chatLog .attachment')).toHaveCount(2, { timeout: 30_000 })
