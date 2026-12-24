@@ -1,4 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { schnorr } from '@noble/curves/secp256k1.js'
+import { sha256 } from '@noble/hashes/sha2'
+import { bytesToHex, utf8ToBytes } from '@noble/hashes/utils'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { readNodeRoom, signNodeRoom, encodeNodeJoinRequest, decodeNodeJoinAnswer, verifyNodeRoomGrant } from '@forgesworn/fold-kit/node-room'
 import { buildGrant, buildRevocation, parseGroupEvent } from '../../src/group-grants.js'
@@ -189,17 +192,17 @@ it('automatically rebuilds a retained call after node access returns past TURN e
   })
   const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
   try {
-    const old = runtime.factory() as unknown as Connection
+    const old = runtime.factory!() as unknown as Connection
     const rebuild = vi.fn(() => true)
     runtime.attach({ refreshNodeCallConnections: rebuild } as unknown as Parameters<typeof runtime.attach>[0])
     online = false
     await vi.advanceTimersByTimeAsync(21_000)
     expect(old.signalingState).toBe('closed')
-    expect(() => runtime.factory()).toThrow('expired')
+    expect(() => runtime.factory!()).toThrow('expired')
     online = true
     await vi.advanceTimersByTimeAsync(5_000)
     expect(rebuild).toHaveBeenCalledExactlyOnceWith(undefined, { rearmExhausted: true })
-    const current = runtime.factory() as unknown as Connection
+    const current = runtime.factory!() as unknown as Connection
     expect(current.configuration.iceServers?.[0]?.username).not.toBe(old.configuration.iceServers?.[0]?.username)
     expect(runtime.allowed()).toBe(true)
     expect(f.options.withdrawn).not.toHaveBeenCalled()
@@ -217,7 +220,7 @@ it('distinguishes a dropped access stream after HTTP 200 from complete malformed
   vi.stubGlobal('RTCPeerConnection', CallConnection)
   const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
   try {
-    const old = runtime.factory() as unknown as CallConnection
+    const old = runtime.factory!() as unknown as CallConnection
     const headers = { 'content-type': 'application/json' }
     f.fetcher.mockResolvedValueOnce(new Response(new ReadableStream({
       start(controller) { controller.error(new TypeError('network interrupted')) },
@@ -226,7 +229,7 @@ it('distinguishes a dropped access stream after HTTP 200 from complete malformed
     expect(f.options.unavailable).toHaveBeenCalled()
     // A new offer arriving between polls must not permanently close the
     // call factory while the last verified permission is still current.
-    expect(runtime.factory()).toBeDefined()
+    expect(runtime.factory!()).toBeDefined()
     expect(old.signalingState).not.toBe('closed')
     expect(runtime.currentIceServers()).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(5000)
@@ -245,14 +248,14 @@ it.each(['active', 'refused', 'closed'] as const)('suspends on an invalid access
   vi.stubGlobal('RTCPeerConnection', CallConnection)
   const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
   try {
-    const old = runtime.factory() as unknown as CallConnection
+    const old = runtime.factory!() as unknown as CallConnection
     const rebuild = vi.fn(() => true)
     runtime.attach({ refreshNodeCallConnections: rebuild } as unknown as Parameters<typeof runtime.attach>[0])
     f.fetcher.mockResolvedValueOnce(Response.json({ state: 'active' }))
     await vi.advanceTimersByTimeAsync(5000)
     expect(old.signalingState).toBe('closed')
     expect(runtime.currentIceServers()).toEqual([])
-    expect(() => runtime.factory()).toThrow('expired')
+    expect(() => runtime.factory!()).toThrow('expired')
     expect(rebuild).not.toHaveBeenCalled()
     if (next === 'closed') runtime.close()
     if (next === 'refused') f.fetcher.mockResolvedValueOnce(new Response(null, { status: 403 }))
@@ -266,7 +269,7 @@ it.each(['active', 'refused', 'closed'] as const)('suspends on an invalid access
     if (next === 'active') {
       expect(rebuild).toHaveBeenCalledExactlyOnceWith(undefined, { rearmExhausted: true })
       expect(runtime.currentIceServers()[0]?.username).toContain('02'.repeat(12))
-      expect(runtime.factory()).toBeDefined()
+      expect(runtime.factory!()).toBeDefined()
     } else {
       expect(rebuild).not.toHaveBeenCalled()
       expect(runtime.currentIceServers()).toEqual([])
@@ -291,8 +294,8 @@ it.each(['access', 'credentials'] as const)('honours the right retry when %s fai
   const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
   try {
     const context = { tier: 'turn' as const, remoteDevice: 'ab'.repeat(32) }
-    const failed = runtime.factory(context) as unknown as CallConnection
-    const healthy = runtime.factory({ tier: 'turn', remoteDevice: 'cd'.repeat(32) }) as unknown as CallConnection
+    const failed = runtime.factory!(context) as unknown as CallConnection
+    const healthy = runtime.factory!({ tier: 'turn', remoteDevice: 'cd'.repeat(32) }) as unknown as CallConnection
     const rebuild = vi.fn(() => true)
     runtime.attach({ refreshNodeCallConnections: rebuild } as unknown as Parameters<typeof runtime.attach>[0])
     failed.state('connected'); healthy.state('connected')
@@ -324,7 +327,7 @@ it('probes shared signalling for one lost peer and reopens it when the last conn
   vi.stubGlobal('RTCPeerConnection', CallConnection)
   const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
   try {
-    const makePeer = (device: string) => runtime.factory({ tier: 'turn', remoteDevice: device.repeat(32) }) as unknown as CallConnection
+    const makePeer = (device: string) => runtime.factory!({ tier: 'turn', remoteDevice: device.repeat(32) }) as unknown as CallConnection
     const first = makePeer('ab'), second = makePeer('cd')
     const rebuild = vi.fn(() => true)
     runtime.attach({ refreshNodeCallConnections: rebuild } as unknown as Parameters<typeof runtime.attach>[0])
@@ -349,7 +352,7 @@ it.each(['active', 'removed'] as const)('checks signed access before a physical-
   const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
   try {
     for (const device of ['ab', 'cd']) {
-      const peer = runtime.factory({ tier: 'turn', remoteDevice: device.repeat(32) }) as unknown as CallConnection
+      const peer = runtime.factory!({ tier: 'turn', remoteDevice: device.repeat(32) }) as unknown as CallConnection
       peer.state('connected')
     }
     const rebuild = vi.fn(() => true)
@@ -518,4 +521,92 @@ it('leaves the room to its keeper after a removal, for a moved room, or when the
   await expect(admitOwnBrowserNodeDevice(moved.store, moved.node, moved.account, { authoritySk: moved.authoritySk, secret: moved.secret, members: [], removed: [] },
     { now: () => moved.at, fetcher: moved.fetcher })).rejects.toThrow()
   expect(moved.fetcher).not.toHaveBeenCalled()
+})
+
+/** A node that offers to forward calls, and what it was sent. */
+function forwardingNode(offers = true) {
+  const at = Math.floor(Date.now() / 1000), service = generateSecretKey(), owner = localIdentity(generateSecretKey())
+  const operator = getPublicKey(generateSecretKey()), relayDevice = getPublicKey(generateSecretKey())
+  const pair = { v: 1 as const, origin: 'https://node.example', serviceKey: getPublicKey(service), owner: owner.pubkey }
+  const sent: { path: string; body: any }[] = []
+  const lost = new Set<string>()
+  const fetcher = vi.fn(async (url: string | URL | Request, init?: RequestInit) => {
+    const path = new URL(String(url)).pathname, body = init?.body ? JSON.parse(String(init.body)) : undefined
+    sent.push({ path, body })
+    if (lost.delete(path)) return new Response('{}', { status: 503 })
+    if (path === '/node/v1/enrol') return Response.json({ enrolled: true, ...(body.forwarderDevice && { forwarderReserved: true }) })
+    if (path === '/groups/v1/events') return Response.json({ accepted: true })
+    if (path === '/node/v1/call/identity') return Response.json({ v: 1, operator, relayDevice,
+      sig: bytesToHex(schnorr.sign(sha256(utf8ToBytes(JSON.stringify(['kithmoot-node-call-v1', pair.origin, body.room, operator, relayDevice]))), service)) })
+    return Response.json({ v: 1, profile: 'kithmoot-node/1', origin: pair.origin, serviceKey: pair.serviceKey, ...(offers && { callForwarding: 1 }) })
+  }) as unknown as typeof fetch
+  return { at, owner, pair, relayDevice, sent, lost, fetcher, store: memoryDeviceStore(), paths: () => sent.map(({ path }) => path) }
+}
+
+it('reserves the node\'s forwarder for a new timed room, and repeats the same reservation after a lost reply', async () => {
+  const f = forwardingNode()
+  let made: BrowserNodeRoom | undefined
+  f.lost.add('/groups/v1/events')
+  const options = { now: () => f.at, fetcher: f.fetcher }
+  await expect(createBrowserNodeRoom(f.store, f.pair, f.owner, { ...options, endsAt: f.at + 7200, forwardCalls: true, prepared: state => {
+    // Saved before the node hears of the room.
+    expect(f.paths()).not.toContain('/node/v1/enrol')
+    made = loadNodeRoom(f.store, f.owner.pubkey, state.node.room, f.at)
+  } })).rejects.toThrow()
+  expect(made).toMatchObject({ phase: 'creating', callForwarding: true })
+  expect(parseGroupEvent(made!.forwarderGrant!, { now: f.at, keepers: [made!.node.authority], servers: ['node.example'] })).toMatchObject({ ok: true,
+    parsed: { type: 'grant', roomId: made!.node.room, device: f.relayDevice, scopes: ['turn'], expiration: f.at + 7200 } })
+
+  const held = loadNodeRoom(f.store, f.owner.pubkey, made!.node.room, f.at)!
+  await resumeBrowserNodeCreation(f.store, held, f.pair, f.owner, options)
+  const enrolled = f.sent.filter(({ path }) => path === '/node/v1/enrol').map(({ body }) => body)
+  expect(enrolled).toHaveLength(2)
+  expect(enrolled[1]).toEqual(enrolled[0])
+  expect(enrolled[0].forwarderDevice).toBe(f.relayDevice)
+  const grants = f.sent.filter(({ path }) => path === '/groups/v1/events').map(({ body }) => body)
+  expect(grants.slice(0, 2)).toEqual([made!.forwarderGrant, made!.forwarderGrant])
+  const active = loadNodeRoom(f.store, f.owner.pubkey, held.node.room, f.at)!
+  expect(active).toMatchObject({ phase: 'active', callForwarding: true })
+  expect(active.forwarderGrant).toBeUndefined()
+})
+
+it.each([
+  { why: 'nobody asked for it', offers: true, options: { endsAt: 7200 } },
+  { why: 'the node does not offer it', offers: false, options: { endsAt: 7200, forwardCalls: true } },
+  { why: 'the room has no end', offers: true, options: { forwardCalls: true } },
+])('makes an ordinary room when $why', async ({ offers, options }) => {
+  const f = forwardingNode(offers)
+  const state = await createBrowserNodeRoom(f.store, f.pair, f.owner, { ...options, ...(options.endsAt && { endsAt: f.at + options.endsAt }), now: () => f.at, fetcher: f.fetcher })
+  expect(state.callForwarding).toBeUndefined()
+  expect(f.paths()).not.toContain('/node/v1/call/identity')
+  expect(f.sent.find(({ path }) => path === '/node/v1/enrol')!.body.forwarderDevice).toBeUndefined()
+  expect(loadNodeRoom(f.store, f.owner.pubkey, state.node.room, f.at)?.callForwarding).toBeUndefined()
+})
+
+it('learns that the node forwards a room\'s calls, and from then on opens no other way to carry them', async () => {
+  const f = admitted(), at = f.options.now(), made = madeOnNode(at)
+  f.store = made.store
+  vi.setSystemTime(at * 1000)
+  f.state = await admitOwnBrowserNodeDevice(made.store, made.node, made.account, { authoritySk: made.authoritySk, secret: made.secret, members: [], removed: [] },
+    { now: () => at, fetcher: made.fetcher })
+  const normal = f.fetcher.getMockImplementation()!
+  let says = true
+  f.fetcher.mockImplementation(async (...args) => {
+    const path = new URL(String(args[0])).pathname, answer = await (await normal(...args)).json()
+    if (path === '/groups/v1/events') return Response.json({ accepted: true })
+    return Response.json(path === '/node/v1/access' ? { ...answer, event: f.state.grant, ...(says && { callForwarding: 1 }) } : answer)
+  })
+  for (const told of [true, false]) {
+    says = told
+    f.fetcher.mockClear()
+    f.state = loadNodeRoom(f.store, f.state.participant, f.state.node.room, at)!
+    const runtime = await openBrowserNodeRoom(f.store, f.state, f.options)
+    try {
+      expect(runtime.factory).toBeUndefined()
+      expect(runtime.currentIceServers()).toEqual([])
+      expect(runtime.forwarding).toMatchObject({ node: { room: f.state.node.room }, relay: runtime.pool })
+      expect(f.fetcher.mock.calls.some(([url]) => String(url).endsWith('/credentials'))).toBe(false)
+      expect(loadNodeRoom(f.store, f.state.participant, f.state.node.room, at)?.callForwarding).toBe(true)
+    } finally { runtime.close() }
+  }
 })
