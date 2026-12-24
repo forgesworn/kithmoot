@@ -249,7 +249,24 @@ export function unwrapRtpDecision(wrap: Event, opts: UnwrapOptions) {
   }, true)
 }
 
-function wrapPayload(body: SignalBody | ForwardedSignal | RtpDecision | RtpReady | RtpChallenge, opts: WrapOptions): Event {
+/** From one of the owner's devices to the others, all of which hold the room's
+ * key: this one keeps the call, or has just stopped. */
+export interface RtpKeeping { type: 'fleetwing-keeper-v1'; roomId: string; nodeId: string; call: string; device: string; since: number; done: boolean }
+export function wrapRtpKeeping(body: Omit<RtpKeeping, 'type'>, opts: WrapOptions) {
+  return wrapPayload({ type: 'fleetwing-keeper-v1', ...body }, opts)
+}
+export function unwrapRtpKeeping(wrap: Event, opts: UnwrapOptions) {
+  const inner = readPayload(wrap, opts, raw => {
+    const body = raw as RtpKeeping
+    if (body?.type !== 'fleetwing-keeper-v1' || Object.keys(body).length !== 7 || typeof body.nodeId !== 'string' || typeof body.call !== 'string' ||
+        !/^[0-9a-f]{64}$/.test(body.device) || !Number.isSafeInteger(body.since) || body.since < 0 || typeof body.done !== 'boolean') return null
+    return body
+  }, true)
+  // Only somebody holding the room's key may say so.
+  return inner && inner.from === getPublicKey(opts.recipientSk) ? inner : null
+}
+
+function wrapPayload(body: SignalBody | ForwardedSignal | RtpDecision | RtpReady | RtpChallenge | RtpKeeping, opts: WrapOptions): Event {
   // One captured instant for both layers. Sampling twice can straddle a Unix
   // second: the outer event then appears newer than the signed inner signal,
   // which makes boundary staleness checks nondeterministic.

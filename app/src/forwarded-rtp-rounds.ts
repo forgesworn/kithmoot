@@ -42,7 +42,11 @@ export interface RtpKeeperOptions {
   /** For a member on this same device. */
   local?: { device: string; deliver(event: Event): void }
   onState?(state: RtpKeeperState): void
-  /** Another connection to the room's relay, for the keeper's own messages. */
+  /** The keeper's own connection to the room's relay, which its owner closes.
+   * The relay allows each connection so many subscriptions and messages, and
+   * the room's has chat, files and presence to carry. */
+  line?: RelayPoolClient
+  /** Another of the same, when there is more to send than one allows. */
   connect?: () => RelayPoolClient
 }
 type Row = RtpPermission
@@ -69,7 +73,9 @@ const same = (a: Row, b: Row) => a.device === b.device && a.participant === b.pa
 class KeeperWriter {
   #relay?: { relay: RelayPoolClient; since: number; frames: number }
   #closed = false
-  constructor(private readonly connect: () => RelayPoolClient) {}
+  constructor(private readonly connect: () => RelayPoolClient, private readonly line?: RelayPoolClient) {
+    if (line) this.#relay = { relay: line, since: performance.now(), frames: 0 }
+  }
   ready(frames: number): RelayPoolClient {
     if (this.#closed) throw Error('Keeper stopped')
     const now = performance.now()
@@ -77,13 +83,13 @@ class KeeperWriter {
     if (!this.#relay || this.#relay.relay.closed || this.#relay.frames + frames > FRAMES) {
       const old = this.#relay?.relay
       // Let what it is still sending finish.
-      if (old) setTimeout(() => old.close(), 5000)
+      if (old && old !== this.line) setTimeout(() => old.close(), 5000)
       this.#relay = { relay: this.connect(), since: now, frames: 0 }
     }
     this.#relay.frames += frames
     return this.#relay.relay
   }
-  close(): void { this.#closed = true; this.#relay?.relay.close() }
+  close(): void { this.#closed = true; if (this.#relay?.relay !== this.line) this.#relay?.relay.close() }
 }
 
 /** The keeper's side of a call that the room's node forwards, for as long as
@@ -100,7 +106,7 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
   if (!pinned || getPublicKey(authority) !== pinned.authority || getPublicKey(secret) !== room.device) throw Error('Only the room keeper can approve a call')
   const node = pinned
   room.assertNodeRtpTrial(node, relay, false)
-  const lifetime = new AbortController(), writer = new KeeperWriter(options.connect ?? (() => rtpRoomTransport(node, localIdentity(secret))))
+  const lifetime = new AbortController(), writer = new KeeperWriter(options.connect ?? (() => rtpRoomTransport(node, localIdentity(secret))), options.line)
   let live: Live | undefined, round: Round | undefined, serial = 0, phase: RtpKeeperState['phase'] = 'waiting', trouble: string | undefined
   let convened = -Infinity, noticed: number | undefined, hurry = false, renewAfter = 0, failures = 0, blockedUntil = 0, stated = ''
   /** Admitted devices that asked for a new place, and when each may have it. */
@@ -405,7 +411,7 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
   let off: (() => void) | undefined, unsubscribe: (() => void) | undefined
   try {
     signal.addEventListener('abort', close, { once: true })
-    unsubscribe = relay.subscribe([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [node.authority] }], event => { try { received(event) } catch { /* One bad signal changes nothing. */ } })
+    unsubscribe = (options.line ?? relay).subscribe([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [node.authority] }], event => { try { received(event) } catch { /* One bad signal changes nothing. */ } })
     off = room.onChange(wake)
     // Connect now, not when somebody has to be removed.
     writer.ready(0)
