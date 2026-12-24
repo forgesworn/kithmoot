@@ -1509,13 +1509,13 @@ const RELAY_STANDBY_GRACE_MS = 1_500
 // nothing else, because attaching this operator's credential to a server
 // the room never asked for would be handing it out to somebody else's
 // infrastructure. And if this endpoint is down, joining still works - see
-// resolveIceServers, which can return an empty server list.
+// resolveIceServers, which falls back to plain STUN rather than failing.
 // ForgeSworn's public TURN mint closed on 8 November 2026: /turn on
 // kithmoot.forgesworn.dev now falls through to the static server and answers
 // 404 (deploy/Caddyfile.kithmoot). The default below is still '/turn', so a
 // build that names no endpoint asks its own origin. On a 404, an error or no
-// answer within TURN_MINT_TIMEOUT_MS, resolveIceServers (ice-resolve.ts)
-// adds no other servers. A device's own call
+// answer within TURN_MINT_TIMEOUT_MS, resolveIceServers (ice-resolve.ts) uses
+// plain STUN (DEFAULT_STUN_URLS, https origins only). A device's own call
 // relay, set in Settings, and a room's own ICE servers come before all this.
 const TURN_CREDENTIAL_ENDPOINT: string | undefined = import.meta.env.VITE_TURN_CREDENTIAL_ENDPOINT ?? '/turn'
 
@@ -29089,7 +29089,7 @@ function renderCallStun(): void {
   renderCalls()
 }
 function stunUsing(urls: string[] | undefined): string {
-  return urls?.length ? `Using your STUN server: ${addressHost(urls[0])}.` : "No separate STUN server set."
+  return urls?.length ? `Using your STUN server: ${addressHost(urls[0])}.` : "Using Cloudflare's public STUN server."
 }
 
 $('callStun').addEventListener('change', () => {

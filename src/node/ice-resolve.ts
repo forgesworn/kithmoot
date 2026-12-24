@@ -56,16 +56,35 @@ export interface ResolveNodeIceOptions {
   origin: string
   /** A TURN credential endpoint the deployer runs, resolved against
    *  `origin` (`KITHMOOT_TURN_ENDPOINT`). There is no default: without one
-   *  no credential is requested and no STUN host is derived. */
+   *  no credential is asked for anywhere, and only STUN is derived. */
   turnEndpoint?: string
   /** Injectable for tests; defaults to the global `fetch`. */
   fetchImpl?: typeof fetch
 }
 
 /**
- * Ask only the configured issuer. Plain TURN can also supply STUN on
- * the same listener. Without a usable login, provide no extra servers.
- * Explicit room and device configurations are handled by the caller.
+ * The Node equivalent of `resolveIceServers` in app/src/main.ts, for an
+ * agent or keeper joining or creating a room with no explicit `--ice` /
+ * `KITHMOOT_ICE` and no ICE servers of the room's own to fall back to: it
+ * derives this origin's own STUN (and TURN, from `turnEndpoint` only)
+ * rather than leaving the process on
+ * host candidates alone, which is a real regression for an agent run on an
+ * ordinary home connection behind NAT (docs/decisions.md, 2026-09-13,
+ * covers why the old Google default was removed everywhere; this is what
+ * replaces it here).
+ *
+ * Mirrors the browser's own priority order exactly: the minted TURN
+ * credential's own host when `turnEndpoint` answers (`turn:host:port` becomes
+ * `stun:host:port`, via `stunFromTurnUrl` - coturn answers STUN on the
+ * same listener it answers TURN on), or the public STUN stand-in
+ * (`DEFAULT_STUN_URLS`, somebody else's server) when it doesn't,
+ * restricted to a non-loopback `https:` origin exactly as `originStunGuess`
+ * restricts it for the browser. Never throws:
+ * a fetch failure, a bad response, or a plain `http:`/loopback origin all
+ * just mean less to offer, the same as an unreachable credential endpoint
+ * does for the web app. Logs nothing itself - `createWeriftFactory` is the
+ * one place that logs "nothing configured", since it is the one that knows
+ * whether the final resolved list actually ended up empty.
  */
 export async function resolveNodeIceServers(opts: ResolveNodeIceOptions): Promise<IceResolution> {
   const fetchImpl = opts.fetchImpl ?? fetch

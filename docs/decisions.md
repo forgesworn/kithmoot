@@ -2681,21 +2681,3 @@ report by the message's authenticated device and recomputes the hints itself.
 Android does not yet show the state or answer, and an agent member cannot yet
 ask; the paste lists every device that did not answer as "no report" rather
 than read silence as a fault.
-
-## 23 December 2026 · No third-party STUN fallback in the stock configuration
-
-A missing, invalid or unavailable TURN issuer now supplies an empty
-server list for rooms using the defaults. The same rule applies to the
-retired single Google default in old links. This changes the November
-fallback on web, packaged desktop and Node. The Android stock build
-also leaves its independent STUN list empty. An explicit build override
-remains possible on Android.
-
-A room can still name its own services. A saved device STUN setting
-still replaces other STUN addresses for direct calls. A plain TURN
-login may supply discovery on that same listener. An explicit public
-choice stays visible in the privacy settings. Do not infer relay-only
-privacy from an empty list. With no usable relay, direct calls may
-fail across networks. Private node calls continue to require their
-approved TURN route, including during recovery. No public service or
-direct fallback is introduced when that route fails.

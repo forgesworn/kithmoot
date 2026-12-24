@@ -102,7 +102,7 @@ export async function fetchTurnCredential(endpoint: string, options: Pick<IceRes
 /**
  * The RTCIceServer list for a room's ICE URLs. A room naming its own servers
  * gets exactly those. A room on the defaults gets a minted TURN credential
- * when the mint answers, and otherwise no additional servers. A missing
+ * when the mint answers, and otherwise plain STUN from this origin. A missing
  * or failing mint must never block or fail a call: this resolves promptly
  * (within the timeout) and does not throw.
  */
