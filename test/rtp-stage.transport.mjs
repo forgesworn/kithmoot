@@ -11,7 +11,7 @@ import { PacketRing } from './rtp-stage.trace.mjs'
 // the live BUNDLE tag also rejects the added slots in Chromium. Keep
 // offered inactive slots in the bundle with no send or receive rights.
 // Never reopen a rejected section or alter a candidate or DTLS identity.
-function bundledAnswer(pc, offer) {
+export function bundledAnswer(pc, offer) {
   const description = pc.localDescription
   const original = offer.sdp.split(/(?=^m=)/m)
   const parts = description.sdp.split(/(?=^m=)/m)
