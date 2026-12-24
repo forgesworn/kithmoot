@@ -488,3 +488,30 @@ it('still refuses a source without a negotiated transport or on a changed direct
   Object.assign(peer, { signalingState: 'have-local-offer', currentLocalDescription: {}, currentRemoteDescription: {} })
   await expect(open()).rejects.toThrow()
 })
+
+it('keeps its sources while the connection is mended, stops them on request and starts nothing new', async () => {
+  vi.useFakeTimers()
+  try {
+    const { open, links, peer, life, consent, authority } = fixture()
+    const sources = await open()
+    await sources.start('mic', track())
+    await sources.start('camera', track(true))
+    for (const state of ['disconnected', 'failed', 'connecting']) {
+      peer.connectionState = state
+      await vi.advanceTimersByTimeAsync(4500)
+      expect(life.signal.aborted, state).toBe(false)
+      expect(links[0].sender.track).toBeTruthy()
+      await expect(sources.start('screen', track(true))).rejects.toThrow('Inactive RTP transport')
+    }
+    consent.delete('camera')
+    await sources.recheck()
+    expect(links[1].sender.track).toBeNull()
+    expect(life.signal.aborted).toBe(false)
+    peer.connectionState = 'connected'
+    await sources.start('screen', track(true))
+    expect(links[3].sender.track).toBeTruthy()
+    peer.connectionState = 'closed'
+    await vi.advanceTimersByTimeAsync(2500)
+    expect(authority.retire).toHaveBeenCalledTimes(1)
+  } finally { vi.useRealTimers() }
+})

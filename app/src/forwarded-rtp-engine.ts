@@ -197,7 +197,13 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
     await setup.apply({ type: 'answer', sdp: answer }, proof)
     const connected = performance.now()
     // Say so while it is being mended.
-    peer.addEventListener('connectionstatechange', () => { if (current === own && !signal.aborted) state(peer.connectionState === 'connected' ? 'connected' : 'connecting') })
+    peer.addEventListener('connectionstatechange', () => {
+      if (current !== own || signal.aborted) return
+      const up = peer.connectionState === 'connected'
+      state(up ? 'connected' : 'connecting')
+      // What was turned on meanwhile.
+      if (up) own.sync()
+    })
 
     const media = (index: number, track: MediaStreamTrack, until: AbortSignal) => {
       const { sender, role } = slots[index]

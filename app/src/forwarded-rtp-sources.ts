@@ -156,8 +156,12 @@ export async function openRtpSources(
     return peer.signalingState === 'stable' || (opened && peer.signalingState === 'have-local-offer' &&
       !!peer.currentLocalDescription && !!peer.currentRemoteDescription)
   }
-  function check() {
-    if (closed || signal.aborted || !authority.current() || peer.connectionState !== 'connected' ||
+  // A connection that loses its way is mended or given up by its owner, soon.
+  // What it already sends waits for that, and can still be stopped. Nothing
+  // new starts meanwhile.
+  function check(starting = !opened) {
+    const up = peer.connectionState === 'connected' || !starting && ['disconnected', 'failed', 'connecting'].includes(peer.connectionState)
+    if (closed || signal.aborted || !authority.current() || !up ||
         !negotiated() || peer.getConfiguration().iceTransportPolicy !== 'relay' ||
         peer.getConfiguration().bundlePolicy !== 'max-bundle') throw Error('Inactive RTP transport')
   }
@@ -282,7 +286,7 @@ export async function openRtpSources(
   async function start(role: TrackRole, track: MediaStreamTrack) {
     const entry = local.get(role)
     try {
-      check()
+      check(true)
       if (!entry || owned.has(role) || (role === 'screen-audio' && !live.has('screen')) ||
           [...owned.values()].some(s => s.track === track) ||
           track.kind !== (entry.slot.video ? 'video' : 'audio') || !allowed(role, track))
