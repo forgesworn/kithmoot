@@ -107,6 +107,8 @@ const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
 // A second change before the preceding selection's final recheck
 // requires a rebuild. Leave room for that recheck on every change.
 if (rapid) assert(seconds === 600 && operatorRotation)
+const restartDelayMs = Number(process.env.RTP_RESTART_DELAY_MS ?? 0)
+assert(restartDelayMs === 0 || (rotate && !soak && [150, 300].includes(restartDelayMs)))
 const nextTtl = issued => issued >= rotate ? 300 : rapid ? 108 : soak ? 300 : 106
 if (extended) assert(operatorRotation)
 // Compare simultaneous renewals with distinct initial expiry times.
@@ -276,6 +278,9 @@ try {
     await page.exposeFunction('trialRestart', async offer => {
       const ice = operatorRotation && await login(hex(12), false, nextTtl(issued))
       const reply = await operator('rotate', { index, offer, ice })
+      // A loopback reply hides how long a forwarder cannot send while
+      // the client is still waiting to apply the new relay answer.
+      if (restartDelayMs) await delay(restartDelayMs)
       restarts[index]++
       return reply
     })
