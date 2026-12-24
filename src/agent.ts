@@ -2752,8 +2752,22 @@ export class RoomAgent {
     // Never in the rekey's way: the grants side does not throw for want of a disk, and a failure of any other kind is not
     // allowed to stop the removal either.
     if (this.#grants) await this.#grants.beforeRemoval(target).catch(() => {})
-    await this.session.rekey({ authoritySk: keeper.inviterSk, removed: [target], by })
+    await this.#finishRemoval(keeper.inviterSk)
+    if (!this.session.removed.has(target)) await this.session.rekey({ authoritySk: keeper.inviterSk, removed: [target], by })
     if (this.#grants) await this.#grants.afterRemoval(target).catch(() => {})
+  }
+
+  /**
+   * Finish a removal that was sent and never confirmed, as it was asked for,
+   * so that it does not stand in the way of the next one or of the room's
+   * close. A Remove cannot be taken back, and one asked for in the room is
+   * acted on for a day after a restart, so it is still wanted. Not done for a
+   * scheduled turn of the key, which nobody asked for: that waits.
+   */
+  async #finishRemoval(authoritySk: Uint8Array): Promise<void> {
+    const held = this.session.unconfirmedRekey
+    if (!held?.removed.length) return
+    await this.session.rekey({ authoritySk, removed: held.removed, by: held.by })
   }
 
   /**
@@ -2793,6 +2807,7 @@ export class RoomAgent {
       }
     }
     this.#stopHosting()
+    await this.#finishRemoval(keeper.inviterSk)
     await this.session.rekey({ authoritySk: keeper.inviterSk, closed: true, by, ...(destruct ? { destruct: true } : {}) })
     await this.leave()
   }

@@ -28,6 +28,7 @@ import {
   type PqSealDecryptKey,
 } from './seal.js'
 import { hexEquals, normaliseHex } from './hex.js'
+import { nothingKept } from './publish-outcome.js'
 import type { ParticipantIdentity } from './identity.js'
 import { AssignmentLog, type AssignmentStorage } from './assignment-log.js'
 import type { RoomBoardLog, RoomBoardLogOptions, RoomBoardStorage } from './room-board-log.js'
@@ -596,6 +597,20 @@ export interface SecondaryRoomSessionOptions extends RoomSessionBaseOptions {
 
 export type RoomSessionOptions = PrimaryRoomSessionOptions | SecondaryRoomSessionOptions
 
+/** A rekey as this authority signed it, kept whole so that sending it again
+ *  is sending the same thing. */
+interface SignedRekey {
+  readonly event: Event
+  /** The events carrying the sealed copies that did not fit in `event`. */
+  readonly shards: readonly Event[]
+  readonly next: RoomEpoch
+  readonly notice: RekeyNotice
+  /** A send is out, and will decide what becomes of it. */
+  sending?: boolean
+  /** A relay handed it back while it was being sent. */
+  heard?: boolean
+}
+
 export interface PublishOptions {
   /** Which remote participants receive the tracks. Omit for everybody.
    *  See `RoomSession.publishTracks`. */
@@ -991,6 +1006,11 @@ export class RoomSession {
    *  id, so a different one for the same epoch is noticed whenever it
    *  arrives. */
   readonly #followed = new Map<number, string>()
+  /** A rekey this authority signed for the next epoch that a relay may hold,
+   *  though none said so. Until it is confirmed, or the room moves some other
+   *  way, nothing else is signed for that epoch: devices that opened this one
+   *  would be left behind by a second. In memory only. */
+  #held?: SignedRekey
   /** The epochs this session has left, most recent last, which its logs
    *  go on reading for a while. See `ChatLog.rekey`. */
   #pastEpochs: PastEpoch[] = []
@@ -2293,6 +2313,15 @@ export class RoomSession {
     const epoch = peekRekeyEvent(event, { roomId: this.roomId, authority: this.#opts.authority })
     if (epoch === null) return
     this.#opts.archive?.keep(event)
+    // This device's own rekey, back from a relay that never said it had it.
+    // Nothing is sealed to the device that signed it, so it is followed from
+    // what was held, never read. While it is being sent, the send finishes it.
+    const held = this.#held
+    if (held && held.event.id === event.id && !this.#closed) {
+      if (held.sending) held.heard = true
+      else this.#adoptRekey(held)
+      return
+    }
     // Compared by event id, never by arrival: the authority's own copy
     // coming back from a relay is the same event and says nothing new.
     const known = this.#followed.get(epoch) ?? this.#pendingRekeys.get(epoch)?.id ?? this.#rekeyEvents.get(epoch)?.id
@@ -2369,6 +2398,7 @@ export class RoomSession {
       if (notice.closed) {
         this.#pendingRekeys.delete(at)
         this.#closed = true
+        this.#dropHeldRekey()
         this.#closeMemberDesk()
         this.#setAwaitingEpoch(false)
         if (!this.#unsub) this.#refusedWhileJoining = 'closed'
@@ -2659,6 +2689,7 @@ export class RoomSession {
     this.#setAwaitingEpoch(false)
     if (why === 'closed') {
       this.#closed = true
+      this.#dropHeldRekey()
       // The authority's refusal carries no self-destruct flag. The closing
       // rekey does, and a relay may already have handed it over sealed to
       // this epoch (with no copy for this device, so it was left pending):
@@ -2712,6 +2743,8 @@ export class RoomSession {
       ...crossed,
     ].slice(-MAX_PAST_EPOCHS)
     for (const epoch of this.#followed.keys()) if (epoch < next.epoch - 64) this.#followed.delete(epoch)
+    // Held for an epoch the room has now reached without it.
+    if (this.#held && this.#held.next.epoch <= next.epoch) this.#dropHeldRekey()
     this.#epochSecret = next
     this.#epoch = deriveEpoch(next)
     // A confirmed warning belongs to the call under the original room key.
@@ -2793,6 +2826,15 @@ export class RoomSession {
    * watches and background listeners. Online devices first, then the most
    * recently seen, cut to what fits in one event (`capRecipients`).
    * Refused with a removal or a close.
+   *
+   * A failure is not always a rekey that did not happen: a relay can keep it
+   * and lose the answer, and the devices that read it have moved. So one that
+   * may have been kept is held, and followed if a relay hands it back. Asking
+   * for the same thing again sends the same event again, naming whoever asked
+   * first. A held turn that removes nobody is finished before anything else
+   * is done. A held removal or close is never completed for a different
+   * request; that request is refused until the first is asked for again. See
+   * `unconfirmedRekey`.
    */
   async rekey(opts: { authoritySk: Uint8Array; removed?: string[]; by?: string; closed?: boolean; destruct?: boolean; scheduled?: boolean }): Promise<RekeyNotice> {
     if (this.#left || this.#rekeying) throw new Error('room authority is unavailable or changing epoch')
@@ -2800,6 +2842,15 @@ export class RoomSession {
     try {
       return await this.#makeRekey(opts)
     } finally { this.#rekeying = false }
+  }
+
+  /** A rekey this authority sent that may have taken effect, though no relay
+   *  has said so. It is not cancelled by leaving it: it can still arrive. Ask
+   *  `rekey` for the same thing to finish it. */
+  get unconfirmedRekey(): { epoch: number; removed: string[]; by?: string; closed: boolean; destruct?: true; scheduled?: true } | undefined {
+    if (!this.#held) return undefined
+    const { epoch, removed, by, closed, destruct, scheduled } = this.#held.notice
+    return { epoch, removed: [...removed], ...(by !== undefined ? { by } : {}), closed, ...(destruct ? { destruct } : {}), ...(scheduled ? { scheduled } : {}) }
   }
 
   async #makeRekey(opts: { authoritySk: Uint8Array; removed?: string[]; by?: string; closed?: boolean; destruct?: boolean; scheduled?: boolean }): Promise<RekeyNotice> {
@@ -2813,6 +2864,19 @@ export class RoomSession {
     if (scheduled && (removed.length > 0 || opts.closed)) throw new Error('a scheduled rekey removes nobody and does not close the room')
     if (opts.destruct && !opts.closed) throw new Error('only a closing rekey can self-destruct the room')
     const destruct = opts.closed === true && opts.destruct === true
+    const held = this.#held
+    if (held) {
+      const was = held.notice
+      const same = was.closed === (opts.closed === true) && (was.destruct === true) === destruct && (was.scheduled === true) === scheduled &&
+        was.removed.length === removed.length && was.removed.every((p, i) => p === removed[i])
+      // Finishing somebody's removal, or the room's end, on the strength of
+      // some other request could carry out what is no longer wanted.
+      if (!same && (was.closed || was.removed.length > 0)) {
+        throw new Error(`an earlier ${was.closed ? 'close' : 'removal'} is not confirmed and may still take effect; ask for it again first`)
+      }
+      await this.#sendRekey(held)
+      if (same) return was
+    }
     const next: RoomEpoch = { epoch: this.#epoch.epoch + 1, secret: generateEpochSecret() }
     // Deduplicated: a device with two tabs of this room open is two roster
     // entries and still exactly one copy, sealed by the newest credential
@@ -2870,50 +2934,93 @@ export class RoomSession {
       secret: next.secret,
       at: now,
     }
+    await this.#sendRekey({ event, shards, next, notice })
+    return notice
+  }
+
+  /**
+   * Publish a signed rekey and move to it, or fail and stay. Whether it is
+   * held afterwards depends on what the failure says: one no relay kept is
+   * forgotten, and anything less certain is held for a retry to send again.
+   */
+  async #sendRekey(rekey: SignedRekey): Promise<void> {
+    const { event, shards, next, notice } = rekey
+    // One held from before stays held, however plainly it is refused now.
+    const again = this.#held === rekey
+    let committing = false
+    rekey.sending = true
     // Known before it is published, so a relay's copy coming back while the
     // publish is still out is recognised as this device's own rekey and not
     // taken for one sealed to somebody else.
     this.#followed.set(next.epoch, event.id)
-    // The parts go first. Nothing acts on a part until the event that names
-    // it arrives, so a send that stops here has moved nobody.
     try {
+      // The parts go first. Nothing acts on a part until the event that names
+      // it arrives, so a send that stops here has moved nobody.
       for (const shard of shards) await this.#opts.transport.publish(shard)
-    } catch (err) {
-      this.#followed.delete(next.epoch)
-      throw err
-    }
-    try {
+      if (this.#left) throw new Error('left the room before its key change was sent')
       if (this.#opts.commitRekey) {
+        committing = true
         await this.#opts.commitRekey(event, next, notice)
         if (this.#left) throw new Error('room left during durable rekey')
       } else {
+        this.#held = rekey
         await this.#opts.transport.publish(event)
       }
     } catch (err) {
-      if (this.#opts.commitRekey) {
+      rekey.sending = false
+      if (committing) {
         await this.leave()
         throw err
       }
-      // Not moved, so a retry signs a different rekey for this epoch. If a
-      // relay kept this one after all, the two will be reported as a
-      // conflict when it comes back, which is what they are.
-      this.#followed.delete(next.epoch)
-      throw err
-    }
-    this.#keepRekey(next.epoch, event)
-    if (opts.closed) {
-      this.#closed = true
-      this.#closeMemberDesk()
-      try {
-        this.#opts.onEpoch?.(notice)
-        this.#opts.onClosed?.({ epoch: next.epoch, by: notice.by, ...(destruct ? { destruct: true as const } : {}) })
-      } catch {
-        // A caller's problem, not the room's.
+      // Back from a relay already, or handed over by a member who has it, so
+      // it is out, whatever the answer was.
+      if (!rekey.heard && !this.#reached(next)) {
+        if (this.#followed.get(next.epoch) === event.id) this.#followed.delete(next.epoch)
+        if (this.#held === rekey && (this.#left || (!again && nothingKept(err)))) this.#held = undefined
+        if (this.#held !== rekey) next.secret.fill(0)
+        throw err
       }
-      return notice
     }
-    this.#moveToEpoch(next, notice)
-    return notice
+    rekey.sending = false
+    // A grant can move this session while the send is out.
+    if (this.#epoch.epoch >= next.epoch) {
+      if (this.#reached(next)) return
+      next.secret.fill(0)
+      throw new Error('the room moved to another key while this one was being sent')
+    }
+    this.#adoptRekey(rekey)
+  }
+
+  /** Whether this session is already at exactly this epoch. */
+  #reached(next: RoomEpoch): boolean {
+    return this.#epoch.epoch === next.epoch && next.secret.every((byte, i) => byte === this.#epochSecret.secret[i])
+  }
+
+  /** Follow this authority's own rekey, once it is known to be out. */
+  #adoptRekey({ event, next, notice }: SignedRekey): void {
+    this.#held = undefined
+    this.#followed.set(next.epoch, event.id)
+    this.#keepRekey(next.epoch, event)
+    if (!notice.closed) {
+      this.#moveToEpoch(next, notice)
+      return
+    }
+    this.#closed = true
+    this.#closeMemberDesk()
+    try {
+      this.#opts.onEpoch?.(notice)
+      this.#opts.onClosed?.({ epoch: next.epoch, by: notice.by, ...(notice.destruct ? { destruct: true as const } : {}) })
+    } catch {
+      // A caller's problem, not the room's.
+    }
+  }
+
+  /** Forget a held rekey and its secret. One still being sent is wiped by
+   *  the send, which may yet succeed. */
+  #dropHeldRekey(): void {
+    const held = this.#held
+    this.#held = undefined
+    if (held && !held.sending) held.next.secret.fill(0)
   }
 
   #scheduleRenewal(afterMs: number): void {
@@ -4802,6 +4909,7 @@ export class RoomSession {
     this.#unsubRekey?.()
     this.#unsubRekey = undefined
     this.#pendingRekeys.clear()
+    this.#dropHeldRekey()
     this.#closeMemberDesk()
     if (this.#epochRetryTimer !== undefined) clearTimeout(this.#epochRetryTimer)
     this.#epochRetryTimer = undefined
@@ -4838,6 +4946,7 @@ export class RoomSession {
     this.#wipePqSealKeys()
     this.#peerPqSeals.clear()
     this.#rekeyShardsByPrimary.clear()
+    this.#dropHeldRekey()
     for (const secret of this.#secrets.values()) secret.fill(0)
     this.#secrets.clear()
     for (const past of this.#pastEpochs) past.root?.key.fill(0)

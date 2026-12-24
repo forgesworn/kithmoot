@@ -5,6 +5,7 @@ import { RoomSession, type EpochConflict, type PrimaryRoomSessionOptions } from 
 import { localIdentity } from './identity.js'
 import { encodeRekeyEvent, generateEpochSecret } from './epoch.js'
 import { KINDS } from './kinds.js'
+import { markNothingKept } from './publish-outcome.js'
 
 const NOW = 1_800_000_000
 const SECRET = new Uint8Array(32).fill(23)
@@ -29,7 +30,7 @@ class FlakyTransport extends SimTransport {
   readonly #late: (() => void)[] = []
 
   override async publish(event: Event): Promise<void> {
-    if (this.refuse(event)) throw new Error('relay refused it')
+    if (this.refuse(event)) throw markNothingKept(new Error('relay refused it'))
     await super.publish(event)
     if (this.loseAck(event)) throw new Error('no relay answered in time')
   }
@@ -124,5 +125,215 @@ describe('a rekey whose sending fails', () => {
     expect(committed[0]).toBeGreaterThan(0)
     expect(keeper.epoch).toBe(1)
     expect(keys([keeper, ...members])).toHaveLength(1)
+  })
+
+  it('counts a rekey a relay handed back as sent, whatever the answer said', async () => {
+    const { authoritySk, keeper, members, wire, conflicts, sent } = await room(2)
+    wire.loseAck = (e) => e.kind === KINDS.ROOM_REKEY
+    const notice = await keeper.rekey({ authoritySk, removed: [members[1]!.participant] })
+    await settle()
+    expect(notice.epoch).toBe(1)
+    expect(sent()).toHaveLength(1)
+    expect(keys([keeper, members[0]!])).toHaveLength(1)
+    expect(keeper.behind).toBe(false)
+    expect(conflicts).toEqual([])
+  })
+
+  it('sends the same rekey again on a retry, so a kept copy is not a second key', async () => {
+    const { authoritySk, keeper, members, wire, conflicts, sent } = await room(2)
+    wire.loseAck = (e) => e.kind === KINDS.ROOM_REKEY
+    wire.lag = true
+    await expect(keeper.rekey({ authoritySk, removed: [members[1]!.participant] })).rejects.toThrow('no relay answered')
+    await settle()
+    // The room has moved; only the keeper does not know.
+    expect(members[0]!.epoch).toBe(1)
+    expect(keeper.epoch).toBe(0)
+    wire.loseAck = () => false
+    await keeper.rekey({ authoritySk, removed: [members[1]!.participant] })
+    wire.catchUp()
+    await settle()
+    expect(new Set(sent().map((e) => e.id)).size).toBe(1)
+    expect(keys([keeper, members[0]!])).toHaveLength(1)
+    expect(keeper.epoch).toBe(1)
+    expect(keeper.behind).toBe(false)
+    expect(conflicts).toEqual([])
+    // And the room goes on from there.
+    await keeper.rekey({ authoritySk, scheduled: true })
+    await keeper.chat.send('still together')
+    await settle()
+    expect(members[0]!.chat.messages().map((m) => m.text)).toEqual(['still together'])
+  })
+
+  it('follows its own rekey when a relay hands it back late, with no retry', async () => {
+    const { authoritySk, keeper, members, wire, conflicts } = await room(1)
+    wire.loseAck = (e) => e.kind === KINDS.ROOM_REKEY
+    wire.lag = true
+    await expect(keeper.rekey({ authoritySk })).rejects.toThrow('no relay answered')
+    wire.catchUp()
+    await settle()
+    expect(keeper.epoch).toBe(1)
+    expect(keeper.behind).toBe(false)
+    expect(keys([keeper, ...members])).toHaveLength(1)
+    expect(conflicts).toEqual([])
+  })
+
+  it('finishes a turn of the key it may have sent before removing somebody', async () => {
+    const { authoritySk, keeper, members, wire, conflicts, sent } = await room(2)
+    const gone = members[1]!
+    wire.loseAck = (e) => e.kind === KINDS.ROOM_REKEY
+    wire.lag = true
+    await expect(keeper.rekey({ authoritySk, scheduled: true })).rejects.toThrow('no relay answered')
+    wire.loseAck = () => false
+    const notice = await keeper.rekey({ authoritySk, removed: [gone.participant] })
+    wire.catchUp()
+    await settle()
+    expect(notice).toMatchObject({ epoch: 2, removed: [gone.participant] })
+    expect(new Set(sent().map((e) => e.id)).size).toBe(2)
+    expect(keys([keeper, members[0]!])).toHaveLength(1)
+    expect(keeper.epoch).toBe(2)
+    // Removed for certain: the key they were given last is not the room's.
+    expect(gone.epoch).toBe(1)
+    expect(conflicts).toEqual([])
+  })
+
+  it('never carries out a removal or a close that is no longer asked for', async () => {
+    const { authoritySk, keeper, members, wire } = await room(2)
+    wire.refuse = (e) => e.kind === KINDS.ROOM_REKEY
+    await expect(keeper.rekey({ authoritySk, removed: [members[1]!.participant] })).rejects.toThrow('relay refused it')
+    wire.refuse = () => false
+    expect((await keeper.rekey({ authoritySk, scheduled: true })).removed).toEqual([])
+    await settle()
+    expect(keeper.epoch).toBe(1)
+    expect(keys([keeper, ...members])).toHaveLength(1)
+
+    wire.refuse = (e) => e.kind === KINDS.ROOM_REKEY
+    await expect(keeper.rekey({ authoritySk, closed: true })).rejects.toThrow('relay refused it')
+    wire.refuse = () => false
+    expect((await keeper.rekey({ authoritySk, scheduled: true })).closed).toBe(false)
+    await settle()
+    expect([keeper, ...members].map((s) => s.closed)).toEqual([false, false, false])
+    expect(keys([keeper, ...members])).toHaveLength(1)
+  })
+
+  it('does not close a room quietly when asked to destroy it', async () => {
+    const { authoritySk, keeper, wire, sent } = await room(1)
+    wire.refuse = (e) => e.kind === KINDS.ROOM_REKEY
+    await expect(keeper.rekey({ authoritySk, closed: true })).rejects.toThrow('relay refused it')
+    wire.refuse = () => false
+    expect((await keeper.rekey({ authoritySk, closed: true, destruct: true })).destruct).toBe(true)
+    expect(sent()).toHaveLength(1)
+    expect(keeper.closed).toBe(true)
+  })
+
+  it('follows a rekey made elsewhere over one it never got out, and drops its own', async () => {
+    const { authoritySk, keeper, members, wire, relay, conflicts, sent } = await room(1)
+    wire.refuse = (e) => e.kind === KINDS.ROOM_REKEY
+    await expect(keeper.rekey({ authoritySk })).rejects.toThrow('relay refused it')
+    // The same owner, from another device that never saw the first attempt.
+    const next = { epoch: 1, secret: generateEpochSecret() }
+    relay.publish(encodeRekeyEvent({
+      roomId: keeper.roomId, authoritySk, current: keeper.epochKeys(), next,
+      recipients: [keeper.device, members[0]!.device], removed: [], commit: true, now: NOW,
+    }))
+    await settle()
+    expect(keys([keeper, ...members])).toHaveLength(1)
+    expect(keeper.epoch).toBe(1)
+    wire.refuse = () => false
+    await keeper.rekey({ authoritySk })
+    await settle()
+    expect(keeper.epoch).toBe(2)
+    expect(sent()).toHaveLength(2)
+    expect(keys([keeper, ...members])).toHaveLength(1)
+    expect(conflicts).toEqual([])
+  })
+
+  it('refuses anything else for an epoch while a removal may be out, until it is asked for again', async () => {
+    const { authoritySk, keeper, members, wire, conflicts, sent } = await room(3)
+    const [stays, gone, other] = members as [RoomSession, RoomSession, RoomSession]
+    wire.loseAck = (e) => e.kind === KINDS.ROOM_REKEY
+    wire.lag = true
+    await expect(keeper.rekey({ authoritySk, removed: [gone.participant], by: stays.participant })).rejects.toThrow('no relay answered')
+    wire.loseAck = () => false
+    expect(keeper.unconfirmedRekey).toEqual({ epoch: 1, removed: [gone.participant], by: stays.participant, closed: false })
+    for (const different of [{ removed: [other.participant] }, { scheduled: true }, { closed: true }, {}]) {
+      await expect(keeper.rekey({ authoritySk, ...different })).rejects.toThrow('an earlier removal is not confirmed')
+    }
+    expect(sent()).toHaveLength(1)
+    // Whoever asks for it this time, it is the one already signed that goes out.
+    const notice = await keeper.rekey({ authoritySk, removed: [gone.participant], by: other.participant })
+    expect(notice.by).toBe(stays.participant)
+    expect(new Set(sent().map((e) => e.id)).size).toBe(1)
+    expect(keeper.unconfirmedRekey).toBeUndefined()
+    await keeper.rekey({ authoritySk, removed: [other.participant] })
+    wire.catchUp()
+    await settle()
+    expect(keys([keeper, stays])).toHaveLength(1)
+    expect(keeper.epoch).toBe(2)
+    expect(conflicts).toEqual([])
+  })
+
+  it('goes on holding a rekey that may be out when a resend is turned away', async () => {
+    const { authoritySk, keeper, members, wire, sent } = await room(2)
+    const removed = [members[1]!.participant]
+    wire.loseAck = (e) => e.kind === KINDS.ROOM_REKEY
+    wire.lag = true
+    await expect(keeper.rekey({ authoritySk, removed })).rejects.toThrow('no relay answered')
+    wire.refuse = (e) => e.kind === KINDS.ROOM_REKEY
+    await expect(keeper.rekey({ authoritySk, removed })).rejects.toThrow('relay refused it')
+    expect(keeper.unconfirmedRekey?.removed).toEqual(removed)
+    wire.refuse = wire.loseAck = () => false
+    await keeper.rekey({ authoritySk, removed })
+    expect(new Set(sent().map((e) => e.id)).size).toBe(1)
+    expect(keys([keeper, members[0]!])).toHaveLength(1)
+  })
+
+  it('closes when its own close comes back late', async () => {
+    const { authoritySk, keeper, members, wire, sent } = await room(1)
+    wire.loseAck = (e) => e.kind === KINDS.ROOM_REKEY
+    wire.lag = true
+    await expect(keeper.rekey({ authoritySk, closed: true })).rejects.toThrow('no relay answered')
+    expect(keeper.closed).toBe(false)
+    // Not turned into something else while it may already have happened.
+    await expect(keeper.rekey({ authoritySk, closed: true, destruct: true })).rejects.toThrow('an earlier close is not confirmed')
+    wire.catchUp()
+    await settle()
+    expect([keeper, ...members].map((s) => s.closed)).toEqual([true, true])
+    expect(keeper.unconfirmedRekey).toBeUndefined()
+    expect(sent()).toHaveLength(1)
+  })
+
+  it('sends nothing more once the room is left with the parts still going out', async () => {
+    const { authoritySk, keeper, members, wire, sent } = await room(2, { large: true })
+    const publish = wire.publish.bind(wire)
+    wire.publish = async (event) => {
+      await publish(event)
+      if (event.kind === KINDS.ROOM_REKEY_SHARD) await keeper.leave()
+    }
+    await expect(keeper.rekey({ authoritySk })).rejects.toThrow('left the room before its key change was sent')
+    expect(sent()).toHaveLength(0)
+    expect(keeper.unconfirmedRekey).toBeUndefined()
+    await settle()
+    expect(members.map((s) => s.epoch)).toEqual([0, 0])
+  })
+
+  it('forgets a rekey it was holding when it leaves', async () => {
+    const { authoritySk, keeper, wire } = await room(1)
+    wire.loseAck = (e) => e.kind === KINDS.ROOM_REKEY
+    wire.lag = true
+    await expect(keeper.rekey({ authoritySk })).rejects.toThrow('no relay answered')
+    expect(keeper.unconfirmedRekey).toBeDefined()
+    await keeper.leave()
+    expect(keeper.unconfirmedRekey).toBeUndefined()
+    wire.catchUp()
+    expect(keeper.epoch).toBe(0)
+  })
+
+  it('refuses a retry signed by anybody but the authority', async () => {
+    const { authoritySk, keeper, wire, sent } = await room(1)
+    wire.refuse = (e) => e.kind === KINDS.ROOM_REKEY
+    await expect(keeper.rekey({ authoritySk })).rejects.toThrow('relay refused it')
+    wire.refuse = () => false
+    await expect(keeper.rekey({ authoritySk: generateSecretKey() })).rejects.toThrow('only the room authority')
+    expect(sent()).toHaveLength(0)
   })
 })

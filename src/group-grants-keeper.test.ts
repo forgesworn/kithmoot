@@ -369,15 +369,35 @@ describe('removal, in the order of 4.8', { timeout: 30_000 }, () => {
     await first.start()
     await first.beforeRemoval(P1) // the process stops here, before the rekey
     first.close()
+    const stopped = store.text
     const second = await t.make()
     await second.start()
+    second.close()
     expect(t.world.removeCalls).toEqual([P1])
     // And a removal whose rekey did happen only lacks the post in the room.
+    store.text = stopped
     t.world.sent.length = 0
     const third = await t.make()
     await third.start()
     expect(third.ledger.removing).toEqual([])
     expect(t.grantOps().length).toBe(1)
+  })
+
+  it('a removal that failed, and then took effect with nobody waiting on it, is finished by the next sweep', async () => {
+    const t = setup({}, new MemoryStore(), [A])
+    t.addDevice(P1)
+    const keeper = await t.make()
+    await keeper.start()
+    t.world.sent.length = 0
+    await keeper.beforeRemoval(P1)
+    // Its rekey was not confirmed, so nobody calls afterRemoval, and nothing is said in the room yet.
+    await keeper.sweep()
+    expect(keeper.ledger.removing).toEqual([P1])
+    expect(t.grantOps()).toHaveLength(0)
+    t.world.removed.add(P1)
+    await keeper.sweep()
+    expect(keeper.ledger.removing).toEqual([])
+    expect(t.grantOps()).toHaveLength(1)
   })
 })
 

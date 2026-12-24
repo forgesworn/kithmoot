@@ -311,7 +311,9 @@ exceeds 64 KiB, overflow recipient maps split into `1466` shard
 events linked via `["e", <primaryId>]` and verified against the authority's
 epoch `commit` in the primary body. An authority publishes every shard before
 the primary, so a send that stops part way moves nobody: a shard means nothing
-without the primary that names it. Relays promise no order, so a reader keeps a
+without the primary that names it. An authority that cannot tell whether a relay
+kept a rekey sends the same signed events again on a retry, never a second rekey
+for that epoch. Relays promise no order, so a reader keeps a
 shard that arrives before its primary and one that arrives after it. Legacy credentials without `pqseal` continue
 with classical NIP-44 sealing. Direct message invites encrypted to a PQ-capable
 recipient use `pqdm1.<b64u(ct)>.<outerNip44>` over the inner `PeerCrypt`
