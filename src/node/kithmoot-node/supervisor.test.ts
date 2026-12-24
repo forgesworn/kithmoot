@@ -53,6 +53,105 @@ function fixture(empty = false) {
       events: [1461, 1462].map(kind => finalizeEvent({ kind, created_at: now, content: 'sealed fixture', tags: [['expiration', String(now + 3600)]] }, authority)) }),
   }
 }
+describe('room-bound forwarding transport', () => {
+  function timed() {
+    const f = fixture(true), now = f.grant.created_at, forwarder = getPublicKey(generateSecretKey())
+    const room = { room: f.room, authority: getPublicKey(f.authority), inviter: getPublicKey(f.authority), ends: now + 3600 }
+    const grant = buildGrant({ authoritySk: f.authority, roomId: f.room, device: forwarder, server: 'node.example',
+      scopes: ['turn'], grantId: '02'.repeat(16), createdAt: now, expiration: now + 7200 })
+    const registered = new Map<string, Set<string>>(), removed: string[] = []
+    f.calls.offer = async scope => ({ v: 1, endpoint: 'https://node.example', token: Buffer.from(scope, 'hex').toString('base64url'), expiresAt: now + 86400 })
+    f.calls.register = async (token, _revision, add, remove, expires) => {
+      if (add.length) expect(expires).toBe(room.ends)
+      const keys = registered.get(token) ?? new Set()
+      for (const key of add) keys.add(key)
+      for (const key of remove) keys.delete(key)
+      registered.set(token, keys)
+      if (add.includes(forwarder) && f.state.addLostAck) { f.state.addLostAck = false; throw Error('lost') }
+    }
+    f.calls.remove = async token => {
+      removed.push(token)
+      if (registered.get(token)?.has(forwarder) && f.state.removeFail) throw Error('pending')
+      registered.delete(token)
+    }
+    return { f, forwarder, room, grant, registered, removed, now }
+  }
+
+  it('binds the transport to one new timed owner room and refuses relay access for its key', async () => {
+    const { f, forwarder, room, grant, registered, now } = timed()
+    const reserve = () => f.supervisor.enrol(room, undefined, undefined, forwarder)
+    await expect(f.supervisor.enrol({ ...room, ends: undefined }, undefined, undefined, forwarder)).rejects.toThrow()
+    await expect(f.supervisor.enrol(room, undefined, 'fe'.repeat(32), forwarder)).rejects.toThrow()
+    await expect(f.supervisor.enrol(room, undefined, undefined, room.authority)).rejects.toThrow()
+    await reserve()
+    await reserve()
+    await expect(f.supervisor.enrol(room)).rejects.toThrow('room-already-enrolled')
+    await expect(f.supervisor.enrol(room, undefined, undefined, f.device)).rejects.toThrow('room-already-enrolled')
+    await expect(f.supervisor.offer(f.room, forwarder)).rejects.toThrow('access-required')
+    const elevated = buildGrant({ authoritySk: f.authority, roomId: f.room, device: forwarder, server: 'node.example',
+      scopes: ['turn', 'relay-read'], grantId: '03'.repeat(16), createdAt: now, expiration: now + 3600 })
+    await expect(f.supervisor.apply(elevated)).rejects.toThrow('forwarder-turn-only')
+    await f.supervisor.apply(f.grant)
+    await f.supervisor.apply(grant)
+    const member = await f.supervisor.offer(f.room, f.device), helper = await f.supervisor.offer(f.room, forwarder)
+    expect(helper.token).not.toBe(member.token)
+    expect(registered.get(member.token)).toEqual(new Set([f.device]))
+    expect(registered.get(helper.token)).toEqual(new Set([forwarder]))
+    expect(f.ledger.rooms()).toHaveLength(1)
+    expect(JSON.stringify(f.ledger.rooms())).not.toContain(forwarder)
+    f.restart()
+    registered.clear()
+    f.state.lease = false
+    await f.supervisor.tick()
+    expect(registered.get(member.token)).toEqual(new Set([f.device]))
+    expect(registered.get(helper.token)).toEqual(new Set([forwarder]))
+    f.advance(3600)
+    await f.supervisor.tick()
+    expect(registered.size).toBe(0)
+    expect(f.ledger.room(f.room)).toBeUndefined()
+  })
+
+  it('holds an early close pending until both grants are withdrawn across a restart', async () => {
+    const { f, room, grant, forwarder, registered, removed } = timed()
+    await f.supervisor.enrol(room, undefined, undefined, forwarder)
+    await f.supervisor.apply(grant)
+    await f.supervisor.apply(f.grant)
+    const helper = await f.supervisor.offer(f.room, forwarder)
+    const request = f.close()
+    expect((await f.supervisor.close(room.authority, request)).phase).toBe('draining')
+    f.state.removeFail = true
+    f.advance(6)
+    await expect(f.supervisor.tick()).rejects.toThrow('node-reconciling')
+    expect(new Set(removed).size).toBe(2)
+    expect(registered.size).toBe(1)
+    expect(f.supervisor.operation(request.operation).phase).toBe('teardown')
+    await expect(f.supervisor.offer(f.room, forwarder)).rejects.toThrow('access-required')
+    f.restart()
+    f.state.removeFail = false
+    await f.supervisor.tick()
+    expect(f.supervisor.operation(request.operation).phase).toBe('done')
+    expect(removed.at(-1)).toBe(helper.token)
+    expect(removed).toHaveLength(3)
+    expect(registered.size).toBe(0)
+    expect(f.ledger.forwarder(f.room)).toBeUndefined()
+  })
+
+  it('can withdraw the auxiliary key even if Spry lost the add acknowledgement', async () => {
+    const { f, room, grant, forwarder, registered, now } = timed()
+    await f.supervisor.enrol(room, undefined, undefined, forwarder)
+    await f.supervisor.apply(f.grant)
+    f.state.addLostAck = true
+    await expect(f.supervisor.apply(grant)).rejects.toThrow('children-pending')
+    f.restart()
+    const parsed = parseGroupEvent(grant)
+    if (!parsed.ok || parsed.parsed.type !== 'grant') throw Error('test grant')
+    await f.supervisor.apply(buildRevocation(parsed.parsed, f.authority, now + 1))
+    expect([...registered.values()].flatMap(s => [...s])).toEqual([f.device])
+    await expect(f.supervisor.offer(f.room, forwarder)).rejects.toThrow('access-required')
+    await expect(f.supervisor.offer(f.room, f.device)).resolves.toHaveProperty('token')
+  })
+})
+
 describe('node supervisor recovery', () => {
   it('keeps seven rooms usable within the child write budget while four clients poll access', async () => {
     const f = fixture(true), now = f.grant.created_at

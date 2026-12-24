@@ -7,7 +7,7 @@ import { createDeviceCredential } from '../src/credential.js'
 import { openNodeKeeperAdmissions } from '../src/node-admission.js'
 import { buildGrant, buildRevocation, parseGroupEvent } from '../src/group-grants.js'
 import { localIdentity, type ParticipantIdentity } from '../src/identity.js'
-import { claimKithmootNode, closeNodeRoom, enrolNodeRoom, nodeTurnCredentials, parseKithmootNodePairingLink,
+import { claimKithmootNode, closeNodeRoom, enrolNodeRoom, nodeForwarderCredentials, nodeTurnCredentials, parseKithmootNodePairingLink,
   postNodeGrant, queryNodeAccess, queryNodeCloseOperation } from '../src/kithmoot-node.js'
 import { probeNodeStream, probeNodeUdp } from '../src/node/kithmoot-node/doctor.js'
 import { prepareNodeRoomClose } from '../src/node-room-close.js'
@@ -110,12 +110,14 @@ test('one private node serves the same guest independently in two rooms', async 
     const key = generateSecretKey(), owner = localIdentity(key), host = device(), guest = device()
     const pair = await claimKithmootNode(parseKithmootNodePairingLink(fixture.pairing()), owner, options)
     const start = now()
+    const forwarding = device()
     async function enrol(seconds: number) {
       const secret = generateSecretKey(), room = deriveRoom(secret).roomId
       const node = readNodeRoom(signNodeRoom({ authoritySk: key, room, serviceKey: pair.serviceKey, origin: pair.origin,
         turnPorts: pair.turnPorts, now: start, endsAt: start + seconds }), start)!
-      await enrolNodeRoom(pair, node, owner, options)
-      return { node, secret, guest: guest(room), host: host(room) }
+      const transport = forwarding(room)
+      await enrolNodeRoom(pair, node, owner, { ...options, forwarderDevice: transport.pubkey })
+      return { node, secret, guest: guest(room), host: host(room), transport }
     }
     async function admit(node: NodeRoomRecord, identity: ParticipantIdentity, id: number, createdAt = start) {
       const grantId = id.toString(16).padStart(32, '0')
@@ -130,7 +132,18 @@ test('one private node serves the same guest independently in two rooms', async 
       expect(login.expiresAt).toBeLessThanOrEqual(Math.min(node.endsAt!, now() + 300))
       return { grantId, access, login, renew }
     }
-    const a = await enrol(900), b = await enrol(18)
+    async function operator(room: Awaited<ReturnType<typeof enrol>>, id: number) {
+      const grantId = id.toString(16).padStart(32, '0')
+      const event = buildGrant({ authoritySk: key, roomId: room.node.room, device: room.transport.pubkey, server: 'node.example',
+        scopes: ['turn'], grantId, createdAt: start, expiration: start + 1800 })
+      await postNodeGrant(room.node, event, owner, options)
+      const renew = () => nodeForwarderCredentials(room.node, event, room.transport, options)
+      const login = await renew()
+      expect(login.accessExpiresAt).toBe(room.node.endsAt)
+      await expect(queryNodeAccess(room.node, grantId, room.transport, options)).rejects.toMatchObject({ reason: 'invalid' })
+      return { login, renew }
+    }
+    const a = await enrol(900), b = await enrol(24)
     expect(a.guest.pubkey === b.guest.pubkey).toBe(false)
     const hostA = await admit(a.node, a.host, 1), hostB = await admit(b.node, b.host, 2)
     const guestA = await admit(a.node, a.guest, 3)
@@ -143,6 +156,11 @@ test('one private node serves the same guest independently in two rooms', async 
     const check = (path: typeof first) => path.evaluate(p => p.marker())
     await expect.poll(() => check(first)).toEqual(connected)
     await expect.poll(() => check(second)).toEqual(connected)
+    const opA = await operator(a, 7), opB = await operator(b, 8)
+    const forwardingA = await channel(page, opA.login, await hostA.renew())
+    const forwardingB = await channel(page, opB.login, await hostB.renew())
+    await expect.poll(() => check(forwardingA)).toEqual(connected)
+    await expect.poll(() => check(forwardingB)).toEqual(connected)
     await postNodeGrant(a.node, buildRevocation(guestA.access.grant, key, Math.max(now(), start + 1)), owner, options)
     expect((await queryNodeAccess(a.node, guestA.grantId, a.guest, options)).state).toBe('removed')
     await expect(guestA.renew()).rejects.toMatchObject({ reason: 'refused' })
@@ -150,6 +168,7 @@ test('one private node serves the same guest independently in two rooms', async 
       expect(await check(first)).toEqual(stopped)
       expect(await check(second)).toEqual(connected)
     }
+    expect(await check(forwardingA)).toEqual(connected)
     await first.evaluate(p => p.close())
     // Returning to A requires another grant. Closing A must retire this
     // replacement as well, while B keeps its original live connection.
@@ -163,6 +182,11 @@ test('one private node serves the same guest independently in two rooms', async 
     await closeNodeRoom(a.node, close, owner, options)
     await expect.poll(async () => (await queryNodeCloseOperation(pair, close.operation, owner, options)).phase, { timeout: 10000 }).toBe('done')
     expect(await check(replacement)).toEqual(stopped)
+    expect(await check(forwardingA)).toEqual(stopped)
+    await expect(opA.renew()).rejects.toMatchObject({ reason: 'invalid' })
+    await forwardingA.evaluate(p => p.close())
+    await opB.renew()
+    expect(await check(forwardingB)).toEqual(connected)
     await replacement.evaluate(p => p.close())
     await expect(returned.renew()).rejects.toMatchObject({ reason: 'refused' })
     await expect(hostA.renew()).rejects.toMatchObject({ reason: 'refused' })
@@ -171,9 +195,14 @@ test('one private node serves the same guest independently in two rooms', async 
     expect(await check(second)).toEqual(connected)
     // No removal or close command for B. The login and existing path
     // must end on the room deadline, even with the page still open.
-    await expect.poll(now, { timeout: 22000 }).toBeGreaterThanOrEqual(b.node.endsAt!)
+    await expect.poll(now, { timeout: 26000 }).toBeGreaterThanOrEqual(b.node.endsAt!)
     expect((await queryNodeAccess(b.node, guestB.grantId, b.guest, options)).state).toBe('ended')
-    for (let i = 0; i < 3; i++) expect(await check(second)).toEqual(stopped)
+    await expect(opB.renew()).rejects.toMatchObject({ reason: 'invalid' })
+    for (let i = 0; i < 3; i++) {
+      expect(await check(second)).toEqual(stopped)
+      expect(await check(forwardingB)).toEqual(stopped)
+    }
+    await forwardingB.evaluate(p => p.close())
     await second.evaluate(p => p.close())
   } finally { await fixture.close() }
 })

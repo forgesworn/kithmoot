@@ -7,7 +7,7 @@ export {
   KithmootNodeError, parseKithmootNodePairingLink, claimKithmootNode, enrolNodeRoom,
   requestNodeVeilChallenge, resumeNodeVeilAdmission, submitNodeVeilAdmission,
   manageNodeRoomPoll, readNodeRoomPoll, castNodeRoomPollBallot,
-  queryKithmootNodeStatus, openHostedKithmootNode, queryNodeHostGrant, postNodeGrant, queryNodeAccess, nodeTurnCredentials, closeNodeRoom,
+  queryKithmootNodeStatus, openHostedKithmootNode, queryNodeHostGrant, postNodeGrant, queryNodeAccess, nodeTurnCredentials, nodeForwarderCredentials, closeNodeRoom,
   queryNodeCloseOperation, assertNodeRoomTransport, nodeQuietRoomTransport, assertNodeCallFactory,
   nodeRoomTransport, nodeKeeperInbox, nodeCallFactory,
 } from './kithmoot-node.js'

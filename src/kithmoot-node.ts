@@ -27,6 +27,9 @@ export class KithmootNodeError extends Error {
 }
 export interface NodeClientOptions { fetcher?: typeof fetch; now?: () => number; signal?: AbortSignal; allowed?: () => boolean }
 export interface NodeRoomEnrolmentOptions extends NodeClientOptions {
+  /** Reserve a separate, room-bound TURN registration for a fresh device
+   * key. Owner-created timed rooms only. Needs its own signed TURN grant. */
+  forwarderDevice?: string
   veil?: { startsAt: number; members: readonly string[] }
 }
 type NodeVeilAdmission = { sessionPubkey: string; expiresAt: number }
@@ -275,11 +278,15 @@ export async function enrolNodeRoom(pair: PairedKithmootNode, record: NodeRoomRe
   const pairedPorts = readNodeTurnPorts(pair.turnPorts), roomPorts = readNodeTurnPorts(node.turnPorts)
   if (pair.owner !== owner.pubkey || pair.origin !== node.origin || pair.serviceKey !== node.serviceKey || !pairedPorts || !roomPorts
     || pairedPorts.udpTcp !== roomPorts.udpTcp || pairedPorts.tls !== roomPorts.tls) return invalid()
-  const veil = options.veil
+  const { veil, forwarderDevice } = options
+  if (forwarderDevice !== undefined && (typeof forwarderDevice !== 'string' || !KEY.test(forwarderDevice) ||
+    pair.hosted || node.existing || node.endsAt === undefined || veil !== undefined ||
+    [pair.owner, pair.serviceKey, node.authority].includes(forwarderDevice))) return invalid()
   const result = await request(node.origin, '/node/v1/enrol', { room: node.room, authority: node.authority, inviter: node.authority,
     ...(node.endsAt === undefined ? {} : { ends: node.endsAt }), ...(node.existing ? { existing: true } : {}),
+    ...(forwarderDevice === undefined ? {} : { forwarderDevice }),
     ...(veil === undefined ? {} : { veil: { startsAt: veil.startsAt, members: veil.members } }) }, owner, options)
-  if (result.enrolled !== true) return invalid()
+  if (result.enrolled !== true || forwarderDevice !== undefined && result.forwarderReserved !== true) return invalid()
 }
 
 export async function requestNodeVeilChallenge(record: NodeRoomRecord, device: ParticipantIdentity, options: NodeClientOptions = {}): Promise<AdmissionChallenge> {
@@ -379,19 +386,50 @@ export async function queryNodeAccess(record: NodeRoomRecord, grantId: string | 
   if (value.state === 'reset' && grant.type === 'reset') return { state: 'reset', reset: grant }
   if (grant.type !== 'grant' || grant.device !== device.pubkey || grantId !== undefined && grant.grantId !== grantId) return invalid()
   if (value.state === 'removed' && grant.status === 'revoked') return { state: 'removed', grant }
-  const offer = value.offer as Partial<SpryOffer> | undefined
-  if (value.state !== 'active' || !verifyNodeRoomGrant(value.event, node, device.pubkey, now) || !offer || offer.v !== 1 || offer.endpoint !== node.origin
-    || typeof offer.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(offer.token) || !Number.isSafeInteger(offer.expiresAt)
-    || offer.expiresAt! <= now || offer.expiresAt! > now + 30 * 86400 + 30) return invalid()
-  return { state: 'active', grant, offer: { v: 1, endpoint: node.origin, token: offer.token, expiresAt: offer.expiresAt! },
+  if (value.state !== 'active' || !verifyNodeRoomGrant(value.event, node, device.pubkey, now)) return invalid()
+  return { state: 'active', grant, offer: readTurnOffer(node, value.offer, now),
     ...memberCallsFull(value.callCapacity), ...(value.secondBellWatch === true ? { secondBellWatch: true } : {}) }
 }
+function readTurnOffer(node: NodeRoomRecord, value: unknown, now: number): SpryOffer {
+  const offer = value as Partial<SpryOffer> | undefined
+  if (!offer || offer.v !== 1 || offer.endpoint !== node.origin
+    || typeof offer.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(offer.token) || !Number.isSafeInteger(offer.expiresAt)
+    || offer.expiresAt! <= now || offer.expiresAt! > now + 30 * 86400 + 30) return invalid()
+  return { v: 1, endpoint: node.origin, token: offer.token, expiresAt: offer.expiresAt! }
+}
+
 /** Four TURN URLs are accepted only for the keeper-signed node record.
  * Existing Spry issuers retain their independent URL rules. */
 export async function nodeTurnCredentials(record: NodeRoomRecord, access: Extract<NodeDeviceAccess, { state: 'active' }>, device: ParticipantIdentity, options: NodeClientOptions = {}): Promise<SpryCredential> {
   const now = (options.now ?? (() => Math.floor(Date.now() / 1000)))(), node = pinned(record, now)
   if (!verifyNodeRoomGrant(access.grant.event, node, device.pubkey, now) || access.offer.endpoint !== node.origin || access.offer.expiresAt <= now) return invalid()
-  const value = await request(node.origin, '/v1/credentials', { grant: access.offer.token }, device, options)
+  return issueTurnLogin(node, access.offer.token, access.grant.expiration, device, options)
+}
+
+/** The keeper holds a fresh transport identity. Only the resulting short
+ * login goes to the forwarder. This does not return member access, a room
+ * invitation or authority to receive a media key. */
+export async function nodeForwarderCredentials(record: NodeRoomRecord, event: GroupEvent, device: ParticipantIdentity,
+  options: NodeClientOptions = {}): Promise<SpryCredential> {
+  const clock = options.now ?? (() => Math.floor(Date.now() / 1000)), now = clock(), node = pinned(record, now)
+  if (node.existing || node.endsAt === undefined || now >= node.endsAt) return invalid()
+  const context = { keepers: [node.authority], servers: [new URL(node.origin).hostname] }
+  const signed = parseGroupEvent(event, { ...context, now })
+  if (!signed.ok || signed.parsed.type !== 'grant') return invalid()
+  const grant = signed.parsed
+  if (grant.status !== 'active' || grant.roomId !== node.room || grant.device !== device.pubkey ||
+    grant.scopes.length !== 1 || grant.scopes[0] !== 'turn' || grant.expiration <= now) return invalid()
+  const answer = await request(node.origin, '/node/v1/access', { room: node.room, grant: grant.grantId }, device, options)
+  const checkedAt = clock()
+  const current = parseGroupEvent(answer.event, { ...context, now: checkedAt })
+  if (answer.state !== 'active' || answer.forwarderReserved !== true || checkedAt >= Math.min(grant.expiration, node.endsAt)
+    || !current.ok || current.parsed.event.id !== grant.event.id) return invalid()
+  return issueTurnLogin(node, readTurnOffer(node, answer.offer, checkedAt).token, grant.expiration, device, options)
+}
+
+async function issueTurnLogin(node: NodeRoomRecord, token: string, expiration: number, device: ParticipantIdentity,
+  options: NodeClientOptions): Promise<SpryCredential> {
+  const value = await request(node.origin, '/v1/credentials', { grant: token }, device, options)
   const receivedAt = (options.now ?? (() => Math.floor(Date.now() / 1000)))()
   // Authenticated issuance time accommodates small clock differences without
   // extending the server's five-minute lifetime. Missing timestamps keep the
@@ -403,7 +441,7 @@ export async function nodeTurnCredentials(record: NodeRoomRecord, access: Extrac
     || typeof value.username !== 'string' || !/^[0-9]{1,12}:[a-f0-9]{24}$/.test(value.username) || typeof value.credential !== 'string' || !/^[A-Za-z0-9+/]{27}=$/.test(value.credential)
     || !Number.isSafeInteger(value.expiresAt) || Number(value.expiresAt) <= receivedAt || issuedAt === undefined && Number(value.expiresAt) > receivedAt + 300
     || Number(value.username.split(':')[0]) !== value.expiresAt || !Number.isSafeInteger(value.accessExpiresAt) || Number(value.accessExpiresAt) < Number(value.expiresAt)
-    || Number(value.accessExpiresAt) > Math.min(access.grant.expiration, node.endsAt ?? Infinity)) return invalid()
+    || Number(value.accessExpiresAt) > Math.min(expiration, node.endsAt ?? Infinity)) return invalid()
   return { urls: value.urls as string[], username: value.username, credential: value.credential, expiresAt: Number(value.expiresAt), accessExpiresAt: Number(value.accessExpiresAt) }
 }
 export async function closeNodeRoom(record: NodeRoomRecord, instruction: NodeCloseInstruction, authority: ParticipantIdentity,

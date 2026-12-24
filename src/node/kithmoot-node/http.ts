@@ -158,9 +158,14 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
       }
       case '/node/v1/enrol': {
         if (!hosts.enabled) owner()
-        object(value, ['room', 'authority', 'inviter', 'ends', 'existing', 'veil'])
-        const { veil, ...room } = value
-        await supervisor.enrol(room as unknown as NodeRoom, veil, host); return reply({ enrolled: true })
+        object(value, ['room', 'authority', 'inviter', 'ends', 'existing', 'veil', 'forwarderDevice'])
+        const { veil, forwarderDevice, ...room } = value
+        if (forwarderDevice !== undefined) {
+          owner()
+          if (typeof forwarderDevice !== 'string') throw new NodeRefusal(400, 'invalid-forwarder')
+        }
+        await supervisor.enrol(room as unknown as NodeRoom, veil, host, forwarderDevice)
+        return reply({ enrolled: true, ...(forwarderDevice !== undefined && { forwarderReserved: true }) })
       }
       case HOST_ROUTES.events: {
         const answer = await supervisor.hostEvent(actor, value)
@@ -210,6 +215,9 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
         if (!grant) {
           if (reset) return reply({ state: 'reset', event: reset })
           throw new NodeRefusal(403, 'access-required')
+        }
+        if (supervisor.ledger.forwarder(value.room)?.device === actor) {
+          return reply({ state: 'active', event: grant.event, forwarderReserved: true, offer: await supervisor.offer(value.room, actor) })
         }
         return reply({ state: 'active', event: grant.event, ...bellPolicy, ...(grant.scopes.includes('turn') ? { offer: await supervisor.offer(value.room, actor), ...callsFull() } : {}) })
       }

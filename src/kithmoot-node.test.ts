@@ -17,7 +17,7 @@ import { deriveRoom } from './room.js'
 import { createDeviceCredential } from './credential.js'
 import { encodeRosterEvent } from './roster.js'
 import { SimRelay } from '../test/sim-relay.js'
-import { enrolNodeRoom, nodeTurnCredentials, queryNodeAccess, postNodeGrant, parseKithmootNodePairingLink, claimKithmootNode, nodeRoomTransport,
+import { enrolNodeRoom, nodeTurnCredentials, nodeForwarderCredentials, queryNodeAccess, postNodeGrant, parseKithmootNodePairingLink, claimKithmootNode, nodeRoomTransport,
   nodeQuietRoomTransport, nodeCallFactory, nodeKeeperInbox, queryKithmootNodeStatus, assertNodeRoomTransport, assertNodeCallFactory,
   requestNodeVeilChallenge, resumeNodeVeilAdmission, submitNodeVeilAdmission, openHostedKithmootNode, queryNodeHostGrant, KithmootNodeError,
   type NodeDeviceAccess } from './kithmoot-node.js'
@@ -36,6 +36,55 @@ function fixture(turnPorts?: { udpTcp: number; tls: number }) {
   return { authority, device, room, node, grant, identity, access, login }
 }
 const response = (value: unknown) => new Response(JSON.stringify(value), { status: 200, headers: { 'content-type': 'application/json' } })
+
+it('reserves forwarding only on an explicit signed timed enrolment with acknowledgement', async () => {
+  const f = fixture()
+  const node = readNodeRoom(signNodeRoom({ authoritySk: f.authority, room: f.room, origin: f.node.origin,
+    serviceKey: f.node.serviceKey, now: NOW, endsAt: NOW + 3600 }), NOW)!
+  const owner = localIdentity(generateSecretKey()), pair = { v: 1 as const, origin: node.origin, serviceKey: node.serviceKey, owner: owner.pubkey }
+  const calls: unknown[] = []
+  const options = { now: () => NOW, forwarderDevice: f.identity.pubkey, fetcher: (async (_, init) => {
+    calls.push(JSON.parse(String(init?.body)))
+    return response({ enrolled: true, forwarderReserved: calls.length > 1 })
+  }) as typeof fetch }
+  await expect(enrolNodeRoom(pair, f.node, owner, options)).rejects.toMatchObject({ reason: 'invalid' })
+  await expect(enrolNodeRoom({ ...pair, hosted: true }, node, owner, options)).rejects.toMatchObject({ reason: 'invalid' })
+  await expect(enrolNodeRoom(pair, node, owner, { ...options, forwarderDevice: owner.pubkey })).rejects.toMatchObject({ reason: 'invalid' })
+  expect(calls).toHaveLength(0)
+  await expect(enrolNodeRoom(pair, node, owner, options)).rejects.toMatchObject({ reason: 'invalid' })
+  await enrolNodeRoom(pair, node, owner, options)
+  expect(calls[0]).toEqual({ room: f.room, authority: node.authority, inviter: node.authority, ends: node.endsAt, forwarderDevice: f.identity.pubkey })
+  expect(calls[1]).toEqual(calls[0])
+})
+
+it('requires the current transport grant, pinned route and room deadline for forwarder logins', async () => {
+  const f = fixture(), endsAt = NOW + 3600
+  const node = readNodeRoom(signNodeRoom({ authoritySk: f.authority, room: f.room, origin: f.node.origin,
+    serviceKey: f.node.serviceKey, now: NOW, endsAt }), NOW)!
+  const grant = buildGrant({ authoritySk: f.authority, roomId: f.room, device: f.identity.pubkey, server: 'node.example',
+    scopes: ['turn'], grantId: '02'.repeat(16), createdAt: NOW, expiration: NOW + 7200 })
+  const access = { state: 'active', event: grant, forwarderReserved: true, offer: f.access.offer }
+  const login = { ...f.login(), accessExpiresAt: endsAt }
+  let calls = 0
+  const options = (reply: unknown, issued: unknown = login) => ({ now: () => NOW, fetcher: (async url => {
+    calls++
+    if (String(url).endsWith('/access')) return response(reply)
+    return response(issued)
+  }) as typeof fetch })
+  await expect(nodeForwarderCredentials(f.node, grant, f.identity, options(access))).rejects.toMatchObject({ reason: 'invalid' })
+  await expect(nodeForwarderCredentials(node, f.grant, f.identity, options(access))).rejects.toMatchObject({ reason: 'invalid' })
+  await expect(nodeForwarderCredentials(node, grant, localIdentity(generateSecretKey()), options(access))).rejects.toMatchObject({ reason: 'invalid' })
+  expect(calls).toBe(0)
+  for (const change of [{ forwarderReserved: false }, { event: f.grant }, { state: 'removed' },
+    { offer: { ...access.offer, endpoint: 'https://other.example' } }]) {
+    await expect(nodeForwarderCredentials(node, grant, f.identity, options({ ...access, ...change }))).rejects.toMatchObject({ reason: 'invalid' })
+  }
+  expect(calls).toBe(4)
+  for (const change of [{ accessExpiresAt: endsAt + 1 }, { urls: ['turn:other.example:3478'] }]) {
+    await expect(nodeForwarderCredentials(node, grant, f.identity, options(access, { ...login, ...change }))).rejects.toMatchObject({ reason: 'invalid' })
+  }
+  await expect(nodeForwarderCredentials(node, grant, f.identity, options(access))).resolves.toEqual(login)
+})
 
 it('sends only the protocol fields when enrolling or submitting a Veil proof', async () => {
   const f = fixture(), endsAt = NOW + 3600

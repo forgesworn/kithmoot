@@ -86,6 +86,7 @@ it('lets a host enrol rooms and admit guests only within the operator\'s limits'
   expect((await f.post('/node/v1/hosts/mine', {}, host)).body).toMatchObject({ v: 1, state: 'active', rooms: 2, guests: 1, open: 0 })
 
   expect((await f.enrol(host, room(1), authority, { existing: true })).status).toBe(400)
+  expect((await f.enrol(host, room(1), authority, { ends: f.clock.now + DAY, forwarderDevice: getPublicKey(generateSecretKey()) })).status).toBe(403)
   expect((await f.enrol(host, room(1), authority)).body).toEqual({ enrolled: true })
   expect((await f.enrol(host, room(1), authority)).body).toEqual({ enrolled: true })
   expect((await f.enrol(host, room(2), generateSecretKey())).status).toBe(200)
