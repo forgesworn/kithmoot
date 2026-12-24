@@ -1288,11 +1288,18 @@ try {
     held[viewer].media[i].frames > withdrawn[viewer].media[i].frames), 'Monitor isolation failed')
   const enabling = performance.now()
   assert(await call(pages[viewer], 'monitorOwner', true))
-  await until('sample', rows => speaking(rows) && played.every(i => rows[viewer].media[i].audible), 'monitor resumption')
+  // Use the same tone test without polling full WebRTC stats on every
+  // transceiver while timing speech. Repeat the tone check with all
+  // route and frame proofs immediately afterwards, and report both times.
+  const resumed = rows => rows.length === size && speaking(rows) && played.every(i => rows[viewer].media[i].audible)
+  await until(workers ? 'playback' : 'sample', resumed, 'monitor resumption')
   const enableMs = Math.round(performance.now() - enabling)
-  const monitorChange = { sounds: played.length, disableMs, enableMs }
+  const confirmation = await all('confirmedSample')
+  const confirmedMs = Math.round(performance.now() - enabling)
+  assertReceivers('Monitor resumed', confirmation)
+  const monitorChange = { sounds: played.length, disableMs, enableMs, confirmedMs }
+  assert(resumed(confirmation), 'Monitor did not stay audible: ' + JSON.stringify(monitorChange))
   assert(enableMs <= 500, 'Monitor resumption over 500 ms: ' + JSON.stringify(monitorChange))
-  assertReceivers('Monitor resumed', await all('confirmedSample'))
   // The last guest leaves. Monitor one continuing speaker per listener
   // in a ring, and check every remaining microphone after the change.
   const arm = () => Promise.all(pages.slice(0, continuingCount).map((page, listener) => {
