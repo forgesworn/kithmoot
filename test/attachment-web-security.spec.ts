@@ -132,6 +132,8 @@ test.describe.serial('attachment web security', () => {
       { name: 'MapSetup.exe', type: 'application/x-msdownload', bytes: PE },
       { name: 'closing.png', type: 'image/png', bytes: 'png' },
       { name: 'flight.png', type: 'image/png', bytes: 'png' },
+      { name: 'redrawn.png', type: 'image/png', bytes: 'png' },
+      { name: 'gone.png', type: 'image/png', bytes: 'png' },
     ]
     sender = await join(browser, readerUrl, 'Rowan')
     await allowTestFileStorage(sender.page, new URL(base).origin)
@@ -253,6 +255,51 @@ test.describe.serial('attachment web security', () => {
     await expect(card(p, 'closing.png')).toHaveCount(0)
     await expect.poll(() => revoked(objectUrls, inlineUrl)).toBe(true)
     await expect.poll(() => revoked(objectUrls, saveUrl)).toBe(true)
+  })
+
+  // The chat is drawn again whenever something about a message changes, such as a delivery tick just
+  // after sending. One press has to be enough however often that happens while the file is on its way.
+  for (const { name, status, outcome } of [
+    { name: 'redrawn.png', status: undefined, outcome: 'opens the file' },
+    { name: 'gone.png', status: 404, outcome: 'offers Try again' },
+  ]) test(`a message drawn again while its file downloads still ${outcome} after one press`, async () => {
+    const p = reader.page
+    const origin = new URL(p.url()).origin
+    let releaseRequest!: () => void
+    const released = new Promise<void>(resolve => { releaseRequest = resolve })
+    let gets = 0
+    const held = (url: URL): boolean => url.origin === origin && url.pathname.startsWith('/blossom/')
+    await p.context().route(held, async route => {
+      if (route.request().method() === 'GET') {
+        gets++
+        await released
+        if (status) return route.fulfill({ status, body: '' })
+      }
+      await route.fallback()
+    })
+    try {
+      const pressed = (await card(p, name).elementHandle())!
+      await card(p, name).getByRole('button', { name: `Show ${name}` }).click()
+      await expect.poll(() => gets).toBe(1)
+      // A reaction from the other person draws the message again.
+      const message = sender.page.locator('#chatLog .msg').filter({ has: sender.page.locator('.attName', { hasText: name }) })
+      await message.locator('.messageMore').click()
+      await sender.page.locator('#messageActionPanel').getByRole('button', { name: 'Add 👍 reaction', exact: true }).click()
+      await expect.poll(() => pressed.evaluate(element => element.isConnected), { timeout: 30_000 }).toBe(false)
+      await expect(card(p, name).getByRole('button', { name: 'Opening…' })).toBeDisabled()
+      releaseRequest()
+      if (status) {
+        await expect(card(p, name).getByRole('button', { name: `Try again ${name}` })).toBeEnabled()
+        await expect(card(p, name)).toContainText('This file is no longer on')
+      } else {
+        await expect(card(p, name).locator('iframe.attachmentPreviewFrame')).toHaveCount(1)
+        await expect(card(p, name).getByRole('link', { name: `Save ${name}` })).toBeVisible()
+      }
+      expect(gets).toBe(1)
+    } finally {
+      releaseRequest()
+      await p.context().unroute(held)
+    }
   })
 
   test('retraction while a download is in flight leaves no frame or live object URL', async () => {

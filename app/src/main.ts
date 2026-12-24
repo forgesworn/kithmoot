@@ -18001,9 +18001,10 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
     } finally {
       clearTimeout(slow)
     }
-    if (!opened) return
+    // Drawn again meanwhile: the card now in the message joined this open below, and shows the result.
+    if (!card.isConnected) return
     const hadFocus = document.activeElement === document.body || card.contains(document.activeElement)
-    render(hadFocus && 'url' in opened ? 'first' : undefined)
+    render(hadFocus && opened && 'url' in opened ? 'first' : undefined)
   }
   // Copy text on a long paste opens this file without a press on the card,
   // then draws the newest card for it open.
@@ -18012,6 +18013,12 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
   const pendingCopy = attachmentCopies.get(key)
   if (pendingCopy?.status === 'saving') pendingCopy.showResult = showCopyResult
   render()
+  // Chat can also replace a card while its file is on the way, as a delivery tick does just after
+  // sending. The new card waits on the same fetch, so the press that started it still opens the file.
+  const opened = openedAttachments.get(key)
+  const waiting = openingAttachments.has(key) && !(opened && 'url' in opened)
+    ? card.querySelector<HTMLButtonElement>('.attActions button') : null
+  if (waiting) void openAttachment(waiting)
   return card
 }
 
