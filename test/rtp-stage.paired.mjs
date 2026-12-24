@@ -137,7 +137,7 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
   const turnPorts = { udpTcp: 34893, tls: 53597 }
   // Allow both generations to hold an allocation at each end during
   // removal. This is the local test range, independent of deployed nodes.
-  assert(pages.length <= 24)
+  assert(pages.length <= 32)
   const relayPortCount = Math.max(64, 4 * pages.length)
   const aggregateBytesPerSecond = Number(process.env.RTP_RELAY_BYTES_PER_SECOND ?? 12000000)
   assert(aggregateBytesPerSecond === 12000000 || (pages.length >= 24 &&

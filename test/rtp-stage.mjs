@@ -59,7 +59,7 @@ const initialHold = Number(process.env.RTP_PAGE_HOLD_MS ?? 0)
 assert(!pinPage || size >= 4)
 assert(Number.isSafeInteger(initialHold) && initialHold >= 0 && initialHold <= 2000)
 let beforeFirstPage
-const removalSizes = [3, 6, 8, 12, 16, 24]
+const removalSizes = [3, 6, 8, 12, 16, 24, 32]
 assert(size === 4 || removalSizes.includes(size))
 assert(remoteEndpoints.length <= Math.floor(size / 2))
 const localCount = size - remoteEndpoints.length
@@ -91,7 +91,7 @@ if (after) assert(retain && !rotate && seconds <= 10)
 const renewalTrial = rotate || after
 if (paired) {
   assert(isAbsolute(process.env.E2E_NODE_SHELTER_BINARY ?? ''), 'Set the local Shelter executable')
-  assert(!split && !renewalTrial && !soak && size <= 24, 'Paired trial uses local clients and regular short-lived logins')
+  assert(!split && !renewalTrial && !soak && size <= 32, 'Paired trial uses local clients and regular short-lived logins')
 }
 const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
 // Compress the time between real login changes. Never change the
@@ -209,7 +209,9 @@ try {
   }
   const callId = hex(16)
   const workers = Number(process.env.RTP_TRANSPORT_WORKERS ?? 0)
-  assert(workers === 0 || ([2, 4, 6].includes(workers) && forced && !impair && !impairUpload && size >= 6))
+  assert(workers === 0 || ([2, 4, 6, 8].includes(workers) && forced && !impair && !impairUpload && size >= 6))
+  if (size === 32) assert(workers >= 6 && delayed && pairedTone && soundProbe && initialHold >= 1000,
+    'Use the bounded worker trial with delayed approval and full sound checks for 32 clients')
   const publishSpacingMs = Number(process.env.RTP_PUBLISH_SPACING_MS ?? 0)
   assert(publishSpacingMs === 0 || (workers && [23, 43].includes(publishSpacingMs)))
   const operator = startOperator(workers)
