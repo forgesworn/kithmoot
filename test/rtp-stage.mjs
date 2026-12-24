@@ -690,8 +690,11 @@ try {
     assert.equal(await operator('permit', { ...nextLease, expires: previous.expires }), false)
     if (!roomKeeper) await call(pages[0], 'distribute', sealRtpDecisions(node, audience, renewal, authoritySk))
     await until('status', rows => rows.every(row => row.renewals === n), 'signed renewal')
-    if (roomKeeper) await call(pages[0], 'staleMeeting', Array.from(authoritySk))
-    else await call(pages[0], 'distribute', sealRtpDecisions(node, audience, previous, authoritySk))
+    if (roomKeeper) {
+      const age = await call(pages[0], 'staleMeeting', Array.from(authoritySk))
+      assert(Number.isSafeInteger(age) && age >= 0 && age < 210)
+      desk.proof.olderPermitAgeSeconds = age
+    } else await call(pages[0], 'distribute', sealRtpDecisions(node, audience, previous, authoritySk))
     await until('status', rows => rows.every(row => row.stale === n && row.renewals === n), 'stale permit refusal')
     previous = renewal
     if (roomKeeper) desk.proof.keeperRenewal = true

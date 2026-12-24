@@ -40,6 +40,21 @@ it('only accepts a keeper message carrying a verified permit for the addressed m
   expect(readRtpDecision(node, wrap, secret, now)?.plan).toEqual(plan)
 })
 
+it('keeps the signal age limit separate from the signed meeting deadline', () => {
+  vi.useFakeTimers().setSystemTime(now * 1000)
+  const { plan } = fixture('admission')
+  plan.members[0].device = getPublicKey(secret)
+  const signed = signRtpPlan(node, plan, keeper, now, now + 180)
+  const [original] = sealRtpDecisions(node, plan, signed, keeper)
+  const approved = readRtpDecision(node, original, secret)!
+  vi.advanceTimersByTime(21_000)
+  expect(readRtpDecision(node, original, secret)).toBeNull()
+  const [fresh] = sealRtpDecisions(node, approved.plan, approved.permit, keeper)
+  expect(readRtpDecision(node, fresh, secret)).toEqual(approved)
+  vi.advanceTimersByTime(159_000)
+  expect(() => sealRtpDecisions(node, approved.plan, approved.permit, keeper)).toThrow()
+})
+
 it('delivers a full 32-device plan in private addressed envelopes and excludes a removed join on change', () => {
   vi.useFakeTimers().setSystemTime(now * 1000)
   const plan: RtpPlan = fixture('admission').plan

@@ -10,7 +10,6 @@ import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import { inviteRtpMeeting } from '../app/src/forwarded-rtp-meeting.js'
 import { readRtpDecision, sealRtpDecisions } from '../src/realtime/rtp-decision.js'
 import type { RtpPermission } from '../src/realtime/rtp-readiness.js'
-import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { rtpRoster, watchRtpRequests } from '../app/src/forwarded-rtp-keeper.js'
 import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
 import { RtpFramePipes, type RtpFrameTransformer } from '../app/src/forwarded-rtp-transforms.js'
@@ -65,7 +64,9 @@ async function join({ url, invitation, call, node, operatorKey, token, heartbeat
 
 // The synthetic controller never receives a private keeper decision.
 let confirmMeeting: Awaited<ReturnType<typeof inviteRtpMeeting>> | undefined
-let initialDecision: NostrEvent | undefined
+// Fixture only. Verify at delivery. The envelope has a shorter lifetime
+// than the signed permit that this negative check resends after renewal.
+let initialDecision: NonNullable<ReturnType<typeof readRtpDecision>> | undefined
 let permissions: RtpPermission[] | undefined
 const permitted = (device: string, participant: string, role: TrackRole) =>
   !room.removed.has(participant) && !!permissions?.some(m =>
@@ -89,8 +90,10 @@ async function meeting(action: string, data: { key: number[]; devices?: string[]
       confirmMeeting = await inviteRtpMeeting(room, pinnedNode, relay, {
         signal: inbox.signal, close: inbox.close, keeperStart: inbox.keeperStart,
         async sendKeeperEnvelope(event) {
-          if (event.tags.some(t => t[0] === 'p' && t[1] === local) && readRtpDecision(pinnedNode, event, secret))
-            initialDecision = structuredClone(event)
+          if (event.tags.some(t => t[0] === 'p' && t[1] === local)) {
+            const decision = readRtpDecision(pinnedNode, event, secret)
+            if (decision) initialDecision = decision
+          }
           await inbox.sendKeeperEnvelope(event)
         },
       }, key, permissions, permitted)
@@ -109,12 +112,13 @@ async function meeting(action: string, data: { key: number[]; devices?: string[]
     if (action === 'renewMeeting') return await inbox.renewMeeting(key, permitted)
     // Resend the original, still unexpired permit in fresh envelopes.
     // A duplicate relay event would test only relay deduplication.
-    const previous = initialDecision && readRtpDecision(pinnedNode, initialDecision, secret)
+    const previous = initialDecision
     initialDecision = undefined
     if (!previous || !group?.verify() || group.digest !== previous.digest || inbox.status().renewals !== 1)
       throw Error('Missing prior keeper approval')
+    const age = Math.floor(Date.now() / 1000) - previous.permit.issued
     await Promise.all(sealRtpDecisions(pinnedNode, previous.plan, previous.permit, key).map(inbox.sendKeeperEnvelope))
-    return true
+    return age
   } finally { key.fill(0) }
 }
 
@@ -257,6 +261,7 @@ self.onmessage = async ({ data }) => {
       case 'next': {
         if (!group?.signal.aborted || probe) throw Error('Previous media still active')
         group = pipes = undefined
+        initialDecision = undefined
         slots.length = gaps.length = 0
         if (!room.call) {
           inbox.close()
