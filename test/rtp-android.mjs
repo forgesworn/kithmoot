@@ -50,6 +50,9 @@ function timing() {
 
 try {
   const paired = process.env.RTP_PAIRED_NODE === '1'
+  const nativeTcp = process.env.RTP_NATIVE_TCP === '1'
+  const forwarderGrant = process.env.RTP_FORWARDER_GRANT === '1'
+  if (nativeTcp || forwarderGrant) assert(paired, 'Private route trials require the paired node')
   if (paired) {
     assert(process.env.RTP_ANDROID_MIXED === '1', 'The paired node needs the mixed trial')
     assert(isAbsolute(process.env.E2E_NODE_SPRY_BINARY ?? '') && isAbsolute(process.env.E2E_NODE_SHELTER_BINARY ?? ''))
@@ -88,7 +91,7 @@ try {
     const invitation = hex(32)
     const room = deriveRoom(Buffer.from(invitation, 'hex')).roomId
     const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({
-      room, authoritySk, children, pages: [], events: true,
+      room, authoritySk, children, pages: [], events: true, forwarderGrant,
     })
     const event = desk ? desk.node.event : signNodeRoom({ authoritySk, room, serviceKey: getPublicKey(generateSecretKey()),
       turnPorts: { udpTcp: port, tls: port === 5349 ? 5350 : 5349 }, origin: 'https://forwarded.example', now: issued })
@@ -102,7 +105,7 @@ try {
     if (prepareRelay) assert(remain && paired && mixedPair)
     const presenterUpload = process.env.RTP_ANDROID_PRESENTER_UPLOAD === '1'
     if (presenterUpload) assert(!mixedPair, 'Presenter trial needs three native sessions')
-    send({ mixed: !!mixedPair, paired, remain, prepareRelay, presenterUpload, operator: operatorKey, event, call, invitation, authority: node.authority,
+    send({ mixed: !!mixedPair, paired, remain, prepareRelay, presenterUpload, nativeTcp, operator: operatorKey, event, call, invitation, authority: node.authority,
       logins: paired ? undefined : logins.map(({ username, credential }) => ({ username, credential })) })
     const { devices } = JSON.parse(await read())
     if (mixedPair) return mixedPair({ desk, devices, node, invitation, call, operator, operatorKey, issue, authoritySk,

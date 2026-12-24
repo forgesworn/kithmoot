@@ -73,6 +73,8 @@ export async function mixedPresenterPair(children) {
       await guest.goto(origin)
       await guest.waitForFunction(() => !!window.trial, undefined, { timeout: 10000 })
     }
+    const nativeTcp = process.env.RTP_NATIVE_TCP === '1'
+    if (nativeTcp) assert(desk)
     const dropPicture = process.env.RTP_DROP_INITIAL_PICTURE === '1'
     const dropCamera = process.env.RTP_DROP_INITIAL_CAMERA === '1'
     assert(!(dropPicture || dropCamera) || guest)
@@ -224,6 +226,10 @@ export async function mixedPresenterPair(children) {
       else await connectBrowsers(offers)
       const verification = JSON.parse(await read())
       assert.equal(verification.verified, true)
+      if (nativeTcp) {
+        assert.equal(verification.relayProtocol, 'tcp')
+        ;(desk.proof.nativeProtocols ??= []).push(verification.relayProtocol)
+      }
       if (staged) {
         recovery.nativeVerifiedMs = elapsed()
         recovery.answerMs = verification.answerMs
@@ -372,6 +378,10 @@ export async function mixedPresenterPair(children) {
     const cameras = sources.slice(0, 2).map(rows => rows[0].video.id)
     const pinned = cameras.slice().reverse()
     let references
+    if (nativeTcp) {
+      assert.deepEqual(desk.proof.nativeProtocols, guest ? ['tcp', 'tcp'] : ['tcp'])
+      await desk.sampleRelay('before-pages')
+    }
     for (let phase = 0; phase < 3; phase++) {
       const page = JSON.parse(await read())
       assert.equal(page.phase, phase)
@@ -425,6 +435,12 @@ export async function mixedPresenterPair(children) {
       const routesConfirmed = await operator('connected').then(n => n === 3, () => false)
       const states = await all('sample')
       const end = await operator('snapshot')
+      if (nativeTcp) {
+        const counters = await desk.sampleRelay('page-' + phase)
+        const before = counters.at(-2), after = counters.at(-1)
+        assert(after.streamForwardedBytes > before.streamForwardedBytes &&
+          after.udpForwardedBytes > before.udpForwardedBytes, 'No mixed TURN/TCP and UDP traffic during page')
+      }
       if (!phase && guest) {
         await exclusion
         const listeners = await all('outage')
