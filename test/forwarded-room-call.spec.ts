@@ -180,7 +180,8 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
   const app = new URL(baseURL).origin, ownerKey = generateSecretKey()
   const written = info.outputPath('forwarder.jsonl')
   writeFileSync(written, '')
-  const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], forwarderModules: [new URL('./forwarder-consent-lost.mjs', import.meta.url).href, `${new URL('./forwarder-lateness.mjs', import.meta.url).href}?file=${encodeURIComponent(written)}`], relayPortFirst: 51400, relayPortCount: 128,
+  const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], forwarderModules: [new URL('./forwarder-consent-lost.mjs', import.meta.url).href, `${new URL('./forwarder-lateness.mjs', import.meta.url).href}?file=${encodeURIComponent(written)}`,
+    `${new URL('./forwarder-renewals.mjs', import.meta.url).href}?file=${encodeURIComponent(info.outputPath('renewals.jsonl'))}`], relayPortFirst: 51400, relayPortCount: 128,
     turnPorts: TURN, aggregateBytesPerSecond: 16_000_000 })
   const browser = await chromium.launch({ args: [...LAUNCH,
     `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`,
