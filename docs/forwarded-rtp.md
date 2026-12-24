@@ -2396,3 +2396,122 @@ of steady quiet, no paging quiet, a refused guest renewal, unchanged
 guest counters and recovery in 932 ms. Both used generated media.
 See the [paired trial records](evidence/rtp-control-node-20261224.json)
 for failures as well as completed runs.
+
+### One timed room with 32 guest and member places
+
+The [forwarder reservation](kithmoot-node-operations.md#reserving-turn-for-a-forwarding-trial)
+lets the signed owner enrol one timed room with two separate TURN grants.
+In the three-way admission test the shared grant ran out after 31
+participants. Both the separate-room control and the new reservation
+admitted 32 participant devices plus the forwarder. Only the latter
+binds both registrations to the same room close. A request for the
+other grant failed in each direction. After withdrawal the forwarder
+could no longer renew and the last member could. The additional grant
+still consumes relay capacity. These trials use a single device per
+participant.
+
+The Chromium test in `test/node-guest-calls.spec.ts` used two rooms
+on one node with the same guest and independent forwarder keys.
+Removal stopped only the first guest connection. That room could
+admit a guest again. Closing the first room stopped both its guest
+and forwarder paths while the second room continued until expiry.
+The data markers exercise the private TURN service independently
+of the encrypted media trial.
+
+For media, take the sixteen-client command and add
+`RTP_FORWARDER_GRANT=1 RTP_TRANSPORT_WORKERS=4 RTP_PREPARE_RELAY=0`
+with the packaged test shell via `RTP_ELECTRON_BINARY`. Leave
+`RTP_OPERATOR_ROOM` unset. Use ten steady seconds at six clients
+and twenty at larger sizes. Up to sixteen clients use a 12 MB/s
+relay allowance and simultaneous publisher starts. At 24 use six
+workers, 24 MB/s and 43 ms spacing as above.
+
+From 018f1b96 the operator groups up to sixteen pending packets
+for a worker in the same event loop turn. It checks the same queue,
+age, subscription and lease limits. The maximum transit includes
+both directions between the transport threads and the router.
+In the six-client comparison, CPU time in the operator process
+was 4,192 ms before and 4,236 ms after. These short trials establish
+no CPU saving.
+
+| Trial | Devices | Sound paths | Remote cameras visited | Slowest group page | Longest removal silence | All selected media back |
+| --- | --- | --- | --- | --- | --- | --- |
+| 91 | 6 | 40 | 30 | 619 ms | 643 ms | 1,157 ms |
+| 92 | 6 | 40 | 30 | 395 ms | 653 ms | 1,253 ms |
+| 93 | 8 | 70 | 56 | 621 ms | 715 ms | 1,201 ms |
+| 94 | 12 | 154 | 132 | 825 ms | 909 ms | 1,390 ms |
+| 95 | 16 | 270 | 240 | 776 ms | 1,184 ms | 1,729 ms |
+| 99 | 24 | 598 | 552 | 966 ms | 2,723 ms | 3,502 ms |
+
+Trials 91–95 had no measured steady or paging silence. In 99, using
+eight workers in place of six, steady silence reached 8 ms and paging
+silence was zero. Minimum chart overlap in these initial intervals
+was 98.2%. A withdrawn guest's renewal returned HTTP 403 in each
+completed trial and the guest's incoming counters stayed flat.
+The replacement group used fresh grants. Removal still interrupted
+speech for much longer than any of the steady gaps.
+
+At 24 clients the six-worker trials 96–98 failed after the initial
+20 seconds and group page changes. Trial 96 failed a combined route
+and frame check after monitor resumption. Trial 97 identified seven
+browsers without proof of a successful relay pair at monitor
+withdrawal. There were no frame rejections. Trial 98 missed 22
+frequency checks on four microphones during an individual page change.
+Those streams recorded concealed samples despite zero measured quiet
+and no increase in packet loss. This does not establish what a human
+listener would have heard.
+
+In 99 a separate diagnostic recorded 40 pending observations. Each
+had connected ICE, the same selected pair as the preceding sample,
+two relay candidates and an in-progress check. These observations
+cannot establish the cause in trials 96 and 97. Only successful
+relay pairs count at the required checkpoints.
+
+At 32 clients the settings change to `RTP_TRANSPORT_WORKERS=8`,
+`RTP_RELAY_BYTES_PER_SECOND=36000000` and `RTP_PUBLISH_SPACING_MS=83`.
+Trial 100 reached all 64 allocations. Worker 1 stopped before the
+steady interval. Its oldest packet spent 158 ms between router and
+worker, with 60 packets pending. Its largest observed event loop
+delay was 392 ms. The relay drop counter rose by 65 between setup
+and shutdown. These figures do not identify a single cause.
+
+From 94d306ba transport worker trials poll frame counts, rendered
+pictures and sound markers during startup before obtaining all
+WebRTC reports. Starting the steady interval still requires a full
+simultaneous sample passing the same checks. Trial 101 at six
+clients completed with zero measured steady and paging silence.
+Trial 102 connected 32 clients and stopped when a browser reported
+its transform worker unavailable. The six periodic observations
+found 346 to 699 of the 1,054 possible tones. The cause of the
+browser failure is unknown. No worker exceeded the 150 ms transit
+limit in the final report.
+
+From 2e1ae053 the controller also measures actual browser output
+twice during the initial hold. At 24 devices in trial 103 the
+535 ms and 1,044 ms samples both detected all 598 tones and all
+46 remote presentations before any camera packets were forwarded.
+All 552 remote camera views subsequently rendered. The slowest
+group page took 946 ms. Steady silence was zero and paging silence
+reached 64 ms. The queued renewal returned HTTP 403. Guest counters
+stayed flat for 1,147 ms. Removal interrupted audio for up to
+2,733 ms and selected media returned in 3,624 ms.
+
+In trial 104 all 32 clients connected. At 560 and 1,059 ms, before
+the first camera selection, all 62 presentation views had displayed
+pictures. Only 719 and 688 of 1,054 expected remote tones matched.
+No listener detected the full set in either sample. The forwarder
+had made copies on all sound paths. A missed frequency check need
+not mean silence. These counts alone cannot distinguish packet loss,
+delayed playback, concealment and distortion. After camera selection
+worker 6 exceeded the 150 ms deadline with 225 packets pending. The
+maximum time to the worker rounded up to 151 ms. The relay drop
+counter rose by 211 between connection and shutdown. No steady
+32-client interval passed.
+
+[Measurements for trials 91–104](evidence/rtp-forwarder-grant-20261224.json)
+include failures. All browsers, the packaged test presenter, the node
+and the forwarder shared one Mac. This does not measure isolated
+relay capacity, independent human speech, ordinary product rooms
+or physical Android devices. A separate load source and separate
+measurements of audio at each stage are needed to explain the
+difference between 24 and 32.

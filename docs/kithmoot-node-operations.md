@@ -657,11 +657,12 @@ to checked local spry-node and wok-roomd executables and run
 `npx playwright test test/node-guest-calls.spec.ts --project=chromium --workers=1 --trace off`.
 The fixture uses disposable identities, loopback addresses and a local
 certificate. It checks refusal of standalone address lookups over UDP,
-TCP, TLS and the TLS front on an ephemeral port. It sends WebRTC data
-markers in both directions through four allocations on the same node,
-withdraws a guest, admits the guest again, closes one room and lets
-the other expire. Each direction has its own fresh marker and a
-350 ms observation window. A working connection must deliver both.
+TCP, TLS and the TLS front on an ephemeral port. It opens two guest
+paths and two forwarding transport paths through the same node.
+It tests WebRTC data markers both ways, withdraws a guest, admits
+the guest again, closes one room and lets the other expire. Each
+direction has its own fresh marker and a 350 ms observation window.
+A working connection must deliver both.
 For a withdrawn connection, delivery in either direction fails the test.
 This does not exercise the public Internet, physical devices or media.
 
@@ -691,3 +692,50 @@ part of a meeting. Keep the room's membership, signed call decisions and
 media keys independent of that login. The paired Spry build and node
 listener checks must agree about refusing standalone Binding requests.
 An older listener returning a mapped address fails the new check.
+
+### Reserving TURN for a forwarding trial
+
+For a new timed room the node owner may include `forwarderDevice`
+in the signed `POST /node/v1/enrol`. Use a fresh device key for each
+room. The reservation is fixed at enrolment, including across retries.
+Require `forwarderReserved: true` in the acknowledgement. Hosted,
+migrated, Veil and open-ended rooms cannot request this reservation.
+The room list, invitation and public status omit the device key.
+Ordinary room clients do not request it by default.
+
+The reservation alone cannot open a connection. The room authority
+must separately sign a grant for that device with exactly `turn`
+scope. Keep the signing key with the keeper controller. The
+`nodeForwarderCredentials` client checks the signed room, current
+grant, reservation and approved URLs. Only a short TURN login is
+needed at the transport. The node can still observe which room the
+reserved device serves and the relay can observe traffic. Forwarding
+media additionally requires a separate, current, approved call plan.
+The room's media keys never belong in the registration or login.
+
+The node keeps one room and two sealed Spry grants. The additional
+grant has its own opaque scope, registration revisions and retry state.
+It counts against Spry's limit of 64 grants and the key still counts
+against the node's device limit. The first reservation raises the
+ledger version to 5. Older supervisors must refuse to start on this
+database because they cannot withdraw the second grant. Use disposable
+state for the trial. Enrolling ordinary rooms alone leaves the version
+unchanged.
+
+To withdraw forwarding independently, revoke the signed TURN grant
+for that key. Closing the room early withdraws both Spry grants.
+An incomplete teardown keeps the durable room record, retries each
+outstanding withdrawal and withholds the final close receipt. A
+restart preserves completed withdrawals. Both devices' access times
+are bounded by the signed end, even when their device grants last
+longer. An owner closing one room leaves other room records alone.
+The paired service still has shared capacity and a shared child lease.
+An unresolved withdrawal can prevent renewal of that lease.
+
+Run `node test/rtp-grant-capacity.mjs` with the paired executables above
+after `npm run build:lib`. It compares the original shared grant,
+a separate test room and the room-bound reservation. At 32 members
+the shared-grant control must refuse member 32 until a previous key
+is withdrawn. Both other trials require all 32 member logins, refusal
+of cross-grant requests and continuing member access after the
+forwarder's withdrawal. This exercises admission only.
