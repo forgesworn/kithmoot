@@ -383,6 +383,7 @@ try {
     }
     const { digest, lease, sources: routes } = projected
     const { slots } = rtpReceiverLayout(routes)
+    context.slots ??= slots
     phaseMs.approved = elapsed()
     // With a paired node the browser itself requests a signed device
     // login. The operator receives only its separate TURN login.
@@ -656,7 +657,6 @@ try {
     row.length === slots.length && row.every((value, i) => value === (!withdrawn.includes(i) ? 'live'
       : !slots[i].video && !slots[i].screen ? 'muted' : 'absent'))), 'capture reflected in room presence')
   await checkAdverts()
-  context.slots = slots
   const initial = pages.map((_, client) => initialPage(slots, client))
   const expected = slots.map(({ owner, video, screen }, i) => initial.map((page, client) =>
     client !== owner && (!video || screen || page.includes(i))))
