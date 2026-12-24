@@ -109,6 +109,8 @@ export interface ProfileBookOptions {
   transport?: (relays: string[], scope: LookupScope) => RelayPoolClient
   /** May this profile initiate a request to its own address domain? */
   verifyAddress?: (pubkey: string) => boolean
+  /** Fail-closed check refusing lookups for blocked contacts. */
+  isBlocked?: (pubkey: string) => boolean
   /** A device cache for the eligible authors from public queries. */
   publicCache?: {
     read(authors: string[]): readonly { event: Event; fresh: boolean }[]
@@ -222,6 +224,12 @@ export class ProfileBook {
     }
   }
 
+  #isBlocked(pubkey: string): boolean {
+    if (!this.#opts.isBlocked) return false
+    try { return this.#opts.isBlocked(pubkey) === true }
+    catch { return true }
+  }
+
   /** Look up any of these we have not already asked about, on the relays
    *  `scope` allows. Cheap to call on every render; it does nothing for a
    *  pubkey it has already seen. A key asked in `room` scope has been asked
@@ -230,7 +238,8 @@ export class ProfileBook {
    *  in the room. */
   want(pubkeys: string[], scope: LookupScope): void {
     if (this.#closed || !this.#enabled || this.#paused) return
-    const fresh = [...new Set(pubkeys)].filter((p) => !this.#asked.room.has(p) && (scope === 'room' || !this.#asked.public.has(p)))
+    const fresh = [...new Set(pubkeys)].filter((p) =>
+      !this.#isBlocked(p) && !this.#asked.room.has(p) && (scope === 'room' || !this.#asked.public.has(p)))
     if (fresh.length === 0) return
     for (const pubkey of fresh) this.#asked[scope].add(pubkey)
     const usable = new Set<string>()
@@ -264,7 +273,7 @@ export class ProfileBook {
     for (const [key, queuedAttempt] of this.#publicPending) {
       if (attempt !== undefined && queuedAttempt !== attempt) break
       this.#publicPending.delete(key)
-      if (this.#asked.room.has(key) || queuedAttempt > 0 && this.#found.has(key)) continue
+      if (this.#isBlocked(key) || this.#asked.room.has(key) || queuedAttempt > 0 && this.#found.has(key)) continue
       attempt = queuedAttempt
       batch.push(key)
       if (batch.length === PUBLIC_BATCH_SIZE) break
@@ -291,8 +300,10 @@ export class ProfileBook {
 
   #lookup(pubkeys: string[], scope: LookupScope, attempt: number, publicBatchDone?: () => void): void {
     if (this.#closed || !this.#enabled || this.#paused) return
+    const allowed = pubkeys.filter(key => !this.#isBlocked(key))
+    if (!allowed.length) { publicBatchDone?.(); return }
     const retry = () => {
-      const missing = pubkeys.filter(key => !this.#found.has(key))
+      const missing = allowed.filter(key => !this.#found.has(key) && !this.#isBlocked(key))
       const delay = LOOKUP_RETRY_MS[attempt]
       if (missing.length && delay !== undefined) this.#later(scope, delay, () => {
         if (scope === 'public') this.#queuePublic(missing, attempt + 1)
@@ -317,8 +328,8 @@ export class ProfileBook {
     try {
       const urls = uniqueRelays(scope === 'room' ? this.#opts.relays() : this.#opts.publicRelays())
       const pool = this.#pools[scope] ??= this.#opts.transport?.(urls, scope) ?? new NostrRelayPool(urls)
-      const requested = new Set(pubkeys)
-      unsub = pool.subscribe([{ kinds: [0], authors: pubkeys, ...(publicBatchDone ? { limit: pubkeys.length } : {}) }], event => {
+      const requested = new Set(allowed)
+      unsub = pool.subscribe([{ kinds: [0], authors: allowed, ...(publicBatchDone ? { limit: allowed.length } : {}) }], event => {
         if (!requested.has(event.pubkey) || !this.#ingest(event)) return
         if (scope === 'public' && this.#enabled) this.#opts.publicCache?.keep(event)
       }, publicBatchDone ? () => queueMicrotask(() => finish(true)) : undefined)
@@ -351,7 +362,7 @@ export class ProfileBook {
   }
 
   async #checkAddress(pubkey: string, profile: Profile, value: unknown): Promise<void> {
-    if (this.#paused || typeof value !== 'string' || this.#opts.verifyAddress?.(pubkey) === false) return
+    if (this.#paused || this.#isBlocked(pubkey) || typeof value !== 'string' || this.#opts.verifyAddress?.(pubkey) === false) return
     const match = /^([a-z0-9_.-]+)@([a-z0-9](?:[a-z0-9.-]*[a-z0-9])?)$/i.exec(value)
     if (!match || value.length > 254) return
     const [, name, domain] = match
@@ -377,7 +388,7 @@ export class ProfileBook {
   /** Never throws: this runs inside a relay subscription handler. */
   #ingest(event: Event, notify = true): boolean {
     try {
-      if (this.#closed || !this.#enabled || this.#paused) return false
+      if (this.#closed || !this.#enabled || this.#paused || this.#isBlocked(event.pubkey)) return false
       if (event.kind !== 0 || event.created_at > Math.floor(Date.now() / 1000) + 60) return false
       // The pool filters by author, but a relay is not obliged to honour a
       // filter and a signature is the only thing that actually binds this

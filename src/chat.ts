@@ -52,6 +52,7 @@ import type { AgentOwnership, DeviceCredential, KindredProof, RoomPolicy } from 
 import { deriveChannel, CHANNEL_ID_INFO, CHANNEL_KEY_INFO, MAX_CHANNEL_NAME_LENGTH } from '@forgesworn/fold-kit'
 import { MAX_HISTORY_EPOCHS } from './epoch.js'
 import { decodeDeliveryReceipt, encodeDeliveryReceipt, type DeliveryReceipt } from './delivery-receipt.js'
+import { ChatIngestGuard, MAX_REJECTED_CHAT_EVENTS } from './chat-ingest-guard.js'
 
 export { deriveChannel, CHANNEL_ID_INFO, CHANNEL_KEY_INFO, MAX_CHANNEL_NAME_LENGTH }
 
@@ -919,6 +920,8 @@ export interface ChatLogOptions {
    *  key, and what they publish under it after their removal must not be
    *  heard. See `ChatLog.rekey`. */
   isRemoved?: (participant: string) => boolean
+  /** Whether an outer event pubkey belongs to a known device in this room. */
+  isKnownDevice?: (pubkey: string) => boolean
   /** This sender's ownership proof, when it is an agent whose principal
    *  has attested to it. Carried on every message. */
   owner?: AgentOwnership
@@ -1064,6 +1067,8 @@ export class ChatLog {
    *  a room uses replays the same events: an old room's history cost about
    *  3 ms an event, several seconds of a frozen page on opening it. */
   readonly #decoded = new Set<string>()
+  readonly #rejected = new Set<string>()
+  readonly #ingestGuard = new ChatIngestGuard()
   readonly #senderTimes = new Map<string, number[]>()
   /** Receipts already decoded, by event id: every relay replays them on
    *  every reconnect, and each costs a decryption and three signatures. */
@@ -1104,6 +1109,7 @@ export class ChatLog {
     opts.protocol?.check('chat-construction')
     if (opts.messageTimers && !mayDisappear(opts.channel)) throw Error('The room timer applies only to conversation')
     this.#opts = opts
+    if (opts.deviceSk) this.#ingestGuard.markKnownDevice(getPublicKey(opts.deviceSk))
     this.#credential = opts.credential
     this.#epoch = opts.epoch
     this.#nowMs = opts.nowMs ?? (opts.now ? undefined : Date.now)
@@ -1518,12 +1524,12 @@ export class ChatLog {
       && !this.#blocked(item.message.participant) && (!item.message.speaker || !this.#blocked(item.message.speaker))
   }
 
-  #decodeRetained(event: Event): SavedChatMessage | undefined {
+  #decodeEventForLog(event: Event): { outcome: 'invalid' } | { outcome: 'filtered' } | { outcome: 'accepted'; item: SavedChatMessage } {
     const expiresAt = chatEventDeadline(event)
-    if (expiresAt !== undefined && expiresAt <= this.#now()) return undefined
+    if (expiresAt !== undefined && expiresAt <= this.#now()) return { outcome: 'invalid' }
     const d = event.tags.find((t) => t[0] === 'd')?.[1]?.toLowerCase()
     const past = d === undefined || d === this.#stream ? undefined : this.#past.get(d)
-    if (!d || (d !== this.#stream && !past)) return undefined
+    if (!d || (d !== this.#stream && !past)) return { outcome: 'invalid' }
     const epoch = past ? past.root : this.#epoch
     const msg = decodeChatEvent(event, {
       roomId: this.#opts.roomId,
@@ -1534,17 +1540,24 @@ export class ChatLog {
       channel: this.#opts.channel,
       ...(epoch ? { epoch } : {}),
     })
-    if (!msg) return undefined
+    if (!msg) return { outcome: 'invalid' }
     // A part of a change to the room's board is not conversation. It reaches
     // a chat log only in a channel named like the board's stream, which a
     // room could open before src/channel-names.ts refused it; the board
     // reads that stream itself (src/room-board-log.ts).
-    if (msg.board !== undefined) return undefined
+    if (msg.board !== undefined) return { outcome: 'filtered' }
     const files = this.#opts.files
     if (files === 'off') delete msg.attachments
     else if (files && msg.attachments) msg.attachments = msg.attachments.filter(files)
-    if (this.#blocked(msg.participant) || (msg.speaker && this.#blocked(msg.speaker)) || (past && this.#removed(msg.participant))) return undefined
-    return { message: msg, stream: d, ...(expiresAt === undefined ? {} : { expiresAt }) }
+    if (this.#blocked(msg.participant) || (msg.speaker && this.#blocked(msg.speaker)) || (past && this.#removed(msg.participant))) {
+      return { outcome: 'filtered' }
+    }
+    return { outcome: 'accepted', item: { message: msg, stream: d, ...(expiresAt === undefined ? {} : { expiresAt }) } }
+  }
+
+  #decodeRetained(event: Event): SavedChatMessage | undefined {
+    const decoded = this.#decodeEventForLog(event)
+    return decoded.outcome === 'accepted' ? decoded.item : undefined
   }
 
   /** Whether the archive may hold messages older than the log shows. */
@@ -1960,6 +1973,22 @@ export class ChatLog {
     this.#monitored = undefined
   }
 
+  #rememberDecoded(id: string): void {
+    this.#decoded.add(id)
+    if (this.#decoded.size > this.#window * 4) {
+      const first = this.#decoded.values().next().value
+      if (first !== undefined) this.#decoded.delete(first)
+    }
+  }
+
+  #rememberRejected(id: string): void {
+    this.#rejected.add(id)
+    if (this.#rejected.size > MAX_REJECTED_CHAT_EVENTS) {
+      const first = this.#rejected.values().next().value
+      if (first !== undefined) this.#rejected.delete(first)
+    }
+  }
+
   /** Returns whether the log changed. `fromArchive` events are neither kept
    *  again nor announced one by one; the caller notifies once. */
   #ingest(event: Event, via?: string, fromArchive = false): boolean {
@@ -1975,21 +2004,38 @@ export class ChatLog {
       this.#notify()
       return true
     }
+    if (this.#rejected.has(event.id)) return false
+    if (event.kind !== KINDS.CHAT) return false
     // Older than everything a full log keeps: it would be decoded and
     // dropped straight away. `encodeChatEvent` writes `sentAt` as
     // `created_at`; a sender who puts an earlier one on the outside only
     // loses their own message.
     const oldest = this.#messages.length >= this.#window ? this.#messages[0] : undefined
     if (oldest && event.created_at < oldest.sentAt) return false
-    this.#decoded.add(event.id)
-    if (this.#decoded.size > this.#window * 4) {
-      const first = this.#decoded.values().next().value
-      if (first !== undefined) this.#decoded.delete(first)
+    const now = this.#now()
+    const expiresAt = chatEventDeadline(event)
+    if (expiresAt !== undefined && expiresAt <= now) return false
+    const dTag = event.tags.find((t) => t[0] === 'd')?.[1]?.toLowerCase()
+    if (!dTag || (dTag !== this.#stream && !this.#past.has(dTag))) return false
+    if (!fromArchive) {
+      let known = false
+      try { known = this.#opts.isKnownDevice?.(event.pubkey.toLowerCase()) === true } catch { known = false }
+      if (!this.#ingestGuard.admit(event.pubkey, via, now, known)) return false
     }
     // Which epoch it rides in, by its stream: the current one, or one this
     // log has left and still reads.
-    const item = this.#decodeRetained(event)
-    if (!item) return false
+    const decoded = this.#decodeEventForLog(event)
+    if (decoded.outcome === 'invalid') {
+      // Keep unauthenticated event IDs out of `#decoded` so a flood cannot
+      // evict legitimate decoded IDs from deduplication.
+      this.#rememberRejected(event.id)
+      if (!fromArchive) this.#ingestGuard.recordInvalid(event.pubkey, via, now)
+      return false
+    }
+    this.#rememberDecoded(event.id)
+    this.#ingestGuard.recordValid(event.pubkey)
+    if (decoded.outcome === 'filtered') return false
+    const item = decoded.item
     const { message: msg, stream: d } = item
     // An archived event has no relay to name, and the lane it once took is
     // not recorded, so it claims none until a relay's copy arrives.

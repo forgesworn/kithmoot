@@ -53,6 +53,8 @@ export function recordingFileName(startedAt: Date, mimeType: string): string {
   return `call-recording-${stamp}.${ext}`
 }
 
+export const RECORDING_STOP_TIMEOUT_MS = 5_000
+
 export class CallRecorder {
   readonly mimeType: string
   readonly startedAt = new Date()
@@ -159,12 +161,23 @@ export class CallRecorder {
   }
 
   /** Stop, and hand back everything recorded. */
-  async stop(): Promise<Blob> {
+  async stop(timeoutMs = RECORDING_STOP_TIMEOUT_MS): Promise<Blob> {
     this.#holdClock()
     if (this.#recorder.state !== 'inactive') {
-      this.#recorder.stop()
+      try { this.#recorder.stop() } catch { /* already inactive */ }
     }
-    await this.#stopped
+    let timer: ReturnType<typeof setTimeout> | undefined
+    try {
+      await Promise.race([
+        this.#stopped,
+        new Promise<void>(resolve => {
+          timer = setTimeout(resolve, timeoutMs)
+          ;(timer as unknown as { unref?: () => void }).unref?.()
+        }),
+      ])
+    } finally {
+      clearTimeout(timer)
+    }
     this.#audio.close()
     return new Blob(this.#chunks, { type: this.mimeType })
   }

@@ -1,4 +1,5 @@
 import { prepareLinuxAppAudio } from './linux-app-audio.js'
+import { leaveCallWithRecordingTeardown } from './call-teardown.js'
 import { joinedChat } from './session-chat.js'
 import { WindowShares } from './window-shares.js'
 import { WindowSharePanel } from './window-share-panel.js'
@@ -183,6 +184,7 @@ import { wireMenu, menuItem, menuGroups, menuSeparator, menuSubmenu, type MenuHa
 import { MessageActions, type MessageAction } from './message-actions.js'
 import { ConversationSearch } from './conversation-search.js'
 import { AttachmentViewer } from './attachment-viewer.js'
+import { BLOCKED_ATTACHMENT_ERROR, isBlockedAttachmentSender, runUnblockedAttachmentFetch } from './blocked-fetch.js'
 import { NativeAttachmentViewer, nativeAttachmentSupport } from './native-attachment-viewer.js'
 import { destroyAttachmentPreviews, pauseVoicePlayers } from './attachment-preview.js'
 import { paintAttachmentCard, openingErrorText, type OpenedAttachment, type OpenedFile } from './attachment-card.js'
@@ -5839,6 +5841,7 @@ const profiles = new ProfileBook({
   publicRelays: () => PROFILE_RELAYS,
   transport: urls => relayConnections.pool('public-profiles', urls),
   verifyAddress: peer => !peopleNostrPeers.has(peer) || mayMessageContact(peer),
+  isBlocked: contactIsBlocked,
   publicCache: {
     read: authors => {
       const account = nostrSession?.pubkey
@@ -5899,7 +5902,7 @@ function wantProfiles(pubkeys: string[]): void {
   accountProfiles.select(own, accountNetwork.nostr)
   if (!accountNetwork.nostr) return
   profiles.resume()
-  const peers = pubkeys.filter(pubkey => pubkey !== own && !madeHere(pubkey))
+  const peers = pubkeys.filter(pubkey => pubkey !== own && !madeHere(pubkey) && !contactIsBlocked(pubkey))
   if (peers.length) profiles.want(peers, 'public')
 }
 
@@ -9286,9 +9289,6 @@ function stopLocalMedia(): void {
  *  normal Leave keeps the connection warm on purpose, for an instant Join
  *  back. */
 async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
-  // A recording of a call this device has left would be a recording of
-  // nothing, still announced. Stopped first, so the file is kept.
-  if (activeRecording) await stopRecording()
   // Leaving a docked call leaves its room too: nothing of it is on screen.
   if (dockedCall) return endDockedCall(reason)
   stopRecap?.()
@@ -9298,23 +9298,34 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
   // person sees the call go and never sees a door asking them back in.
   leavingCall = true
   try {
-    shareViewer.endCall()
-    floatingSharePreview.close()
-    stopLocalMedia()
-    speakingMonitor.retain([...remoteAudios.keys()])
-    remoteVolume.retain([...remoteAudios.keys()])
-    leftCall = true
-    callWanted = false
-    // A microphone or camera still opening lands after this, and a track
-    // live with no call is exactly what `publishActiveTracks` puts back on
-    // one. Moving the generation on makes it stop itself when it lands.
-    ++callGeneration
-    if (reason === 'preempted') {
-      if (s) await s.farewellCall()
-    } else {
-      publishActiveTracks()
-      if (s) await s.setCall(null)
-    }
+    await leaveCallWithRecordingTeardown({
+      stopLocalMedia: () => {
+        shareViewer.endCall()
+        floatingSharePreview.close()
+        stopLocalMedia()
+        speakingMonitor.retain([...remoteAudios.keys()])
+        remoteVolume.retain([...remoteAudios.keys()])
+        leftCall = true
+        callWanted = false
+        // A microphone or camera still opening lands after this, and a track
+        // live with no call is exactly what `publishActiveTracks` puts back on
+        // one. Moving the generation on makes it stop itself when it lands.
+        ++callGeneration
+      },
+      detachOutboundTracks: () => {
+        if (reason === 'preempted') s?.publishTracks([], { audience })
+        else publishActiveTracks()
+      },
+      stopRecording: activeRecording ? () => stopRecording() : undefined,
+      signOffCall: async () => {
+        if (reason === 'preempted') {
+          if (s) await s.farewellCall()
+        } else {
+          if (s) await s.setCall(null)
+        }
+      },
+      onRecordingError: err => setStatus(describeError(err)),
+    })
     if (s) publicRelayRoutes.get(s)?.end()
     setCallOpen(false)
     void callWakeLock.release()
@@ -16404,7 +16415,9 @@ async function stopRecording(reason?: string): Promise<void> {
   renderRecording()
   renderMeeting()
   try {
-    // The recorder stops before the notice comes down, never after.
+    // Detach live capture tracks from the recorder before flushing final data,
+    // and keep the notice up until the recorder finishes stopping.
+    active.recorder.setTracks([])
     const blob = await active.recorder.stop()
     if (!active.discarded && blob.size > 0) {
       if (pendingRecording) URL.revokeObjectURL(pendingRecording.url)
@@ -17652,6 +17665,12 @@ function openAttachmentFile(logId: string, m: ChatMessage, index: number, a: Cha
   const key = attachmentKey(logId, m.id, index)
   const done = openedAttachments.get(key)
   if (done && 'url' in done) return Promise.resolve(done)
+  if (isBlockedAttachmentSender(m, contactIsBlocked)) {
+    const blockedResult: OpenedAttachment = { error: BLOCKED_ATTACHMENT_ERROR }
+    openedAttachments.set(key, blockedResult)
+    setStatus(BLOCKED_ATTACHMENT_ERROR)
+    return Promise.resolve(blockedResult)
+  }
   const pending = openingAttachments.get(key)
   if (pending) return pending
   const host = (() => { try { return new URL(a.url).host } catch { return 'the server' } })()
@@ -17667,10 +17686,10 @@ function openAttachmentFile(logId: string, m: ChatMessage, index: number, a: Cha
         id: `download:${key}`,
         roomId: currentRoomId(),
         kind: 'download',
-        run: signal => location
+        run: signal => runUnblockedAttachmentFetch(m, contactIsBlocked, () => location
           ? privateFiles.download(a, signal)
           : groupBase ? openGroupAttachment(a, groupBase, signal)
-          : fetchAttachmentBlob(a, { signal }),
+          : fetchAttachmentBlob(a, { signal })),
       }).promise
       if (generation !== roomGeneration) return undefined
       // One decision, on the decrypted file, whichever fetch produced it.
@@ -24761,14 +24780,15 @@ async function closeRoomSession(options: { backgroundFarewell?: boolean; preserv
   const keepCall = docked()
   if (old && !keepCall) { closeSpryRoom(old); closeAuthorityDesk(old); publicRelayRoutes.get(old)?.end() }
   const boardsClosing=old&&!keepCall?closeRoomBoardCatalogues(old):Promise.resolve()
-  const recordingStop = activeRecording?.session === old && old !== dockedCall?.session
-    ? stopRecording().catch(err => setStatus(describeError(err))) : undefined
+  const shouldStopRecording = activeRecording?.session === old && old !== dockedCall?.session
   if (!keepCall) {
     ++callGeneration
     const key = callLockKey()
     if (key) callTabLock.release(key)
   }
   if(!keepCall)tearDownCallMedia()
+  const recordingStop = shouldStopRecording
+    ? stopRecording().catch(err => setStatus(describeError(err))) : undefined
   await boardsClosing
   if(generation!==roomGeneration||session!==old||sessionTransport!==transport)return
   if (heldElsewhereKey !== undefined) { heldElsewhereKey = undefined; renderCallTabNotice() }
@@ -25023,10 +25043,7 @@ async function endDockedCall(reason: 'user' | 'preempted' = 'user', notice?: str
   if (!c) return
   const boardsClosing=closeRoomBoardCatalogues(c.session)
   const key = callLockKey()
-  // The warning needs its original transport; microphone and camera shutdown
-  // must never wait for that transport's receipt.
-  const recordingStop = activeRecording?.session === c.session
-    ? stopRecording().catch(err => setStatus(describeError(err))) : undefined
+  const shouldStopRecording = activeRecording?.session === c.session
   clearTimeout(c.conferenceEndTimer)
   dockedCall = undefined
   delete document.documentElement.dataset.callDocked
@@ -25059,6 +25076,10 @@ async function endDockedCall(reason: 'user' | 'preempted' = 'user', notice?: str
     peerAssist.forget(k)
     openConnections.delete(k)
   }
+  // Stop recording only after local capture and outbound connections are cut,
+  // while keeping the original transport open until its off-notice settles.
+  const recordingStop = shouldStopRecording
+    ? stopRecording().catch(err => setStatus(describeError(err))) : undefined
   updateUi()
   renderDock()
   renderWorkspace()

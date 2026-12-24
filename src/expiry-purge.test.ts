@@ -12,6 +12,7 @@ describe('disappearing-message purge and honest limits', () => {
   it('renders honest G32 wording for every supported interval', () => {
     expect(formatTimerDuration(0)).toBe('Off')
     expect(formatTimerDuration(86400)).toBe('24 hours')
+    expect(DISAPPEARING_LIMITS_NOTE).toContain('Members who stay offline past the timer may never receive the message.')
     expect(disappearingRoomNotice(86400)).toBe(
       `New messages disappear after 24 hours on supported devices. ${DISAPPEARING_LIMITS_NOTE}`,
     )
