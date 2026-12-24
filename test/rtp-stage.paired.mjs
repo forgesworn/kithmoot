@@ -17,13 +17,17 @@ const now = () => Math.floor(Date.now() / 1000)
 
 // Keep the fixture page loopback-only. The TLS front and Shelter own the
 // authentication result and event delivery. Observe only accepted logins.
-async function nodeEvents(fixture, devices, node) {
+async function nodeEvents(fixture, devices, node, members) {
   const server = new WebSocketServer({ host: '127.0.0.1', port: 0, maxPayload: 256 * 1024 })
   const admitted = new Map()
   // Only aggregate client writes after authentication. The room service
   // also counts WebSocket pong frames in its per-connection budget.
   const samples = []
   let logins = 0, interrupted = 0, refused = 0
+  // Retain counts only. Never print a relay's arbitrary response text.
+  const refusals = new Map()
+  const known = new Set(['access removed', 'access expired', 'room closed', 'invalid request',
+    'node reconnecting', 'room relay is full', 'room store unavailable', 'room metadata unavailable', 'room files unavailable'])
   function frame(bytes) {
     try {
       const value = JSON.parse(bytes.toString())
@@ -35,7 +39,8 @@ async function nodeEvents(fixture, devices, node) {
       ca: fixture.native.certificate, servername: 'node.example', headers: { Host: 'node.example' },
       maxPayload: 256 * 1024, handshakeTimeout: 6000,
     })
-    let proof, sample, started
+    let proof, sample, started, index
+    const pending = new Map()
     function count(field) {
       if (!sample) return
       if (performance.now() - started >= 60000) {
@@ -61,6 +66,10 @@ async function nodeEvents(fixture, devices, node) {
           !event.tags.some(([tag, value]) => tag === 'room' && value === node.room)) return socket.terminate()
         proof = { id: event.id, device: event.pubkey }
       }
+      if (sample && method === 'EVENT') {
+        if (pending.size >= 120) pending.delete(pending.keys().next().value)
+        pending.set(event.id, event.kind === 21059 ? 'signal' : event.kind === 20461 ? 'presence' : 'room')
+      }
       if (sample && method === 'EVENT' && event?.kind === 21059) {
         sample.wraps++
         sample.wrapBytes += bytes.length
@@ -74,10 +83,21 @@ async function nodeEvents(fixture, devices, node) {
       if (!message) return upstream.terminate()
       const [method, id, ok] = message
       if (method === 'NOTICE' && id === 'live stream interrupted; reconnect') interrupted++
-      if (method === 'OK' && ok === false) refused++
+      if (method === 'OK') {
+        if (ok === false) {
+          refused++
+          const role = members.get(index)?.removed ? 'removed' : sample?.keeper ? 'keeper' : 'member'
+          const kind = pending.get(id) ?? (proof?.id === id ? 'login' : 'other')
+          const reason = known.has(message[3]) ? message[3] : 'other'
+          const category = [role, kind, reason].join(' / ')
+          refusals.set(category, (refusals.get(category) ?? 0) + 1)
+        }
+        pending.delete(id)
+      }
       if (proof && method === 'OK' && id === proof.id && ok === true) {
         started = performance.now()
-        sample = { keeper: devices[0] === proof.device, secondary: admitted.has(proof.device),
+        index = devices.indexOf(proof.device)
+        sample = { keeper: index === 0, secondary: admitted.has(proof.device),
           events: 0, requests: 0, other: 0, pongs: 0, frames: 0, peak: 0, closed: false, wraps: 0, wrapBytes: 0 }
         samples.push(sample)
         admitted.set(proof.device, (admitted.get(proof.device) ?? 0) + 1)
@@ -91,7 +111,7 @@ async function nodeEvents(fixture, devices, node) {
   return { url: 'ws://127.0.0.1:' + server.address().port, count: () => admitted.size,
     roomTraffic: () => ({
       keeper: { ...samples.find(row => row.keeper) },
-      interrupted, refused,
+      interrupted, refused, refusals: Object.fromEntries(refusals),
       writers: samples.filter(row => row.keeper && row.secondary).map(row => ({ ...row })),
       otherMax: Math.max(0, ...samples.filter(row => !row.keeper).map(row => row.peak)),
       otherClosed: samples.filter(row => !row.keeper && !row.secondary && row.closed).length,
@@ -202,5 +222,5 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
     assert(member && !member.removed)
     return [{ urls, grant: member.grant }, await operatorLogin()]
   }
-  return { node, admit, native, logins, operatorLogin, withdraw, proof, signalling: devices => nodeEvents(fixture, devices, node) }
+  return { node, admit, native, logins, operatorLogin, withdraw, proof, signalling: devices => nodeEvents(fixture, devices, node, members) }
 }
