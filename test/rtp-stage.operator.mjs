@@ -434,7 +434,7 @@ function run(method, arg) {
       // counts them, so its normal receiver reports reach the publisher.
       const native = method === 'nativeUploadFault'
       const index = native ? 8 : 0, owner = native ? 2 : 0
-      assert(native ? peers.length === 3 && slots.length === 10 : [3, 6, 8].includes(peers.length))
+      assert(native ? peers.length === 3 && slots.length === 10 : [3, 6, 8, 12].includes(peers.length))
       assert(slots[index].owner === owner && !slots[index].video && !slots[index].screen)
       const receiver = media[owner][index].receiver
       if (arg === true) {
