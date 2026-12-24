@@ -23,7 +23,7 @@ async function nodeEvents(fixture, devices, node, members) {
   // Only aggregate client writes after authentication. The room service
   // also counts WebSocket pong frames in its per-connection budget.
   const samples = []
-  let logins = 0, interrupted = 0, refused = 0
+  let logins = 0, interrupted = 0, refused = 0, removedRejoinsDenied = 0
   // Retain counts only. Never print a relay's arbitrary response text.
   const refusals = new Map()
   const known = new Set(['access removed', 'access expired', 'room closed', 'invalid request',
@@ -64,7 +64,12 @@ async function nodeEvents(fixture, devices, node, members) {
       if (method === 'AUTH') {
         if (proof || !devices.includes(event?.pubkey) || !verifyEvent(event) || event.kind !== 22242 ||
           !event.tags.some(([tag, value]) => tag === 'room' && value === node.room)) return socket.terminate()
-        proof = { id: event.id, device: event.pubkey }
+        index = devices.indexOf(event.pubkey)
+        const member = members.get(index)
+        // Classify a reconnect using the verified AUTH and grant state
+        // at request time. A refused login has no accepted sample.
+        const revoked = !sample && admitted.has(event.pubkey) && member?.device === event.pubkey && member.removed === true
+        proof = { id: event.id, device: event.pubkey, revoked }
       }
       if (sample && method === 'EVENT') {
         if (pending.size >= 120) pending.delete(pending.keys().next().value)
@@ -85,18 +90,24 @@ async function nodeEvents(fixture, devices, node, members) {
       if (method === 'NOTICE' && id === 'live stream interrupted; reconnect') interrupted++
       if (method === 'OK') {
         if (ok === false) {
-          refused++
-          const role = members.get(index)?.removed ? 'removed' : sample?.keeper ? 'keeper' : 'member'
+          const role = members.get(index)?.removed ? 'removed' : index === 0 ? 'keeper' : 'member'
           const kind = pending.get(id) ?? (proof?.id === id ? 'login' : 'other')
           const reason = known.has(message[3]) ? message[3] : 'other'
+          // Only the exact refusal of an already withdrawn device's
+          // signed login is expected. Count every other failure.
+          if (proof?.revoked && proof.id === id && !proof.denied && kind === 'login' &&
+              role === 'removed' && reason === 'access removed') {
+            proof.denied = true
+            removedRejoinsDenied++
+          } else refused++
           const category = [role, kind, reason].join(' / ')
           refusals.set(category, (refusals.get(category) ?? 0) + 1)
         }
         pending.delete(id)
       }
       if (proof && method === 'OK' && id === proof.id && ok === true) {
+        assert(!proof.revoked && !members.get(index)?.removed, 'Removed device authenticated')
         started = performance.now()
-        index = devices.indexOf(proof.device)
         sample = { keeper: index === 0, secondary: admitted.has(proof.device),
           events: 0, requests: 0, other: 0, pongs: 0, frames: 0, peak: 0, closed: false, wraps: 0, wrapBytes: 0 }
         samples.push(sample)
@@ -111,7 +122,7 @@ async function nodeEvents(fixture, devices, node, members) {
   return { url: 'ws://127.0.0.1:' + server.address().port, count: () => admitted.size,
     roomTraffic: () => ({
       keeper: { ...samples.find(row => row.keeper) },
-      interrupted, refused, refusals: Object.fromEntries(refusals),
+      interrupted, refused, removedRejoinsDenied, refusals: Object.fromEntries(refusals),
       writers: samples.filter(row => row.keeper && row.secondary).map(row => ({ ...row })),
       otherMax: Math.max(0, ...samples.filter(row => !row.keeper).map(row => row.peak)),
       otherClosed: samples.filter(row => !row.keeper && !row.secondary && row.closed).length,
