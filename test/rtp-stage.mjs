@@ -201,7 +201,7 @@ try {
     }
     page.on('pageerror', e => console.error('Browser failure', e.message))
     page.on('console', m => {
-      if (m.text().startsWith('RTP transform ') || (renewalTrial && m.text().startsWith('RTP renewal ')))
+      if (m.text().startsWith('RTP transform ') || m.text().startsWith('RTP route ') || (renewalTrial && m.text().startsWith('RTP renewal ')))
         console.error(i, m.text())
     })
     await page.waitForFunction(() => !!window.trial, undefined, { timeout: 8000 })

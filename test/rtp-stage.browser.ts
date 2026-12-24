@@ -534,6 +534,7 @@ async function audioFeedback() {
   return { update: viewer.sample(stats) ?? null, totals }
 }
 
+let lastPair: string | undefined, observation = 0
 async function sample() {
   const counts = await rpc('counts') as { frames: number; rejected: number }[]
   const stats = await pc.getStats()
@@ -576,6 +577,13 @@ async function sample() {
     localRelay: stats.get(pair?.localCandidateId)?.candidateType === 'relay',
     remoteRelay: stats.get(pair?.remoteCandidateId)?.candidateType === 'relay',
   } : undefined
+  // Compare only within this process. Keep even the opaque stats
+  // identifiers out of diagnostic messages.
+  const key = JSON.stringify([pair?.id, pair?.localCandidateId, pair?.remoteCandidateId])
+  if (unconfirmed && observation++ < 3) console.warn('RTP route ' + JSON.stringify({
+    ms: Math.round(performance.now()), ...unconfirmed, consent, sameSelection: key === lastPair,
+  }))
+  lastPair = key
   return { state: pc.connectionState, relay, consent, unconfirmed, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
 }
 
