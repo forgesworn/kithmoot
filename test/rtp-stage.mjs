@@ -120,7 +120,7 @@ const sampler = setInterval(() => {
   pressure.longestTimerMs = Math.max(pressure.longestTimerMs, Math.round(now - measured))
   measured = now
 }, 1000).unref()
-let heartbeat, roomTraffic
+let heartbeat, roomTraffic, sampleRelay
 const desktop = process.env.RTP_ELECTRON_BINARY
 const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
@@ -229,6 +229,7 @@ try {
   const issued = Math.floor(Date.now() / 1000)
   const id = deriveRoom(Buffer.from(invitation, 'hex')).roomId
   const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({ room: id, authoritySk, children, pages, events })
+  if (desk) sampleRelay = desk.sampleRelay
   const node = desk ? desk.node : readNodeRoom(signNodeRoom({ authoritySk,
     room: id, serviceKey: getPublicKey(generateSecretKey()),
     origin: 'https://forwarded.example', now: issued }), issued)
@@ -405,6 +406,7 @@ try {
     const relayPairs = await operator('activate', { digest, labels: routes.map(s => s[0].sender) })
     assert.equal(relayPairs, count)
     const connectedMs = elapsed()
+    await sampleRelay?.('connected-' + serial)
     if (staged) {
       // The two continuing senders may already have emitted the only
       // keyframe before the late listener was able to receive packets.
@@ -467,6 +469,7 @@ try {
     return change.result
   }
   await all('continuity', 'reset')
+  await sampleRelay?.('steady-start')
   await operator('reset', 'steady')
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
@@ -528,6 +531,7 @@ try {
   else await delay(seconds * 500)
   loop.disable()
   const controllerPauses = endPauses()
+  await sampleRelay?.('steady-end')
   const timeline = await all('timeline')
   const { states, transmit, ...operatorStats } = await operator('measure')
   const audioClockSkewMs = states.flatMap((s, i) => slots[i].video ? [] : [s.clockSkewMs])
@@ -1281,6 +1285,9 @@ try {
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
   if (automatic) console.error('Viewer selections ' + JSON.stringify(selections))
+  if (sampleRelay) {
+    try { console.error('Relay counters ' + JSON.stringify(await sampleRelay('stopped'))) } catch { /* Retain the trial error. */ }
+  }
   if (roomTraffic) console.error('Room traffic ' + JSON.stringify(roomTraffic()))
   console.error('Host timing ' + JSON.stringify(pressure))
   if (heartbeat) {

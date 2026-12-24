@@ -128,8 +128,11 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
   // removal. This is the local test range, independent of deployed nodes.
   assert(pages.length <= 24)
   const relayPortCount = Math.max(64, 4 * pages.length)
+  const aggregateBytesPerSecond = Number(process.env.RTP_RELAY_BYTES_PER_SECOND ?? 12000000)
+  assert(aggregateBytesPerSecond === 12000000 || (pages.length >= 24 &&
+    [24000000, 36000000].includes(aggregateBytesPerSecond)), 'Unexpected local relay budget')
   const fixture = await nodeBrowserFixture('https://app.example', { turnPorts, pairedFront: events, relayPortFirst: 49920,
-    relayPortCount, aggregateBytesPerSecond: 12000000 })
+    relayPortCount, aggregateBytesPerSecond })
   children.push(fixture.close)
   assert(await probeNodeUdp('127.0.0.1', turnPorts.udpTcp, 2000, 'declined'), 'Expected paired Spry without standalone STUN')
   const fetcher = (url, init) => {
@@ -146,7 +149,19 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
   await enrolNodeRoom(pair, node, owner, { fetcher })
   const relay = node.turnUrls.find(u => u.startsWith('turn:') && u.endsWith('transport=udp'))
   const urls = relay.replace('node.example', '127.0.0.1')
-  const proof = { nodeEvents: events, relayPortCount, privateBinding: true, turnOnlyOperator: false, memberLogins: 0, operatorLogins: 0, removals: 0, readmissions: 0 }
+  const proof = { nodeEvents: events, relayPortCount, aggregateBytesPerSecond, privateBinding: true, turnOnlyOperator: false, memberLogins: 0, operatorLogins: 0, removals: 0, readmissions: 0 }
+  // Only signed, aggregate counters from this disposable relay. A drop
+  // can have several causes, so keep the byte and packet totals too.
+  const origin = performance.now()
+  async function sampleRelay(stage) {
+    const { allocations, metrics } = await fixture.relayMetrics()
+    const { udpForwardedBytes, streamForwardedBytes, forwardedPackets, droppedPackets } = metrics
+    const counters = { allocations, udpForwardedBytes, streamForwardedBytes, forwardedPackets, droppedPackets }
+    assert(Object.values(counters).every(value => Number.isSafeInteger(value) && value >= 0))
+    const sample = { stage, ms: Math.round(performance.now() - origin), ...counters }
+    ;(proof.relaySamples ??= []).push(sample)
+    return proof.relaySamples
+  }
   const members = new Map()
   async function register(device, scopes) {
     const grant = buildGrant({ authoritySk, roomId: room, device, server: new URL(node.origin).hostname,
@@ -226,5 +241,5 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
     assert(member && !member.removed)
     return [{ urls, grant: member.grant }, await operatorLogin()]
   }
-  return { node, admit, native, logins, operatorLogin, withdraw, proof, signalling: devices => nodeEvents(fixture, devices, node, members) }
+  return { node, admit, native, logins, operatorLogin, withdraw, proof, sampleRelay, signalling: devices => nodeEvents(fixture, devices, node, members) }
 }
