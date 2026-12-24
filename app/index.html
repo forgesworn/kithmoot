@@ -334,6 +334,14 @@
                 <label for="attachServer" class="d">Server address</label>
                 <input id="attachServer" type="url" placeholder="https://files.example" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="fileOwnDisclosure fileOwnCheck" />
                 <p id="fileOwnCheck" class="note filesCheck" role="status" hidden></p>
+                <div id="fileLetIn" class="letIn" role="group" aria-labelledby="fileLetInLead" hidden>
+                  <p id="fileLetInLead" class="t">If it’s your Wildbloom Node, let this device in:</p>
+                  <ol>
+                    <li>Copy this line. It lets this device store up to 5 GB for a year. <span class="attachRow"><button type="button" id="fileGrantCopy">Copy line for Wildbloom</button> <span id="fileGrantCopied" class="d" role="status"></span></span></li>
+                    <li id="fileGrantPaste">In Wildbloom Node, paste it on a line of its own under Friend grants.</li>
+                    <li>Press Save and restart there, then come back here.</li>
+                  </ol>
+                </div>
                 <div class="attachRow"><button type="button" id="saveFileStorage" class="primary">Use this server</button></div>
                 <p id="fileOwnDisclosure" class="note">People who open your files connect to your server. It sees their IP addresses, and its address shows where it runs. <a href="https://github.com/forgesworn/kithmoot/blob/main/docs/run-your-own.md#files" target="_blank" rel="noopener">How to run your own file server</a></p>
               </div>
@@ -1225,6 +1233,7 @@
             <div id="fileTrayErrorText" class="trayErrorText"></div>
             <div class="trayActions">
               <button type="button" id="fileTryAgain">Try again</button>
+              <button type="button" id="fileLetInOpen" class="quiet">Let this device in</button>
               <button type="button" id="fileChooseAnother" class="quiet">Choose another server</button>
             </div>
           </div>

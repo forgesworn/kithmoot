@@ -134,7 +134,8 @@ import { quickReactions, preferredSkinTone } from './emoji-preferences.js'
 import { DEFAULT_PUBLIC_RELAYS, PUBLIC_RELAYS } from '../../src/public-relays.js'
 import { DM_RELAY_SETTINGS_LOOKUP_MS, DmRelayEditorGate } from './dm-relay-editor.js'
 import { lookUpOwnDmRelayList, type DmRelayListLookup } from './dm-relay-lookup.js'
-import { ClosedFileServerError, FILE_STORAGE_KEY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, ownFileServer, publicFileChoices, publicFileServer, resolveFileDestination, retireClosedFileServer, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
+import { checkFileServer, fileAddressProblem, fileGrantLine, fileKey, savedFileKey, type FileServerCheck } from './own-file-server.js'
+import { ClosedFileServerError, FILE_STORAGE_KEY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, ownFileServer, publicFileChoices, publicFileServer, readFileServerAddress, resolveFileDestination, retireClosedFileServer, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
 import { attachmentCopyError, copyEnvelopeToWildbloom } from './attachment-copy.js'
 import { composerModels, modelCompletions, prepareModelMessage, type ComposerModel } from './composer-models.js'
 import { createReactionIndex, toggleReaction, reactionText } from '../../src/reactions.js'
@@ -1894,7 +1895,8 @@ function retryFileDeletes(): void {
   const now = Date.now()
   if (now - fileDeletesTriedAt < 3_600_000) return
   fileDeletesTriedAt = now
-  void retryPendingBlobDeletes(deviceStore, nowSeconds).catch(error => console.warn('file deletes not retried', error))
+  const ownKey = savedFileKey(localStorage)
+  void retryPendingBlobDeletes(deviceStore, nowSeconds, ownKey ? { fileKey: ownKey } : {}).catch(error => console.warn('file deletes not retried', error))
 }
 retryFileDeletes()
 let identityRestoring = true
@@ -17982,10 +17984,14 @@ function attachmentCard(logId: string, m: ChatMessage, index: number, a: ChatAtt
     render()
     let result: AttachmentCopyState
     try {
-      await copyEnvelopeToWildbloom({ server: origin, envelope, sha256: a.sha256, identity, current })
+      const ownKey = signsWithFileKey(origin) ? fileKey(localStorage) : undefined
+      await copyEnvelopeToWildbloom({
+        server: origin, envelope, sha256: a.sha256, current,
+        identity: ownKey ? { pubkey: getPublicKey(ownKey), signEvent: async template => finalizeEvent(template, ownKey) } : identity,
+      })
       result = { origin, status: 'saved', detail: `Saved to ${host}. It stays encrypted with the room’s key.` }
     } catch (error) {
-      result = { origin, status: 'error', detail: attachmentCopyError(error, host) }
+      result = { origin, status: 'error', detail: attachmentCopyError(error, host, signsWithFileKey(origin)) }
     }
     if (attachmentCopies.get(key) !== saving || !liveAttachmentKeys.get(logId)?.has(key)) return
     attachmentCopies.set(key, result)
@@ -19462,6 +19468,13 @@ function appendMentions(into: HTMLElement, text: string, pattern: RegExp | undef
  *  way `copyInput` above does for the invite link, for a browser that has
  *  no async clipboard API or refuses it here. */
 async function copyMessageText(text: string, shortfall = ''): Promise<boolean> {
+  const copied = await writeClipboardText(text)
+  copiedStatus(copied, shortfall)
+  return copied
+}
+
+/** Text on the clipboard, by whichever way this browser allows, saying nothing about it. */
+async function writeClipboardText(text: string): Promise<boolean> {
   let copied = false
   try {
     if (navigator.clipboard) { await navigator.clipboard.writeText(text); copied = true }
@@ -19478,7 +19491,6 @@ async function copyMessageText(text: string, shortfall = ''): Promise<boolean> {
     try { copied = document.execCommand('copy') } catch { /* Manual copying remains available. */ }
     area.remove()
   }
-  copiedStatus(copied, shortfall)
   return copied
 }
 
@@ -30803,12 +30815,14 @@ function deleteRoomFiles(context: TidyUpContext): (deviceEvents: readonly NostrE
   return async deviceEvents => {
     const recorded = roomUploads(deviceStore, context.roomId)
     const origins = fileDeleteOrigins(recorded, context.groups?.bases)
+    const ownKey = savedFileKey(localStorage)
     return deleteUploads({
       blobs: [...recorded, ...uploadsFromEvents(deviceEvents, getPublicKey(context.deviceSk))],
       origins,
       ...(context.groups ? { groups: context.groups } : {}),
       signedUploads: deviceEvents,
       sk: context.deviceSk,
+      ...(ownKey ? { fileKey: ownKey } : {}),
       now: nowSeconds,
       store: deviceStore,
     })
@@ -32629,6 +32643,7 @@ function renderStaged(): void {
   $('fileTrayErrorText').replaceChildren(...lines.map(text => { const p = document.createElement('p'); p.textContent = text; return p }))
   ;($('fileTryAgain') as HTMLButtonElement).hidden = !draft.fileError?.retry
   ;($('fileChooseAnother') as HTMLButtonElement).hidden = !draft.fileError?.another
+  ;($('fileLetInOpen') as HTMLButtonElement).hidden = !draft.fileError?.letIn
   $('fileTray').hidden = readOnly || box.childElementCount === 0 && !errorShown
   // The tray above the composer lists every file, so + carries no count.
   $('attachCount').textContent = ''
@@ -32818,6 +32833,83 @@ function renderRoomFilesLine(): void {
  *  the field shows, and nothing is stored until they do. */
 let fileOwnPicked = false
 let fileOwnDirty = false
+/** The server that last refused this device, while Settings shows how to let it in. */
+let fileLetIn = ''
+/** The check under way: a new one, or a change of mind, stops it. */
+let fileOwnCheck: AbortController | undefined
+
+function stopOwnFileCheck(): void {
+  fileOwnCheck?.abort()
+  fileOwnCheck = undefined
+  fileLetIn = ''
+  $('fileOwnCheck').hidden = true
+  $('fileGrantCopied').textContent = ''
+}
+
+/** Whether uploads to a server are signed with this device's file key: only
+ *  on one the person let this device into. */
+function signsWithFileKey(origin: string): boolean {
+  const stored = storedFileServer(localStorage)
+  return stored?.via === 'wildbloom' && stored.origin === origin && savedFileKey(localStorage) !== undefined
+}
+
+/**
+ * Use this server: ask the address in the field whether it takes files from
+ * this device, and use it if so. One that refuses this device is not used
+ * yet; the steps that let it in appear, and the same button asks again.
+ */
+async function checkOwnFileServer(): Promise<void> {
+  const input = $('attachServer') as HTMLInputElement, line = $('fileOwnCheck')
+  const say = (text: string, bad = false): void => {
+    line.textContent = text
+    line.hidden = false
+    if (bad) input.setAttribute('aria-invalid', 'true'); else input.removeAttribute('aria-invalid')
+  }
+  const waiting = fileLetIn
+  fileOwnCheck?.abort()
+  const job = fileOwnCheck = new AbortController()
+  let origin: string
+  try {
+    origin = readFileServerAddress(input.value)
+    if (new URL(origin).hostname.endsWith('.onion')) throw new Error('onion')
+  } catch (error) {
+    fileLetIn = ''
+    say(error instanceof ClosedFileServerError ? `${error.message} Choose another server.` : fileAddressProblem(input.value), true)
+    renderFilesSettings()
+    return
+  }
+  const host = fileHost(origin)
+  say(`Checking ${host}…`)
+  let result: FileServerCheck
+  try {
+    const key = savedFileKey(localStorage)
+    result = await checkFileServer(origin, { now: nowSeconds, signal: AbortSignal.any([job.signal, AbortSignal.timeout(15_000)]), ...(key ? { fileKey: key } : {}) })
+  } catch { result = 'unreachable' }
+  if (fileOwnCheck !== job) return
+  fileOwnCheck = undefined
+  fileLetIn = result === 'not-let-in' || waiting === origin && (result === 'unreachable' || result === 'trouble') ? origin : ''
+  const used = result === 'any-key' || result === 'file-key' || result === 'unchecked'
+  if (used) {
+    chooseFileServer(localStorage, origin, result === 'file-key' ? 'wildbloom' : 'typed')
+    input.value = origin
+    fileOwnPicked = false
+    fileOwnDirty = false
+    say(`Files you send go to ${host}.${result === 'unchecked' ? ' It didn’t say whether it takes them, so send one to find out.' : ''}`)
+  } else {
+    say(result === 'not-let-in' ? `${host} hasn’t let this device in yet.`
+      : result === 'wrong-type' ? `${host} won’t store KithMoot’s encrypted files. Choose another server.`
+      : fileLetIn ? `Couldn’t reach ${host}. If it’s restarting, give it a moment and check again.`
+      : result === 'trouble' ? `${host} answered with an error. Try again.`
+      : `Couldn’t reach ${host}. Check the address, and that the server lets this app connect.`)
+  }
+  const draft = captureDraft(), refused = draft.fileError?.letIn === true && !draft.job
+  if (!used) { renderFilesSettings(); return }
+  renderFileStorage()
+  fileDestinationChanged()
+  // Settings was opened from a file this server refused: that file goes now.
+  const destination = fileDestination()
+  if (refused && destination.kind === 'server') await uploadStaged(draft, destination)
+}
 
 function renderFilesSettings(): void {
   renderPrivacyScore()
@@ -32831,6 +32923,12 @@ function renderFilesSettings(): void {
     : isPublic ? origin : 'own'
   for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="fileWhere"]')) radio.checked = radio.value === choice
   $('fileOwnMore').hidden = choice !== 'own'
+  $('fileLetIn').hidden = choice !== 'own' || !fileLetIn
+  $('saveFileStorage').textContent = fileLetIn ? 'Check again' : 'Use this server'
+  // A year on, the node still lists this device's old line and takes only one for each key.
+  $('fileGrantPaste').textContent = fileLetIn && stored?.via === 'wildbloom' && stored.origin === fileLetIn
+    ? 'In Wildbloom Node, paste it under Friend grants in place of this device’s old line, which starts with the same letters.'
+    : 'In Wildbloom Node, paste it on a line of its own under Friend grants.'
   const input = $('attachServer') as HTMLInputElement
   if (!fileOwnDirty && document.activeElement !== input) {
     input.value = stored && stored.via !== 'default' && !publicFileServer(stored.origin) ? stored.origin : ''
@@ -32848,6 +32946,11 @@ function renderFilesSettings(): void {
  *  the tray, the composer, Settings and Room info all follow. */
 function fileDestinationChanged(): void {
   if (!fileStorageBooted) return
+  // A file the last server refused may suit the new one, so it can be tried again.
+  const draft = drafts.get(currentChannel)
+  if (draft.fileError?.another && !draft.job && heldFiles(draft).length) {
+    draft.fileError = { ...draft.fileError, retry: true, letIn: false }
+  }
   renderRoomFilesLine()
   if (!voiceNoteDialog.hidden) $('voiceNoteRoute').textContent = voiceNoteDestination()
   renderRoomPrivacyScore()
@@ -33004,13 +33107,17 @@ async function shareDroppedFile(file: File, draft: ConversationDraft, signal: Ab
   const sealed = await encryptEnvelopeBlob(cleaned, { name: cleaned.name, type: cleaned.type })
 
   let descriptor: Awaited<ReturnType<typeof uploadEnvelopeBlob>>
+  let signedBy: 'device' | 'file' = 'device'
   try {
     signal.throwIfAborted()
     // Consent may have been removed or the destination edited while sealing.
     requireFileStorage(server)
+    // The person's own server knows this device by its file key; anywhere else sees only this room's.
+    if (signsWithFileKey(origin)) signedBy = 'file'
+    const uploadKey = signedBy === 'file' ? fileKey(localStorage) : deviceSk
     dropProgress(draft, `Uploading to ${new URL(origin).hostname}:`, file)
     descriptor = await uploadEnvelopeBlob(origin, sealed.envelope, sealed.sha256, {
-      sign: (t) => finalizeEvent(t, deviceSk), signal,
+      sign: (t) => finalizeEvent(t, uploadKey), signal,
       ...(endsAt !== undefined ? { expiresAt: endsAt } : {}),
       fetch: (input, init) => { requireFileStorage(server); return fetch(input, init) },
     })
@@ -33020,7 +33127,7 @@ async function shareDroppedFile(file: File, draft: ConversationDraft, signal: Ab
   // Written down at once, before anything below can give up on it: a blob
   // left on the server by a room that changed mid-upload is still this
   // device's to delete when the room is tidied away.
-  recordUpload(deviceStore, uploadRoomId, { url: descriptor.url, sha256: descriptor.sha256, key: 'device' })
+  recordUpload(deviceStore, uploadRoomId, { url: descriptor.url, sha256: descriptor.sha256, key: signedBy })
 
   signal.throwIfAborted()
   // The room this upload was for is gone, replaced or rekeyed: another
@@ -33451,11 +33558,11 @@ window.addEventListener('storage', event => {
 // Settings › Privacy › Where files go. Choosing a public server or Nowhere
 // is the act and takes effect at once; a typed server is committed by Use this
 // server, beside the disclosure, and nothing is stored before.
-$('privacyFiles').addEventListener('click', () => { fileOwnPicked = false; fileOwnDirty = false; renderFilesSettings() })
+$('privacyFiles').addEventListener('click', () => { fileOwnPicked = false; fileOwnDirty = false; stopOwnFileCheck(); renderFilesSettings() })
 for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="fileWhere"]')) {
   radio.addEventListener('change', () => {
     if (!radio.checked) return
-    $('fileOwnCheck').hidden = true
+    stopOwnFileCheck()
     if (radio.value === 'own') {
       // Focus stays on the radio, so the arrow keys carry on through the
       // group; Tab then reaches the address field.
@@ -33477,26 +33584,20 @@ for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="fil
 }
 $('attachServer').addEventListener('input', () => {
   fileOwnDirty = true
-  $('fileOwnCheck').hidden = true
+  stopOwnFileCheck()
+  renderFilesSettings()
 })
-$('saveFileStorage').addEventListener('click', () => {
-  const input = $('attachServer') as HTMLInputElement
-  const check = $('fileOwnCheck')
-  try {
-    const origin = chooseFileServer(localStorage, input.value, 'typed')
-    input.value = origin
-    fileOwnPicked = false
-    fileOwnDirty = false
-    check.textContent = `Files you send go to ${fileHost(origin)}.`
-    input.removeAttribute('aria-invalid')
-  } catch (error) {
-    check.textContent = error instanceof ClosedFileServerError ? `${error.message} Choose another server.` : 'Type an address that starts with https://.'
-    input.setAttribute('aria-invalid', 'true')
-  }
-  check.hidden = false
-  renderFileStorage()
-  fileDestinationChanged()
+$('fileGrantCopy').addEventListener('click', () => {
+  const copied = $('fileGrantCopied')
+  let line: string
+  try { line = fileGrantLine(fileKey(localStorage), nowSeconds()) } catch { copied.textContent = 'This device couldn’t save its key, so there is nothing to copy.'; return }
+  void writeClipboardText(line).then(done => { copied.textContent = done ? 'Copied.' : 'Couldn’t copy. Try again.' })
 })
+// Back from Wildbloom Node: ask again without another press.
+window.addEventListener('focus', () => {
+  if (fileLetIn && !fileOwnCheck && savedFileKey(localStorage) && $('fileLetIn').checkVisibility()) void checkOwnFileServer()
+})
+$('saveFileStorage').addEventListener('click', () => { void checkOwnFileServer() })
 window.addEventListener('storage', event => {
   if (event.key !== FILE_STORAGE_KEY && event.key !== null) return
   renderFileStorage()
@@ -33776,6 +33877,7 @@ $('fileTryAgain').addEventListener('click', () => {
 })
 $('fileNoticeChoose').addEventListener('click', openFilesSettings)
 $('fileChooseAnother').addEventListener('click', openFilesSettings)
+$('fileLetInOpen').addEventListener('click', () => { openFilesSettings(); void checkOwnFileServer() })
 $('attachAdd').addEventListener('click', async () => {
   if (bothyFiles()) return
   const draft = captureDraft()

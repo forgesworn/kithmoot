@@ -70,6 +70,7 @@ loaders as migration validators. Preserve exact original bytes or hold intact.
 | `kithmoot.blob-delete-groups.v1` | `blob-deletion.ts`: which pending deletes go to a group node, as delete URLs | Private family reads it strictly (canonical JSON, https URLs, no repeats); it only decides how an outcome is read, and a damaged list is read as none |
 | `kithmoot.room-name.v1.H`, `.room-logo.v1.H` | `main.ts`, `room-logo-store.ts`: cached room name/image/epoch | Preserve exact cache; missing original signed metadata event means cache is not current authority |
 | `kithmoot.history-recovery.v1.H.H` | `history-recovery-progress.ts`: relay/class EOSE cursors | Validate physical account/node binding and exact windows; no completeness claim or pruning |
+| `kithmoot.file-key.v1` | `own-file-server.ts`: the key a person's own file server knows this device by | Private; signs uploads and deletes on that server only |
 | `kithmoot.file-storage.v1`, `.blossom-server` | `file-storage.ts`: explicit shared-store consent, legacy suggested URL | Keep consent distinct from suggestion; private Bothy file path remains open |
 | `kithmoot.destructed.v1`, `.destruct-heads-up.H` | `self-destruct.ts`, `main.ts`: UI dismissal/history timestamps | Preserve without time pruning; these are not permanent owner/deletion fences |
 | `kithmoot.knock.v1.H`, `.invited.v1.H`, `.nudge.H` | `main.ts`: room-bound choices and notification markers | Private room metadata; exact scope/value validation and awaited dependent effects |

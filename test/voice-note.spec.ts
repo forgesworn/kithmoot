@@ -12,7 +12,7 @@ test('a voice note stays local until Send and plays on a second device', async (
     await routeTestBlossom(peer, origin)
     const uploads: string[] = []
     sender.on('request', request => {
-      if (new URL(request.url()).pathname === '/upload') uploads.push(request.postDataBuffer()?.subarray(0, 8).toString() ?? '')
+      if (request.method() === 'PUT' && new URL(request.url()).pathname === '/upload') uploads.push(request.postDataBuffer()?.subarray(0, 8).toString() ?? '')
     })
     const a = await sender.newPage(), b = await peer.newPage()
     const link = await createRoom(a, baseURL!)

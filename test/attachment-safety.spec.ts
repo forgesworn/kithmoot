@@ -355,6 +355,7 @@ test.describe.serial('attachment safety', () => {
       await view.page.getByRole('radio', { name: 'My own server' }).check()
       await view.page.locator('#attachServer').fill(origin)
       await view.page.locator('#saveFileStorage').click()
+      await expect(view.page.locator('#fileOwnCheck')).toContainText(`Files you send go to ${new URL(origin).host}.`)
       await closeSettings(view.page)
       await expect(c.getByRole('button', { name: 'Save to my Wildbloom route-notes.txt' })).toBeVisible()
       expect(await view.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

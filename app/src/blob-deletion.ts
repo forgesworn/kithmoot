@@ -66,6 +66,10 @@ export const PENDING_GROUP_DELETES_KEY = 'kithmoot.blob-delete-groups.v1'
 /** How long a delete that did not go through is tried again: a week, the
  *  same as a self-destructed room's row in the list. */
 export const BLOB_DELETE_RETRY_SECONDS = 7 * 86_400
+/** How long a delete signed with the file key stays good: it is signed as it
+ *  is sent. A Wildbloom Node that serves its owner's friends refuses any
+ *  permission that lives longer than five minutes. */
+const FILE_KEY_DELETE_SECONDS = 240
 /** How long one request may take before the server counts as unreachable. */
 export const BLOB_DELETE_TIMEOUT_MS = 15_000
 const MAX_UPLOADS = 1000
@@ -73,8 +77,8 @@ const MAX_PENDING = 2000
 const PARALLEL = 4
 
 /** `key` says which key signed the upload, so its delete is signed the same
- *  way: the room's device key (`device`, the only one stage A writes) or the
- *  per-device file key used for a person's own Wildbloom (`file`, stage C).
+ *  way: the room's device key (`device`) or the per-device file key used for
+ *  a server that let this device in (`file`, see `own-file-server.ts`).
  *  Records written before it existed carry none, and mean `device`. */
 export interface UploadedBlob { url: string; sha256: string; key?: 'device' | 'file' }
 
@@ -266,6 +270,9 @@ interface Sender {
   timeoutMs?: number
   /** The room's group nodes, for a tidy-up that has them. A retry at a later launch has none, and reads the marks. */
   groups?: GroupDeletes
+  /** The device's file key. It outlives the room, so a delete it signed is
+   *  signed again, for a few minutes, each time it is sent. */
+  fileKey?: Uint8Array
 }
 
 type DeleteOutcome = BlobDeleteOutcome | GroupBlobDeleteOutcome
@@ -273,13 +280,14 @@ type DeleteOutcome = BlobDeleteOutcome | GroupBlobDeleteOutcome
 /** Send one delete, unless its host was already found unreachable in this
  *  run: then it is not tried again until the next. A group delete is read
  *  by `deleteGroupBlob`, which does not mistake a node's `401` for failure. */
-async function send(url: string, auth: Event, unreachable: Set<string>, opts: Sender, group = false): Promise<DeleteOutcome> {
+async function send({ url, sha256, auth }: PendingDelete, now: number, unreachable: Set<string>, opts: Sender, group = false): Promise<DeleteOutcome> {
   const host = hostOf(url)
   if (unreachable.has(host)) return { status: 'failed', detail: `Could not reach ${host}.` }
   const signal = AbortSignal.timeout(opts.timeoutMs ?? BLOB_DELETE_TIMEOUT_MS)
   const outcome: DeleteOutcome = group
     ? await deleteGroupBlob(url, auth, { ...(opts.fetch ? { fetch: opts.fetch } : {}), signal, ...(opts.groups?.confirm ? { confirm: opts.groups.confirm } : {}) })
-    : await deleteBlob(url, auth, { ...(opts.fetch ? { fetch: opts.fetch } : {}), signal })
+    : await deleteBlob(url, opts.fileKey && getPublicKey(opts.fileKey) === auth.pubkey
+      ? finalizeEvent(buildDeleteAuthorisation(sha256, new URL(url).origin, now, FILE_KEY_DELETE_SECONDS, url), opts.fileKey) : auth, { ...(opts.fetch ? { fetch: opts.fetch } : {}), signal })
   if (outcome.status === 'failed' && outcome.detail.startsWith('Could not reach')) unreachable.add(host)
   return outcome
 }
@@ -318,7 +326,12 @@ export async function deleteUploads(opts: DeleteUploadsOptions): Promise<FileDel
   const now = validClock(opts.now)
   const provenance = new Set(uploadsFromEvents(opts.signedUploads ?? [], getPublicKey(opts.sk)).map(b => JSON.stringify([b.url, b.sha256])))
   const distinct = new Map<string, UploadedBlob>()
-  for (const blob of opts.blobs) distinct.set(JSON.stringify([blob.url, blob.sha256]), blob)
+  // The same file is often here twice: as this device recorded it, and as it
+  // was announced to the room, which does not say which key signed the upload.
+  for (const blob of opts.blobs) {
+    const id = JSON.stringify([blob.url, blob.sha256])
+    if (blob.key || !distinct.has(id)) distinct.set(id, blob)
+  }
   const report: FileDeletionReport = { found: distinct.size, deleted: 0, refused: 0, pending: 0, details: [] }
   const targets = new Map<string, UploadedBlob>()
   for (const blob of distinct.values()) {
@@ -326,8 +339,8 @@ export async function deleteUploads(opts: DeleteUploadsOptions): Promise<FileDel
     if (!url && provenance.has(JSON.stringify([blob.url, blob.sha256]))) {
       url = blobDeleteUrl(blob.url, blob.sha256, [new URL(blob.url).origin])
     }
-    if (url) targets.set(url, { url, sha256: blob.sha256.toLowerCase() })
-    else report.refused++
+    if (!url) report.refused++
+    else if (blob.key || !targets.has(url)) targets.set(url, { url, sha256: blob.sha256.toLowerCase(), ...(blob.key ? { key: blob.key } : {}) })
   }
   report.found = targets.size + report.refused
   if (!targets.size) return report
@@ -337,10 +350,10 @@ export async function deleteUploads(opts: DeleteUploadsOptions): Promise<FileDel
   const groupBases = opts.groups?.bases ?? []
   const groupTargets = new Set([...targets.values()].filter(target => isGroupDeleteUrl(target.url, target.sha256, groupBases)).map(target => target.url))
   const retry: PendingDelete[] = [...targets.values()].map(target => {
-    const auth = finalizeEvent(buildDeleteAuthorisation(target.sha256, new URL(target.url).origin, now, BLOB_DELETE_RETRY_SECONDS + 1, target.url), opts.sk)
+    const auth = finalizeEvent(buildDeleteAuthorisation(target.sha256, new URL(target.url).origin, now, BLOB_DELETE_RETRY_SECONDS + 1, target.url), target.key === 'file' && opts.fileKey ? opts.fileKey : opts.sk)
     const prior = existing.find(p => p.url === target.url)
     if (prior && prior.auth.pubkey !== auth.pubkey) throw new Error('File deletion target has a different retained uploader; existing permission was retained.')
-    return { ...target, auth, until: Number(auth.tags.find(t => t[0] === 'expiration')![1]) }
+    return { url: target.url, sha256: target.sha256, auth, until: Number(auth.tags.find(t => t[0] === 'expiration')![1]) }
   })
   // All permissions, including the worst-case byte/count capacity, must be
   // saved and read back before the first request. No lost keys after quota failure.
@@ -356,7 +369,7 @@ export async function deleteUploads(opts: DeleteUploadsOptions): Promise<FileDel
   const unconfirmed = new Set<string>()
   await inParallel(retry, async target => {
     const outcome: DeleteOutcome = target.until > validClock(opts.now)
-      ? await send(target.url, target.auth, unreachable, opts, marks.has(target.url))
+      ? await send(target, validClock(opts.now), unreachable, opts, marks.has(target.url))
       : { status: 'failed' as const, detail: 'File deletion permission expired before sending.' }
     if (outcome.status === 'deleted') {
       report.deleted++; done.add(JSON.stringify(target))
@@ -399,7 +412,7 @@ export function retryPendingBlobDeletes(store: DeviceStore, now: () => number, o
     const unreachable = new Set<string>()
     await inParallel(due, async p => {
       if (p.until <= clock() || !isDeleteAuthorisation(p.auth, p.sha256, clock())) return
-      if ((await send(p.url, p.auth, unreachable, opts, marks.has(p.url))).status === 'deleted') done.add(JSON.stringify(p))
+      if ((await send(p, clock(), unreachable, opts, marks.has(p.url))).status === 'deleted') done.add(JSON.stringify(p))
     })
     // Read again: a tidy-up may have added to the list meanwhile.
     const after = readPendingBlobDeleteJournal(store.get(PENDING_BLOB_DELETES_KEY))

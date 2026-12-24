@@ -1,4 +1,4 @@
-import { expect, it, vi } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import { validateOrdinaryPrivateFamilySnapshot as validate } from './ordinary-private-family-snapshot.js'
 import { OrdinaryStateHold, ORDINARY_VALUE_BYTES } from './ordinary-state-codec.js'
 import { PRIVATE_MODES, PRIVATE_FAULTS, privateFamilyFixture, damagePrivateFamilyFixture } from '../../test/ordinary-private-family-fixture.js'
@@ -37,6 +37,14 @@ it('leaves unrelated private families for the required complete composite',()=>{
 })
 const CONSENT = 'kithmoot.file-storage.v1'
 const snapshot = (raw: string) => validate(new Map([[CONSENT, raw]]), false, { kind: 'browser' })
+
+describe('the device’s file key', () => {
+  const held = (raw: string) => validate(new Map([['kithmoot.file-key.v1', raw]]), false, { kind: 'browser' })
+  it('is kept as it is, and only its shape is looked at', () => {
+    expect(() => held('ab'.repeat(32))).not.toThrow()
+    for (const raw of ['', 'AB'.repeat(32), 'ab'.repeat(31), JSON.stringify('ab'.repeat(32))]) expect(() => held(raw)).toThrow()
+  })
+})
 it.each([
   ['{"mode":"shared","disclosure":3,"origin":"https://blossom.yakihonne.com","via":"default"}', 1],
   ['{"mode":"shared","disclosure":3,"origin":"https://files.example","via":"typed"}', 1],

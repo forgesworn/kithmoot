@@ -22,7 +22,7 @@ const SERVER = 'https://files.example'
 
 /** A Blossom server in memory: holds blobs under their uploader's key and
  *  deletes them for that key only, as blossom-server-ts does; answers HEAD. */
-function blossom(held: Map<string, string>, opts: { down?: boolean } = {}) {
+function blossom(held: Map<string, string>, opts: { down?: boolean; longest?: number } = {}) {
   const requests: Array<{ method: string; url: string; auth?: Event }> = []
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
     if (opts.down) throw new TypeError('offline')
@@ -36,6 +36,8 @@ function blossom(held: Map<string, string>, opts: { down?: boolean } = {}) {
         || !auth.tags.some(t => t[0] === 'x' && t[1] === hash) || Number(auth.tags.find(t => t[0] === 'expiration')?.[1]) <= NOW) {
         return new Response(null, { status: 401 })
       }
+      // A Wildbloom Node serving its owner's friends takes no permission that lives longer than five minutes.
+      if (Number(auth.tags.find(t => t[0] === 'expiration')?.[1]) - auth.created_at > (opts.longest ?? Infinity)) return new Response(null, { status: 401 })
       if (!held.has(hash)) return new Response(null, { status: 404 })
       if (held.get(hash) === auth.pubkey) held.delete(hash)
       return new Response('{"message":"Deleted"}', { status: 200 })
@@ -126,6 +128,43 @@ describe('deleting a room’s uploads', () => {
     }
     expect(server.requests.some(r => r.url.includes('elsewhere'))).toBe(false)
     expect(store.get(PENDING_BLOB_DELETES_KEY)).toBeNull()
+  })
+
+  it('deletes a file put on the person’s own server with the file key that put it there, and the rest with the room’s', async () => {
+    const store = memoryDeviceStore()
+    const sk = generateSecretKey(), fileKey = generateSecretKey(), own = 'https://own.example'
+    const server = blossom(new Map([[A, getPublicKey(sk)], [B, getPublicKey(fileKey)]]))
+    const recorded = [{ url: `${SERVER}/${A}`, sha256: A, key: 'device' as const }, { url: `${own}/${B}.bin`, sha256: B, key: 'file' as const }]
+    // The room's announcements name the same files, and not the key: they come after the records, as in a tidy-up.
+    const blobs = [...recorded, ...recorded.map(({ url, sha256 }) => ({ url, sha256 })), { url: `${own}/${B}`, sha256: B }]
+    const report = await deleteUploads({ blobs, origins: uploadOrigins(recorded), sk, fileKey, now: () => NOW, store, fetch: server.fetch as unknown as typeof fetch })
+    expect(report).toMatchObject({ found: 2, deleted: 2, pending: 0 })
+    expect(store.keys()).toEqual([])
+  })
+
+  it('signs a file-key delete as it is sent, so a node that takes only short permissions carries it out, days later too', async () => {
+    const store = memoryDeviceStore()
+    const fileKey = generateSecretKey(), own = 'https://own.example'
+    const blobs = [{ url: `${own}/${B}`, sha256: B, key: 'file' as const }]
+    const held = new Map([[B, getPublicKey(fileKey)]]), node: { down?: boolean; longest: number } = { down: true, longest: 300 }
+    const fetch = blossom(held, node).fetch as unknown as typeof globalThis.fetch
+    expect(await deleteUploads({ blobs, origins: [own], sk: generateSecretKey(), fileKey, now: () => NOW, store, fetch })).toMatchObject({ deleted: 0, pending: 1 })
+    node.down = false
+    const later = () => NOW + 3 * 86_400
+    // Without the key the kept, week-long permission is all there is, and the node refuses it.
+    expect(await retryPendingBlobDeletes(store, later, { fetch })).toBe(1)
+    expect(held.size).toBe(1)
+    expect(await retryPendingBlobDeletes(store, later, { fetch, fileKey })).toBe(0)
+    expect(held.size).toBe(0)
+  })
+
+  it('keeps a delete the file key signed in the same shape as any other', async () => {
+    const store = memoryDeviceStore()
+    const fileKey = generateSecretKey(), own = 'https://own.example'
+    const blobs = [{ url: `${own}/${B}`, sha256: B, key: 'file' as const }]
+    await deleteUploads({ blobs, origins: [own], sk: generateSecretKey(), fileKey, now: () => NOW, store, fetch: blossom(new Map(), { down: true }).fetch as unknown as typeof fetch })
+    expect(pendingBlobDeletes(store, NOW)).toBe(1)
+    expect(Object.keys((JSON.parse(store.get(PENDING_BLOB_DELETES_KEY)!) as object[])[0]!).sort()).toEqual(['auth', 'sha256', 'until', 'url'])
   })
 
   it('keeps a delete the server did not carry out for a week, signed, naming no room, and sends it again later', async () => {

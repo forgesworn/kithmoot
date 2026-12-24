@@ -25,7 +25,7 @@ const cases: [string, 'browser' | 'tab', string][] = [
   [`kithmoot.shared-projects.v1.${h}.journal.v2.${'c'.repeat(64)}`, 'browser', 'journals'], [`kithmoot.assignments.v1.${h}.${j}.journal.v2.${'c'.repeat(64)}`, 'browser', 'journals'],
   ...['box-discovery', 'history-recovery'].map(f => [`kithmoot.${f}.v1.${h}.${j}`, 'browser', 'private'] as [string, 'browser', string]),
   ...['uploads', 'room-logo', 'storage-grants'].map(f => [`kithmoot.${f}.v1.${h}`, 'browser', 'private'] as [string, 'browser', string]),
-  ...['kithmoot.blob-deletes.v1', 'kithmoot.blob-delete-groups.v1', 'kithmoot.file-storage.v1', 'kithmoot.blossom-server'].map(n => [n, 'browser', 'private'] as [string, 'browser', string]),
+  ...['kithmoot.blob-deletes.v1', 'kithmoot.blob-delete-groups.v1', 'kithmoot.file-storage.v1', 'kithmoot.file-key.v1', 'kithmoot.blossom-server'].map(n => [n, 'browser', 'private'] as [string, 'browser', string]),
   ...['effectMode', 'background', 'blurStrength', 'voicePreset', 'cameraDeviceId', 'micDeviceId', 'facePrivacy', 'speechPriority', 'sharePointer'].map(f => [`kithmoot.call.${f}`, 'browser', 'media'] as [string, 'browser', string]),
   ['kithmoot.callProfile', 'browser', 'media'], ['kithmoot.callProfile', 'tab', 'media'],
   ['kithmoot.spry-share.v1', 'browser', 'routing'], ['kithmoot.spry-consent.v1', 'browser', 'routing'], ['kithmoot.spry-pairing.v1', 'browser', 'private'], ['kithmoot.spry-rooms.v1', 'browser', 'private'], ['kithmoot.spry-withdrawals.v1', 'browser', 'private'], ['kithmoot.spry-settled.v1', 'browser', 'private'], ['kithmoot.spry-revoked.v1', 'browser', 'private'],

@@ -19,8 +19,13 @@ export async function allowTestFileStorage(page: Page, origin: string): Promise<
   await expect(page.locator('#settingsTitle')).toHaveText('Where files go')
   await page.getByRole('radio', { name: 'My own server' }).check()
   await page.locator('#attachServer').fill(origin)
+  // The app asks a server whether it takes files before using it. That is
+  // answered here, so what a spec counts or holds at `/upload` is an upload.
+  const uploads = `${new URL(origin).origin}/upload`
+  await page.route(uploads, route => route.request().method() === 'HEAD' ? route.fulfill({ status: 200, body: '' }) : route.fallback())
   await page.locator('#saveFileStorage').click()
-  await expect(page.locator('#fileOwnCheck')).toContainText(`Files you send go to ${new URL(origin).host}.`)
+  await expect(page.locator('#fileOwnCheck')).toHaveText(`Files you send go to ${new URL(origin).host}.`)
+  await page.unroute(uploads)
   await closeSettings(page)
 }
 

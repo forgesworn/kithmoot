@@ -92,6 +92,33 @@ after a file was last fetched. See "Running a Blossom server" in
 **Settings > Privacy > Where files go > My own server** and press **Use this
 server**. People who open your files connect to your server.
 
+KithMoot asks the server whether it takes files from your device (BUD-06,
+`HEAD /upload`) before it uses it. Nothing is stored. If the server answers
+but doesn't say, KithMoot uses it and tells you to send a file to find out.
+
+#### Wildbloom Node
+
+[Wildbloom Node](https://github.com/forgesworn/wildbloom-node) takes files
+only from people you let in, and other people can open them only if it has an
+address they can reach. A Tor address, or one that works only on your own
+computer, won't do.
+
+1. In Wildbloom Node choose **Direct** and set **Public Blossom URL** to an
+   `https://` address that leads to it through your own HTTPS proxy.
+2. In KithMoot type that address under **My own server** and press **Use this
+   server**. Your node refuses, because it doesn't know this device yet.
+3. Press **Copy line for Wildbloom**, paste the line under **Friend grants** in
+   Wildbloom Node, and press **Save and restart**.
+4. Go back to KithMoot, which asks again.
+
+Without the desktop app, start `wildbloomd` with `--friend-grant` and the same
+line. Each device has its own line: a public key made for this, how much it may
+store (5 GB) and when that ends (a year later). The key signs uploads to your
+own server and their deletes, and no public server sees it. When the year is
+up, or if you remove the line, the next file you send is refused with a **Let
+this device in** button beside it. A node in group mode serves only the rooms
+that list it, so it can't be used this way.
+
 If you deploy KithMoot itself on your own domain, build it with
 `VITE_KITHMOOT_FILE_SERVER` set to your server's address and it becomes that
 build's default, in place of the public server. It is never a ForgeSworn
