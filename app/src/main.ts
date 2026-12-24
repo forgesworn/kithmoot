@@ -22346,7 +22346,11 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         signal.addEventListener('abort', () => heldForNextAudience.set(track, performance.now() + AUDIENCE_GAP_MS), { once: true })
         attachRemoteTrack(device, track, tileKey(device, role))
       },
-      changed: () => { if (s === mediaSession()) repaint() },
+      changed: () => {
+        const pc = forwardedCalls.get(s)?.peer()
+        if (pc) recordConnection(pc, { tier: 'forwarder', session: ownConnections })
+        if (s === mediaSession()) repaint()
+      },
     }))
     // A knock for this room waiting over the last page comes down to it.
     renderApprovals()
@@ -33898,10 +33902,11 @@ async function checkDiagnostics(symptom: Symptom, target: DiagnosticTarget, sign
   }
   if (liveDiagnosticRoom(target, symptom) !== live) return [finding('turn', 'unknown', 'ROOM_CHANGED', 'The room changed during the check.', 'Run diagnostics in the affected room.')]
   const peers = [...sessionConnections.get(live) ?? []].map(key => openConnections.get(key))
-  const connected = peers.some(peer => peer?.connectionState === 'connected')
+  const forwarded = forwardedCalls.get(live)
+  const connected = forwarded ? forwarded.reached().length > 0 : peers.some(peer => peer?.connectionState === 'connected')
   const others = live.call && live.participants().some(person => person.participant !== live.participant && person.call?.id === live.call?.id)
   const media = finding('media', 'unknown', connected ? 'CALL_NEEDS_MEDIA_CONFIRMATION' : others ? 'CALL_MEDIA_UNCONFIRMED' : 'CALL_NEEDS_ANOTHER_PERSON',
-    connected ? 'A call connection is open.' : others ? 'Another person is on the call, but a media connection hasn’t been confirmed.' : 'Two-way audio and video need another person.',
+    connected ? 'A call connection is open.' : others ? forwarded?.notice() || 'Another person is on the call, but a media connection hasn’t been confirmed.' : 'Two-way audio and video need another person.',
     connected ? 'Ask the other person if they can hear and see you. Check that you can hear and see them too.'
       : 'Join the same call with someone else. Ask them to check audio and video in both directions.')
   if (connected && others) {
@@ -34168,8 +34173,9 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
         login: facts.calls && (({ rotationOutcomes: _, ...login }) => login)(facts.calls) }
     }),
     call: live && read('call', () => {
-      const routes = live.routes
+      const routes = live.routes, forwarded = forwardedCalls.get(live), reached = new Set(forwarded?.reached())
       return {
+        forwarded: forwarded?.diagnostics(),
         onCall: mediaSession() === live && (onCall() || callIsLive()), id: live.call?.id, ownDevice: myDeviceId || undefined,
         joinedAt: live.participants().find(view => view.participant === live.participant)?.call?.since,
         docked: dockedCall?.session === live, relayRequired: sessionRelayBlocked.get(live) || undefined,
@@ -34180,6 +34186,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
           participant: view.participant, self: view.participant === live.participant, agent: view.agent, away: view.callAway,
           devices: view.devices.map(device => {
             const route = routes.get(device)
+              ?? (forwarded && device !== live.device ? { tier: 'forwarder', endpoint: device, connected: reached.has(device), exhausted: false } : undefined)
             return { device, inCall: view.call?.devices.includes(device) === true,
               route: route && { tier: route.tier, endpoint: route.endpoint, connected: route.connected, exhausted: route.exhausted },
               tracks: view.tracks.filter(track => track.device === device).map(track => `${track.role}${track.muted ? ' muted' : ''}`) }
@@ -34206,7 +34213,8 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
   }
   try {
     const own = live && sessionConnections.get(live)
-    const open = new Set(openConnections.values())
+    const open = new Set(openConnections.values()), forwarded = live && forwardedCalls.get(live)?.peer()
+    if (forwarded) open.add(forwarded)
     const records = scope === 'call' && own ? diagnosticConnections(open, own) : []
     const localRoles = new Map<string, 'camera' | 'screen'>()
     if (cameraTrack) localRoles.set(cameraTrack.id, 'camera')

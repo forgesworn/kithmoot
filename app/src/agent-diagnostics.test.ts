@@ -136,6 +136,24 @@ describe('detailed diagnostics', () => {
     expect(diagnosticHints(fine).join('\n')).not.toMatch(/No call relay/)
   })
 
+  it('describes a call that the node forwards by its one connection, not by the ones it never makes', () => {
+    const base = input(), stats = { pairs: {}, localCandidates: { relay: 1 }, remoteCandidates: { relay: 1 }, inbound: [{ kind: 'audio', bytes: 100, packets: 5, lost: 0 }], outbound: [] }
+    const call = (connected: boolean, forwarded: Record<string, unknown>) => ({ ...base.call!, joinedAt: base.app.now / 1000 - 60, forwarded: { people: 2, unheard: connected ? 0 : 1, ...forwarded },
+      people: base.call!.people.map(person => ({ ...person, devices: person.devices.map(device => ({ ...device, route: { ...device.route!, tier: 'forwarder', connected } })) })) })
+    const own = { ...base.connections[0]!, tier: 'forwarder', remote: undefined, connection: 'connected', ice: 'connected', stats }
+    const fine = { ...base, connections: [own], call: call(true, { phase: 'connected' }) }
+    expect(diagnosticHints(fine)).toEqual([])
+    expect(buildAgentDiagnostics(fine)).toContain('"phase": "connected"')
+    const waiting = diagnosticHints({ ...base, connections: [], call: call(false, { phase: 'waiting' }) }).join('\n')
+    expect(waiting).toMatch(/waiting to be let into the call/)
+    expect(waiting).toMatch(/The forwarder has not connected this device with device a1b2c3d4 yet/)
+    expect(waiting).not.toMatch(/no connection at all|has not started one/)
+    expect(diagnosticHints({ ...base, connections: [], call: call(false, { phase: 'finding-route', trouble: 'route' }) }).join('\n')).toMatch(/could not get through the room node's call relay/)
+    expect(diagnosticHints({ ...fine, connections: [{ ...own, stats: { ...stats, inbound: [] } }] })).toEqual(["The connection to the room's forwarder is up, but no audio or video has arrived on it."])
+    // Only the words that this app uses itself.
+    expect(buildAgentDiagnostics({ ...fine, call: call(true, { phase: SECRET_HEX, trouble: NSEC }) })).not.toMatch(new RegExp(`${SECRET_HEX}|${NSEC}`))
+  })
+
   it('says nothing stands out on a healthy device', () => {
     const base = input()
     const connection = { ...base.connections[0]!, connection: 'connected', ice: 'connected',
