@@ -59,6 +59,7 @@ function fixture() {
   const lifetime = new AbortController()
   const digest = '34'.repeat(32)
   const setup = {
+    grantedDigest: vi.fn(async (): Promise<string | undefined> => digest),
     worker: {} as Worker, signal: lifetime.signal, installed: vi.fn(async () => [true, true]),
     binding: { nodeId: 'test', epoch: 0, serial: 1, device: 'd', join: 'j', call: 'c', label: 'l', digest, operator: 'o' },
     current: () => true, retire: vi.fn(), authenticate: vi.fn(async () => true),
@@ -81,6 +82,21 @@ it('reserves inactive local encoders, checks the worker and applies only the sig
   await expect(trial.apply(answer, 'proof')).rejects.toThrow()
   expect(pc.setRemoteDescription).toHaveBeenCalledOnce()
   expect(pc.close).toHaveBeenCalledOnce()
+})
+
+it('refuses missing, stale or withdrawn grants before allocating any media section', async () => {
+  for (const state of ['missing', 'stale', 'withdrawn']) {
+    const { pc, setup, prepare } = fixture()
+    setup.grantedDigest.mockImplementation(async () => {
+      if (state === 'withdrawn') setup.current = () => false
+      return state === 'missing' ? undefined : state === 'stale' ? '12'.repeat(32) : setup.binding.digest
+    })
+    await expect(prepare()).rejects.toThrow()
+    expect(pc.addTransceiver).not.toHaveBeenCalled()
+    expect(pc.createOffer).not.toHaveBeenCalled()
+    expect(pc.close).toHaveBeenCalledOnce()
+    expect(setup.retire).toHaveBeenCalledOnce()
+  }
 })
 
 it('requires every transform and stops pending setup on withdrawal or timeout', async () => {

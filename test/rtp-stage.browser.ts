@@ -462,6 +462,7 @@ async function offer(ice: RTCIceServer | null) {
   if (!active || negotiation) throw Error('Unexpected relay negotiation')
   negotiation = await prepareRtpOffer(pc, slots, {
     binding: owner, worker, handoff, localChart: true, signal: active.signal,
+    grantedDigest: () => rpc('grantedDigest') as Promise<string | undefined>,
     current: () => owner === binding && lifetime === active && !failure,
     retire: fail,
     installed: async () => (await rpc('counts') as { installed: boolean }[]).map(row => row.installed),

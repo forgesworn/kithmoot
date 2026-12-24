@@ -11,6 +11,9 @@ interface Setup {
   signal: AbortSignal
   current(): boolean
   retire(): void
+  /** Read the current admission worker after login. Never infer key
+   * readiness from room membership or the controller's event counts. */
+  grantedDigest(): Promise<string | undefined>
   installed(): Promise<readonly boolean[]>
   authenticate(request: { offer: string; answer: string; proof: string; retired: number }): Promise<boolean>
   handoff?: RtpRelayHandoff
@@ -93,6 +96,9 @@ export async function prepareRtpOffer(peer: RTCPeerConnection, approved: readonl
         new Set(slots.map(s => s.id)).size !== slots.length || !slots.some(s => s.local) || !slots.some(s => !s.local) ||
         slots.some(s => !/^[0-9a-f]{32}$/.test(s.id)) || peer.signalingState !== 'stable' ||
         peer.getTransceivers().length !== retired) throw Error('Invalid approved media slots')
+    const readyDigest = await bounded(setup.grantedDigest(), signal, 5000)
+    check()
+    if (readyDigest !== digest) throw Error('Missing grants for the approved audience')
     handoff?.begin(peer, binding)
     if (typeof RTCRtpScriptTransform !== 'function' || !('transform' in RTCRtpSender.prototype) ||
         !('transform' in RTCRtpReceiver.prototype)) throw Error('Encoded transforms unavailable')
