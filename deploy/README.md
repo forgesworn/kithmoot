@@ -239,8 +239,11 @@ a second sees it and adds another, both leave, and a third arriving afterwards
 must read both cards. It fails if the site's own headers refuse anything its
 pages ask for, which the acceptance suite cannot see because it never runs
 behind them, and attaches any page errors and failed requests to the report
-for reading. Public relays are weather: run a red result again before
-believing it.
+for reading. `test/live-site-files.spec.ts` has two visitors send each other a
+file through the real default file server, then leave and tidy up. If it is red,
+`node scripts/check-public-file-servers.mjs` (after `npm run build:context`) says
+whether that server is the cause. Public relays are weather: run a red result
+again before believing it.
 
 The release also carries the short-link page at `/n/`, built into
 `app/short-link/dist` by the same `npm run build`. It turns a short (version 7)
