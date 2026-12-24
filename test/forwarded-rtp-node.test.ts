@@ -4,7 +4,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { buildGrant, parseGroupEvent } from '../src/group-grants.js'
 import { localIdentity } from '../src/identity.js'
 import { signRtpAnswer } from '../src/realtime/rtp-admission.js'
-import { openNodeRtpPeer, prepareNodeRtpPeer, type RtpRotation } from '../app/src/forwarded-rtp-node.js'
+import { MEND_MS, openNodeRtpPeer, prepareNodeRtpPeer, type RtpRotation } from '../app/src/forwarded-rtp-node.js'
 
 afterEach(() => vi.useRealTimers())
 
@@ -26,7 +26,7 @@ function fixture(delayCandidates = false) {
     offer: { v: 1 as const, endpoint: node.origin, token: 'A'.repeat(43), expiresAt: at + 3600 } })
   const opened = vi.fn(), disposed = vi.fn()
   const configured = vi.fn(), applied = vi.fn()
-  let selected = 'new1'
+  let selected = 'new1', candidate = 'relay'
   class TestPeer extends EventTarget {
     iceGatheringState = 'complete'
     localDescription = { type: 'offer', sdp: sdp('old1') }
@@ -53,8 +53,10 @@ function fixture(delayCandidates = false) {
       applied(desc)
     }
     async getStats() {
-      return [{ id: 'p', type: 'candidate-pair', selected: true, localCandidateId: 'l' },
-        { id: 'l', type: 'local-candidate', candidateType: 'relay', usernameFragment: selected }]
+      return new Map(Object.entries({ t: { type: 'transport', selectedCandidatePairId: 'p' },
+        p: { type: 'candidate-pair', state: 'succeeded', selected: true, localCandidateId: 'l', remoteCandidateId: 'r' },
+        l: { type: 'local-candidate', candidateType: candidate, usernameFragment: selected },
+        r: { type: 'remote-candidate', candidateType: 'relay' } }).map(([id, row]) => [id, { id, ...row }]))
     }
     signalingState = 'stable'
     connectionState = 'connected'
@@ -91,7 +93,8 @@ function fixture(delayCandidates = false) {
       } as unknown as typeof RTCPeerConnection,
     })
   return { open, prepare, lifetime, controller, opened, disposed, login, node, rotation, signed, configured, applied,
-    select: (value: string) => { selected = value } }
+    select: (value: string) => { selected = value }, through: (value: string) => { candidate = value },
+    become: (peer: RTCPeerConnection, state: string) => { (peer as unknown as { connectionState: string }).connectionState = state; peer.dispatchEvent(new Event('connectionstatechange')) } }
 }
 
 it('uses only the pinned TURN route and closes it when the signed generation is withdrawn', async () => {
@@ -269,4 +272,67 @@ it.each(['login', 'grants'])('bounds a stalled %s even if the operation never se
   expect(f.controller.signal.aborted).toBe(true)
   expect(f.disposed).toHaveBeenCalledTimes(stage === 'login' ? 0 : 1)
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('mends a broken connection where it is, with a new login and the signed answer', async () => {
+  const f = fixture()
+  const peer = await f.open(undefined, f.rotation)
+  f.become(peer, 'connected')
+  f.become(peer, 'disconnected')
+  await vi.advanceTimersByTimeAsync(1000)
+  f.become(peer, 'failed')
+  expect(f.rotation.exchange).toHaveBeenCalledTimes(1)
+  expect(f.applied).toHaveBeenCalledWith({ type: 'answer', sdp: sdp('new2') })
+  f.become(peer, 'connected')
+  await vi.advanceTimersByTimeAsync(MEND_MS + 5000)
+  expect(f.lifetime.retire).not.toHaveBeenCalled()
+  expect(f.opened).toHaveBeenCalledTimes(1)
+  f.controller.abort()
+})
+
+it('does not mend the connection of somebody who may no longer take part', async () => {
+  const f = fixture()
+  const peer = await f.open(undefined, f.rotation)
+  f.become(peer, 'connected')
+  f.rotation.exchange.mockRejectedValue(Error('call-not-open'))
+  f.become(peer, 'disconnected')
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(f.rotation.exchange).toHaveBeenCalledTimes(1)
+  expect(f.applied).not.toHaveBeenCalled()
+  expect(f.lifetime.retire).toHaveBeenCalledTimes(1)
+  expect(peer.signalingState).toBe('closed')
+})
+
+it('gives a connection up that is not mended in time', async () => {
+  const f = fixture()
+  let reachable = true
+  const peer = await f.open(async () => { if (!reachable) throw TypeError('offline'); return f.login() }, f.rotation)
+  f.become(peer, 'connected')
+  reachable = false
+  f.become(peer, 'disconnected')
+  await vi.advanceTimersByTimeAsync(MEND_MS - 100)
+  expect(f.lifetime.retire).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(200)
+  expect(f.lifetime.retire).toHaveBeenCalledTimes(1)
+  expect(f.rotation.exchange).not.toHaveBeenCalled()
+  expect(peer.signalingState).toBe('closed')
+})
+
+it('gives a mended connection up unless both ends of its route are relays', async () => {
+  const f = fixture()
+  const peer = await f.open(undefined, f.rotation)
+  f.become(peer, 'connected')
+  f.become(peer, 'disconnected')
+  await vi.advanceTimersByTimeAsync(1000)
+  f.through('srflx')
+  f.become(peer, 'connected')
+  await vi.advanceTimersByTimeAsync(4000)
+  expect(f.lifetime.retire).toHaveBeenCalledTimes(1)
+})
+
+it('does not wait for a connection that never worked', async () => {
+  const f = fixture()
+  const peer = await f.open(undefined, f.rotation)
+  f.become(peer, 'failed')
+  expect(f.lifetime.retire).toHaveBeenCalledTimes(1)
 })

@@ -7,8 +7,9 @@ const QUIET_MS = 300
 
 /** A prepared peer or ICE restart can briefly report the previous round
  * as complete before its new local offer contains any candidates. Require
- * both facts on this offer. The renewal path owns its own abort deadline. */
-export function gatherRtpRelayOffer(peer: RTCPeerConnection, signal: AbortSignal, timeoutMs?: number) {
+ * both facts on this offer. The renewal path owns its own abort deadline.
+ * A connection that is being mended is `broken` until this is done. */
+export function gatherRtpRelayOffer(peer: RTCPeerConnection, signal: AbortSignal, timeoutMs?: number, broken = false) {
   return new Promise<void>((resolve, reject) => {
     const timer = timeoutMs === undefined ? undefined : setTimeout(failed, timeoutMs)
     let quiet: ReturnType<typeof setTimeout> | undefined
@@ -23,7 +24,7 @@ export function gatherRtpRelayOffer(peer: RTCPeerConnection, signal: AbortSignal
     function failed() { clear(); reject(Error('Relay gathering interrupted')) }
     function done() { clear(); resolve() }
     function check() {
-      if (signal.aborted || ['closed', 'failed', 'disconnected'].includes(peer.connectionState)) return failed()
+      if (signal.aborted || (broken ? ['closed'] : ['closed', 'failed', 'disconnected']).includes(peer.connectionState)) return failed()
       const complete = peer.iceGatheringState === 'complete', local = peer.localDescription
       if (!local || local.type !== 'offer') return complete ? failed() : undefined
       if (!/^\s*a=candidate:/im.test(local.sdp)) return

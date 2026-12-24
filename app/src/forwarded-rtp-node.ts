@@ -8,7 +8,7 @@ import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { KINDS } from '../../src/kinds.js'
 import { guardedWebSocket } from '../../src/guarded-websocket.js'
 import type { RelayPoolClient } from '../../src/relay-pool.js'
-import { gatherRtpRelayOffer } from './forwarded-rtp-route.js'
+import { confirmRtpRelayPair, gatherRtpRelayOffer } from './forwarded-rtp-route.js'
 import { sameRtpOffer, repairSound } from '../../src/realtime/rtp-layout.js'
 import { rtpRoster } from './forwarded-rtp-keeper.js'
 
@@ -194,7 +194,7 @@ function mediaBinding(sdp: string) {
 
 // Only the scheduled node renewal starts this exchange. Its proof
 // deadline and selected candidate recheck are owned by nodeCallFactory.
-async function restart(peer: RTCPeerConnection, rotation: RtpRotation, signal: AbortSignal) {
+async function restart(peer: RTCPeerConnection, rotation: RtpRotation, signal: AbortSignal, broken = false) {
   const active = () => rotation.current ? rotation.current() : rotation
   const { digest, label } = active() ?? {}
   const check = () => {
@@ -214,7 +214,8 @@ async function restart(peer: RTCPeerConnection, rotation: RtpRotation, signal: A
   const initial = await peer.createOffer({ iceRestart: true })
   check()
   await peer.setLocalDescription({ type: 'offer', sdp: repairSound(initial.sdp ?? '') })
-  await gatherRtpRelayOffer(peer, signal)
+  // On a network that lets nothing through to this relay, look for another way.
+  await gatherRtpRelayOffer(peer, signal, broken ? 3000 : undefined, broken)
   rotation.progress?.('gathered')
   const offer = peer.localDescription?.sdp
   if (!offer || !relayOnly(offer) || iceIdentity(offer) === iceIdentity(previous) ||
@@ -313,6 +314,14 @@ export async function openNodeRtpPeer(
   return createNodeRtpPeer(node, identity, access, lifetime, options, false)
 }
 
+/** A phone that changes network, or a train in a tunnel, breaks the way to the
+ * relay and nothing else. For this long the connection may be mended where it
+ * is, with a new relay login and the node's signed answer, so that nobody else
+ * notices. The forwarder gives a silent connection up after 30 seconds, and
+ * some seconds have passed before this end sees that anything is wrong. */
+export const MEND_MS = 20_000
+const PROVE_MS = 3000
+
 async function createNodeRtpPeer(
   node: NodeRoomRecord, identity: ParticipantIdentity, access: () => Promise<NodeDeviceAccess>,
   lifetime: PeerLifetime, options: NodePeerOptions, preGatherRelay: boolean,
@@ -326,11 +335,36 @@ async function createNodeRtpPeer(
   })
   const retired = () => { if (!signal.aborted) lifetime.retire() }
   let managed: Awaited<ReturnType<typeof nodeCallFactory>> | undefined
+  let up = false, broken: ReturnType<typeof setTimeout> | undefined
+  signal.addEventListener('abort', () => clearTimeout(broken), { once: true })
+  /** Up again. Whether by itself or by a restart, prove the route once more. */
+  const prove = async (peer: RTCPeerConnection): Promise<void> => {
+    for (const until = performance.now() + PROVE_MS; ;) {
+      try {
+        await confirmRtpRelayPair(peer, signal, () => {
+          const ms = until - performance.now()
+          if (ms <= 0 || peer.connectionState !== 'connected') throw Error('Unproven relay route')
+          return ms
+        }, 'offer')
+        clearTimeout(broken)
+        broken = undefined
+        return
+      } catch {
+        if (signal.aborted || peer.connectionState !== 'connected') return
+        if (performance.now() >= until) return retired()
+        await new Promise(resolve => setTimeout(resolve, 100))
+      }
+    }
+  }
   try {
     signal.throwIfAborted()
     managed = await nodeCallFactory(node, identity, access, {
-      ...configOptions, signal, preGatherRelay, onUnavailable: retired, onCallRefused: retired,
-      rebuildPeers: (_context, _recovery, keep) => {
+      ...configOptions, signal, preGatherRelay, onCallRefused: retired,
+      // The factory asks again until the present login ends, and says so then.
+      onUnavailable: error => { if (!up || error.reason !== 'unavailable') retired() },
+      rebuildPeers: (context, _recovery, keep) => {
+        // Not rebuilt: the factory installs the new login and calls [restart].
+        if (binding && broken && !keep?.has(binding.label) && (!context || context.remoteDevice === binding.label)) return false
         // The factory uses the original local handle for this connection
         // throughout its lifetime. Only the current label signs a restart.
         if (!binding || !keep?.has(binding.label)) retired()
@@ -346,7 +380,12 @@ async function createNodeRtpPeer(
           try { close() } finally { retired() }
         }
         peer.addEventListener('connectionstatechange', () => {
-          if (peer.connectionState === 'failed' || peer.connectionState === 'closed') retired()
+          const state = peer.connectionState
+          if (state === 'closed' || state === 'failed' && !(up && binding)) return retired()
+          if (state === 'connected') {
+            up = true
+            if (broken) void prove(peer)
+          } else if (up && binding && !signal.aborted && (state === 'disconnected' || state === 'failed')) broken ??= setTimeout(retired, MEND_MS)
         })
       },
     })
@@ -358,7 +397,7 @@ async function createNodeRtpPeer(
       if (!managed.factory.onIceRestartReady || ![binding.operator, binding.label, binding.digest]
         .every(value => /^[0-9a-f]{64}$/.test(value))) throw Error('Missing approved relay binding')
       managed.factory.onIceRestartReady(connection, () => {
-        void restart(peer, binding, signal).catch(retired)
+        void restart(peer, binding, signal, broken !== undefined).catch(retired)
       }, () => { if (!signal.aborted) binding.proven?.() })
     }
     const config = peer.getConfiguration()

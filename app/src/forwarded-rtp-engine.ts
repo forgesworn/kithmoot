@@ -196,6 +196,8 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
     const offered = performance.now(), { answer, proof } = await place.offer(setup.offer.sdp), answered = performance.now()
     await setup.apply({ type: 'answer', sdp: answer }, proof)
     const connected = performance.now()
+    // Say so while it is being mended.
+    peer.addEventListener('connectionstatechange', () => { if (current === own && !signal.aborted) state(peer.connectionState === 'connected' ? 'connected' : 'connecting') })
 
     const media = (index: number, track: MediaStreamTrack, until: AbortSignal) => {
       const { sender, role } = slots[index]
@@ -297,6 +299,8 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
         return packets
       },
       expected() {
+        // It is being mended, or its end is near. Both are for the connection to say.
+        if (peer.connectionState !== 'connected') return
         const on = new Set(room.participants().flatMap(v => v.tracks.filter(t => !t.muted).map(t => `${t.device}:${t.role}`)))
         const sent = (role: TrackRole) => slots.filter(s => !s.local && s.role === role && on.has(`${s.sender}:${role}`))
         return sent('mic').length ? 'sound' : sent('camera').some(s => asked?.ids.includes(s.id)) ? 'picture' : undefined
