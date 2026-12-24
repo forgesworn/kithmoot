@@ -98,9 +98,11 @@ try {
     mark('private approval')
     const remain = process.env.RTP_NATIVE_REMAIN === '1'
     if (remain) assert(paired && mixedPair && process.env.RTP_LIVE_WITHDRAWAL !== '1')
+    const prepareRelay = process.env.RTP_PREPARE_RELAY === '1'
+    if (prepareRelay) assert(remain && paired && mixedPair)
     const presenterUpload = process.env.RTP_ANDROID_PRESENTER_UPLOAD === '1'
     if (presenterUpload) assert(!mixedPair, 'Presenter trial needs three native sessions')
-    send({ mixed: !!mixedPair, paired, remain, presenterUpload, operator: operatorKey, event, call, invitation, authority: node.authority,
+    send({ mixed: !!mixedPair, paired, remain, prepareRelay, presenterUpload, operator: operatorKey, event, call, invitation, authority: node.authority,
       logins: paired ? undefined : logins.map(({ username, credential }) => ({ username, credential })) })
     const { devices } = JSON.parse(await read())
     if (mixedPair) return mixedPair({ desk, devices, node, invitation, call, operator, operatorKey, issue, authoritySk,

@@ -135,7 +135,19 @@ export async function mixedPresenterPair(children) {
         await each('publish')
         await execute(pages[0], 'distribute', decisions.slice(2, 3))
       }
+      const staged = serial === 2
+      const recovery = {}
+      const elapsed = () => Math.round(performance.now() - removedAt)
+      const preparing = staged && process.env.RTP_PREPARE_RELAY === '1'
       send({ approved: true })
+      // Only prepare replacement peers after the signed decision and retirement.
+      const prepared = preparing && await Promise.all(group.map(async (page, i) => {
+        if (!page) return null
+        const [member, ice] = await desk.logins(i)
+        assert.equal(await execute(page, 'prepareRelay', member), true)
+        return ice
+      }))
+      if (preparing) recovery.preparingRelayMs = elapsed()
       const publication = JSON.parse(await read())
       assert.equal(publication.published, true)
       const buffered = publication.buffered ?? 0
@@ -149,12 +161,10 @@ export async function mixedPresenterPair(children) {
       progress('mixed offers')
       const offers = await Promise.all(group.map(async (page, i) => {
         if (!page) return null
+        if (prepared) return { digest, offer: await execute(page, 'offer', null), ice: prepared[i] }
         const [member, ice] = desk ? await desk.logins(i) : await Promise.all([issue(), issue()])
         return { digest, offer: await execute(page, 'offer', member), ice }
       }))
-      const staged = serial === 2
-      const recovery = {}
-      const elapsed = () => Math.round(performance.now() - removedAt)
       function exchange(method, data) {
         const wire = JSON.stringify(data)
         for (const { device, participant, join } of members)
@@ -206,6 +216,8 @@ export async function mixedPresenterPair(children) {
       const native = JSON.parse(await read())
       assert(native.digest === digest && native.label === sources[2][0].sender)
       assert(gathered.relays > 0 && gathered.other === 0)
+      if (preparing) assert(Number.isSafeInteger(gathered.grantOverlapMs) && gathered.grantOverlapMs > 0)
+      else assert.equal(gathered.grantOverlapMs, undefined)
       offers[2] = { digest, offer: { type: 'offer', sdp: native.sdp }, ice: desk ? await desk.operatorLogin() : await issue() }
       progress('mixed relay pairs')
       if (staged) send(await exchange('extend', offers[2]))
