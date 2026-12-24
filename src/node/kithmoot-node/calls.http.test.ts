@@ -26,12 +26,13 @@ async function node(enabled = true) {
   // Do not wait out the relay's real request pacing while enrolling members.
   let paced = Date.now()
   const relay = { status: async () => ({ ready: true, leaseActive: true }), offer: async () => ({ v: 1 as const, endpoint: origin, token: randomBytes(32).toString('base64url'), expiresAt: now + 3600 }),
-    register: async () => { await stall }, remove: async () => {}, lease: async () => {} }
+    register: async () => { await stall }, remove: async () => {}, lease: async () => {},
+    login: vi.fn(async (_token: string, _key: Uint8Array) => ({ username: '', credential: '', expiresAt: 0 })) }
   const store = { sync: async () => {}, publish: async () => {}, purge: async () => 0, status: async () => ({ rooms: 0, devices: 0, usedBytes: 0, leaseActive: true }) }
-  const forwarders: { room: string; close: ReturnType<typeof vi.fn> }[] = []
+  const forwarders: { room: string; stop: ReturnType<typeof vi.fn>; close: ReturnType<typeof vi.fn> }[] = []
   const calls = new NodeCalls(ledger, nodeKey, async room => {
-    const call = { answer: async (_: number, offer: string) => `answer to ${offer.length}`, select: async () => true, renew: async () => true, close: vi.fn() }
-    forwarders.push({ room, close: call.close })
+    const call = { start: async () => {}, stop: vi.fn(), answer: async (_: number, offer: string) => `answer to ${offer.length}`, select: async () => true, renew: async () => true, close: vi.fn() }
+    forwarders.push({ room, stop: call.stop, close: call.close })
     return call as ForwarderCall
   })
   cleanup.push(() => calls.close())
@@ -65,7 +66,7 @@ async function node(enabled = true) {
   const digest = 'd'.repeat(64), labels = ['a', 'b', 'c'].map(c => c.repeat(64))
   const opening = (room: typeof rooms[number]) => ({ room: room.id, digest, sequence: 1, expires: Math.floor(Date.now() / 1000) + 240, devices: room.members.map(getPublicKey),
     sources: labels.map((sender, i) => [{ sender, role: 'camera', audio: { sender, id: String(i + 1).repeat(32) } }]) })
-  return { base, calls, serviceKey, supervisor, owner, rooms, digest, labels, forwarders, post, grant, opening, stall: (until?: Promise<void>) => { stall = until } }
+  return { base, calls, serviceKey, supervisor, owner, rooms, digest, labels, forwarders, post, grant, opening, login: relay.login, stall: (until?: Promise<void>) => { stall = until } }
 }
 
 it('carries a call from the keeper to each member through signed requests only', async () => {
@@ -105,11 +106,12 @@ it('ends a call on a signed revocation before the relay has been updated, and le
   stall(new Promise(resolve => { release = resolve }))
   let answered = false
   const revoking = grant(rooms[0], getPublicKey(rooms[0].members[2]), rooms[0].ids[2], 'revoked').finally(() => { answered = true })
-  await expect.poll(() => forwarders[0].close.mock.calls.length).toBe(1)
+  await expect.poll(() => forwarders[0].stop.mock.calls).toEqual([[[2]]])
   expect(answered).toBe(false)
   for (const [i, member] of rooms[0].members.entries()) expect((await post(member, CALL_ROUTES.offer, { room: rooms[0].id, digest, label: labels[i], offer: 'v=0' })).status).toBe(i === 2 ? 403 : 409)
   // The person is still welcome in the room that did not remove them.
   expect((await post(rooms[1].members[2], CALL_ROUTES.offer, { room: rooms[1].id, digest, label: labels[2], offer: 'v=0' })).status).toBe(200)
+  expect(forwarders[1].stop).not.toHaveBeenCalled()
   expect(forwarders[1].close).not.toHaveBeenCalled()
   release(); stall()
   expect((await revoking).status).toBe(200)
@@ -120,4 +122,19 @@ it('has no call routes and says nothing about them unless the node forwards call
   expect(await (await fetch(base + '/node/v1/info')).json()).not.toHaveProperty('callForwarding')
   for (const route of Object.values(CALL_ROUTES)) expect((await post(owner, route, { room: room.id })).status).toBe(404)
   expect((await post(room.authority, CALL_ROUTES.open, opening(room))).status).toBe(404)
+})
+
+it('issues relay logins only to the forwarder device this room reserved', async () => {
+  const { calls, supervisor, rooms: [room], login } = await node()
+  const value = { username: '1:' + 'a'.repeat(24), credential: 'b'.repeat(27) + '=', expiresAt: 1 }
+  login.mockResolvedValue(value)
+  await supervisor.tick()
+  expect(await calls.relayLogin(room.id, key => supervisor.forwarderLogin(room.id, key))).toEqual(value)
+  const [token, key] = login.mock.calls[0]
+  expect(token).toMatch(/^[\w-]{43}$/)
+  // The borrowed key does not outlive the request.
+  expect(key.every(byte => byte === 0)).toBe(true)
+  await expect(supervisor.forwarderLogin(room.id, room.members[0])).rejects.toMatchObject({ code: 'access-required' })
+  await expect(calls.relayLogin('9'.repeat(64), other => supervisor.forwarderLogin(room.id, other))).rejects.toMatchObject({ code: 'access-required' })
+  expect(login).toHaveBeenCalledOnce()
 })

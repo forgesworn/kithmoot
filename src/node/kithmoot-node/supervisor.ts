@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { schnorr } from '@noble/curves/secp256k1.js'
-import { finalizeEvent, verifyEvent, type Event } from 'nostr-tools/pure'
+import { finalizeEvent, getPublicKey, verifyEvent, type Event } from 'nostr-tools/pure'
 import { parseGroupEvent, MAX_GRANT_SECONDS, type GroupEvent } from '../../group-grants.js'
 import { NodeLedger, NodeRefusal, type DeviceAccess, type NodeOperation, type NodeRoom } from './ledger.js'
 import { type CallBackend, type CallRefusals, type CallStatus, type RelayBackend, type NodeOffer, type SpryState } from './backends.js'
@@ -216,6 +216,15 @@ export class NodeSupervisor {
       if (!this.#ready || !state || state.offer.expiresAt <= this.now() || state.devices[device] !== access.expires) throw new NodeRefusal(503, 'node-reconciling')
       return structuredClone(state.offer)
     })
+  }
+  /** A relay login for the device that forwards this room's group calls. It
+   * needs the same live grant as any other device, and shares Spry's request
+   * budget so that a busy call cannot crowd out a removal. */
+  async forwarderLogin(room: string, key: Uint8Array): Promise<{ username: string; credential: string; expiresAt: number }> {
+    const device = getPublicKey(key), login = this.calls.login?.bind(this.calls)
+    if (!login || this.ledger.forwarder(room)?.device !== device) throw new NodeRefusal(403, 'access-required')
+    const { token } = await this.offer(room, device)
+    return this.#spry(this.#clock() + SPRY_WAIT_MS, () => login(token, key))
   }
   offerRecap(ticket: string, id: string, envelope: string) {
     return this.ledger.recaps.offer(ticket, id, envelope, {

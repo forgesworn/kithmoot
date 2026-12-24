@@ -21,6 +21,8 @@ export interface CallBackend {
   register(token: string, revision: number, add: string[], remove: string[], expiration?: number): Promise<void>
   remove(token: string): Promise<void>
   lease(): Promise<void>
+  /** Optional: a relay login for a device this node itself holds the key of. */
+  login?(token: string, key: Uint8Array): Promise<{ username: string; credential: string; expiresAt: number }>
 }
 export interface RelayBackend {
   sync(rooms: NodeRoom[], devices: DeviceAccess[]): Promise<void>
@@ -46,13 +48,13 @@ export class SpryBackend implements CallBackend {
     this.#capacity = options.capacity
     this.#pairing = createHmac('sha256', options.turnSecret).update(`spry-supervised-pairing-v1:${getPublicKey(options.key)}`).digest('base64url')
   }
-  async #request(path: string, value?: Record<string, unknown>): Promise<Record<string, unknown>> {
+  async #request(path: string, value?: Record<string, unknown>, key = this.#key): Promise<Record<string, unknown>> {
     const body = value ? JSON.stringify(value) : undefined
     const headers: Record<string, string> = {}
     if (body !== undefined) {
       const event = finalizeEvent({ kind: 27235, created_at: Math.floor(Date.now() / 1000), content: '', tags: [
         ['u', this.#origin + path], ['method', 'POST'], ['payload', createHash('sha256').update(body).digest('hex')], ['nonce', randomBytes(32).toString('base64url')],
-      ] }, this.#key)
+      ] }, key)
       headers.Authorization = `Nostr ${Buffer.from(JSON.stringify(event)).toString('base64')}`
       headers['Content-Type'] = 'application/json'
     }
@@ -101,6 +103,15 @@ export class SpryBackend implements CallBackend {
   }
   async remove(token: string): Promise<void> { await this.#request('/v1/grants/remove', { pairing: this.#pairing, grant: token }) }
   async lease(): Promise<void> { await this.#request('/v1/node/lease', { v: 1, pairing: this.#pairing }) }
+  /** Signed by the device's own key, as any member's request is: the pairing
+   * is not sent, and Spry applies the same grant, seal and five-minute limit. */
+  async login(token: string, key: Uint8Array): Promise<{ username: string; credential: string; expiresAt: number }> {
+    const { username, credential, expiresAt } = await this.#request('/v1/credentials', { grant: token }, key), now = Date.now() / 1000
+    if (typeof username !== 'string' || !/^[0-9]{1,12}:[a-f0-9]{24}$/.test(username) || typeof credential !== 'string' || !/^[A-Za-z0-9+/]{27}=$/.test(credential)
+      || typeof expiresAt !== 'number' || !Number.isSafeInteger(expiresAt) || expiresAt <= now || expiresAt > now + 330
+      || Number(username.split(':')[0]) !== expiresAt) throw new NodeRefusal(503, 'spry-invalid-answer')
+    return { username, credential, expiresAt }
+  }
 }
 
 export class ShelterBackend implements RelayBackend {

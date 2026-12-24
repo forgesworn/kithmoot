@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest'
 import { verifyRtpAnswer } from '../../realtime/rtp-admission.js'
-import { NodeCalls, type ForwarderCall, type ForwardingRoute, type OpenForwarder } from './calls.js'
+import { NodeCalls, type ForwarderCall, type OpenForwarder } from './calls.js'
+import { NodeRefusal } from './refusal.js'
 
 const hex = (n: number, size = 64) => n.toString(16).padStart(size, '0')
 const room = hex(1), other = hex(2), authority = hex(10), devices = [hex(21), hex(22), hex(23)]
@@ -13,16 +14,16 @@ afterEach(() => { vi.useRealTimers() })
 function fixture(launch?: OpenForwarder) {
   const now = () => Math.floor(Date.now() / 1000), ends = now() + 3600
   const rooms = new Map([room, other].map(id => [id, { room: id, authority, inviter: authority, ends, state: 'active' }]))
-  const forwarders: { route: ForwardingRoute; room: string; lost: () => void; call: { [K in keyof ForwarderCall]: ReturnType<typeof vi.fn> } }[] = []
+  const forwarders: { room: string; lost: () => void; call: { [K in keyof ForwarderCall]: ReturnType<typeof vi.fn> } }[] = []
   const pins = new Map<string, string>()
   const access = new Map<string, number>()
   const ledger = {
     room: (id: string) => rooms.get(id), forwarder: (id: string) => pins.has(id) ? { device: pins.get(id)! } : undefined,
     devices: () => [...access].map(([key, expires]) => ({ room: key.slice(0, 64), device: key.slice(64), expires, turn: true, read: true, write: true })),
   }
-  const calls = new NodeCalls(ledger, service, launch ?? (async (id, route, lost) => {
-    const call = { answer: vi.fn(async (_: number, offer: string) => 'answer to ' + offer), select: vi.fn(async () => true), renew: vi.fn(async () => true), close: vi.fn() }
-    forwarders.push({ room: id, route, lost, call })
+  const calls = new NodeCalls(ledger, service, launch ?? (async (id, lost) => {
+    const call = { start: vi.fn(async () => {}), stop: vi.fn(), answer: vi.fn(async (_: number, offer: string) => 'answer to ' + offer), select: vi.fn(async () => true), renew: vi.fn(async () => true), close: vi.fn() }
+    forwarders.push({ room: id, lost, call })
     return call as unknown as ForwarderCall
   }))
   for (const id of [room, other]) {
@@ -57,8 +58,10 @@ it('opens only for the room authority, with every device and the reserved forwar
   expect(forwarders).toHaveLength(0)
   await expect(calls.open(authority, request())).resolves.toEqual({ opened: true })
   // The forwarder learns positions, labels and publications. Nothing else.
-  expect(JSON.stringify(forwarders[0].route)).not.toMatch(new RegExp([room, authority, ...devices, pin].join('|')))
-  expect(forwarders[0].route).toMatchObject({ digest, operator: calls.identity(room).operator, sources })
+  const [route, keep] = forwarders[0].call.start.mock.calls[0]
+  expect(JSON.stringify(route)).not.toMatch(new RegExp([room, authority, ...devices, pin].join('|')))
+  expect(route).toMatchObject({ digest, operator: calls.identity(room).operator, sources })
+  expect(keep).toEqual([-1, -1, -1])
   expect(calls.identity(room)).not.toEqual(calls.identity(other))
 })
 
@@ -78,18 +81,87 @@ it('signs an answer only for the device that holds the position', async () => {
   expect(forwarders[0].call.answer).toHaveBeenCalledOnce()
 })
 
-it('takes one offer at a time from each position and hides the forwarder error', async () => {
+it('repeats an answer whose reply was lost and takes one new offer at a time from each position', async () => {
   const { calls, forwarders, request, member } = fixture()
   await calls.open(authority, request())
   let finish!: (answer: string) => void
   forwarders[0].call.answer.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
-  const first = calls.offer(devices[0], member(0, { offer: 'one' }))
+  const first = calls.offer(devices[0], member(0, { offer: 'one' })), again = calls.offer(devices[0], member(0, { offer: 'one' }))
   await expect(calls.offer(devices[0], member(0, { offer: 'two' }))).rejects.toEqual(refused('call-busy'))
   await expect(calls.offer(devices[1], member(1, { offer: 'other' }))).resolves.toHaveProperty('proof')
   finish('done')
-  await expect(first).resolves.toHaveProperty('answer', 'done')
+  const answer = await first
+  expect(answer.answer).toBe('done')
+  expect(await again).toEqual(answer)
+  expect(await calls.offer(devices[0], member(0, { offer: 'one' }))).toEqual(answer)
+  expect(forwarders[0].call.answer).toHaveBeenCalledTimes(2)
+  await expect(calls.offer(devices[0], member(0, { offer: 'two' }))).resolves.toHaveProperty('answer', 'answer to two')
+})
+
+it('asks only the member whose connection failed to rejoin, and lets a refused attempt be repeated', async () => {
+  const { calls, forwarders, request, member } = fixture()
+  await calls.open(authority, request())
+  forwarders[0].call.answer.mockRejectedValueOnce(new NodeRefusal(503, 'spry-budget'))
+  await expect(calls.offer(devices[0], member(0, { offer: 'one' }))).rejects.toEqual(refused('spry-budget'))
+  await expect(calls.offer(devices[0], member(0, { offer: 'one' }))).resolves.toHaveProperty('proof')
   forwarders[0].call.answer.mockRejectedValueOnce(Error('private detail'))
-  await expect(calls.offer(devices[0], member(0, { offer: 'three' }))).rejects.toEqual(refused('call-offer-refused'))
+  for (const offer of ['two', 'two', 'three']) await expect(calls.offer(devices[0], member(0, { offer }))).rejects.toEqual(refused('call-rejoin'))
+  await expect(calls.select(devices[0], member(0, { sequence: 1, ids: [] }))).rejects.toEqual(refused('call-rejoin'))
+  await expect(calls.offer(devices[1], member(1, { offer: 'one' }))).resolves.toHaveProperty('proof')
+  // The next approved audience gives the position a new start.
+  await calls.open(authority, request({ sequence: 2, digest: hex(42) }))
+  await expect(calls.offer(devices[0], member(0, { digest: hex(42), offer: 'four' }))).resolves.toHaveProperty('proof')
+})
+
+it('keeps one forwarder through a change of audience and says whose connection may stay', async () => {
+  const { calls, forwarders, access, ends, request, member } = fixture(), next = hex(42), joined = hex(24)
+  await calls.open(authority, request())
+  access.set(room + joined, ends)
+  const label = hex(34), more = [...sources.slice().reverse(), [{ sender: label, role: 'camera', audio: { sender: label, id: hex(300, 32) } }]]
+  await calls.open(authority, request({ sequence: 2, digest: next, devices: [...devices.slice().reverse(), joined], sources: more }))
+  expect(forwarders).toHaveLength(1)
+  const { start, stop, close } = forwarders[0].call
+  // Old routes end before the new audience is described.
+  expect(stop.mock.invocationCallOrder[0]).toBeLessThan(start.mock.invocationCallOrder[1])
+  expect(start.mock.calls[1][1]).toEqual([2, 1, 0, -1])
+  await expect(calls.offer(devices[0], member(0, { offer: 'offer' }))).rejects.toEqual(refused('call-not-open'))
+  await expect(calls.offer(joined, { room, digest: next, label, offer: 'offer' })).resolves.toHaveProperty('proof')
+  // A withdrawal waits a little for the next audience, then lets go.
+  calls.withdraw(authority, { room, digest: next, sequence: 3 })
+  expect(stop).toHaveBeenCalledTimes(2)
+  await vi.advanceTimersByTimeAsync(9000)
+  expect(close).not.toHaveBeenCalled()
+  await calls.open(authority, request({ sequence: 4, digest: hex(43) }))
+  expect(start.mock.calls[2][1]).toEqual([2, 1, 0])
+  await vi.advanceTimersByTimeAsync(9000)
+  expect(close).not.toHaveBeenCalled()
+  calls.withdraw(authority, { room, digest: hex(43), sequence: 5 })
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(close).toHaveBeenCalledOnce()
+})
+
+it('closes only the removed device\'s connection and keeps the others for the next approval', async () => {
+  const { calls, forwarders, access, request, member } = fixture()
+  await calls.open(authority, request())
+  const { start, stop, close } = forwarders[0].call
+  access.delete(room + devices[1])
+  calls.sweep()
+  // Media ends for everybody. A removed device cannot use a kept connection.
+  expect(stop).toHaveBeenCalledExactlyOnceWith([1])
+  expect(close).not.toHaveBeenCalled()
+  await expect(calls.offer(devices[0], member(0, { offer: 'offer' }))).rejects.toEqual(refused('call-not-open'))
+  calls.sweep()
+  expect(stop).toHaveBeenCalledOnce()
+  const rest = [devices[2], devices[0]]
+  await calls.open(authority, request({ sequence: 2, digest: hex(42), devices: rest, sources: [sources[2], sources[0]] }))
+  expect(start.mock.calls[1][1]).toEqual([2, 0])
+  // The same applies between two calls.
+  calls.withdraw(authority, { room, digest: hex(42), sequence: 3 })
+  access.delete(room + devices[0])
+  calls.sweep()
+  expect(stop.mock.calls.slice(1)).toEqual([[[]], [[1]]])
+  await vi.advanceTimersByTimeAsync(10_000)
+  expect(close).toHaveBeenCalledOnce()
 })
 
 it('ends the call at once when a device, the forwarder or the room loses access', async () => {
@@ -108,10 +180,12 @@ it('ends the call at once when a device, the forwarder or the room loses access'
     if (mode === 'closing') rooms.get(room)!.state = 'closing'
     if (mode === 'gone') rooms.delete(room)
     calls.sweep()
-    expect(forwarders[0].call.close).toHaveBeenCalledOnce()
+    if (mode === 'device') expect(forwarders[0].call.stop).toHaveBeenCalledExactlyOnceWith([2])
+    else expect(forwarders[0].call.close).toHaveBeenCalledOnce()
     finish('too late')
     await expect(waiting).rejects.toEqual(refused('call-not-open'))
     // A removal in one room never reaches a call in another.
+    expect(forwarders[1].call.stop).not.toHaveBeenCalled()
     expect(forwarders[1].call.close).not.toHaveBeenCalled()
     await expect(calls.offer(devices[0], member(0, { room: other, offer: 'still here' }))).resolves.toHaveProperty('proof')
   }
@@ -137,25 +211,26 @@ it('never lets a delayed keeper instruction undo a later one', async () => {
   const { calls, forwarders, request, member } = fixture(), next = hex(42)
   await calls.open(authority, request({ sequence: 5 }))
   await calls.open(authority, request({ sequence: 6, digest: next }))
-  // The earlier audience stops before the new one can start.
-  expect(forwarders[0].call.close).toHaveBeenCalledOnce()
+  expect(forwarders[0].call.stop).toHaveBeenCalledOnce()
   await expect(calls.open(authority, request({ sequence: 5 }))).rejects.toEqual(refused('stale-call-instruction'))
   expect(() => calls.withdraw(authority, { room, digest: next, sequence: 5 })).toThrow('stale-call-instruction')
   await expect(calls.offer(devices[0], member(0, { digest: next, offer: 'offer' }))).resolves.toHaveProperty('proof')
   expect(calls.withdraw(authority, { room, digest: next, sequence: 7 })).toEqual({ withdrawn: true })
-  expect(forwarders[1].call.close).toHaveBeenCalledOnce()
+  expect(forwarders[0].call.stop).toHaveBeenCalledTimes(2)
   await expect(calls.open(authority, request({ sequence: 7 }))).rejects.toEqual(refused('stale-call-instruction'))
 })
 
 it('asks an early member to wait and discards a forwarder that starts after withdrawal', async () => {
   let ready!: (call: ForwarderCall) => void
   const { calls, request, member } = fixture(() => new Promise(resolve => { ready = resolve }))
-  const forwarder = { answer: vi.fn(), select: vi.fn(), renew: vi.fn(), close: vi.fn() } as unknown as ForwarderCall
+  const forwarder = { start: vi.fn(), stop: vi.fn(), answer: vi.fn(), select: vi.fn(), renew: vi.fn(), close: vi.fn() } as unknown as ForwarderCall
   const opening = expect(calls.open(authority, request())).rejects.toEqual(refused('call-withdrawn'))
   await expect(calls.offer(devices[0], member(0, { offer: 'offer' }))).rejects.toEqual(refused('call-opening'))
   calls.withdraw(authority, { room, digest, sequence: 2 })
   ready(forwarder)
   await opening
+  expect(forwarder.start).not.toHaveBeenCalled()
+  await vi.advanceTimersByTimeAsync(10_000)
   expect(forwarder.close).toHaveBeenCalledOnce()
   await expect(calls.offer(devices[0], member(0, { offer: 'offer' }))).rejects.toEqual(refused('call-not-open'))
 })

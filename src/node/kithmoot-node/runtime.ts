@@ -13,6 +13,8 @@ import { nodeHttp, preparePairing } from './http.js'
 import { readNodeTurnPorts, type NodeTurnPorts } from '@forgesworn/fold-kit/node-room'
 import { NODE_VERSION } from './version.js'
 import { nodeRelayRange } from './relay-ports.js'
+import { NodeCalls } from './calls.js'
+import { forwarderProcesses } from './forwarder-process.js'
 
 export interface NodeConfiguration {
   v: 1
@@ -27,6 +29,8 @@ export interface NodeConfiguration {
   secondBellWatch?: boolean
   recapPilot?: boolean
   collectiveRequests?: boolean
+  /** Forward private group calls. Off unless the owner turns it on. */
+  callForwarding?: boolean
   origins: string[]
   spryBinary: string
   shelterBinary: string
@@ -40,7 +44,7 @@ export interface NodeConfiguration {
   spryPort: number
   shelterPort: number
 }
-const fields = ['v', 'host', 'hosting', 'relayIp', 'publicIp', 'aggregateBytesPerSecond', 'maxBytes', 'minFreeBytes', 'maxRooms', 'secondBellWatch', 'recapPilot', 'collectiveRequests', 'origins', 'spryBinary', 'shelterBinary', 'certificate', 'certificateKey', 'deskPort', 'spryPort', 'shelterPort', 'tlsGate', 'turnPorts', 'relayPortFirst', 'relayPortCount']
+const fields = ['v', 'host', 'hosting', 'relayIp', 'publicIp', 'aggregateBytesPerSecond', 'maxBytes', 'minFreeBytes', 'maxRooms', 'secondBellWatch', 'recapPilot', 'collectiveRequests', 'callForwarding', 'origins', 'spryBinary', 'shelterBinary', 'certificate', 'certificateKey', 'deskPort', 'spryPort', 'shelterPort', 'tlsGate', 'turnPorts', 'relayPortFirst', 'relayPortCount']
 function publicV4(value: unknown): boolean {
   if (typeof value !== 'string' || !/^(?:0|[1-9][0-9]{0,2})(?:\.(?:0|[1-9][0-9]{0,2})){3}$/.test(value)) return false
   const [a, b, c] = value.split('.').map(Number)
@@ -60,6 +64,7 @@ export function validateConfiguration(value: unknown): NodeConfiguration {
     || !integer(c.aggregateBytesPerSecond, 1, 67108864) || !integer(c.maxBytes, 1048576, Number.MAX_SAFE_INTEGER)
     || !integer(c.minFreeBytes, 1048576, Number.MAX_SAFE_INTEGER) || !integer(c.maxRooms, 1, 64)
     || c.recapPilot !== undefined && typeof c.recapPilot !== 'boolean'
+    || c.callForwarding !== undefined && typeof c.callForwarding !== 'boolean'
     || c.collectiveRequests !== undefined && (typeof c.collectiveRequests !== 'boolean' || c.collectiveRequests && c.recapPilot !== true)
     || c.secondBellWatch !== undefined && typeof c.secondBellWatch !== 'boolean'
     || ![c.deskPort, c.spryPort, c.shelterPort].every(p => integer(p, 1024, 65535))
@@ -182,8 +187,12 @@ export async function runNode(directory: string, declared?: InitialNodeSecrets):
   const ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: c.host, serviceKey, salt, maxRooms: c.maxRooms, recapPilot: Object.hasOwn(c, 'recapPilot') && c.recapPilot === true,
     collectiveRequests: Object.hasOwn(c, 'collectiveRequests') && c.collectiveRequests === true })
   const relaySocket = join(directory, 'shelter.sock'), controlSocket = join(directory, 'node.sock')
-  const supervisor = new NodeSupervisor(ledger, new SpryBackend({ local: `http://127.0.0.1:${c.spryPort}`, origin, key, turnSecret: secret, capacity: nodeRelayRange(c).count }), new ShelterBackend(relaySocket), c.host, key)
-  const http = nodeHttp(supervisor, { origin, origins: c.origins, serviceKey, turnPorts: c.turnPorts, secondBellWatch: c.secondBellWatch,
+  // The forwarder reaches this node's own relay at the address it listens on.
+  const forwarders = c.callForwarding === true ? forwarderProcesses({ login: async room => ({ url: `turn:${c.relayIp}:${ports.udpTcp}?transport=udp`,
+    ...await forwarding!.relayLogin(room, device => supervisor.forwarderLogin(room, device)) }) }) : undefined
+  const forwarding: NodeCalls | undefined = forwarders && new NodeCalls(ledger, key, forwarders.open)
+  const supervisor: NodeSupervisor = new NodeSupervisor(ledger, new SpryBackend({ local: `http://127.0.0.1:${c.spryPort}`, origin, key, turnSecret: secret, capacity: nodeRelayRange(c).count }), new ShelterBackend(relaySocket), c.host, key, undefined, { forwarding })
+  const http = nodeHttp(supervisor, { origin, forwarding, origins: c.origins, serviceKey, turnPorts: c.turnPorts, secondBellWatch: c.secondBellWatch,
     log: line => { console.log(line) } })
   const children = new Set<ChildProcess>(), timers = new Set<ReturnType<typeof setTimeout>>()
   let closing = false
@@ -233,6 +242,7 @@ export async function runNode(directory: string, declared?: InitialNodeSecrets):
   const close = async (): Promise<void> => {
     if (closing) return; closing = true
     for (const timer of timers) clearTimeout(timer)
+    forwarding?.close()
     await supervisor.stop()
     await Promise.all([new Promise<void>(r => { http.close(() => r()); http.closeAllConnections() }), new Promise<void>(r => control.close(() => r()))])
     for (const child of children) {
@@ -240,7 +250,7 @@ export async function runNode(directory: string, declared?: InitialNodeSecrets):
       await new Promise<void>(r => { const timer = setTimeout(() => { child.kill('SIGKILL'); r() }, 5000); child.once('exit', () => { clearTimeout(timer); r() }) })
     }
     try { unlinkSync(controlSocket) } catch (error) { if ((error as NodeJS.ErrnoException).code !== 'ENOENT') throw error }
-    finally { ledger.close(); key.fill(0) }
+    finally { forwarders?.close(); ledger.close(); key.fill(0) }
   }
   try {
     await new Promise<void>((r, reject) => { http.once('error', reject); http.listen(c.deskPort, '127.0.0.1', r) })

@@ -218,6 +218,9 @@ it('accepts only an explicit boolean for the recap pilot in the node configurati
   expect(validateConfiguration(configuration())).not.toHaveProperty('recapPilot')
   for (const recapPilot of [true, false]) expect(validateConfiguration({ ...configuration(), recapPilot }).recapPilot).toBe(recapPilot)
   for (const recapPilot of [1, null, 'true']) expect(() => validateConfiguration({ ...configuration(), recapPilot })).toThrow()
+  expect(validateConfiguration(configuration())).not.toHaveProperty('callForwarding')
+  for (const callForwarding of [1, null, 'true']) expect(() => validateConfiguration({ ...configuration(), callForwarding })).toThrow()
+  expect(validateConfiguration({ ...configuration(), callForwarding: true }).callForwarding).toBe(true)
 })
 
 it('requires the underlying recap routes and an explicit boolean for collective requests', () => {

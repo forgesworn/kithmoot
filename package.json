@@ -169,7 +169,7 @@
     "signet-login": "0.25.0",
     "spoken-token": "^2.1.0",
     "timezones-ical-library": "3.0.0",
-    "werift": "^0.24.4",
+    "werift": "0.24.4",
     "ws": "^8.23.1",
     "yjs": "13.6.33",
     "zod": "^4.6.7"

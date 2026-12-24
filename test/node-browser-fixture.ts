@@ -14,6 +14,10 @@ import { SpryBackend, ShelterBackend } from '../src/node/kithmoot-node/backends.
 import { NodeSupervisor } from '../src/node/kithmoot-node/supervisor.js'
 import { nodeHttp, preparePairing } from '../src/node/kithmoot-node/http.js'
 import { nodeRelayRange } from '../src/node/kithmoot-node/relay-ports.js'
+import { NodeCalls } from '../src/node/kithmoot-node/calls.js'
+import { forwarderProcesses } from '../src/node/kithmoot-node/forwarder-process.js'
+import { fork } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 async function freePort() {
   const server = tcpServer(); await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
@@ -28,6 +32,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { pairedFro
   maxRooms?: number; /** First allocation port; lets two fixtures coexist. Default 49400. */ relayPortFirst?: number;
   /** Supervisor tick interval. Default 1000; the production supervisor ticks every 2000. */ heartbeatMs?: number;
   now?: () => number;
+  /** Forward group calls as `runNode` does. Needs a built `dist`. */ callForwarding?: boolean;
   onRequest?: (value: { method: string; path: string; origin?: string }) => void } = {}) {
   const spry = process.env.E2E_NODE_SPRY_BINARY, shelter = process.env.E2E_NODE_SHELTER_BINARY
   if (!shelter || !options.chatOnly && !spry) throw Error('Set checked native fixture executables; chat-only qualification needs Shelter and supplies no real TURN service')
@@ -36,12 +41,15 @@ export async function nodeBrowserFixture(appOrigin: string, options: { pairedFro
   if (!Number.isSafeInteger(bandwidth) || bandwidth < 1 || bandwidth > 67108864) throw Error('Invalid fixture bandwidth budget')
   const directory = mkdtempSync(join(tmpdir(), 'kithmoot-node-browser-')), children: ChildProcess[] = []
   const sockets = new Set<Duplex>(), key = generateSecretKey(), serviceKey = getPublicKey(key), origin = 'https://node.example'
+  let forwarding: NodeCalls | undefined, forwarders: ReturnType<typeof forwarderProcesses> | undefined
   let ledger: NodeLedger | undefined, supervisor: NodeSupervisor | undefined, http: ReturnType<typeof nodeHttp> | undefined
   let front: ReturnType<typeof createNodeFront> | undefined
   let credentials: ReturnType<typeof httpServer> | undefined
   let bridge: ReturnType<typeof httpsServer> | undefined, heartbeat: ReturnType<typeof setInterval> | undefined
   const close = async () => {
     clearInterval(heartbeat)
+    forwarding?.close()
+    forwarders?.close()
     for (const socket of sockets) socket.destroy()
     if (front?.server.listening) await front.close()
     await supervisor?.stop().catch(() => {})
@@ -96,13 +104,20 @@ export async function nodeBrowserFixture(appOrigin: string, options: { pairedFro
       await new Promise(r => setTimeout(r, 40))
     }
     ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: 'node.example', serviceKey, salt: randomBytes(32).toString('hex'), recapPilot: options.recapPilot, collectiveRequests: options.collectiveRequests, now: options.now, ...(options.maxRooms ? { maxRooms: options.maxRooms } : {}) })
-    supervisor = new NodeSupervisor(ledger, calls, relay, 'node.example', key, options.now)
-    http = nodeHttp(supervisor, { origin, origins: [appOrigin, ...(options.additionalOrigins ?? [])], serviceKey, turnPorts }); await new Promise<void>(r => http!.listen(0, '127.0.0.1', r))
+    if (options.callForwarding) {
+      forwarders = forwarderProcesses({
+        login: async room => ({ url: `turn:${options.relayIp ?? '127.0.0.1'}:${turnPort}?transport=udp`, ...await forwarding!.relayLogin(room, device => supervisor!.forwarderLogin(room, device)) }),
+        start: () => fork(fileURLToPath(new URL('../dist/src/node/rtp-forwarder/child.js', import.meta.url)), [], { env: {}, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }),
+      })
+      forwarding = new NodeCalls(ledger, key, forwarders.open, options.now)
+    }
+    supervisor = new NodeSupervisor(ledger, calls, relay, 'node.example', key, options.now, { forwarding })
+    http = nodeHttp(supervisor, { origin, forwarding, origins: [appOrigin, ...(options.additionalOrigins ?? [])], serviceKey, turnPorts }); await new Promise<void>(r => http!.listen(0, '127.0.0.1', r))
     const address = http.address(); if (!address || typeof address === 'string') throw Error('http listener')
     const desk = `http://127.0.0.1:${address.port}`
     let frontPort: number | undefined
     if (options.pairedFront) {
-      front = createNodeFront({ host: 'node.example', deskPort: address.port, spryPort, shelterPort: relayPort, turnPorts,
+      front = createNodeFront({ host: 'node.example', deskPort: address.port, spryPort, shelterPort: relayPort, turnPorts, callForwarding: options.callForwarding,
         relayIp: options.relayIp ?? '127.0.0.1' }, { cert: readFileSync(cert), key: readFileSync(tlsKey) })
       await new Promise<void>((resolve, reject) => front!.server.once('error', reject).listen(0, '127.0.0.1', resolve))
       const listener = front.server.address()

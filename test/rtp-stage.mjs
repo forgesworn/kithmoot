@@ -113,6 +113,9 @@ assert(restartDelayMs === 0 || (rotate && [150, 300, 2100].includes(restartDelay
 // the verified pair until its replacement is ready.
 const carryRestart = process.env.RTP_CARRY_RESTART === '1'
 assert(!carryRestart || renewalTrial)
+// The node's own forwarder in place of the trial's. It always keeps sending
+// through a renewal and always takes a new login with the member.
+const productForwarder = process.env.RTP_FORWARDER === 'product'
 const nextTtl = issued => issued >= rotate ? 300 : rapid ? 108 : soak ? 300 : 106
 if (extended) assert(operatorRotation)
 // Compare simultaneous renewals with distinct initial expiry times.
@@ -269,7 +272,7 @@ try {
   assert(publishSpacingMs === 0 || (workers && [23, 43, 83].includes(publishSpacingMs)))
   const micPacketMs = Number(process.env.RTP_MIC_PACKET_MS ?? 20)
   assert(micPacketMs === 20 || ([40, 60].includes(micPacketMs) && workers && soundProbe))
-  const operator = startOperator(workers, micPacketMs, !!tracePath, carryRestart)
+  const operator = startOperator(workers, micPacketMs, !!tracePath, carryRestart, productForwarder)
   if (tracePath) context.operator = operator
   heartbeat = () => operator('heartbeat')
   const restarts = pages.map(() => 0)
@@ -280,7 +283,7 @@ try {
       return login(hex(12), false, nextTtl(issued))
     })
     await page.exposeFunction('trialRestart', async offer => {
-      const ice = operatorRotation && await login(hex(12), false, nextTtl(issued))
+      const ice = (operatorRotation || productForwarder) && await login(hex(12), false, nextTtl(issued))
       const reply = await operator('rotate', { index, offer, ice }).catch(error => {
         // The page sees only a refused exchange. Keep the reason here.
         console.error('Relay restart refused ' + JSON.stringify({ index, error: error.message }))
