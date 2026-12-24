@@ -5,7 +5,7 @@ const id = (n: number) => n.toString(16).padStart(32, '0')
 function setup() {
   const slots: RtpViewSlot[] = []
   for (let i = 0; i < 32; i++) for (const screen of i < 2 ? [false, true] : [false]) {
-    for (const video of [false, true]) slots.push({ id: id(slots.length), local: i === 31, sibling: i === 0, screen, video })
+    for (const video of [false, true]) slots.push({ id: id(slots.length), sender: 'device ' + i, local: i === 31, sibling: i === 0, screen, video })
   }
   const links = slots.map((s, i) => ({ mid: String(i), currentDirection: s.local ? 'sendonly' : 'recvonly',
     receiver: { transform: {}, track: { kind: s.video ? 'video' : 'audio' } } })) as unknown as RTCRtpTransceiver[]
@@ -89,7 +89,7 @@ it('uses only current audible MIDs, preserves pins, and never restores cameras o
     lost += missed
     const stats = [...rows, '0', '34', 'obsolete'].map((mid, i) => [String(i),
       { mid, kind: 'audio', type: 'inbound-rtp', totalSamplesReceived: n * 48000,
-        concealedSamples: (mid === '4' ? lost : mid === '6' ? 0 : n * 15) * 960 }])
+        concealedSamples: (['4', '6'].includes(mid) ? lost : n * 15) * 960 }])
     return view.sample(new Map(stats as [string, unknown][]) as unknown as RTCStatsReport)
   }
   for (let i = 0; i < 6; i++) expect(sample()).toBeUndefined()
@@ -191,7 +191,7 @@ it('clears a partially attached page if rendering fails or approval is lost duri
   }
 })
 
-it('ignores stopped sound in camera feedback and still reduces the page for one impaired speaker', () => {
+it('ignores stopped sound in camera feedback and still reduces the page when the only speaker is impaired', () => {
   const { open, gains, cameras } = setup()
   const view = open()
   const roles = { microphoneOwner: false, monitorOwner: true, audible: [id(4), id(6)] }
@@ -207,6 +207,24 @@ it('ignores stopped sound in camera feedback and still reduces the page for one 
   expect(sample(6, 6)).toBeUndefined()
   expect(sample(7, 12)?.ids).toEqual([cameras[0]])
   expect(view.monitorRoom({ ...roles, monitorOwner: false }, gains).size).toBe(0)
+})
+
+it('keeps the cameras for a listener whose own connection is well, whoever else has a bad one', () => {
+  const listen = (audible: number[], lost: (index: number) => number) => {
+    const { open, slots, cameras, gains } = setup(), view = open(), update = []
+    view.page(cameras.slice(0, 4))
+    view.monitorRoom({ microphoneOwner: false, monitorOwner: true, audible: audible.map(id) }, gains)
+    for (let n = 0; n < 8; n++) update.push(view.sample(new Map(slots.flatMap((slot, i) => slot.local || slot.video && !view.visible(slot.id) ? [] : [[slot.id, {
+      type: 'inbound-rtp', kind: slot.video ? 'video' : 'audio', id: slot.id, mid: String(i), packetsReceived: n * (50 - lost(i)), packetsLost: n * lost(i),
+      ...!slot.video && { totalSamplesReceived: n * 48000, concealedSamples: n * lost(i) * 960 },
+    }]])) as unknown as RTCStatsReport)?.ids.length)
+    return update.filter(size => size !== undefined)
+  }
+  const [their, screen] = [4, 5]
+  // One bad upload: heard among many, beside one other, and alone with everybody else muted.
+  for (const audible of [[4, 6, 8, 10], [4, 6], [4]]) expect(listen(audible, i => [their, screen].includes(i) ? 8 : 0)).toEqual([])
+  // The same loss everywhere is ours.
+  for (const audible of [[4, 6, 8, 10], [4, 6], [4]]) expect(listen(audible, () => 8)).toEqual([1, 0])
 })
 
 it('disables the actual receiver when the monitor moves, a gain is invalid or the group ends', () => {

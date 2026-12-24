@@ -1,8 +1,8 @@
 import type { RtpAudioRoles, RtpMediaRoles } from './forwarded-rtp-audio.js'
-import { RtpCameraBudget, type AudioProgress } from '../../src/realtime/rtp-gallery.js'
+import { RtpCameraBudget, type AudioProgress, type StreamProgress } from '../../src/realtime/rtp-gallery.js'
 import type { RtpEndpointSlot } from './forwarded-rtp-layout.js'
 
-export type RtpViewSlot = Pick<RtpEndpointSlot, 'id' | 'local' | 'sibling' | 'screen' | 'video'>
+export type RtpViewSlot = Pick<RtpEndpointSlot, 'id' | 'sender' | 'local' | 'sibling' | 'screen' | 'video'>
 
 /** Create a fresh sink for the selected camera. Synchronously detach
  * and clear its picture on abort. The receiver belongs to the call. */
@@ -14,6 +14,7 @@ export type MountCamera = (index: number, track: MediaStreamTrack, signal: Abort
 export class RtpViewer {
   readonly #audio = new Map<string, string>()
   readonly #sound = new Map<string, MediaStreamTrack>()
+  readonly #senders = new Map<string, string>()
   readonly #cameras = new Map<string, { index: number; track: MediaStreamTrack }>()
   readonly #mounted = new Map<string, AbortController>()
   #changing = false
@@ -35,7 +36,7 @@ export class RtpViewer {
     this.#budget = new RtpCameraBudget(limit)
     const ids = new Set<string>(), mids = new Set<string>()
     for (const [i, slot] of slots.entries()) {
-      const { id, local, sibling, video, screen } = slot
+      const { id, sender, local, sibling, video, screen } = slot
       const link = links[i], mid = link.mid
       if (!mid || mids.has(mid) || ids.has(id) || !/^[0-9a-f]{32}$/.test(id) ||
           link.receiver.track.kind !== (video ? 'video' : 'audio') ||
@@ -44,6 +45,7 @@ export class RtpViewer {
       mids.add(mid)
       if (local) continue
       if (!link.receiver.transform) throw Error('Missing receiver transform')
+      this.#senders.set(mid, sender)
       if (video && screen) {
         link.receiver.track.enabled = false
         this.#screens.set(id, { index: i, track: link.receiver.track })
@@ -203,17 +205,19 @@ export class RtpViewer {
     if (this.#closed || this.#changing) return
     const streams = new Map<string, AudioProgress>()
     const ids = new Map([...this.#gains.keys()].map(id => [this.#audio.get(id)!, id]))
+    const others = new Map<string, StreamProgress>()
     const seen = new Set<string>()
     for (const row of stats?.values() ?? []) {
-      if (row.type !== 'inbound-rtp' || row.kind !== 'audio') continue
-      const id = ids.get(row.mid)
-      if (!id) continue
+      const sender = row.type === 'inbound-rtp' && this.#senders.get(row.mid)
+      if (!sender) continue
+      const id = row.kind === 'audio' && ids.get(row.mid)
+      const packets = { sender, receiver: row.id, packetsReceived: row.packetsReceived, packetsLost: row.packetsLost }
+      if (!id) { others.set(`${row.mid} ${row.id}`, packets); continue }
       if (seen.has(id)) { streams.delete(id); continue }
       seen.add(id)
-      streams.set(id, { totalSamplesReceived: row.totalSamplesReceived, concealedSamples: row.concealedSamples,
-        receiver: row.id, packetsReceived: row.packetsReceived, packetsLost: row.packetsLost })
+      streams.set(id, { ...packets, totalSamplesReceived: row.totalSamplesReceived, concealedSamples: row.concealedSamples })
     }
-    const changed = this.#budget.sample(streams, ids.size)
+    const changed = this.#budget.sample(streams, ids.size, others)
     if (changed && this.#budget.visible(this.#page).length !== this.#selected.length) return this.#selection()
   }
 }

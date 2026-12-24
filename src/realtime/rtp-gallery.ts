@@ -42,19 +42,37 @@ export class RtpSubscriptions {
   }
 }
 
-export interface AudioProgress {
-  /** Cumulative inbound WebRTC audio samples including concealment. */
-  totalSamplesReceived: number
-  concealedSamples: number
+/** Cumulative packets of one incoming stream, and whose it is. */
+export interface StreamProgress {
+  sender?: string
   receiver?: string
   packetsReceived?: number
   packetsLost?: number
 }
 
+export interface AudioProgress extends StreamProgress {
+  /** Cumulative inbound WebRTC audio samples including concealment. */
+  totalSamplesReceived: number
+  concealedSamples: number
+}
+
+/** Losses that would keep a reduced page from growing: 2% or more. */
+const lossy = (good: number, lost: number) => lost > 0 && lost * 50 >= good + lost
+
+function packetsSince(before: StreamProgress, now: StreamProgress) {
+  const valid = (n?: number): n is number => n !== undefined && Number.isSafeInteger(n) && n >= 0
+  if (!valid(now.packetsReceived) || !valid(now.packetsLost) || !valid(before.packetsReceived) || !valid(before.packetsLost)) return { received: 0, missing: 0 }
+  return { received: now.packetsReceived - before.packetsReceived, missing: now.packetsLost - before.packetsLost }
+}
+
 /** Receiver-local feedback. The only value that leaves the device is the
- * new list of visible cameras. Don't average an impaired speaker away. */
+ * new list of visible cameras. Don't average an impaired speaker away, but
+ * don't give up everybody's cameras for one either: everything comes here
+ * over one connection, so trouble of our own reaches other senders' streams
+ * too. Somebody whose upload is bad is alone with it. */
 export class RtpCameraBudget {
   #previous = new Map<string, AudioProgress>()
+  #others = new Map<string, StreamProgress>()
   #pressure = new AudioPressure()
   #budget: number
 
@@ -66,36 +84,53 @@ export class RtpCameraBudget {
   visible(page: readonly string[]) { return page.slice(0, this.#budget) }
 
   /** Sample once a second. Missing, restarted or idle counters cannot
-   * justify restoring camera traffic. Use 20 ms units at 48 kHz. */
-  sample(current: ReadonlyMap<string, AudioProgress>, expected = current.size): boolean {
-    let packetPressure = false
-    let missed = 0, played = 0, complete = current.size > 0 && current.size === expected && current.size === this.#previous.size
+   * justify restoring camera traffic. Use 20 ms units at 48 kHz. `others`
+   * are streams that are not being listened to: pictures, and muted sound. */
+  sample(current: ReadonlyMap<string, AudioProgress>, expected = current.size, others: ReadonlyMap<string, StreamProgress> = new Map()): boolean {
+    let complete = current.size > 0 && current.size === expected && current.size === this.#previous.size
     const next = new Map<string, AudioProgress>()
-    for (const [id, { totalSamplesReceived: total, concealedSamples: concealed, receiver, packetsReceived, packetsLost }] of current) {
+    const speakers: { sender: string; received: number; missing: number; played: number; missed: number }[] = []
+    for (const [id, now] of current) {
+      const { totalSamplesReceived: total, concealedSamples: concealed, receiver, sender = id } = now
       if (!Number.isSafeInteger(total) || !Number.isSafeInteger(concealed) || concealed < 0 || total < concealed) {
         complete = false
         continue
       }
-      next.set(id, { totalSamplesReceived: total, concealedSamples: concealed, receiver, packetsReceived, packetsLost })
+      next.set(id, now)
       const before = this.#previous.get(id)
       if (!before || receiver !== before.receiver) { complete = false; continue }
       const count = total - before.totalSamplesReceived, lost = concealed - before.concealedSamples
       if (count <= 0 || lost < 0 || lost > count) { complete = false; continue }
-      // Sustained transport loss can precede playout damage. Treat it
-      // as an alternative warning, never add it to concealed samples.
-      const valid = (n?: number): n is number => n !== undefined && Number.isSafeInteger(n) && n >= 0
-      if (valid(packetsReceived) && valid(packetsLost) && valid(before.packetsReceived) && valid(before.packetsLost)) {
-        const received = packetsReceived - before.packetsReceived, missing = packetsLost - before.packetsLost
-        if (hasAudioPressure(received, missing)) packetPressure = true
-      }
-      const m = lost / 960, p = (count - lost) / 960
-      if (played + missed === 0 || (hasAudioPressure(p, m) && !hasAudioPressure(played, missed)) ||
-        (hasAudioPressure(p, m) === hasAudioPressure(played, missed) && m * played > missed * p)) {
-        missed = m
-        played = p
-      }
+      speakers.push({ sender, ...packetsSince(before, now), missed: lost / 960, played: (count - lost) / 960 })
+    }
+    const streams: { sender: string; received: number; missing: number }[] = [...speakers]
+    for (const [id, now] of others) {
+      const before = this.#others.get(id)
+      if (before && before.receiver === now.receiver) streams.push({ sender: now.sender ?? id, ...packetsSince(before, now) })
     }
     this.#previous = next
+    this.#others = new Map(others)
+
+    const sum = (values: number[]) => values.reduce((n, value) => n + Math.max(0, value), 0)
+    // Under twenty packets say too little.
+    const clean = (good: number, lost: number) => good + lost >= 20 && !lossy(good, lost)
+    const theirs = ({ sender, received, missing }: typeof speakers[number]) => {
+      if (lossy(received, missing)) {
+        const rest = streams.filter(stream => stream.sender !== sender)
+        return clean(sum(rest.map(stream => stream.received)), sum(rest.map(stream => stream.missing)))
+      }
+      // It came too late to be played, but it came.
+      const rest = speakers.filter(speaker => speaker.sender !== sender)
+      return clean(sum(rest.map(speaker => speaker.played)), sum(rest.map(speaker => speaker.missed)))
+    }
+    const ours = speakers.filter(speaker => !((lossy(speaker.received, speaker.missing) || lossy(speaker.played, speaker.missed)) && theirs(speaker)))
+    // Sustained transport loss can precede playout damage. Treat it
+    // as an alternative warning, never add it to concealed samples.
+    const packetPressure = ours.some(({ received, missing }) => hasAudioPressure(received, missing))
+    const pressed = ({ played, missed }: { played: number; missed: number }) => Number(hasAudioPressure(played, missed))
+    const { played, missed } = ours.sort((a, b) => pressed(b) - pressed(a) || b.missed * a.played - a.missed * b.played)[0] ??
+      // Whoever is heard badly has only themselves to blame, and the rest is well.
+      { played: sum(streams.map(stream => stream.received)), missed: 0 }
     if (!complete && !packetPressure && !hasAudioPressure(played, missed)) { this.#pressure.reset(); return false }
     const change = this.#pressure.sample(played, missed, this.#budget < this.limit, packetPressure)
     const old = this.#budget

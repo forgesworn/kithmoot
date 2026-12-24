@@ -7,7 +7,7 @@ function gallery() {
   vi.useFakeTimers()
   const life = new AbortController()
   const [mic, ...cameras] = ['a', 'b', 'c', 'd', 'e'].map(c => c.repeat(32))
-  const slots = [mic, ...cameras].map(id => ({ id, screen: false, local: false, sibling: false, video: id !== mic }))
+  const slots = [mic, ...cameras].map(id => ({ id, sender: id, screen: false, local: false, sibling: false, video: id !== mic }))
   const links = slots.map((slot, i) => ({ mid: String(i), currentDirection: 'recvonly',
     receiver: { transform: {}, track: { kind: slot.video ? 'video' : 'audio' } } })) as unknown as RTCRtpTransceiver[]
   const view = new RtpViewer(slots, links, 4, life.signal)

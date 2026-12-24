@@ -41,7 +41,7 @@ it('preserves a pin first, cuts only this viewer and restores the current page g
     round++
     lost += misses
     const stats = new Map(Array.from({ length: missing ? 30 : 31 }, (_, i) =>
-      [id(i), { totalSamplesReceived: round * 48000, concealedSamples: i === 0 ? lost * 960 : 0 }]))
+      [id(i), { totalSamplesReceived: round * 48000, concealedSamples: lost * 960 }]))
     return budget.sample(stats)
   }
   tick(0)
@@ -60,6 +60,23 @@ it('preserves a pin first, cuts only this viewer and restores the current page g
     for (let j = 0; j < 5; j++) tick(0)
     expect(budget.visible([...page].reverse())).toEqual([...page].reverse().slice(0, i))
   }
+})
+
+it('tells one bad upload from trouble of its own, by packets or by lateness, and still recovers beside it', () => {
+  const budget = new RtpCameraBudget(4), page = ['a', 'b', 'c', 'd']
+  const totals = Array.from({ length: 3 }, () => ({ total: 0, concealed: 0, good: 0, lost: 0 }))
+  const tick = (losses: number[], late = false) => {
+    totals.forEach((row, i) => { row.total += 48000; row.concealed += losses[i] * 960; row.good += late ? 50 : 50 - losses[i]; row.lost += late ? 0 : losses[i] })
+    return budget.sample(new Map(totals.map((row, i) => [id(i), { totalSamplesReceived: row.total, concealedSamples: row.concealed, packetsReceived: row.good, packetsLost: row.lost }])))
+  }
+  tick([0, 0, 0])
+  for (const late of [false, true]) for (let i = 0; i < 6; i++) expect(tick([20, 0, 0], late)).toBe(false)
+  expect(budget.visible(page)).toEqual(page)
+  tick([20, 5, 5]); expect(tick([20, 5, 5])).toBe(true)
+  expect(budget.visible(page)).toEqual(['a'])
+  // Our own trouble is over. Theirs is not.
+  for (let i = 0; i < 15; i++) tick([20, 0, 0])
+  expect(budget.visible(page)).toEqual(page)
 })
 
 it('detects sustained transport loss before playout damage without summing the two observations', () => {
