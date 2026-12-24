@@ -4,6 +4,7 @@ import { useWebSocketImplementation } from 'nostr-tools/pool'
 import { NostrRelayPool, PROBE_QUIET_MS } from './relay-pool.js'
 import { FakeWebSocket, fakeRelay, resetFakeRelays, type FakeRelayServer } from '../test/fake-socket.js'
 import { boundedEventVerifier } from './verify.js'
+import { nothingKept } from './publish-outcome.js'
 import { RelayDialGate, relayDials, type RelayDialLease } from './relay-dial-gate.js'
 
 // Must happen before any pool is constructed: SimplePool reads the websocket
@@ -397,6 +398,95 @@ describe('NostrRelayPool', () => {
 
     await expect(pool.publish(event)).resolves.toBeUndefined()
     expect(a.stored.map((e) => e.id)).toEqual([event.id])
+  })
+
+  describe('says whether a failed publish may have left the event somewhere', () => {
+    /** What `publish` rejected with, given time for its retries. */
+    async function failure(): Promise<unknown> {
+      const failed = pool.publish(evt()).then(() => { throw new Error('it was published') }, (error: unknown) => error)
+      await vi.advanceTimersByTimeAsync(60_000)
+      return failed
+    }
+    /** Answer the nth EVENT this relay is sent as `answer` says. */
+    function script(server: FakeRelayServer, answer: (attempt: number, socket: FakeWebSocket, id: string) => void): void {
+      const original = server.receive.bind(server)
+      let attempts = 0
+      server.receive = (socket, frame) => {
+        const message = JSON.parse(frame)
+        if (message[0] === 'EVENT') answer(++attempts, socket, message[1].id)
+        else original(socket, frame)
+      }
+    }
+    const refuse = (reason: string) => (_: number, socket: FakeWebSocket, id: string) => socket.deliver(JSON.stringify(['OK', id, false, reason]))
+    beforeEach(() => { vi.useFakeTimers() })
+
+    it('is certain when every relay turned it away', async () => {
+      a.rejectPublishes = true
+      b.rejectPublishes = true
+      expect(nothingKept(await failure())).toBe(true)
+    })
+
+    it('is certain when no socket ever opened', async () => {
+      a.refuseConnections = true
+      b.refuseConnections = true
+      expect(nothingKept(await failure())).toBe(true)
+    })
+
+    it('is certain when nothing was written at all', async () => {
+      pool.suspend()
+      expect(nothingKept(await failure())).toBe(true)
+      pool.close()
+      expect(nothingKept(await failure())).toBe(true)
+      pool = new NostrRelayPool([{ url: URL_A, read: true, write: false }])
+      expect(nothingKept(await failure())).toBe(true)
+    })
+
+    it('is certain when every relay is being left alone', async () => {
+      for (const { url } of pool.health()) relayDials.throttled(url)
+      const failed = await pool.publish(evt(1)).then(() => undefined, (error: unknown) => error)
+      expect(String(failed)).toMatch(/asked this device to slow down/)
+      expect(nothingKept(failed)).toBe(true)
+    })
+
+    it('is in doubt when one relay refused and another never answered', async () => {
+      a.rejectPublishes = true
+      b.silent = true
+      const error = await failure()
+      expect(String(error)).toMatch(/every relay rejected the event/)
+      expect(nothingKept(error)).toBe(false)
+    })
+
+    it('is in doubt when a relay went quiet once and refused it the next time', async () => {
+      pool.close()
+      pool = new NostrRelayPool([URL_A], undefined, { reconnectJitterMs: 0 })
+      let sent = 0
+      script(a, (attempt, socket, id) => { sent = attempt; if (attempt > 1) refuse('blocked: not you')(attempt, socket, id) })
+      const error = await failure()
+      expect(sent).toBe(2)
+      expect(String(error)).toMatch(/blocked: not you/)
+      expect(nothingKept(error)).toBe(false)
+    })
+
+    it('is in doubt when the connection was lost after the event was sent', async () => {
+      pool.close()
+      pool = new NostrRelayPool([URL_A], undefined, { reconnectJitterMs: 0 })
+      script(a, () => { a.disconnectAll() })
+      expect(nothingKept(await failure())).toBe(false)
+    })
+
+    it('is in doubt when the socket broke after the event was sent', async () => {
+      pool.close()
+      pool = new NostrRelayPool([URL_A], undefined, { reconnectJitterMs: 0 })
+      script(a, (_, socket) => { socket.onerror?.() })
+      expect(nothingKept(await failure())).toBe(false)
+    })
+
+    it.each(['error: could not store it', 'duplicate: already have this event', 'not today'])('is in doubt when a relay only says "%s"', async (reason) => {
+      pool.close()
+      pool = new NostrRelayPool([URL_A], undefined, { reconnectJitterMs: 0 })
+      script(a, refuse(reason))
+      expect(nothingKept(await failure())).toBe(false)
+    })
   })
 
   it('fails only when every relay refuses', async () => {

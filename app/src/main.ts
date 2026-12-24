@@ -17215,7 +17215,12 @@ function renderHost(): void {
           shareRoomOwner(currentRoomId())
           setStatus(`${label} was removed from this room.`)
         }
-        catch { setStatus('Removal was not confirmed. Retry to finish revoking access and changing the room key.') }
+        catch {
+          // Another person's removal may still be waiting to be confirmed, and nobody else can be removed until it is.
+          const first = session?.unconfirmedRekey?.removed.find(p => p !== view.participant)
+          setStatus(first ? `Removing ${personLabel(first)} was not confirmed. Remove them again first, then ${label}.`
+            : 'Removal was not confirmed. Retry to finish revoking access and changing the room key.')
+        }
         return
       }
       if (!await confirmRoomAction({ title: `Remove ${label}?`, message: 'The room will move to a new key that this person is not given. What they already read stays theirs. If they still have the invite link they can come back under a new name; replace the link as well when that matters.', confirmLabel: 'Remove from room', danger: true })) return
