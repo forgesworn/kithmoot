@@ -49,6 +49,49 @@ export async function negotiate(peers, media, offer, ice, index, slots) {
   return bundledAnswer(pc, offer)
 }
 
+// Local Werift 0.24.4 trial only. restart() discards the selected pair at
+// once, so the forwarder cannot send until the member has applied its
+// answer and new checks finish. RFC 8445 lets data continue on the pair
+// already in use. Hold that one verified pair, for at most five seconds,
+// and only until the new pair has consent. Never choose another route.
+export function carryDuringRestart(connection) {
+  const { restart, resetNominatedPair, send } = connection
+  let held, packets = 0
+  function release() {
+    if (!held) return
+    clearTimeout(held.timer)
+    const { close } = held
+    held = undefined
+    void close?.()
+  }
+  function hold() {
+    if (!connection.canSendApplicationData()) return
+    release()
+    held = { pair: connection.nominated, timer: setTimeout(release, 5000) }
+  }
+  connection.restart = function () { hold(); return restart.call(this) }
+  connection.resetNominatedPair = function () { hold(); return resetNominatedPair.call(this) }
+  connection.send = async data => {
+    if (connection.canSendApplicationData()) {
+      release()
+      return send(data)
+    }
+    if (!held) return
+    if (['closed', 'failed'].includes(connection.state)) return release()
+    packets++
+    await held.pair.protocol.sendData(data, held.pair.remoteAddr)
+  }
+  return {
+    release, get active() { return !!held }, get packets() { return packets },
+    // The forwarder's old allocation must outlive the change of login.
+    closeAfter(protocol) {
+      if (!held || held.pair.protocol !== protocol) return false
+      held.close = () => protocol.close()
+      return true
+    },
+  }
+}
+
 export function clearDirections(peers) {
   let cleared = 0
   for (const pc of peers) for (const t of pc.getTransceivers()) {

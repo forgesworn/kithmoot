@@ -7,7 +7,7 @@ import { strict as assert } from 'node:assert'
 import { loopPauses } from './rtp-loop-pauses.mjs'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
 import { setTimeout as delay } from 'node:timers/promises'
-import { bundledAnswer, negotiate, checkTransport, clearDirections, relayPool } from './rtp-stage.transport.mjs'
+import { bundledAnswer, negotiate, carryDuringRestart, checkTransport, clearDirections, relayPool } from './rtp-stage.transport.mjs'
 import { RtpOperatorCall } from '../dist/src/realtime/rtp-operator.js'
 import { PacketRing } from './rtp-stage.trace.mjs'
 
@@ -19,6 +19,8 @@ const micPacketMs = Number(process.argv[3] ?? 20)
 assert(micPacketMs === 20 || ([40, 60].includes(micPacketMs) && workers))
 const trace = process.argv[4] === 'trace'
 assert(!trace || workers)
+const carry = process.argv[5] === 'carry'
+assert(!carry || !workers)
 let pool
 const peers = [], stops = []
 const negotiated = new WeakMap()
@@ -183,7 +185,7 @@ async function extend({ offer, ice, digest }) {
 // need to close those clients, then require a different local candidate.
 // This uses library internals and only supports the loopback UDP fixture.
 // Leave all ICE checks, nomination and consent to the ICE agent.
-async function replaceOperatorLogin(transport, ice) {
+async function replaceOperatorLogin(transport, ice, carried) {
   const connection = transport.connection
   const { options, turnServer, protocols } = connection
   assert(options.forceTurn && turnServer?.[0] === '127.0.0.1' && options.turnTransport === 'udp')
@@ -196,7 +198,7 @@ async function replaceOperatorLogin(transport, ice) {
   assert(Number.isInteger(old))
   transport.restart()
   assert(!connection.canSendApplicationData() && !connection.nominated)
-  await protocols[0].close()
+  if (!carried?.closeAfter(protocols[0])) await protocols[0].close()
   protocols.shift()
   options.turnUsername = ice.username
   options.turnPassword = ice.credential
@@ -224,7 +226,8 @@ async function rotate({ index, offer, ice }) {
   const bound = bindings[index]
   if (bound.renewed) assert(transport.connection.nominated?.localCandidate === bound.renewed,
     'Prior operator allocation was not selected')
-  const fresh = ice && await replaceOperatorLogin(transport, ice)
+  if (carry) bound.carried ??= carryDuringRestart(transport.connection)
+  const fresh = ice && await replaceOperatorLogin(transport, ice, bound.carried)
   if (!fresh && pc.getTransceivers().some(t => t.direction === 'inactive')) transport.restart()
   await pc.setRemoteDescription(remote)
   await pc.setLocalDescription(await pc.createAnswer())
@@ -271,7 +274,7 @@ function connectionStatus(ice, binding) {
   return {
     state: ice.state, selected: !!ice.getSelectedCandidatePair(),
     ready: ice.connection.canSendApplicationData(), current: !!pair && pair.localCandidate === binding.renewed,
-    replacements: binding.replacements ?? 0,
+    replacements: binding.replacements ?? 0, ...(carry && { carrying: !!binding.carried?.active }),
   }
 }
 function sampleOutput() {
@@ -314,7 +317,7 @@ function measure() {
   const elapsedMs = Math.round(performance.now() - started)
   const { user, system } = process.cpuUsage(cpu)
   return {
-    transmit, consent, operatorPauses: stopPauses(), elapsedMs, cpuMs: Math.round((user + system) / 1000), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
+    transmit, consent, ...(carry && { carriedPackets: bindings.map(b => b.carried?.packets ?? 0) }), operatorPauses: stopPauses(), elapsedMs, cpuMs: Math.round((user + system) / 1000), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
     operatorLoopMs: Math.round(loop.max / 1e6), states: snapshot(),
   }
 }
@@ -330,6 +333,7 @@ async function clearTransports(keep) {
   assert(keep === 0 || (keep === 2 && peers.length >= keep))
   clearInterval(watch)
   loop.disable()
+  for (const bound of bindings) bound.carried?.release()
   audience?.close()
   audience = undefined
   assert(subscriptions.every(s => slots.every(slot => !s.allows(slot.id))))

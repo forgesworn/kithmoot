@@ -109,6 +109,10 @@ const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
 if (rapid) assert(seconds === 600 && operatorRotation)
 const restartDelayMs = Number(process.env.RTP_RESTART_DELAY_MS ?? 0)
 assert(restartDelayMs === 0 || (rotate && !soak && [150, 300].includes(restartDelayMs)))
+// Compare the forwarder's normal restart with one that keeps sending on
+// the verified pair until its replacement is ready.
+const carryRestart = process.env.RTP_CARRY_RESTART === '1'
+assert(!carryRestart || rotate)
 const nextTtl = issued => issued >= rotate ? 300 : rapid ? 108 : soak ? 300 : 106
 if (extended) assert(operatorRotation)
 // Compare simultaneous renewals with distinct initial expiry times.
@@ -265,7 +269,7 @@ try {
   assert(publishSpacingMs === 0 || (workers && [23, 43, 83].includes(publishSpacingMs)))
   const micPacketMs = Number(process.env.RTP_MIC_PACKET_MS ?? 20)
   assert(micPacketMs === 20 || ([40, 60].includes(micPacketMs) && workers && soundProbe))
-  const operator = startOperator(workers, micPacketMs, !!tracePath)
+  const operator = startOperator(workers, micPacketMs, !!tracePath, carryRestart)
   if (tracePath) context.operator = operator
   heartbeat = () => operator('heartbeat')
   const restarts = pages.map(() => 0)
