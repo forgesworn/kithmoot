@@ -28,7 +28,7 @@ export interface CallPathInput {
   stun?: string
   stunOff?: boolean
   hideIp: boolean
-  /** This deployment offers automatic TURN credentials for default rooms. */
+  /** This deployment gives out relay logins for default rooms. */
   defaultRelay?: boolean
 }
 

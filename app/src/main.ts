@@ -1518,6 +1518,10 @@ const RELAY_STANDBY_GRACE_MS = 1_500
 // plain STUN (DEFAULT_STUN_URLS, https origins only). A device's own call
 // relay, set in Settings, and a room's own ICE servers come before all this.
 const TURN_CREDENTIAL_ENDPOINT: string | undefined = import.meta.env.VITE_TURN_CREDENTIAL_ENDPOINT ?? '/turn'
+/** Whether this site's own relay gives out logins, as far as this run knows.
+ *  Every build asks `/turn`, which the public site no longer answers, so that
+ *  counts only once it has. A relay that the build names counts until it fails. */
+let defaultRelayAnswers = !!import.meta.env.VITE_TURN_CREDENTIAL_ENDPOINT
 
 // Shared hosting is suggested in the opt-in form, never used by default.
 // A private Bothy adapter must verify access-controlled reads and writes;
@@ -8047,9 +8051,18 @@ async function pairWithPrimary(code: Uint8Array): Promise<void> {
 /** The room's ICE servers; see `resolveIceServers` in ice-resolve.ts. A
  *  missing or failing credential endpoint (the open mint is being retired)
  *  returns plain STUN within a short bound and never throws. */
-function resolveIceServers(urls: string[], relay?: CallRelay): Promise<RTCIceServer[]> {
-  return resolveIceServersFor(urls, { endpoint: TURN_CREDENTIAL_ENDPOINT, location, relay,
+async function resolveIceServers(urls: string[], relay?: CallRelay): Promise<RTCIceServer[]> {
+  const servers = await resolveIceServersFor(urls, { endpoint: TURN_CREDENTIAL_ENDPOINT, location, relay,
     extendedUrls: TURN_CREDENTIAL_ENDPOINT === '/turn', fetch: (input, init) => accountNetwork.fetch(input, init) })
+  if (!relay && TURN_CREDENTIAL_ENDPOINT && isDefaultIceUrls(urls)) {
+    const answers = hasRelay(servers)
+    if (answers !== defaultRelayAnswers) {
+      defaultRelayAnswers = answers
+      renderCalls()
+      renderPrivacyScore()
+    }
+  }
+  return servers
 }
 
 /** An RTCIceServer's `urls` is a string or a list of them. */
@@ -28626,7 +28639,7 @@ function callPathInput(): CallPathInput {
     spry, server, stun: stun?.[0], stunOff: stun?.length === 0,
     publicRelays: { enabled: publicCallRelays.enabled, chosen: !!(publicCallRelays.selected ?? publicCallRelays.lastGood?.key) },
     hideIp: hideIpDefault(),
-    defaultRelay: !!TURN_CREDENTIAL_ENDPOINT,
+    defaultRelay: defaultRelayAnswers,
   }
 }
 
@@ -35031,8 +35044,8 @@ function privacyCalls(inRoom = false): CallPrivacy {
       ? { trust: 'public', service: `Includes the default call relay · ${turnAddressList}.` }
       : { trust: 'chosen', service: `Your chosen TURN · ${turnAddressList}. Operator control is unconfirmed.` }
   } else if (input.builtIn?.running || input.spry.state === 'paired') {
-    turn = { trust: input.defaultRelay && !input.builtIn?.running ? 'controlled-fallback' : 'controlled',
-      service: input.builtIn?.running ? 'The call relay running on this device.' : input.defaultRelay
+    turn = { trust: TURN_CREDENTIAL_ENDPOINT && !input.builtIn?.running ? 'controlled-fallback' : 'controlled',
+      service: input.builtIn?.running ? 'The call relay running on this device.' : TURN_CREDENTIAL_ENDPOINT
         ? 'Your paired Spry is preferred. A default relay can be tried while the private relay is unavailable.'
         : 'Your paired Spry call relay.' }
   } else if (relayUrls.length) {
@@ -35042,8 +35055,9 @@ function privacyCalls(inRoom = false): CallPrivacy {
     turn = { trust: 'public', service: 'A public call relay selected from Nostr listings.' }
   } else {
     turn = input.defaultRelay && !roomIce
-      ? { trust: 'public', service: `This build can request credentials from its default call relay${defaultHost ? ` · ${defaultHost}` : ''}.` }
-      : { trust: 'unknown', service: 'This device has no confirmed call relay for this route.' }
+      ? { trust: 'public', service: `The default call relay${defaultHost ? ` · ${defaultHost}` : ''}.` }
+      : { trust: 'unknown', service: roomIce ? 'This device has no confirmed call relay for this route.'
+        : 'No call relay is set up, and there is no default one. Some calls won’t connect without one.' }
   }
   if (deviceRelay && !roomNode) {
     const test = privacyRelayTest === 'passed' ? 'Test data passed through the saved relay setup in this session.'

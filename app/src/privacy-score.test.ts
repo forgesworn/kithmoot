@@ -42,7 +42,7 @@ test('ICE route descriptions show hosts without credentials or URL parameters', 
 
 test('counts who answers STUN: a public server, the person’s own, or nobody', () => {
   const points = (route: ReturnType<typeof privacyStunRoute>) =>
-    roomPrivacyChecks('link', false, publicRoute, publicRoute, { ...calls, stun: route }).find(check => check.id === 'stun')
+    roomPrivacyChecks('link', false, publicRoute, publicRoute, { ...calls, stun: route }).find(check => check.label === 'STUN address discovery')
   const standard = privacyStunRoute(DEFAULT_STUN_URLS, false)
   expect(standard).toEqual({ trust: 'public', service: 'Includes public STUN · Cloudflare (stun.cloudflare.com).' })
   expect(points(standard)).toMatchObject({ points: 0, max: 3 })
