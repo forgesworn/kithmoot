@@ -4,6 +4,7 @@ import { joinedChat } from './session-chat.js'
 import { WindowShares } from './window-shares.js'
 import { WindowSharePanel } from './window-share-panel.js'
 import { selectWaylandWindow } from './wayland-window-capture.js'
+import { loadSharePointer, mountSharePointerSetting } from './share-pointer.js'
 import { SavedDrafts, forgetSavedDrafts, type DraftScope } from './saved-drafts.js'
 import { ChatCatchUpController, type ConversationCatchUpView } from './chat-catch-up.js'
 import { weeklyMeetingEditor } from './weekly-meeting-editor.js'
@@ -11014,7 +11015,7 @@ async function selectShareWindow(excluded: readonly string[] = []): Promise<{ id
   if (desktop?.waylandWindow) {
     const picker = new AbortController()
     waylandPicker = picker
-    try { return await selectWaylandWindow(desktop.waylandWindow, picker.signal) }
+    try { return await selectWaylandWindow(desktop.waylandWindow, picker.signal, loadSharePointer(deviceStore)) }
     finally { if (waylandPicker === picker) waylandPicker = undefined }
   }
   if (!desktop) {
@@ -29005,6 +29006,10 @@ $('privacyHideIp').addEventListener('change', event => {
   renderCalls()
   renderPrivacyScore()
 })
+// Only the Linux desktop app on Wayland shares windows through its own
+// helper, the one place the pointer can be chosen.
+if (window.kithmootDesktop?.waylandWindow) mountSharePointerSetting($('sharePointerSettings'), $('sharePointer') as HTMLSelectElement,
+  $('sharePointerStatus'), deviceStore, () => !!screenTrack && windowShares?.track === screenTrack && windowShares.size > 0)
 // Privacy keeps a row of the same name; the control itself lives on Calls.
 $('privacyHideIpRow').addEventListener('click', () => {
   showSettingsPage('calls', $('settingsRowcalls'), false)

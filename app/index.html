@@ -414,6 +414,18 @@
           <label class="checkboxRow"><input id="privacyHideIp" type="checkbox" aria-describedby="hideIpNote" /> <span>Hide my IP address on calls</span></label>
           <p class="note" id="hideIpNote">Calls always go through a relay, so people on the call don't see your IP address. Calls can be slower, and KithMoot asks before using a relay someone in the room runs.</p>
           <p class="note">Rooms can bring their own relay, named in the room's link or shared by a member. Your calls use it when none of yours is in use, and before any public relay.</p>
+          <!-- Shown only in the Linux desktop app on Wayland (share-pointer.ts). -->
+          <div id="sharePointerSettings" hidden>
+            <h3 class="infoHead">Share windows</h3>
+            <label for="sharePointer">Pointer in shared windows</label>
+            <select id="sharePointer" aria-describedby="sharePointerNote">
+              <option value="shown">Show it</option>
+              <option value="larger">Show it larger (GNOME)</option>
+              <option value="hidden">Leave it out (GNOME)</option>
+            </select>
+            <p class="note" id="sharePointerNote">For windows you add with Share windows after changing this. On other desktops, larger keeps the usual size and a window isn’t shared if the pointer is to be left out. Anything shared another way, such as your screen or a window with redaction, shows the pointer as your desktop draws it. Saved on this device.</p>
+            <p class="note" id="sharePointerStatus" role="status" aria-live="polite"></p>
+          </div>
           <div class="infoRows callsAdvanced">
             <button id="callsRowAdvanced" type="button" class="infoRow" data-settings-open="callAdvanced">
               <span class="infoRowText"><span class="infoRowTitle">Advanced</span><span class="infoRowSub" id="callsSubAdvanced"></span></span>

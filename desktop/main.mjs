@@ -759,14 +759,16 @@ if (!testProfile && !app.requestSingleInstanceLock()) {
     ipcMain.handle('desktop:nearby-bluetooth:choose', (event, id, deviceId) =>
       trustedMainFrame(event) && marksLease(id) && nearbyBluetooth.choose(id, event.senderFrame, deviceId))
     if (waylandWindows) {
-      ipcMain.handle('desktop:wayland-window:arm', (event, lease) => {
+      // The pointer choice is checked again by arm, which refuses anything
+      // but shown, larger or hidden.
+      ipcMain.handle('desktop:wayland-window:arm', (event, lease, pointer) => {
         if (!trustedMainFrame(event) || !marksLease(lease) || suspended) return false
         const { sender, senderFrame: frame } = event
         const current = () => !sender.isDestroyed() && trusted(sender) && sender.mainFrame === frame && !frame.detached
         return waylandWindows.arm(lease, frame, current, message => {
           if (!current()) return false
           try { frame.send('desktop:wayland-window:data', lease, message); return true } catch { return false }
-        })
+        }, pointer)
       })
       ipcMain.on('desktop:wayland-window:disarm-unused', (event, lease) => {
         if (trustedMainFrame(event) && marksLease(lease)) waylandWindows.disarmIfUnused(lease, event.senderFrame)
