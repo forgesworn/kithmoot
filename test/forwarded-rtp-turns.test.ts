@@ -103,6 +103,25 @@ it('does not take the call back after sleeping, or after the relay stopped takin
   }
 })
 
+it('does not take a turn because it was cut off itself', async () => {
+  vi.useFakeTimers()
+  let cut = false
+  const { device, devices } = owner(), a = device(0, () => cut), b = device(500), publish = b.relay.publish.bind(b.relay)
+  await vi.advanceTimersByTimeAsync(1000)
+  expect(a.turns.keeping()).toBe(true)
+  let asked = 0
+  cut = true
+  b.relay.publish = async () => { asked++; throw Error('No connection') }
+  await vi.advanceTimersByTimeAsync(60_000)
+  expect(b.turns.kept()).toBe(false)
+  // It keeps trying, and leaves room for everything else that the relay takes.
+  expect(asked).toBeGreaterThan(10); expect(asked).toBeLessThan(45)
+  b.relay.publish = publish
+  cut = false
+  await vi.advanceTimersByTimeAsync(20_000)
+  expect([a.turns.keeping(), b.keep.mock.calls.length, b.turns.kept(), devices.most]).toEqual([true, 0, true, 1])
+})
+
 it('does not wait for a device that has left the room', async () => {
   vi.useFakeTimers()
   let here = true

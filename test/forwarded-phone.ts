@@ -9,8 +9,16 @@ const PACKAGE = 'dev.forgesworn.kithmoot.callprobe'
  * the first letters of a device's key and what it sends: milliseconds of sound
  * that could be heard, or pictures drawn. */
 export interface PhoneRow { at: number; out: boolean; notice: string; connected: number; others: number; routes: string[]; received: Record<string, number>
+  /** What each other person's sound meter reads: null while it has nothing to go by. */
+  meters: Record<string, number | null>; why: string
   /** What the phone keeps of the call for the others, while it does. */
   keeper?: { phase: string; people: number; trouble: string; outside: string[] } }
+
+/** What the node is called inside an isolated emulator. The app refuses a
+ * node at a private address, as it should, so this looks like a public one.
+ * The emulator turns it into the computer's own before anything is sent, and
+ * can send nothing to any other address. */
+const NODE = '45.45.45.45'
 
 /** Point the whole disposable emulator at the disposable node and at nothing
  * else, so that the app itself can be used unchanged: its names, its TLS port
@@ -26,8 +34,11 @@ function isolate(adb: (...args: string[]) => string, port: number, certificate: 
     const name = execFileSync('openssl', ['x509', '-in', pem, '-noout', '-subject_hash_old'], { encoding: 'utf8' }).trim()
     if (!/^[0-9a-f]{8}$/.test(name)) throw Error('Expected a certificate')
     writeFileSync(script, `set -e
+iptables -I OUTPUT ! -d 10.0.2.2 ! -o lo -j REJECT
+ip6tables -I OUTPUT ! -o lo -j REJECT
+iptables -t nat -A OUTPUT -d ${NODE} -p tcp --dport 443 -j DNAT --to-destination 10.0.2.2:${port}
 cd /data/local/tmp
-printf '127.0.0.1 localhost\n::1 ip6-localhost\n10.0.2.2 node.example turn.node.example\n' > hosts
+printf '127.0.0.1 localhost\n::1 ip6-localhost\n${NODE} node.example turn.node.example\n' > hosts
 chcon u:object_r:system_file:s0 hosts; chmod 644 hosts
 mount --bind hosts /system/etc/hosts
 trusted=/system/etc/security/cacerts
@@ -36,9 +47,6 @@ mount -t tmpfs tmpfs $trusted
 mv cacerts/* $trusted/; mv node.pem $trusted/${name}.0
 chmod 644 $trusted/*; chcon u:object_r:system_file:s0 $trusted/*
 for zygote in $(pidof zygote64 zygote); do nsenter --mount=/proc/$zygote/ns/mnt -- mount --bind $trusted /apex/com.android.conscrypt/cacerts; done
-iptables -t nat -A OUTPUT -d 10.0.2.2 -p tcp --dport 443 -j DNAT --to-destination 10.0.2.2:${port}
-iptables -I OUTPUT ! -d 10.0.2.2 ! -o lo -j REJECT
-ip6tables -I OUTPUT ! -o lo -j REJECT
 echo isolated
 `)
     adb('push', pem, script, '/data/local/tmp/')
@@ -81,6 +89,7 @@ export function androidPhone(link: string, node: { port: number; certificate: st
     }
   })
   const exit = new Promise<void>(resolve => child.once('close', () => resolve()))
+  const send = (what: string) => { adb('shell', `run-as ${PACKAGE} sh -c 'echo ${what} > files/order.new && mv files/order.new files/forwarded-phone-order'`) }
   return {
     row: () => row, stages: () => [...stages],
     /** What a round for 32 people costs its processor, in ms. */
@@ -90,12 +99,25 @@ export function androidPhone(link: string, node: { port: number; certificate: st
     picture(path: string) { writeFileSync(path, execFileSync('adb', ['-s', serial, 'exec-out', 'screencap', '-p'], { maxBuffer: 32 << 20, timeout: 30_000 })) },
     /** Stop the whole app where it is, as a phone does to save power, or let it go on. */
     freeze(frozen: boolean) { adb('shell', `run-as ${PACKAGE} sh -c 'kill -${frozen ? 'STOP' : 'CONT'} $(pidof ${PACKAGE})'`) },
-    /** One thing at a time. The phone says `did <order>` once it has. */
-    order(what: string) { adb('shell', `run-as ${PACKAGE} sh -c 'echo ${what} > files/order.new && mv files/order.new files/forwarded-phone-order'`) },
+    /** One thing at a time, once the phone says that it has done it. */
+    async order(what: string) {
+      const before = stages.length
+      send(what)
+      const until = Date.now() + 60_000
+      while (!stages.slice(before).includes(`did ${what}`)) {
+        if (child.exitCode !== null) throw Error(`The phone stopped at: ${what}`)
+        if (Date.now() > until) throw Error(`The phone did not do this: ${what}`)
+        await new Promise(resolve => setTimeout(resolve, 50))
+      }
+    },
+    /** Leave and stop. `result` says how that went. */
+    finish() { send('finish') },
     /** Whether the phone's own checks passed, and what it said if not. */
     async result() { await exit; return /^OK \(1 test\)\s*$/m.test(text) ? 'passed' : text.slice(-6000) },
     /** What the app itself logged about its call. It logs no address, key or link. */
-    log() { return adb('logcat', '-d', '-v', 'time', '-s', 'KithMootMedia', 'KithMootJoin', 'AndroidRuntime:E').split('\n').slice(-80).join('\n') },
+    /** Keep the phone's own processors busy, as other apps might. */
+    busy(seconds: number) { adb('shell', `for i in 1 2 3 4 5 6 7 8; do (timeout ${seconds} yes > /dev/null 2>&1 &) ; done`) },
+    log() { return adb('logcat', '-d', '-v', 'time', '-s', 'KithMootMedia', 'KithMootJoin', 'KithMootDestruct', 'AndroidRuntime:E').split('\n').slice(-80).join('\n') },
     running: () => child.exitCode === null,
     stop() { if (child.exitCode === null) { child.kill(); try { adb('shell', 'am', 'force-stop', PACKAGE) } catch { /* Gone already. */ } } },
   }

@@ -115,7 +115,13 @@ python3 scripts/check-rtp-emulator.py /path/to/this/repository \
   npx playwright test --config playwright.forwarded-calls.config.ts -g "Android phone"
 ```
 
-One test has the phone as a guest. In the other it is the only device with the
+In one test the phone is a guest. In another it is the only device with the
 room's key, so it keeps the call, and is then stopped for 45 seconds while a
 browser of the owner's takes over. Both use the app's own call code without its
-screens, with generated sound.
+screens. The third, `-g "the Android app itself"`, opens the invitation in the
+app and uses its own buttons to ask, join, mute, leave, return and be removed.
+All use generated sound.
+
+The app refuses a node at a private address, so the test gives the node a public
+one that exists only inside the emulator, trusts the test's certificate there,
+and blocks everything else that the emulator might send.

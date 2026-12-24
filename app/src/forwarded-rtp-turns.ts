@@ -22,7 +22,7 @@ export interface RtpTurnOptions {
 }
 type Claim = { device: string; since: number }
 
-const REPEAT_MS = 8000, SILENT_MS = 25_000
+const REPEAT_MS = 8000, SILENT_MS = 25_000, ASK_MS = 3000
 /** The room can hear of a device a little after its first message. */
 const UNSEEN_MS = 3000
 /** Whoever has kept the call longest goes on keeping it. */
@@ -41,7 +41,7 @@ export function takeTurnsKeeping(node: NodeRoomRecord, relay: RelayPoolClient, o
   let looked = { wall: Date.now(), steady: performance.now() }
   /** This device has asked who keeps the call, and may take a turn if nobody
    * answers. Until the relay has taken the question, nobody can. */
-  let asked: 'no' | 'asking' | 'yes' = 'no'
+  let asked: 'no' | 'asking' | 'yes' = 'no', askedAt = -ASK_MS
 
   async function say(claim: Claim, done: boolean): Promise<boolean> {
     const began = performance.now()
@@ -53,8 +53,9 @@ export function takeTurnsKeeping(node: NodeRoomRecord, relay: RelayPoolClient, o
     return true
   }
   /** Whoever keeps the call answers a device that says it does not. */
-  function ask(): void {
-    asked = 'asking'
+  function ask(now: number): void {
+    if (now - askedAt < ASK_MS) return
+    asked = 'asking'; askedAt = now
     void say({ device, since: Date.now() }, true).then(taken => { if (asked === 'asking') asked = taken ? 'yes' : 'no' })
   }
   function stop(done: boolean): void {
@@ -77,13 +78,17 @@ export function takeTurnsKeeping(node: NodeRoomRecord, relay: RelayPoolClient, o
       others.clear()
       asked = 'no'
     }
-    for (const [id, other] of others) if (now - other.heard > (options.present?.(id) === false ? UNSEEN_MS : SILENT_MS)) others.delete(id)
+    for (const [id, other] of others) if (now - other.heard > (options.present?.(id) === false ? UNSEEN_MS : SILENT_MS)) {
+      // It may still keep the call. Perhaps this device is the one cut off.
+      others.delete(id)
+      asked = 'no'
+    }
     if (turn) {
       if ([...others.values()].some(other => before(other, turn!.claim))) stop(false)
       else if (now - turn.said >= REPEAT_MS) { turn.said = now; void say(turn.claim, false) }
       return
     }
-    if (asked === 'no') ask()
+    if (asked === 'no') ask(now)
     if (others.size || asked !== 'yes') { free = undefined; return }
     free ??= now
     if (now - free < options.patience()) return
