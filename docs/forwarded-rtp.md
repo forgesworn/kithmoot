@@ -2668,3 +2668,73 @@ the host. These observations do not establish which event caused
 the timeout or whether all tones played continuously. The local
 control successes and this interrupted run cannot qualify a real
 wide area call.
+
+### Audio before camera subscriptions, 24 December
+
+[Trials 122–139](evidence/rtp-audio-window-20261224.json) used one Mac,
+separate Chromium processes, a packaged Electron fixture, two generated
+720p screen shares with sound and the paired private node. The node
+refused standalone STUN. The forwarder received its own signed TURN-only
+grant for the same room. All media still required both relay candidates
+and the signed frame transforms.
+
+Use the trial 117–120 settings with `RTP_AUDIO_WINDOW_MS=3000`.
+Keep `RTP_PAGE_HOLD_MS=1000`. Choose `RTP_MIC_PACKET_MS=20`, `40`
+or `60`. Only the sending microphone changes. The last two values are
+experiments. The default remains 20 ms. Trial 125 used the earlier
+debug relay. Trials 126 and 128 onwards used a local optimised build.
+Trial 127 used a fresh debug build. See the binary digests, revisions
+and test archive digests in the measurements.
+
+During the additional interval, cameras are publishing, but no viewer
+has selected one yet. The check compares sender transforms, WebRTC
+packets, forwarder decisions, receiver transforms, jitter buffer output
+and a Web Audio probe on every remote sound path. The frequency check
+is a snapshot at the end. The quiet interval comes from a continuous
+probe. From feacf9db the report also records worker writes and Spry
+counters. A write submits a packet to WebRTC. Spry counts both relay
+legs and control traffic. Their sampling intervals overlap but differ.
+Subtracting the two counts would give a misleading loss figure.
+
+At 32 clients there are 992 microphone and 62 presentation audio paths.
+Trial 128 had 175,243 forwarding decisions and as many worker writes
+across all media. Median sound rates were 51.9 packets per second at
+the forwarder and 29.6 at the listener. No rejected frames or increase
+in Spry's drop count was observed. Median concealed audio was 48.5%.
+1,048 paths had over 150 ms of quiet. Neither the debug nor the
+optimised relay completed a 32-client run at 20 ms. Trial 127 lacked
+an unambiguous browser reading and has no complete interval.
+
+Trial 129 delivered every tone at 40 ms but failed to show the camera
+gallery. The signed answer requested 40 ms through a media attribute.
+The sender looked only at codec parameters and could interpret a healthy
+25 packets per second as half speed. A regression test reproduced the
+camera pause. From b66155ce the sender also checks the applied answer
+for the approved microphone. The screen sound and other device sections
+cannot set its rate. A transport restart cannot change the duration.
+Slow or lossy audio still reduces video.
+
+| Mic interval | Complete runs at 6, 16, 24 clients | Longest quiet at 24 during removal | Results at 32 |
+| --- | --- | ---: | --- |
+| 20 ms | 122, 123, 124 | 2,712 ms | 125–128 stopped before camera selection |
+| 40 ms | 130, 131, 132 | 2,923 ms | 133 measured 187 ms quiet. 134 passed the first page and two changes, then a worker queued a packet for 162 ms. |
+| 60 ms | 135, 136, 137 | 2,661 ms | 138 measured 157 ms quiet. 139 stopped at a worker queue age of 167 ms. |
+
+The four corrected 32-client attempts passed all 1,054 paths before
+camera selection. Trial 134 reached 190 remote pictures, including
+62 presentation views. The 20-second check recorded 104 ms longest
+quiet, a 467 ms picture gap and at least 98.6% chart overlap. The
+subsequent queue failure invalidates the full run. In trials 133 and
+138, six and five sound paths respectively exceeded 150 ms of quiet.
+Their longest interruptions ended in a narrow range about seven to
+eight seconds into steady playback, before the ten-second renewal.
+The aggregate data cannot isolate the bottleneck on a shared host.
+
+None of the nine 32-client attempts completed. All nine smaller runs
+finished the gallery, two presentation replacements, removal and
+recovery. The 24-client runs each visited 552 remote camera views.
+The long interruption during removal remains a separate problem.
+Longer packets also increase the time needed to collect samples.
+Independent machines, real speech, physical GrapheneOS and ordinary
+room integration remain outstanding. These results do not change the
+shipping call path or recommend a new default packet duration.
