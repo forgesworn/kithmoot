@@ -1,5 +1,16 @@
 [
   {
+    "desktopVersion": "0.1.297",
+    "date": "25 December 2026",
+    "title": "Choose who sees your IP address, and lighter large calls",
+    "changes": [
+      "Settings → Calls → STUN settings now says what STUN does and who sees your IP address. Keep Cloudflare’s server, enter your own, or turn STUN off.",
+      "Your privacy score counts that choice: no points for a public STUN server, some for your own and all of them with STUN off. If you have no call relay it says so, instead of promising a default one.",
+      "In a call with several people, KithMoot stops receiving cameras that you can’t see, which saves data. The other person needs this version too.",
+      "In a call with nine or more people, each camera sends a smaller picture, to leave more room for sound."
+    ]
+  },
+  {
     "desktopVersion": "0.1.296",
     "date": "24 December 2026",
     "title": "Files open the first time",
