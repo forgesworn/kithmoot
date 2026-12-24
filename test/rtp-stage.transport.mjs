@@ -3,7 +3,7 @@
 // No invitation, identity, frame key or application environment enters here.
 import { strict as assert } from 'node:assert'
 import { Worker, isMainThread, parentPort, workerData } from 'node:worker_threads'
-import { monitorEventLoopDelay } from 'node:perf_hooks'
+import { monitorEventLoopDelay, PerformanceObserver } from 'node:perf_hooks'
 import { MediaStreamTrack, RTCPeerConnection, RtpPacket, RtpHeader } from 'werift'
 
 // Werift serialises every inactive section with port zero. Rejecting
@@ -109,14 +109,20 @@ export function relayPool(count, slots, lease, concurrency, input, request) {
     })
     // Fail the isolated trial on a worker error. Never reroute guests.
     worker.on('exit', () => assert(ending, 'A transport worker exited early'))
+    // Amortise postMessage overhead across packets already present in
+    // this turn. Flush before control requests so a sample cannot overtake
+    // any earlier packet. Never wait for another packet or a timer.
+    const out = packetBatches(batch => worker.postMessage({ batch }))
     function call(method, args) {
+      out.flush()
       return new Promise(resolve => {
         const id = ++serial
         pending.set(id, resolve)
         worker.postMessage({ id, method, args })
       })
     }
-    return { worker, call, async stop() {
+    return { worker, call, out, async stop() {
+      out.cancel()
       const n = await call('close')
       ending = true
       await worker.terminate()
@@ -143,9 +149,10 @@ export function relayPool(count, slots, lease, concurrency, input, request) {
         const targets = batches[viewer % concurrency] ??= []
         targets.push(viewer, camera ? Atomics.load(shared, 3 + slot * count + viewer) : -1)
       }
+      const routedAt = performance.now()
       for (const [i, targets] of batches.entries()) if (targets) {
         assert(Atomics.add(shared, depth + concurrency + i, 1) < 512, 'Worker output queue full')
-        workers[i].worker.postMessage({ slot, packet, targets })
+        workers[i].out.push({ slot, packet, targets, routedAt })
       }
     },
     async stop() {
@@ -155,16 +162,44 @@ export function relayPool(count, slots, lease, concurrency, input, request) {
   }
 }
 
+export function packetBatches(post) {
+  let queued = [], wake
+  function cancel() {
+    if (wake) clearImmediate(wake)
+    wake = undefined
+    queued = []
+  }
+  function flush() {
+    const batch = queued
+    cancel()
+    if (batch.length) post(batch)
+  }
+  return { flush, cancel, push(entry) {
+    queued.push(entry)
+    if (queued.length >= 16) flush()
+    else wake ??= setImmediate(flush)
+  } }
+}
+
 if (!isMainThread && workerData?.shared && parentPort) {
   const { group, count, depth, concurrency, shared, slots } = workerData
   const peers = [], media = [], inputs = [], stops = []
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
-  let maxAgeMs = 0, writes = 0, skipped = 0
+  let maxAgeMs = 0, writes = 0, skipped = 0, batches = 0, packets = 0
+  let toRouter = 0, toWorker = 0, longestGC = 0, totalGC = 0
+  const gc = new PerformanceObserver(list => {
+    for (const entry of list.getEntries()) {
+      longestGC = Math.max(longestGC, entry.duration)
+      totalGC += entry.duration
+    }
+  })
+  gc.observe({ entryTypes: ['gc'] })
   let cpu = process.threadCpuUsage?.()
   function usage() {
     const delta = cpu && process.threadCpuUsage(cpu)
-    return { cpuMs: delta && Math.round((delta.user + delta.system) / 1000),
+    return { batches, packets, maxToRouterMs: Math.ceil(toRouter), maxToWorkerMs: Math.ceil(toWorker),
+      gcMaxMs: Math.ceil(longestGC), gcTotalMs: Math.ceil(totalGC), cpuMs: delta && Math.round((delta.user + delta.system) / 1000),
       heapMiB: Math.round(process.memoryUsage().heapUsed / 1048576) }
   }
   const live = () => !Atomics.load(shared, 0) && Date.now() < Atomics.load(shared, 1) * 1000 &&
@@ -202,33 +237,45 @@ if (!isMainThread && workerData?.shared && parentPort) {
       const sample = { loopMs: Math.round(loop.max / 1e6), maxAgeMs: Math.ceil(maxAgeMs), writes, skipped, ...usage() }
       cpu = process.threadCpuUsage?.()
       loop.reset()
-      maxAgeMs = writes = skipped = 0
+      maxAgeMs = writes = skipped = batches = packets = 0
+      toRouter = toWorker = longestGC = totalGC = 0
       return sample
     }
     assert.equal(name, 'close')
     loop.disable()
+    gc.disconnect()
     for (const stop of stops) stop.unSubscribe()
     const active = peers.filter(Boolean)
     const count = clearDirections(active)
     await Promise.all(active.map(p => p.close()))
     return count
   }
-  parentPort.on('message', async ({ id, method: name, args, slot, packet, targets, request }) => {
+  parentPort.on('message', async ({ id, method: name, args, batch, request }) => {
     if (id) {
       parentPort.postMessage({ id, result: await method(name, args) })
       return
     }
-    if (packet) Atomics.sub(shared, depth + concurrency + group, 1)
+
     if (!live()) return
     if (request !== undefined) {
       const { receiver, ssrc } = inputs[request]
       if (ssrc !== undefined) void receiver.sendRtcpPLI(ssrc).catch(() => {})
       return
     }
-    const age = performance.now() - packet.at
+    batches++
+    for (const entry of batch) write(entry)
+  })
+  function write({ slot, packet, targets, routedAt }) {
+    Atomics.sub(shared, depth + concurrency + group, 1)
+    const now = performance.now()
+    const age = now - packet.at
+    packets++
+    toRouter = Math.max(toRouter, routedAt - packet.at)
+    toWorker = Math.max(toWorker, now - routedAt)
     maxAgeMs = Math.max(maxAgeMs, age)
     if (age > 150) assert.fail('Transport worker backlog exceeded 150 ms ' +
-      JSON.stringify({ group, ageMs: Math.round(age), writes, ...usage(), loopMs: Math.round(loop.max / 1e6),
+      JSON.stringify({ group, ageMs: Math.round(age), inputMs: Math.round(routedAt - packet.at),
+        outputMs: Math.round(now - routedAt), writes, ...usage(), loopMs: Math.round(loop.max / 1e6),
         incoming: Atomics.load(shared, depth + group), outgoing: Atomics.load(shared, depth + concurrency + group) }))
     const payload = Buffer.from(packet.payload.buffer, packet.payload.byteOffset, packet.payload.length)
     for (let i = 0; i < targets.length; i += 2) {
@@ -241,5 +288,5 @@ if (!isMainThread && workerData?.shared && parentPort) {
       track.writeRtp(copy)
       writes++
     }
-  })
+  }
 }
