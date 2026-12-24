@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-24-public-file-servers",
+  "id": "2026-12-24-files-open-first-time",
   "date": "24 December 2026",
-  "title": "Files send again, and you choose the server",
+  "title": "Files open the first time, and you choose the server",
   "changes": [
+    "Show opens a file the first time you press it. Before, pressing it straight after sending sometimes did nothing.",
     "Files, photos and voice notes go to blossom.ditto.pub, a public server run by Soapbox. The old default, blossom.yakihonne.com, now refuses KithMoot’s encrypted files. If you had chosen it, the next file you send asks first and says why.",
-    "Choose between Ditto, data.haus and Nostria in Settings → Privacy → Where files go. Each says who runs it and how big a file it takes. Your own server and Nowhere are still there.",
-    "If you remove someone and the room’s keeper can’t confirm it, KithMoot tells you, so you can try again."
+    "Choose between Ditto, data.haus and Nostria in Settings → Privacy → Where files go. Each says who runs it and how big a file it takes. Your own server and Nowhere are still there."
   ]
 }
