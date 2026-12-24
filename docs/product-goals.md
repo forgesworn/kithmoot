@@ -855,11 +855,23 @@ Give viewers a simple watch link, reliable sound, legible programme, captions,
 questions and a way onto the stage. Deliver one consented production through
 operator-chosen infrastructure with bounded cost at the sending devices.
 
+**G22d · [Stream a game at 60 fps](experience-and-level-11.md#g22d--stream-a-game-at-60-fps).**
+Let a host play on desktop and share the chosen game at 1080p60 with stereo
+game sound and commentary. Viewers follow the room link, watch at normal
+speed and chat with the host. Keep play responsive and sound continuous
+as picture quality adapts to each connection.
+
 ## G23 — Prove sixteen on stage with two thousand watching
 
 Sustain both loads together for an hour, including questions, screen changes,
 reconnects and operator failures. Publish the tested deployment size, costs,
 quality percentiles, first bottleneck, safe limits and unsupported combinations.
+
+**G23d · [Prove game streaming with 2,000 viewers](experience-and-level-11.md#g23d--prove-game-streaming-with-2000-viewers).**
+Run a separate event where 2,000 people can watch one host play a
+fast-moving game and chat with them. Measure the frames viewers see,
+the delay before they see them and the effect on the host's game. Report
+full-quality and mixed-quality results separately. Both event goals remain open.
 
 ## G24 — Make everyday navigation and setup feel effortless
 

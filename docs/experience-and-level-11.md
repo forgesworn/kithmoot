@@ -29,7 +29,8 @@ single directed programme. Stage participants control their own view.
 | 2. Beautiful, readable calls | G20a alongside G19a, then G20b–c | A guest joins uncoached. A presenter shares two windows, swaps them and stops one. Both sides see the right picture. |
 | 3. Full stage | G21a–c after the baseline | Sixteen microphones and cameras, two shares, working moderation, stable sound and bounded upload. |
 | 4. Live audience | G22a can prototype with four speakers after G20a and G21a. G22b–c follow. | A viewer watches on a phone, asks a question, accepts a stage invitation and returns to the live feed. |
-| 5. Scale | G23a after first playable output, then G23b–c after G19–G22 | Repeat the full 16 + 2,000 event with a declared hardware, network and cost envelope. |
+| 5. Scale | G23a after first playable output, then G23b–c after G19–G21 and G22a–c | Repeat the full 16 + 2,000 event with a declared hardware, network and cost envelope. |
+| Game streaming | [G22d](#g22d--stream-a-game-at-60-fps) uses G22a–c, then [G23d](#g23d--prove-game-streaming-with-2000-viewers) uses the G23a measurements. | One desktop host plays at 60 fps while 2,000 viewers watch and chat. Qualify this separately from the full stage. |
 | Throughout | G24a, G25a and G26a inform the first call screens and transport decision | Every join identifies the actual audience, capture state, service exposure and available protections. |
 | Private setup | G24b–c, G25b–c, G26b–c, G27a–c | Move one room to chosen services, lose a device and resume safely. The existing public setup remains easy to use. |
 | Strongest protection | Start G28a evidence reconciliation during stage work. G28b–c → G29a–c → G30a–c | One private invitation reaches the full benchmark, with independent evidence. Check conference coverage separately. |
@@ -69,6 +70,7 @@ user-visible trade-off.
 | Control | Mute, hide share and leave give local feedback within 100 ms p95. Measure the last emitted media independently. No new unauthorised content after the local cut. Preview, popout and programme monitoring produce no extra audio. |
 | Recover | After a usable network returns, speech resumes within 3 s p95 and picture within 5 s p95, or an explicit protected-route wait appears. No user rejoin, duplicate sound or weakening of route policy. |
 | Watch | ≥99.5% successful starts per wave, p95 first playable A/V ≤3 s and stage-to-viewer delay ≤5 s. p95 viewer rebuffering ≤0.5% of watch time. Every counted viewer must play live media. |
+| Stream a game | 1080p60 source, 58–60 distinct frames/s displayed during sustained motion on capable devices, <5% loss of host game frame rate. Capture-to-display p95 <5 s and text send-to-display p95 <500 ms in each direction. Keep game sound and commentary continuous. |
 | Sustain | At full load, reserve ≥25% CPU and egress capacity on each critical operator host. No growing media queues. No process death, thermal shutdown or loss of controls in the 45-minute physical or 60-minute event run. |
 
 Start with a measured reference path of ≤50 ms round trip, ≤10 ms added
@@ -339,6 +341,35 @@ Follow the [call data rules](research/call-independence-requirements.md).
   viewer → stage → live edge, including lost invitations, on phone and desktop.
   Reachable controls and legible slides survive a chat drawer and large text.
 
+#### G22d — Stream a game at 60 fps
+
+Start with a real game on an M4 Mac and ten browser viewers. In **Go live**
+the host selects a game window, previews the outgoing picture, balances
+stereo game sound and microphone, and optionally adds a camera. Show exactly
+which app supplies sound. Check that other apps, notifications and backstage
+voices stay out. Stop sharing if the chosen source disappears. Preserve
+redaction, consent and immediate withdrawal throughout.
+
+1. **Capture and publish once.** Measure native capture and hardware encoding
+   at 1920 × 1080, 60 fps. Trace distinct frames through capture, composition,
+   encoding and playback. Keep the existing 30 fps presentation target.
+   Exercise the [programme sender](../src/programme-output.ts) and
+   [receiver](../src/programme-ingress.ts) across a real network. Allow
+   several media chunks in flight within fixed time and byte limits. Test
+   delayed acknowledgements and a stalled receiver. Reduce video bitrate
+   or drop late pictures before interrupting sound. Preserve older tickets.
+2. **Adapt the picture.** Send one feed to an operator the host chooses.
+   Use a shared encoder for lower qualities and Sapflow for low-latency HLS.
+   Align keyframes and segment boundaries. Try 720p60 before 720p30,
+   480p30, 360p30 and audio only. Test automatic recovery,
+   manual selection and return to live. Protect both audio sources under load.
+3. **Keep the room interactive.** Use the room link and G22c player without
+   opening a call connection per viewer. Enforce membership, separate chat
+   permissions, slow mode, mute and removal. Let a viewer ask a question,
+   join the voice stage by invitation and return without hearing double audio.
+   Test [private and public audiences](#conference-privacy-at-every-size)
+   separately. A private room must never fall back to a public feed.
+
 ### G23 · Prove the combined event
 
 - **G23a — Size and instrument the deployment.** Hold the stage constant.
@@ -402,6 +433,36 @@ the distribution edge before overhead. At 75% utilisation that needs at least
 8.512 Gbit/s of provisioned capacity before overhead. Measure the actual mix
 of renditions, protocol traffic, retries, origin fill and relay traffic. Quote
 costs using the operator's rates. Size the baseline with zero peer savings.
+
+#### G23d — Prove game streaming with 2,000 viewers
+
+Keep one host playing. Spread 10, 50, 250, 500, 1,000 then 2,000 viewers
+across independent machines. Apply G23a counting and the
+[Stream a game, Watch and Sustain targets](#conference-quality-contract).
+Run twice for 60 continuous minutes at 2,000 with live chat. Restart the
+clock if the count falls below target. Keep the sixteen-publisher G23b
+runs separate.
+
+- **Host.** Replay the same fast-moving scene with identical settings and
+  streaming off and on. Compare mean game fps, p99 frame time and input
+  latency. Check that upload at fixed quality grows ≤10% from ten viewers.
+- **Viewers.** Check normal-speed playback and count distinct source frames
+  presented per viewer over ten-second motion intervals. Record freezes,
+  repeated frames, audio gaps and sync. Require the full 2,000 at 1080p60
+  to claim that capacity. Report lower qualities and audio-only listeners
+  separately. Repeat with constrained links. Check web, desktop and Android
+  on real devices, including GrapheneOS without Google Play.
+- **Conversation.** Have at least 20 viewers write during play. Time each
+  message from Send to visible text at the other end, including host replies.
+  Count losses and duplicates. Check speech and stereo game sound through
+  chat bursts and quality switches. In a separate fault window, test 200
+  reconnects and origin failure. Measure time to fresh picture and sound.
+- **Distribution.** Prove operator delivery with no peers first. At an
+  illustrative 8 Mbit/s video plus 192 kbit/s audio per viewer, budget
+  16.384 Gbit/s for 2,000 before overhead and spare capacity. Measure the
+  required host uplink separately from the conference reference link.
+  Repeat with opt-in RelaySwarm, upload limits and metered devices. Report
+  observed savings, costs and the first bottleneck using G23c.
 
 ## Everyday experience and the privacy controls
 
@@ -658,7 +719,7 @@ when starting it. Keep expensive reasoning for unresolved design decisions.
 
 | Work | Model and effort | Owned result |
 | --- | --- | --- |
-| G19a–c, G20b–c, G21c, G22b, G23a–b | `gpt-6.2-sol` high | Media engineer owns one measured defect or harness change, with before/after traces. Escalate cross-library design to Astra. |
+| G19a–c, G20b–c, G21c, G22b, G22d, G23a–b, G23d | `gpt-6.2-sol` high | Media engineer owns one measured defect or harness change, with before/after traces. Escalate cross-library design to Astra. |
 | G20a, G22c player, G24a–c, G25b | `gpt-6.1-terra` high for interaction design, medium for bounded visual checks | Designer owns responsive states, accessibility and real interaction captures. Give stateful media changes to Sol. |
 | G21a–b, G22a consent, G25a, G26a, G27 policy, G28–G30 design | `gpt-6.3-astra` high, xhigh for unresolved authority, cryptography or metadata composition | Architect owns the decision, trade-offs, rejected cases and review criteria. One decision per dispatch. |
 | Settled web or Android implementation for G21–G30, including G25c and G26b–c | `gpt-6.2-sol` high for lifecycle or policy, medium for isolated fixtures and wiring | One platform or upstream library per owner. Share fixed input/output examples before parallel edits. |
