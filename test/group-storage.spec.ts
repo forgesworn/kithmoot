@@ -320,7 +320,7 @@ test.describe('a room that keeps its files on its group’s own computers', () =
       await enter(p, r.link, 'Ada')
       await holdsGrants(p, r.node)
       // The device chose a public server of its own: a withdrawn room still does not use it.
-      await p.evaluate((key) => localStorage.setItem(key, JSON.stringify({ mode: 'shared', disclosure: 3, origin: 'https://blossom.yakihonne.com', via: 'default' })), CONSENT)
+      await p.evaluate((key) => localStorage.setItem(key, JSON.stringify({ mode: 'shared', disclosure: 3, origin: 'https://blossom.ditto.pub', via: 'default' })), CONSENT)
 
       // The room's authority signs a newer, empty list and posts it.
       const version = Math.floor(Date.now() / 1000) + 100
@@ -822,10 +822,10 @@ test.describe('a room that keeps its files on its group’s own computers', () =
       const link = await createRoom(p, baseURL!, undefined, 'Ada')
       expect(link).toBeTruthy()
       await openRoomInfoPage(p, 'Privacy and connection')
-      await expect(p.locator('#roomFilesLine')).toHaveText('Files you send in this room go to blossom.yakihonne.com.')
+      await expect(p.locator('#roomFilesLine')).toHaveText('Files you send in this room go to blossom.ditto.pub.')
       await p.keyboard.press('Escape')
       await pick(p, PHOTO())
-      await expect(p.locator('#fileNoticeTitle')).toHaveText('Files you send are stored on blossom.yakihonne.com')
+      await expect(p.locator('#fileNoticeTitle')).toHaveText('Files you send are stored on blossom.ditto.pub')
       await expect(chip(p)).toHaveText('Not uploaded')
       expect(await p.evaluate((key) => localStorage.getItem(key), CONSENT)).toBeNull()
       expect(r.node.hits).toEqual([])

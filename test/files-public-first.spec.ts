@@ -11,11 +11,13 @@ import { routeTestBlossom } from './blossom.js'
  * Files, public first (stage A): the first file on a device shows a one-time
  * notice and Send is the act; later files upload on pick; Settings › Privacy ›
  * Where files go changes the destination. The default server is
- * blossom.yakihonne.com in the product and is answered here by the local test
+ * blossom.ditto.pub in the product and is answered here by the local test
  * Blossom store: nothing in this file reaches the real host.
  */
 
-const DEFAULT = 'https://blossom.yakihonne.com'
+const DEFAULT = 'https://blossom.ditto.pub'
+const DATA_HAUS = 'https://blossom.data.haus'
+const NOSTRIA = 'https://mibo.nostria.app'
 const CONSENT = 'kithmoot.file-storage.v1'
 
 /** What the stand-in for the default server does with a request. `block`
@@ -66,8 +68,8 @@ async function pick(page: Page, ...files: Array<{ name: string; mimeType: string
 const JPEG = (name: string) => ({ name, mimeType: 'image/jpeg', buffer: readFileSync('test/fixtures/metadata/plain.jpg') })
 const stored = (page: Page) => page.evaluate(key => localStorage.getItem(key), CONSENT)
 
-const NOTICE_TITLE = 'Files you send are stored on blossom.yakihonne.com'
-const NOTICE_BODY = 'It’s a public server run by Yakihonne. Files are encrypted on this device first, so the server can’t open them, but anyone in this chat can. The server sees your IP address, a key made for this device, when files are sent and opened, and how big they are. It decides how long to keep them.'
+const NOTICE_TITLE = 'Files you send are stored on blossom.ditto.pub'
+const NOTICE_BODY = 'It’s a public server run by Soapbox. Files are encrypted on this device first, so the server can’t open them, but anyone in this chat can. The server sees your IP address, a key made for this device, when files are sent and opened, and how big they are. It decides how long to keep them.'
 
 test('the first file is held with the one-time notice, and Send is the act', async ({ browser, baseURL }) => {
   const { page, context, gate } = await setup(browser, baseURL!)
@@ -117,7 +119,7 @@ test('the first file on a card of the room’s board asks the same question, and
     // Two files, one question, in the words the tray uses beside Send.
     const asking = page.locator('#actionDialog')
     await expect(asking).toBeVisible()
-    await expect(asking).toContainText('Store files you send on blossom.yakihonne.com?')
+    await expect(asking).toContainText('Store files you send on blossom.ditto.pub?')
     await expect(asking).toContainText(NOTICE_BODY)
     await expect(files.locator('.file-list li')).toHaveCount(2)
     await expect(files.locator('.file-list li').first()).toContainText('Waiting for you to say where files may go…')
@@ -168,7 +170,7 @@ test('a failed first upload keeps the text and the chip, writes the choice, and 
     await page.locator('#chatInput').fill('the photo')
     await pick(page, JPEG('plan.jpg'))
     await page.locator('#chatForm button[type=submit]').click()
-    await expect(page.locator('#fileTrayErrorText')).toHaveText('blossom.yakihonne.com didn’t take plan.jpg. Check your connection and try again.')
+    await expect(page.locator('#fileTrayErrorText')).toHaveText('blossom.ditto.pub didn’t take plan.jpg. Check your connection and try again.')
     await expect(page.locator('#fileTryAgain')).toBeVisible()
     await expect(page.locator('#fileChooseAnother')).toBeVisible()
     await expect(page.locator('#attachStaged .attachChip .s')).toHaveText('Not uploaded')
@@ -180,6 +182,57 @@ test('a failed first upload keeps the text and the chip, writes the choice, and 
     await page.locator('#fileTryAgain').click()
     await expect.poll(() => gate.uploads).toBe(2)
     expect(gate.hits.every(hit => hit.startsWith('PUT /upload'))).toBe(true)
+  } finally { await context.close() }
+})
+
+test('a choice of a public server that began refusing encrypted files is asked again, with the reason', async ({ browser, baseURL }) => {
+  const { page, context, gate } = await setup(browser, baseURL!, undefined, JSON.stringify({ mode: 'shared', disclosure: 3, origin: 'https://blossom.yakihonne.com', via: 'typed' }))
+  const refusing: string[] = []
+  await context.route(url => url.origin === 'https://blossom.yakihonne.com', route => { refusing.push(route.request().url()); return route.fulfill({ status: 415, body: '' }) })
+  try {
+    expect(await stored(page)).toBeNull()
+    await pick(page, JPEG('IMG_2041.jpg'))
+    await expect(page.locator('#fileNoticeClosed')).toHaveText('blossom.yakihonne.com no longer takes KithMoot’s encrypted files.')
+    await expect(page.locator('#fileNoticeTitle')).toHaveText(NOTICE_TITLE)
+    await expect(page.locator('#chatForm button[type=submit]')).toHaveAttribute('aria-describedby', 'fileNoticeClosed fileNoticeTitle fileNoticeBody')
+    expect(gate.hits).toEqual([])
+    gate.mode = 'serve'
+    await page.locator('#chatForm button[type=submit]').click()
+    await expect(page.locator('#chatLog .attachment')).toHaveCount(1, { timeout: 30_000 })
+    expect(gate.uploads).toBe(1)
+    expect(refusing).toEqual([])
+  } finally { await context.close() }
+})
+
+test('a refused file can go to another public server, picked from the list the error opens', async ({ browser, baseURL }) => {
+  const { page, context, gate } = await setup(browser, baseURL!)
+  await routeTestBlossom(context, DATA_HAUS)
+  const other: string[] = []
+  await context.route(url => url.origin === DATA_HAUS, route => { other.push(route.request().method()); return route.fallback() })
+  try {
+    gate.mode = 415
+    await page.locator('#chatInput').fill('the photo')
+    await pick(page, JPEG('plan.jpg'))
+    await page.locator('#chatForm button[type=submit]').click()
+    await expect(page.locator('#fileTrayErrorText')).toHaveText('blossom.ditto.pub won’t store plan.jpg. Choose another server.')
+    await page.locator('#fileChooseAnother').click()
+    await expect(page.locator('#settingsTitle')).toHaveText('Where files go')
+    await page.getByRole('radio', { name: 'data.haus' }).check()
+    // Choosing sends nothing by itself.
+    expect(other).toEqual([])
+    await closeSettings(page)
+    await expect(page.locator('#chatInput')).toHaveValue('the photo')
+    await expect(page.locator('#attachStaged .attachChip')).toContainText('plan.jpg')
+    await page.locator('#chatForm button[type=submit]').click()
+    await expect(page.locator('#chatLog .attachment')).toHaveCount(1, { timeout: 30_000 })
+    await expect(page.locator('#chatLog')).toContainText('the photo')
+    expect(other.filter(method => method === 'PUT')).toHaveLength(1)
+    expect(gate.uploads).toBe(1)
+    // A public server is not "my own": + is not the menu for a Wildbloom link.
+    if (await page.locator('#attachToggle').getAttribute('aria-haspopup') === 'menu') {
+      await page.locator('#attachToggle').click()
+      await expect(page.getByRole('menuitem', { name: 'File already on Wildbloom…' })).toHaveCount(0)
+    }
   } finally { await context.close() }
 })
 
@@ -250,7 +303,7 @@ test('Copy text on a long paste whose document is gone copies the preview and sa
     await row.locator('.bubble').hover()
     await row.locator('.messageMore').click()
     await page.locator('#messageActionPanel').getByRole('button', { name: 'Copy text', exact: true }).click()
-    await expect(page.locator('#status')).toHaveText('Copied the preview only. This file is no longer on blossom.yakihonne.com.')
+    await expect(page.locator('#status')).toHaveText('Copied the preview only. This file is no longer on blossom.ditto.pub.')
     const copied = await page.evaluate(() => navigator.clipboard.readText())
     expect(copied.startsWith('Shared full text (13,000 characters).')).toBe(true)
     expect(copied.endsWith('…')).toBe(true)
@@ -274,7 +327,7 @@ test('Nowhere holds the file with the 9.1 line, and Turn on file uploads opens t
   try {
     await openSettings(page, 'Privacy')
     await page.locator('#privacyDeviceDetails > summary').click()
-    await expect(page.locator('#privacyFilesState')).toHaveText('A public server · blossom.yakihonne.com')
+    await expect(page.locator('#privacyFilesState')).toHaveText('A public server · blossom.ditto.pub')
     await page.locator('#privacyFiles').click()
     await page.getByRole('radio', { name: 'Nowhere' }).check()
     await expect(page.locator('#privacyFilesState')).toHaveText('Nowhere')
@@ -329,17 +382,17 @@ test('a typed server is committed by Use this server, with no checkbox', async (
   } finally { await context.close() }
 })
 
-test('a file over the server’s known limit is refused before upload, naming 200 MB', async ({ browser, baseURL }) => {
+test('a file over the chosen server’s known limit is refused before upload, naming 19 MB', async ({ browser, baseURL }) => {
   const dir = mkdtempSync(join(tmpdir(), 'kithmoot-files-'))
-  const big = join(dir, 'huge.bin'); writeFileSync(big, ''); truncateSync(big, 210 * 1024 * 1024)
-  const { page, context, gate } = await setup(browser, baseURL!)
+  const big = join(dir, 'huge.bin'); writeFileSync(big, ''); truncateSync(big, 20 * 1024 * 1024)
+  const { page, context, gate } = await setup(browser, baseURL!, undefined, JSON.stringify({ mode: 'shared', disclosure: 3, origin: NOSTRIA, via: 'typed' }))
   try {
     const chooser = page.waitForEvent('filechooser')
     await page.locator('#attachToggle').click()
     // On a phone + is a menu, with Poll… under it beside the files.
     if (await page.locator('#attachToggle').getAttribute('aria-haspopup') === 'menu') await page.getByRole('menuitem', { name: 'Photo or file…' }).click()
     await (await chooser).setFiles(big)
-    await expect(page.locator('#fileTrayErrorText')).toHaveText('blossom.yakihonne.com takes files up to 200 MB. huge.bin is 210.0 MB.')
+    await expect(page.locator('#fileTrayErrorText')).toHaveText('mibo.nostria.app takes files up to 19 MB. huge.bin is 20.0 MB.')
     await expect(page.locator('#attachStaged .attachChip .s')).toHaveText('Too large')
     expect(gate.hits).toEqual([])
   } finally { await context.close() }
@@ -352,15 +405,27 @@ test('Settings shows the Where files go row, its radios take arrow keys, and axe
     await page.locator('#privacyDeviceDetails > summary').click()
     await expect(page.getByText('Where files go is chosen the first time')).toHaveCount(0)
     await page.locator('#privacyFiles').click()
-    await expect(page.locator('#fileWherePublicDetail')).toHaveText('blossom.yakihonne.com, run by Yakihonne LLC. Files up to 200 MB.')
-    await page.getByRole('radio', { name: 'A public server' }).focus()
+    // Each public server is a choice of its own that says who runs it.
+    await expect(page.locator('#filePublicServers .opt')).toHaveText([
+      'Ditto (default)A public server at blossom.ditto.pub, run by Soapbox. Files up to 256 MB.',
+      'data.hausA public server at blossom.data.haus, run by psic4t. Files up to 256 MB.',
+      'NostriaA public server at mibo.nostria.app, run by Nostria. Files up to 19 MB.',
+    ])
+    await expect(page.getByRole('radio', { name: 'Ditto' })).toBeChecked()
+    expect(await stored(page)).toBeNull()
+    await page.getByRole('radio', { name: 'Ditto' }).focus()
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('radio', { name: 'data.haus' })).toBeChecked()
+    await expect(page.locator('#privacyFilesState')).toHaveText('A public server · blossom.data.haus')
+    expect(JSON.parse((await stored(page))!)).toEqual({ mode: 'shared', disclosure: 3, origin: DATA_HAUS, via: 'typed' })
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('radio', { name: 'Nostria' })).toBeChecked()
     await page.keyboard.press('ArrowDown')
     await expect(page.getByRole('radio', { name: 'My own server' })).toBeChecked()
     await page.keyboard.press('ArrowDown')
     await expect(page.getByRole('radio', { name: 'Nowhere' })).toBeChecked()
-    await page.keyboard.press('ArrowUp')
-    await page.keyboard.press('ArrowUp')
-    await expect(page.getByRole('radio', { name: 'A public server' })).toBeChecked()
+    for (let i = 0; i < 4; i++) await page.keyboard.press('ArrowUp')
+    await expect(page.getByRole('radio', { name: 'Ditto' })).toBeChecked()
     expect(JSON.parse((await stored(page))!)).toMatchObject({ mode: 'shared', via: 'default' })
     const result = await new AxeBuilder({ page }).include('#settingsPane').withTags(['wcag2a', 'wcag2aa', 'wcag21aa', 'wcag22aa']).analyze()
     expect(result.violations.map(v => `${v.id}: ${v.nodes.map(n => n.target.join(' ')).join(', ')}`)).toEqual([])
@@ -426,7 +491,7 @@ test('leaving and tidying up after switching server once deletes from both origi
     const details = page.locator('#privacyDeviceDetails')
     if (!(await details.evaluate(element => (element as HTMLDetailsElement).open))) await details.locator('summary').first().click()
     await page.locator('#privacyFiles').click()
-    await page.getByRole('radio', { name: 'A public server' }).check()
+    await page.getByRole('radio', { name: 'Ditto' }).check()
     await closeSettings(page)
     await page.locator('#attachFile').setInputFiles({ name: 'second.txt', mimeType: 'text/plain', buffer: Buffer.from('Second file') })
     await expect(page.locator('#attachStaged .attachChip .s')).toHaveText(/\d+ B$|\d+ KB$/, { timeout: 30_000 })

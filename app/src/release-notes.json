@@ -1,10 +1,10 @@
 {
-  "id": "2026-12-24-hardening-and-camera-recovery",
+  "id": "2026-12-24-public-file-servers",
   "date": "24 December 2026",
-  "title": "Faster call teardown, safer chat and staged camera recovery",
+  "title": "Files send again, and you choose the server",
   "changes": [
-    "Leaving or ending a call now stops your microphone and camera immediately before recording teardown finishes, with a five-second limit on waiting for the recorder.",
-    "Public-relay chat floods are rate-limited before signature checks and decryption, blocked contacts no longer fetch profiles or attachments, and disappearing-message notices explain offline-recipient limits.",
-    "Camera video restores in stages after microphone delivery recovers, persistent rooms can be created for four named Nostr accounts, and split rekeys and unconfirmed room closes recover cleanly."
+    "Files, photos and voice notes go to blossom.ditto.pub, a public server run by Soapbox. The old default, blossom.yakihonne.com, now refuses KithMoot’s encrypted files. If you had chosen it, the next file you send asks first and says why.",
+    "Choose between Ditto, data.haus and Nostria in Settings → Privacy → Where files go. Each says who runs it and how big a file it takes. Your own server and Nowhere are still there.",
+    "If you remove someone and the room’s keeper can’t confirm it, KithMoot tells you, so you can try again."
   ]
 }

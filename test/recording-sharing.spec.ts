@@ -44,7 +44,7 @@ for (const phone of [false, true]) test(`recorded video survives storage refusal
   await routeTestBlossom(aContext, origin); await routeTestBlossom(bContext, origin)
   // The default public server must never be reached from a test.
   const defaultHits: string[] = []
-  await aContext.route(url => url.origin === 'https://blossom.yakihonne.com', route => { defaultHits.push(route.request().url()); return route.abort() })
+  await aContext.route(url => url.origin === 'https://blossom.ditto.pub', route => { defaultHits.push(route.request().url()); return route.abort() })
   let uploads = 0, downloads = 0
   const uploadHeaders: string[] = []
   await aContext.route(`${origin}/upload`, async route => {

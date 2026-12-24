@@ -1,7 +1,8 @@
 import { normaliseBlossomServer } from '../../src/attachment.js'
 import { isForgeSwornHost } from '../../src/forgesworn-hosts.js'
+import { PUBLIC_FILE_SERVERS, RETIRED_PUBLIC_FILE_SERVERS, type PublicFileServer } from './public-file-servers.js'
 
-export { isForgeSwornHost }
+export { isForgeSwornHost, PUBLIC_FILE_SERVERS, type PublicFileServer }
 
 export const FILE_STORAGE_KEY = 'kithmoot.file-storage.v1'
 export const LEGACY_FILE_STORAGE_KEY = 'kithmoot.blossom-server'
@@ -18,34 +19,6 @@ const CONSENT_VERSION = 3
  * still the default; `typed` is an address a person gave; `wildbloom` is
  * reserved for a node the person let KithMoot into (stage C). */
 export type FileServerVia = 'default' | 'typed' | 'wildbloom'
-
-export interface PublicFileServer {
-  readonly origin: string
-  readonly operator: string
-  readonly maxBytes: number
-  /** The day the round trip below last passed. */
-  readonly checked: string
-}
-
-/**
- * Public Blossom servers run by other people, offered as a convenience. This
- * is a short list on purpose, and listing a server is not consent to use it.
- *
- * An entry qualifies when we can name its operator and find published terms,
- * and a real round trip passed on the `checked` date: upload of an
- * `application/vnd.forgesworn.encrypted` envelope, fetch by hash with CORS
- * from the app origin, and a BUD-02 delete.
- *
- * Tried on 2026-10-20 and left out: blossom.primal.net rejects the bytes on
- * PUT with 415; blossom.band and blossom.nostr.build refuse the type;
- * nostr.download and files.sovbit.host worked but name no operator and
- * publish no terms.
- *
- * No ForgeSworn host may ever appear here (the test suite checks).
- */
-export const PUBLIC_FILE_SERVERS: readonly PublicFileServer[] = Object.freeze([
-  Object.freeze({ origin: 'https://blossom.yakihonne.com', operator: 'Yakihonne LLC', maxBytes: 209715200, checked: '2026-10-20' }),
-])
 
 function consentEntry(store: Store): Record<string, unknown> | undefined {
   try {
@@ -69,7 +42,7 @@ export function storedFileServer(store: Store): StoredFileServer | undefined {
     if (origin !== entry.origin) return undefined
     // KithMoot no longer sends files to ForgeSworn's storage, so a choice
     // naming one of its hosts, however it was made, is never a destination.
-    if (isForgeSwornHost(origin)) return undefined
+    if (isForgeSwornHost(origin) || isRetiredFileServer(origin)) return undefined
     if (entry.disclosure !== CONSENT_VERSION) return { origin, via: 'typed' }
     if (entry.via !== 'default' && entry.via !== 'typed' && entry.via !== 'wildbloom') return undefined
     return { origin, via: entry.via }
@@ -91,8 +64,13 @@ export function usableFileServer(value: string | null | undefined): string {
   if (!value) return ''
   try {
     const origin = normaliseBlossomServer(value)
-    return isForgeSwornHost(origin) ? '' : origin
+    return isForgeSwornHost(origin) || isRetiredFileServer(origin) ? '' : origin
   } catch { return '' }
+}
+
+/** A server this list once offered that now refuses KithMoot's files. */
+function isRetiredFileServer(origin: string): boolean {
+  return RETIRED_PUBLIC_FILE_SERVERS.includes(origin)
 }
 
 /** The public server entry for an origin, if it is on the list. */
@@ -111,6 +89,25 @@ export function defaultFileServer(deployerDefault?: string, servers: readonly Pu
   }
   const first = servers[0]
   return first ? { origin: first.origin, maxBytes: first.maxBytes } : undefined
+}
+
+export interface PublicFileChoice { readonly origin: string; readonly title: string; readonly detail: string }
+
+/** The public servers Settings offers, the build's default first. A default
+ * that whoever built this copy chose, and that is not on the vetted list, is
+ * offered as theirs: nobody has checked who runs it. */
+export function publicFileChoices(deployerDefault?: string, servers: readonly PublicFileServer[] = PUBLIC_FILE_SERVERS): PublicFileChoice[] {
+  const first = defaultFileServer(deployerDefault, servers)?.origin
+  const listed = servers.map(server => ({
+    origin: server.origin,
+    title: server.origin === first ? `${server.name} (default)` : server.name,
+    detail: `A public server at ${new URL(server.origin).host}, run by ${server.operator}. Files up to ${formatLimit(server.maxBytes)}.`,
+  }))
+  const own = listed.filter(choice => choice.origin === first)
+  if (first && !own.length) {
+    own.push({ origin: first, title: `${new URL(first).host} (default)`, detail: 'The server chosen by whoever runs this copy of KithMoot.' })
+  }
+  return [...own, ...listed.filter(choice => choice.origin !== first)]
 }
 
 export type FileDestination =
@@ -186,7 +183,7 @@ export function destinationLimit(destination: FileDestination): number | undefin
 /** "200 MB", for a server's limit. */
 export function formatLimit(bytes: number): string {
   const mb = bytes / (1024 * 1024)
-  return `${Number.isInteger(mb) ? mb : mb.toFixed(1)} MB`
+  return `${Number(mb.toFixed(1))} MB`
 }
 
 /** Press Send with the notice showing: the person acted, so this device now
@@ -202,7 +199,8 @@ export function acceptDefaultFileServer(store: Store, origin: string): string {
  * or an address the person typed. */
 export function chooseFileServer(store: Store, value: string, via: FileServerVia = 'typed'): string {
   const origin = normaliseBlossomServer(value)
-  if (isForgeSwornHost(origin)) throw new Error(FORGESWORN_STORAGE_CLOSED)
+  const closed = closedFileServerReason(origin)
+  if (closed) throw new ClosedFileServerError(closed)
   store.setItem(FILE_STORAGE_KEY, JSON.stringify({ mode: 'shared', disclosure: CONSENT_VERSION, origin, via }))
   return origin
 }
@@ -217,21 +215,30 @@ export function stopFileUploads(store: Store): void {
  * ForgeSworn host, and in Settings to anyone who types one. */
 export const FORGESWORN_STORAGE_CLOSED = 'KithMoot no longer sends files to ForgeSworn’s storage.'
 
-/** Removes a stored choice that names a ForgeSworn host, whichever version
- * wrote it: KithMoot no longer sends files there. The device is then
- * "never chosen" and meets the one-time notice, which names the current
- * default; true means the caller should say why, once. Files already stored
- * there are not touched. */
-export function retireForgeSwornConsent(store: Store): boolean {
-  try {
-    const entry = consentEntry(store)
-    if (!entry || entry.mode !== 'shared') return false
-    if (typeof entry.origin !== 'string' || !isForgeSwornHost(entry.origin)) return false
-    store.removeItem(FILE_STORAGE_KEY)
-    return true
-  } catch { return false }
+/** A server that will not take KithMoot's files, whoever asks. */
+export class ClosedFileServerError extends Error {}
+
+/** Why files can't go to a server, or undefined when nothing rules it out. */
+function closedFileServerReason(origin: string): string | undefined {
+  if (isForgeSwornHost(origin)) return FORGESWORN_STORAGE_CLOSED
+  return isRetiredFileServer(origin) ? `${new URL(origin).host} no longer takes KithMoot’s encrypted files.` : undefined
 }
 
+/** Removes a stored choice naming a server that no longer takes KithMoot's
+ * files, whichever version wrote it: a ForgeSworn host, or a public server
+ * that was listed once and now refuses them. The device is then "never
+ * chosen" and meets the one-time notice, which names the current default.
+ * Returns why, for the notice to say once. Files already stored there are
+ * not touched. */
+export function retireClosedFileServer(store: Store): string | undefined {
+  try {
+    const entry = consentEntry(store)
+    if (!entry || entry.mode !== 'shared' || typeof entry.origin !== 'string') return undefined
+    const reason = closedFileServerReason(entry.origin)
+    if (reason) store.removeItem(FILE_STORAGE_KEY)
+    return reason
+  } catch { return undefined }
+}
 
 /** One tray line for an upload that did not go through, with the actions it offers. */
 export type { FileTrayFailure } from './drafts.js'
@@ -242,7 +249,7 @@ export interface UploadFailureContext {
   name: string
   /** `navigator.onLine`, read when the upload started. */
   online: boolean
-  /** The server was typed or is the person's own Wildbloom, not the public default. */
+  /** The server was typed or is the person's own Wildbloom, not a public one. */
   own: boolean
   size: number
   /** The server's known limit, already formatted ("200 MB"), if there is one. */

@@ -134,7 +134,7 @@ import { quickReactions, preferredSkinTone } from './emoji-preferences.js'
 import { DEFAULT_PUBLIC_RELAYS, PUBLIC_RELAYS } from '../../src/public-relays.js'
 import { DM_RELAY_SETTINGS_LOOKUP_MS, DmRelayEditorGate } from './dm-relay-editor.js'
 import { lookUpOwnDmRelayList, type DmRelayListLookup } from './dm-relay-lookup.js'
-import { FILE_STORAGE_KEY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, ownFileServer, publicFileServer, resolveFileDestination, retireForgeSwornConsent, FORGESWORN_STORAGE_CLOSED, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
+import { ClosedFileServerError, FILE_STORAGE_KEY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, ownFileServer, publicFileChoices, publicFileServer, resolveFileDestination, retireClosedFileServer, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
 import { attachmentCopyError, copyEnvelopeToWildbloom } from './attachment-copy.js'
 import { composerModels, modelCompletions, prepareModelMessage, type ComposerModel } from './composer-models.js'
 import { createReactionIndex, toggleReaction, reactionText } from '../../src/reactions.js'
@@ -1331,7 +1331,7 @@ let lastPrivacyChecks = ''
 let privacyRelayTest: 'passed' | 'failed' | undefined
 /** This device's stored choice named a ForgeSworn host and was removed at
  *  start: the one-time notice says why, for this session. */
-let forgeSwornStorageClosed = false
+let closedFileStorage: string | undefined
 /** Whether + opens a menu (a person with their own server) rather than the picker. */
 let attachMenuMode = false
 relayConnections.routeRooms((room, make) => browserRoomRoutes.pool(room, make))
@@ -27237,7 +27237,7 @@ async function addRoomBoardFile(file: File, signal: AbortSignal, said: (words: s
     // One question for however many files were picked together.
     roomBoardFileConsent ??= confirmRoomAction({
       title: `Store files you send on ${fileHost(origin)}?`,
-      message: `${forgeSwornStorageClosed ? `${FORGESWORN_STORAGE_CLOSED}\n\n` : ''}${fileNoticeBody(origin)}`,
+      message: `${closedFileStorage ? `${closedFileStorage}\n\n` : ''}${fileNoticeBody(origin)}`,
       confirmLabel: 'Store files there', cancelLabel: 'Not now',
     }).finally(() => { roomBoardFileConsent = undefined })
     const agreed = await roomBoardFileConsent
@@ -32440,12 +32440,12 @@ function renderStaged(): void {
     const host = fileHost(destination.origin)
     $('fileNoticeTitle').textContent = `Files you send are stored on ${host}`
     const closed = $('fileNoticeClosed')
-    closed.textContent = FORGESWORN_STORAGE_CLOSED
-    closed.hidden = !forgeSwornStorageClosed
+    closed.textContent = closedFileStorage ?? ''
+    closed.hidden = !closedFileStorage
     $('fileNoticeBody').textContent = fileNoticeBody(destination.origin)
   }
   const send = $('chatForm').querySelector('button[type=submit]')!
-  if (noticeShown) send.setAttribute('aria-describedby', `${forgeSwornStorageClosed ? 'fileNoticeClosed ' : ''}fileNoticeTitle fileNoticeBody`); else send.removeAttribute('aria-describedby')
+  if (noticeShown) send.setAttribute('aria-describedby', `${closedFileStorage ? 'fileNoticeClosed ' : ''}fileNoticeTitle fileNoticeBody`); else send.removeAttribute('aria-describedby')
   // Why files are held (S4, S5, S7, S8), while one is staged.
   const state = fileStateLine(destination)
   const stateShown = !!state && (held.length > 0 || (destination.kind === 'group' && draft.attachments.length > 0))
@@ -32710,26 +32710,21 @@ let fileOwnDirty = false
 function renderFilesSettings(): void {
   renderPrivacyScore()
   const destination = deviceFileDestination()
-  const fallback = defaultFileServer(deployerFileServer)
   const stored = storedFileServer(localStorage)
-  const publicServer = fallback ? publicFileServer(fallback.origin) : undefined
-  const isPublic = destination.kind === 'default' || (destination.kind === 'server' && (destination.via === 'default' || !!publicFileServer(destination.origin)))
-  const choice: 'public' | 'own' | 'off' = fileOwnPicked ? 'own'
+  const origin = destination.kind === 'default' || destination.kind === 'server' ? destination.origin : ''
+  const isPublic = destination.kind === 'default' || !!publicFileServer(origin) || (destination.kind === 'server' && destination.via === 'default')
+  // A public server's radio carries its address; the other two say what they are.
+  const choice = fileOwnPicked ? 'own'
     : destination.kind === 'off' && destination.reason === 'chosen' ? 'off'
-    : destination.kind === 'off' ? 'own'
-    : isPublic ? 'public' : 'own'
+    : isPublic ? origin : 'own'
   for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="fileWhere"]')) radio.checked = radio.value === choice
-  ;(document.querySelector('input[name="fileWhere"][value="public"]') as HTMLInputElement).disabled = !fallback
-  $('fileWherePublicDetail').textContent = !fallback ? 'This app has no public server set.'
-    : publicServer ? `${fileHost(publicServer.origin)}, run by ${publicServer.operator}. Files up to ${formatLimit(publicServer.maxBytes)}.`
-    : `${fileHost(fallback.origin)}.`
   $('fileOwnMore').hidden = choice !== 'own'
   const input = $('attachServer') as HTMLInputElement
   if (!fileOwnDirty && document.activeElement !== input) {
     input.value = stored && stored.via !== 'default' && !publicFileServer(stored.origin) ? stored.origin : ''
   }
   $('fileWhereBothy').hidden = !roomUsesBothy
-  const host = destination.kind === 'default' || destination.kind === 'server' ? fileHost(destination.origin) : ''
+  const host = origin ? fileHost(origin) : ''
   setInfoSub('privacyFilesState',
     destination.kind === 'off' ? (destination.reason === 'chosen' ? 'Nowhere' : 'Choose a server')
     : destination.kind === 'server' && destination.via === 'wildbloom' ? `My Wildbloom · ${host}`
@@ -33166,7 +33161,7 @@ function trayFailure(error: unknown, file: File, destination: Extract<FileDestin
   if (error instanceof TrayError) return error
   const limit = destinationLimit(destination)
   const failure = describeUploadFailure(error, {
-    host: fileHost(destination.origin), name: file.name, online: navigator.onLine, own: destination.via !== 'default',
+    host: fileHost(destination.origin), name: file.name, online: navigator.onLine, own: !!ownFileServer(destination),
     size: file.size, sizeText: formatBytes(file.size), ...(limit !== undefined ? { limit: formatLimit(limit) } : {}),
   })
   return failure ? new TrayError({ ...failure, file }) : error
@@ -33305,11 +33300,20 @@ async function shareDroppedFiles(files: FileList | File[] | null): Promise<void>
   if (destination.kind === 'server' || destination.kind === 'group') await uploadStaged(draft, destination)
 }
 
-// Before anything reads the stored choice: a choice naming a ForgeSworn host
-// is removed here, since that storage takes no new files. The device is then
+// Before anything reads the stored choice: a choice naming a server that no
+// longer takes KithMoot's files is removed here. The device is then
 // "never chosen", and meets the one-time notice, which names the current
 // default and says why.
-forgeSwornStorageClosed = retireForgeSwornConsent(localStorage)
+closedFileStorage = retireClosedFileServer(localStorage)
+// Where files go: one choice for each public server, above "My own server".
+$('filePublicServers').replaceChildren(...publicFileChoices(deployerFileServer).map(({ origin, title, detail }) => {
+  const option = document.createElement('label'); option.className = 'opt'
+  const radio = document.createElement('input'); radio.type = 'radio'; radio.name = 'fileWhere'; radio.value = origin
+  const name = document.createElement('span'); name.className = 't'; name.textContent = title
+  const about = document.createElement('span'); about.className = 'd'; about.textContent = detail
+  option.append(radio, name, about)
+  return option
+}))
 fileStorageBooted = true
 // Sealed files an earlier page left in the browser's private file system: cleared when old, once the page is idle.
 setTimeout(() => { void removeStaleTemporaryUploadsHere() }, 10_000)
@@ -33351,8 +33355,9 @@ for (const radio of document.querySelectorAll<HTMLInputElement>('input[name="fil
     fileOwnDirty = false
     if (radio.value === 'off') stopFileUploads(localStorage)
     else {
-      const fallback = defaultFileServer(deployerFileServer)
-      if (fallback) chooseFileServer(localStorage, fallback.origin, 'default')
+      // The default stays "the default", so a later change of default asks
+      // again; any other public server was picked by name and stays picked.
+      chooseFileServer(localStorage, radio.value, radio.value === defaultFileServer(deployerFileServer)?.origin ? 'default' : 'typed')
     }
     renderFileStorage()
     fileDestinationChanged()
@@ -33373,7 +33378,7 @@ $('saveFileStorage').addEventListener('click', () => {
     check.textContent = `Files you send go to ${fileHost(origin)}.`
     input.removeAttribute('aria-invalid')
   } catch (error) {
-    check.textContent = error instanceof Error && error.message === FORGESWORN_STORAGE_CLOSED ? `${FORGESWORN_STORAGE_CLOSED} Choose another server.` : 'Type an address that starts with https://.'
+    check.textContent = error instanceof ClosedFileServerError ? `${error.message} Choose another server.` : 'Type an address that starts with https://.'
     input.setAttribute('aria-invalid', 'true')
   }
   check.hidden = false
@@ -33600,7 +33605,7 @@ wireMenu($('attachToggle'), $('attachMenu'), {
   },
 })
 function wildbloomOfTheirOwn(destination: FileDestination): boolean {
-  return destination.kind === 'server' && destination.via !== 'default'
+  return !!ownFileServer(destination)
 }
 function renderAttachButton(destination: FileDestination): void {
   const button = $('attachToggle')
