@@ -2515,3 +2515,86 @@ relay capacity, independent human speech, ordinary product rooms
 or physical Android devices. A separate load source and separate
 measurements of audio at each stage are needed to explain the
 difference between 24 and 32.
+
+### Two hosts on one private relay, 24 December
+
+[Trials 105–112](evidence/rtp-paired-two-hosts-20261224.json)
+used separate browser processes on two Macs. The M4 hosted the paired
+Spry service, room signalling, an encrypted forwarder with a separate
+TURN-only grant, a packaged Electron fixture and Chromium clients.
+The M1 supplied additional Chromium clients. All sources were generated.
+Every run checked that standalone STUN was declined. There was no
+public discovery, public relay, direct peer path or second forwarding
+site. The site byte comparison is a model, not observed savings.
+
+The M1 clients used an explicit TURN/TCP route. The web call lease
+can narrow the signed room list with `requiredTurnUrl`. It checks the
+whole login before narrowing again on renewal. A missing required route
+ends the lease. The run checks the actual selected relay pairs, client
+transport protocols and aggregate signed relay counters. The M4 clients
+used TURN/UDP. A client transport of TCP describes the leg to TURN.
+The media sent between relay allocations still uses UDP.
+
+Repeat the paired forwarder grant setup with `RTP_SPLIT_CLIENT` set
+privately for the launcher. Supply a JSON object with integer fields
+`turn` (34893), `signal`, `web`, a `browsers` array of Playwright
+Chromium loopback WebSocket endpoints and one distinct `turnPorts`
+entry per endpoint. Keep all listeners and forwarding sockets on IPv4
+loopback. Forward the web and signalling ports from the remote clients
+to the controller host, each client TURN port to the controller host's
+TURN listener and each browser control port in the opposite direction.
+Use a separate authenticated tunnel for each TURN port. Through 109,
+control sockets shared the signalling tunnel. From 110 each control
+socket used its own tunnel. Destroy all test profiles and tunnels at
+the end. Never log or publish the control endpoints.
+
+Use `RTP_CLIENTS` as below, `RTP_PAIRED_NODE=1`, `RTP_NODE_EVENTS=1`,
+`RTP_FORWARDER_GRANT=1`, `RTP_REMOVE_MEMBER=1`, `RTP_SEPARATE_BROWSERS=1`,
+`RTP_PAGE_HOLD_MS=1000`, `RTP_GALLERY_LIMIT=4`, `RTP_PREPARE_RELAY=0`,
+`RTP_DELAY_APPROVAL=1`, `RTP_PROBE_SOUND=1`, `RTP_DUAL_TONE=1`
+and the packaged Electron fixture. Pin a camera except at three.
+Use 0, 4 and 8 transport workers for 3, 6–16 and 24 clients respectively.
+Set the aggregate byte budget to 12000000 per second through 16,
+then 24000000 with publication starts spaced by 43 ms at 24.
+Steady intervals were 10 seconds at three and six and 20 seconds above.
+Each client published one camera and microphone. The two presenters
+also sent independent 720p charts with moving pointers and sound.
+
+| Trial | Clients | On M1 | Audio paths | Remote camera views | Longest quiet on removal | Media returned |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| 105 | 3 | 1 | 10 | 6 | 483 ms | 827 ms |
+| 106 | 6 | 2 | 40 | 30 | 1,064 ms | 1,633 ms |
+| 108 | 12 | 3 | 154 | 132 | 1,821 ms | 2,277 ms |
+| 110 | 16 | 4 | 270 | 240 | 2,859 ms | 3,483 ms |
+
+These four completed runs recorded zero quiet in steady playback and
+during paging. Stopped shares sent no packets during the withdrawal checks. The removed
+M1 client's queued renewal returned HTTP 403 and its connection closed.
+The remaining clients used a new signed generation. The interruptions
+during removal still need work.
+
+Trial 107 stopped at a share withdrawal with an in-progress consent
+check on each M1 browser. From 7b115eb5 the trial can observe the same
+selected pair again for up to 300 ms while connected and authorised.
+It still requires success on two relay candidates and an increased
+response count after a pending check. Trial 108 passed without using
+that retry. Trial 109 missed the first share's 500 ms audio restart
+limit. The slowest listener detected both tones 346 ms after receiving
+the command and its reply reached the controller at 508 ms. In 110
+the two presentation audio restarts took 432 and 476 ms. One repeat
+cannot establish that changing the control tunnels resolved the delay.
+
+At 24, trial 111 had six M1 browsers. All 598 sound paths passed
+the steady check and all gallery pages displayed. During an individual
+page change two microphones missed the tone check at one M1 listener.
+It reported concealed samples and 192–193 ms gaps without a rise
+in loss or rejected frames on those streams. The longest measured
+quiet across all streams was 352 ms. Trial 112 used three M1 browsers.
+All 598 tones matched before camera selection and the steady check
+passed with 120 ms longest quiet. After three group page changes the
+combined sound or presentation check failed. That result cannot
+identify which track failed. Neither run reached removal.
+
+These are short local transport trials. They do not qualify ordinary
+app rooms, independent users, wide area links, physical phones or
+32-client media.
