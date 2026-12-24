@@ -60,7 +60,10 @@ echo isolated
  * it, installs the probe build and gives its serial in ANDROID_SERIAL. */
 export function androidPhone(link: string, node: { port: number; certificate: string
   /** The disposable room's key, if this phone also has to keep the call. */
-  authority?: string }, whole: 'call' | 'app' = 'call') {
+  authority?: string
+  /** A disposable account's key. The phone signs in with it, and the link is
+   * the node's own pairing link. */
+  owner?: string }, whole: 'call' | 'app' = 'call') {
   const serial = process.env.ANDROID_SERIAL ?? ''
   if (!/^emulator-[0-9]+$/.test(serial)) throw Error('Select the dedicated disposable emulator')
   const adb = (...args: string[]) => execFileSync('adb', ['-s', serial, ...args], { encoding: 'utf8', timeout: 30_000 }).trim()
@@ -76,7 +79,7 @@ export function androidPhone(link: string, node: { port: number; certificate: st
   } finally { rmSync(directory, { recursive: true, force: true }); try { adb('shell', 'rm', '-f', shared) } catch { /* The emulator is disposable. */ } }
   const child = spawn('adb', ['-s', serial, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', `dev.forgesworn.kithmoot.node.${whole === 'app' ? 'ForwardedRoomAppTest' : 'ForwardedNodeCallTest'}`,
     '-e', 'nodeConfig', files + '/forwarded-phone.json', PACKAGE + '.test/androidx.test.runner.AndroidJUnitRunner'], { stdio: ['ignore', 'pipe', 'pipe'] })
-  let text = '', rest = '', row: PhoneRow | undefined, cost: Record<string, number> | undefined, labels: string[] = []
+  let text = '', rest = '', row: PhoneRow | undefined, cost: Record<string, number> | undefined, labels: string[] = [], capturing: string[] = [], invitation = ''
   const stages: string[] = []
   child.stdout.on('data', chunk => {
     const lines = (rest + String(chunk)).split('\n')
@@ -85,7 +88,7 @@ export function androidPhone(link: string, node: { port: number; certificate: st
       const found = /^INSTRUMENTATION_STATUS: phone=(\{.*\})\s*$/.exec(line)
       if (!found) { if (!line.startsWith('INSTRUMENTATION_STATUS') && text.length < 200_000) text += line + '\n'; continue }
       const value = JSON.parse(found[1]!)
-      if (value.stage) stages.push(value.stage); else if (value.cost) cost = value.cost; else if (value.labels) labels = value.labels; else row = value
+      if (value.stage) stages.push(value.stage); else if (value.cost) cost = value.cost; else if (value.labels) { labels = value.labels; capturing = value.capturing ?? [] } else if (value.invitation) invitation = value.invitation; else row = value
     }
   })
   const exit = new Promise<void>(resolve => child.once('close', () => resolve()))
@@ -94,8 +97,12 @@ export function androidPhone(link: string, node: { port: number; certificate: st
     row: () => row, stages: () => [...stages],
     /** What a round for 32 people costs its processor, in ms. */
     cost: () => cost,
+    /** The link to the room that this phone made. Not for a log. */
+    invitation: () => invitation,
     /** The words on the app's screen when it was last asked to look. */
     labels: () => labels,
+    /** The microphone, camera and screen that the app had open then. */
+    capturing: () => capturing,
     picture(path: string) { writeFileSync(path, execFileSync('adb', ['-s', serial, 'exec-out', 'screencap', '-p'], { maxBuffer: 32 << 20, timeout: 30_000 })) },
     /** Stop the whole app where it is, as a phone does to save power, or let it go on. */
     freeze(frozen: boolean) { adb('shell', `run-as ${PACKAGE} sh -c 'kill -${frozen ? 'STOP' : 'CONT'} $(pidof ${PACKAGE})'`) },
