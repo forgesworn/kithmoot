@@ -203,8 +203,9 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
   async function desktop(who: string) {
     const args = ['--ignore-certificate-errors', ...LAUNCH, `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`]
     if (process.env.E2E_FORWARDED_PACKAGE) {
+      const only = process.env.E2E_FORWARDED_ONLY
       const boxed = await packagedDesktop(process.env.E2E_FORWARDED_PACKAGE,
-        { tcp: [Number(new URL(baseURL).port), fixture.frontPort!, TURN.tls, ...process.env.E2E_FORWARDED_ONLY === 'tls' ? [] : [TURN.udpTcp]], udp: process.env.E2E_FORWARDED_ONLY ? [] : [TURN.udpTcp] }, args)
+        { tcp: [Number(new URL(baseURL).port), fixture.frontPort!, ...only === 'tcp' ? [] : [TURN.tls], ...only === 'tls' ? [] : [TURN.udpTcp]], udp: only ? [] : [TURN.udpTcp] }, args)
       desktops.push(boxed.stop); natives.push(boxed.context); boxes.push(boxed)
       await boxed.context.addInitScript(INSTRUMENT)
       await prepare(boxed.context, who)
