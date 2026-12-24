@@ -156,7 +156,7 @@ it('proves a scheduled restart and keeps the approved peer past the old login de
   expect(vi.getTimerCount()).toBe(0)
 })
 
-it.each(['old offer', 'old answer', 'different label', 'direct path', 'new certificate', 'changed slot', 'late'])(
+it.each(['old offer', 'old answer', 'different label', 'direct path', 'new certificate', 'changed slot', 'changed packet duration', 'late'])(
   'withdraws before applying a signed restart with %s', async reason => {
     const f = fixture()
     if (reason === 'different label') f.rotation.label = '9a'.repeat(32)
@@ -166,6 +166,7 @@ it.each(['old offer', 'old answer', 'different label', 'direct path', 'new certi
       return f.signed(reason === 'old offer' ? sdp('old1') : offer,
         reason === 'old answer' ? sdp('old2') : reason === 'direct path' ? answer.replace('typ relay', 'typ host') :
         reason === 'new certificate' ? answer.replace('AA:BB', 'EE:DD') :
+        reason === 'changed packet duration' ? answer + 'a=ptime:40\r\n' :
         reason === 'changed slot' ? answer.replace('sendonly', 'recvonly') : answer)
     })
     await f.open(undefined, f.rotation)

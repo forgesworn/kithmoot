@@ -178,7 +178,7 @@ function mediaBinding(sdp: string) {
       return [[kind, port === '0', transport].join(' ')]
     }
     if (/^a=fingerprint:/.test(line)) return [line.toLowerCase()]
-    if (/^a=(?:mid:|sendonly$|recvonly$|inactive$|sendrecv$)/.test(line)) return [line]
+    if (/^a=(?:mid:|ptime:|sendonly$|recvonly$|inactive$|sendrecv$)/.test(line)) return [line]
     return []
   }).sort()))
 }
