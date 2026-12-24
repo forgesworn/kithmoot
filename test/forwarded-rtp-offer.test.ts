@@ -114,6 +114,47 @@ it('requires every transform and stops pending setup on withdrawal or timeout', 
   }
 })
 
+it('waits for relay evidence when a prepared browser still reports the previous round complete', async () => {
+  vi.useFakeTimers()
+  for (const event of ['icegatheringstatechange', 'icecandidate']) {
+    const { pc, prepare, sdp } = fixture()
+    pc.createOffer.mockResolvedValue({ sdp: sdp(false).replace(/^a=candidate:.*\r\n/m, '') })
+    const ready = vi.fn()
+    const result = prepare().then(ready)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(pc.localDescription?.sdp).not.toContain('a=candidate:')
+    expect(ready).not.toHaveBeenCalled()
+    pc.localDescription = { type: 'offer', sdp: sdp(false) }
+    pc.dispatchEvent(new Event(event))
+    await result
+    expect(ready).toHaveBeenCalledWith(expect.objectContaining({ offer: pc.localDescription }))
+    expect(vi.getTimerCount()).toBe(0)
+  }
+})
+
+it('never publishes a missing or mixed route and stops pending gathering on withdrawal', async () => {
+  vi.useFakeTimers()
+  for (const mode of ['timeout', 'withdraw', 'failed', 'mixed']) {
+    const { pc, prepare, setup, lifetime, sdp } = fixture()
+    const offer = mode === 'mixed' ? sdp(false) + 'a=candidate:2 1 udp 20 192.0.2.2 10001 typ host\r\n'
+      : sdp(false).replace(/^a=candidate:.*\r\n/m, '')
+    pc.createOffer.mockResolvedValue({ sdp: offer })
+    const refused = expect(prepare()).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(0)
+    if (mode !== 'mixed') expect(pc.close).not.toHaveBeenCalled()
+    if (mode === 'withdraw') lifetime.abort()
+    if (mode === 'failed') {
+      pc.connectionState = 'failed'
+      pc.dispatchEvent(new Event('connectionstatechange'))
+    }
+    if (mode === 'timeout') await vi.advanceTimersByTimeAsync(8000)
+    await refused
+    expect(pc.close).toHaveBeenCalledOnce()
+    expect(setup.retire).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
+  }
+})
+
 it('rejects a changed route, layout, transform or current owner even as a proof arrives', async () => {
   for (const mode of ['direct', 'port', 'withdraw', 'refuse', 'transform', 'local']) {
     const { pc, setup, prepare, lifetime, answer } = fixture()

@@ -1,3 +1,37 @@
+import { relayOnly } from '../../src/realtime/rtp-layout.js'
+
+/** A prepared peer or ICE restart can briefly report the previous round
+ * as complete before its new local offer contains any candidates. Require
+ * both facts on this offer. The renewal path owns its own abort deadline. */
+export function gatherRtpRelayOffer(peer: RTCPeerConnection, signal: AbortSignal, timeoutMs?: number) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = timeoutMs === undefined ? undefined : setTimeout(failed, timeoutMs)
+    function clear() {
+      clearTimeout(timer)
+      peer.removeEventListener('icegatheringstatechange', check)
+      peer.removeEventListener('icecandidate', check)
+      peer.removeEventListener('connectionstatechange', check)
+      signal.removeEventListener('abort', failed)
+    }
+    function failed() { clear(); reject(Error('Relay gathering interrupted')) }
+    function check() {
+      if (signal.aborted || ['closed', 'failed', 'disconnected'].includes(peer.connectionState)) return failed()
+      if (peer.iceGatheringState !== 'complete') return
+      const local = peer.localDescription
+      if (!local || local.type !== 'offer') return failed()
+      if (!/^\s*a=candidate:/im.test(local.sdp)) return
+      if (!relayOnly(local.sdp)) return failed()
+      clear()
+      resolve()
+    }
+    peer.addEventListener('icegatheringstatechange', check)
+    peer.addEventListener('icecandidate', check)
+    peer.addEventListener('connectionstatechange', check)
+    signal.addEventListener('abort', failed, { once: true })
+    check()
+  })
+}
+
 export function boundedRtpSetup<T>(result: Promise<T>, signal: AbortSignal, ms: number) {
   return new Promise<T>((resolve, reject) => {
     const timer = setTimeout(failed, ms)

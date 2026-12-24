@@ -8,6 +8,7 @@ import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { KINDS } from '../../src/kinds.js'
 import { guardedWebSocket } from '../../src/guarded-websocket.js'
 import type { RelayPoolClient } from '../../src/relay-pool.js'
+import { gatherRtpRelayOffer } from './forwarded-rtp-route.js'
 import { rtpRoster } from './forwarded-rtp-keeper.js'
 
 type Active = ReturnType<SignedRtpCall['open']>
@@ -183,24 +184,6 @@ function mediaBinding(sdp: string) {
   }).sort()))
 }
 
-function gathered(peer: RTCPeerConnection, signal: AbortSignal) {
-  return new Promise<void>((resolve, reject) => {
-    function check() {
-      // Immediately after setLocalDescription Chromium can still report
-      // the previous gathering round as complete with no new candidate.
-      if (!signal.aborted && (peer.iceGatheringState !== 'complete' ||
-          !relayOnly(peer.localDescription?.sdp ?? ''))) return
-      peer.removeEventListener('icegatheringstatechange', check)
-      signal.removeEventListener('abort', check)
-      if (signal.aborted) reject(Error('Withdrawn relay restart'))
-      else resolve()
-    }
-    peer.addEventListener('icegatheringstatechange', check)
-    signal.addEventListener('abort', check)
-    check()
-  })
-}
-
 // Only the scheduled node renewal starts this exchange. Its proof
 // deadline and selected candidate recheck are owned by nodeCallFactory.
 async function restart(peer: RTCPeerConnection, rotation: RtpRotation, signal: AbortSignal) {
@@ -223,7 +206,7 @@ async function restart(peer: RTCPeerConnection, rotation: RtpRotation, signal: A
   const initial = await peer.createOffer({ iceRestart: true })
   check()
   await peer.setLocalDescription(initial)
-  await gathered(peer, signal)
+  await gatherRtpRelayOffer(peer, signal)
   rotation.progress?.('gathered')
   const offer = peer.localDescription?.sdp
   if (!offer || !relayOnly(offer) || iceIdentity(offer) === iceIdentity(previous) ||

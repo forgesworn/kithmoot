@@ -1,5 +1,5 @@
 import { relayOnly, matchesRtpLayout } from '../../src/realtime/rtp-layout.js'
-import { boundedRtpSetup as bounded, confirmRtpRelayPair } from './forwarded-rtp-route.js'
+import { boundedRtpSetup as bounded, confirmRtpRelayPair, gatherRtpRelayOffer } from './forwarded-rtp-route.js'
 import { rtpSenderEncoding } from './forwarded-rtp-sources.js'
 import type { RtpEndpointBinding, RtpRelayHandoff } from './forwarded-rtp-handoff.js'
 import type { RtpTransformBinding } from './forwarded-rtp-transforms.js'
@@ -34,24 +34,23 @@ function chartOffer(sdp: string, slots: readonly RtpViewSlot[]) {
   return result
 }
 
-function waitForPeer(peer: RTCPeerConnection, signal: AbortSignal, stage: 'gather' | 'connect', ms: number) {
+function waitForPeer(peer: RTCPeerConnection, signal: AbortSignal, ms: number) {
   return new Promise<void>((resolve, reject) => {
-    const event = stage === 'gather' ? 'icegatheringstatechange' : 'connectionstatechange'
     const timer = setTimeout(failed, ms)
     function clear() {
       clearTimeout(timer)
-      peer.removeEventListener(event, check)
+      peer.removeEventListener('connectionstatechange', check)
       signal.removeEventListener('abort', failed)
     }
     function failed() { clear(); reject(Error('Relay setup interrupted')) }
     function check() {
       if (signal.aborted || ['closed', 'failed', 'disconnected'].includes(peer.connectionState)) return failed()
-      if (stage === 'gather' ? peer.iceGatheringState === 'complete' : peer.connectionState === 'connected') {
+      if (peer.connectionState === 'connected') {
         clear()
         resolve()
       }
     }
-    peer.addEventListener(event, check)
+    peer.addEventListener('connectionstatechange', check)
     signal.addEventListener('abort', failed, { once: true })
     check()
   })
@@ -138,7 +137,7 @@ export async function prepareRtpOffer(peer: RTCPeerConnection, approved: readonl
     check()
     if (!sdp) throw Error('No relay offer')
     await peer.setLocalDescription({ type: 'offer', sdp: setup.localChart ? chartOffer(sdp, slots) : sdp })
-    await waitForPeer(peer, signal, 'gather', 8000)
+    await gatherRtpRelayOffer(peer, signal, 8000)
     check()
     attached()
     const local = peer.localDescription
@@ -174,7 +173,7 @@ export async function prepareRtpOffer(peer: RTCPeerConnection, approved: readonl
           }
           await bounded(peer.setRemoteDescription({ type: 'answer', sdp }), signal, 10_000)
           attached()
-          await waitForPeer(peer, signal, 'connect', remaining())
+          await waitForPeer(peer, signal, remaining())
           const sample = await confirmRtpRelayPair(peer, signal, () => {
             const ms = remaining()
             attached()
