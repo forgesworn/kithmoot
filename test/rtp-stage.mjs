@@ -2,6 +2,7 @@
 // handles ciphertext and the directions of the negotiated slots, never grants.
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { audioWindow } from './rtp-stage.sound.mjs'
 import { trialAudience } from './rtp-stage.keeper.mjs'
 import { assertExclusion, verifyExclusion } from './rtp-stage.exclusion.mjs'
 import { localNodeRelay } from './rtp-stage.relay.mjs'
@@ -262,6 +263,9 @@ try {
   const id = deriveRoom(Buffer.from(invitation, 'hex')).roomId
   const operatorRoom = process.env.RTP_OPERATOR_ROOM === '1'
   const forwarderGrant = process.env.RTP_FORWARDER_GRANT === '1'
+  const audioWindowMs = Number(process.env.RTP_AUDIO_WINDOW_MS ?? 0)
+  assert(audioWindowMs === 0 || (forwarderGrant && workers && initialHold >= 1000 &&
+    Number.isInteger(audioWindowMs) && audioWindowMs >= 2000 && audioWindowMs <= 5000))
   if (forwarderGrant) assert(!operatorRoom && forced && paired && events)
   if (operatorRoom) assert(forced && paired && events && size === 32)
   const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({
@@ -283,7 +287,7 @@ try {
       grant: buildGrant({ authoritySk, roomId: node.room, device: devices[i], server: new URL(node.origin).host,
       scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 }) }
     return call(page, 'identity', { url: signalling.url, invitation, call: callId, pairedTone, node, operatorKey, galleryLimit,
-      ...access })
+      clockAudio: !!audioWindowMs, ...access })
   }))
   assert.equal(signalling.count(), size)
   const { room, epoch } = joined[0]
@@ -442,6 +446,28 @@ try {
         assert.equal(cameras, 0)
         assert.equal(sound, (count + 2) * (count - 1))
         assert.equal(shares, 2 * (count - 1))
+        if (audioWindowMs) {
+          await all('continuity', 'reset')
+          await all('beginSoundWindow')
+          await operator('reset', 'steady')
+          await delay(audioWindowMs)
+          const [measure, observations, reports] = await Promise.all([
+            operator('measure'), all('endSoundWindow'), all('continuity', 'report'),
+          ])
+          for (const [client, rows] of reports.entries()) {
+            for (const { index, samples, quiet, longestMs } of rows) {
+              const track = observations[client].tracks[index]
+              assert(track && !track.local && track.rendered === undefined)
+              Object.assign(track, { rendered: samples, quiet, longestMs })
+            }
+          }
+          const result = audioWindow(slots, observations, measure)
+          beforeFirstPage.audioWindow = result
+          console.error('Audio window ' + JSON.stringify(result))
+          assert(!result.missing && !result.output.noPlayout && !result.output.rejected &&
+            !result.output.noFrames && !result.output.noPackets && !result.output.noForward && !result.output.over150,
+            'Audio incomplete before gallery')
+        }
       }
       await Promise.all(choices.map(async ({ sequence: seq, ids }, i) => {
         const viewer = i + offset

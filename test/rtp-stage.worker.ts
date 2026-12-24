@@ -64,9 +64,24 @@ async function watch() {
   inbox = await watchNodeRtp(room, pinnedNode, relay, secret, { operator, signal: route.signal, websocketImplementation, onOpen: listen })
 }
 
+// Wall time inside the signed transforms in the opt-in synthetic run.
+let clockAudio = false
+let soundCost: { at: number; openMs: number; sealMs: number; videoMs: number } | undefined
 function listen(current: ReturnType<SignedRtpCall['open']>) {
   group = current
-  pipes = new RtpFramePipes(current)
+  pipes = new RtpFramePipes(!clockAudio ? current : {
+    signal: current.signal, digest: current.digest, slots: current.slots, close: () => current.close(),
+    transform(sender, role) {
+      const convert = current.transform(sender, role)
+      const key = role === 'mic' || role === 'screen-audio' ? (sender === local ? 'sealMs' : 'openMs') : 'videoMs'
+      return frame => {
+        const cost = soundCost
+        if (!cost) return convert(frame)
+        const at = performance.now()
+        try { return convert(frame) } finally { cost[key] += performance.now() - at }
+      }
+    },
+  })
   const call = room.call!.id, epoch = room.epoch
   const joined = room.callJoin
   current.signal.addEventListener('abort', () => {
@@ -172,7 +187,9 @@ self.onmessage = async ({ data }) => {
             ['payload', loginPayload], ['nonce', tags[3][1]]])) throw Error('Unexpected login')
         return self.postMessage(await localIdentity(secret).signEvent({ kind, tags, created_at, content }))
       }
-      case 'identity': return self.postMessage(await join(data.arg))
+      case 'identity':
+        clockAudio = data.arg.clockAudio === true
+        return self.postMessage(await join(data.arg))
       case 'present': return self.postMessage(room.participants().filter(v => v.call?.id === room.call?.id)
         .reduce((n, v) => n + Object.keys(v.callJoins ?? {}).length, 0))
       case 'next': {
@@ -344,6 +361,17 @@ self.onmessage = async ({ data }) => {
       }
       case 'probe-start': return self.postMessage(probeStart(data.arg))
       case 'probe-stop': return self.postMessage(await probeStop(data.arg))
+      case 'sound-begin':
+        if (!clockAudio || soundCost || !group?.verify()) throw Error('Invalid audio window')
+        soundCost = { at: performance.now(), openMs: 0, sealMs: 0, videoMs: 0 }
+        return self.postMessage(true)
+      case 'sound-end': {
+        if (!soundCost || !group?.verify()) throw Error('Inactive audio window')
+        const { at, openMs, sealMs, videoMs } = soundCost
+        soundCost = undefined
+        return self.postMessage({ workerMs: Math.round(performance.now() - at), openMs: Math.round(openMs),
+          sealMs: Math.round(sealMs), videoMs: Math.round(videoMs) })
+      }
       case 'reset':
         resetAt = performance.now()
         for (const gap of gaps) if (gap) { gap.peak = gap.at = 0; gap.last = resetAt }

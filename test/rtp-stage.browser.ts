@@ -14,7 +14,7 @@ import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
 let pc: RTCPeerConnection, device: string, context: AudioContext
-type Settings = { galleryLimit?: number; pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
+type Settings = { clockAudio?: boolean; galleryLimit?: number; pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
 let settings: Settings, lifetime: AbortController | undefined
 let mediaRoles: RtpMediaRoles | undefined
 let failure = false
@@ -552,6 +552,60 @@ function displayed(tile?: HTMLVideoElement) {
 
 // A short poll while sources come up. The controller still takes a
 // complete WebRTC sample and checks the same markers before measuring.
+// Keep the browser's raw reports inside this synthetic endpoint. Only
+// export differences from the same stream in one approved generation.
+async function soundReading() {
+  const peer = pc, group = capture
+  const [stats, counts] = await Promise.all([peer.getStats(),
+    rpc('counts') as Promise<{ frames: number; rejected: number; gapMs: number }[]>])
+  if (!group || group !== capture || peer !== pc || group.signal.aborted || peer.connectionState !== 'connected')
+    throw Error('Inactive audio window')
+  const audio = [...stats.values()].filter(r => r.kind === 'audio')
+  const rows = slots.map(({ local, video }, i) => {
+    if (video) return null
+    const found = audio.filter(r => r.type === (local ? 'outbound-rtp' : 'inbound-rtp') && r.mid === links[i].mid)
+    if (!links[i].mid || found.length !== 1) throw Error('Ambiguous audio window')
+    return { stat: found[0], count: counts[i] }
+  })
+  return { group, peer, rows }
+}
+
+let initialSound: Awaited<ReturnType<typeof soundReading>> | undefined
+async function beginSoundWindow() {
+  if (initialSound) throw Error('Duplicate audio window')
+  initialSound = await soundReading()
+  await rpc('sound-begin')
+}
+
+async function endSoundWindow() {
+  const before = initialSound
+  initialSound = undefined
+  const after = await soundReading()
+  const cost = await rpc('sound-end') as Record<string, number>
+  if (!before || before.group !== after.group || before.peer !== after.peer || after.group.signal.aborted)
+    throw Error('Changed audio approval')
+  const tracks = after.rows.map((row, i) => {
+    if (!row) return null
+    const first = before.rows[i]
+    if (!first || row.stat.id !== first.stat.id || row.stat.ssrc !== first.stat.ssrc ||
+        !(row.stat.timestamp > first.stat.timestamp)) throw Error('Replaced audio source')
+    const delta = (key: string) => {
+      if (!Number.isSafeInteger(row.stat[key]) || !Number.isSafeInteger(first.stat[key]))
+        throw Error('Missing sound counter ' + key)
+      return row.stat[key] - first.stat[key]
+    }
+    const local = slots[i].local
+    const record = { local, ms: row.stat.timestamp - first.stat.timestamp,
+      packets: delta(local ? 'packetsSent' : 'packetsReceived'),
+      frames: row.count.frames - first.count.frames, rejected: row.count.rejected - first.count.rejected }
+    if (local) return record
+    return { ...record, audible: marker(i).audible, lost: delta('packetsLost'), discarded: delta('packetsDiscarded'),
+      samples: delta('totalSamplesReceived'), concealed: delta('concealedSamples'), emitted: delta('jitterBufferEmittedCount'),
+      jitterMs: 1000 * row.stat.jitter, gapMs: row.count.gapMs }
+  })
+  return { tracks, ...cost }
+}
+
 async function playback() {
   const counts = await rpc('counts') as { frames: number }[]
   const media = slots.map((slot, i) => {
@@ -673,6 +727,7 @@ async function freshMarker({ index, other }: { index: number; other: number }) {
 }
 
 Object.assign(window, { trial: {
+  beginSoundWindow, endSoundWindow,
   device: () => rpc('device'),
   timeline: () => events,
   rotation: () => ({ rotations, refreshed, failure }),
