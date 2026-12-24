@@ -277,7 +277,11 @@ try {
     })
     await page.exposeFunction('trialRestart', async offer => {
       const ice = operatorRotation && await login(hex(12), false, nextTtl(issued))
-      const reply = await operator('rotate', { index, offer, ice })
+      const reply = await operator('rotate', { index, offer, ice }).catch(error => {
+        // The page sees only a refused exchange. Keep the reason here.
+        console.error('Relay restart refused ' + JSON.stringify({ index, error: error.message }))
+        throw error
+      })
       // A loopback reply hides how long a forwarder cannot send while
       // the client is still waiting to apply the new relay answer.
       if (restartDelayMs) await delay(restartDelayMs)
