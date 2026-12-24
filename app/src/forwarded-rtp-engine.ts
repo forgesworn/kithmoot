@@ -19,7 +19,7 @@ import { RtpViewer } from './forwarded-rtp-viewer.js'
 
 /** Somebody else's sound or picture, until `signal` aborts. A sound arrives
  * silenced and is enabled while the room lets this device play it. */
-export interface RtpMedia { device: string; role: TrackRole; track: MediaStreamTrack; signal: AbortSignal }
+export interface RtpMedia { device: string; role: TrackRole; track: MediaStreamTrack; receiver: RTCRtpReceiver; signal: AbortSignal }
 export interface RtpCallState {
   /** `waiting` for the keeper's approval, or `connecting` once it is here. */
   phase: 'finding-route' | 'waiting' | 'connecting' | 'connected' | 'ended'
@@ -29,7 +29,9 @@ export interface RtpCallState {
   /** The step that last failed, if the call is not back since. */
   trouble?: 'route' | 'connection' | 'forwarder' | 'media-keys'
 }
-export interface RtpGalleryPage { index: number; size: number; /** A device to keep in view on every page. */ pin?: string }
+export type RtpGalleryPage = { index: number; size: number; /** A device to keep in view on every page. */ pin?: string }
+  /** Or let the display lay out its own pages, and say who is not on this one. */
+  | { hidden: ReadonlySet<string> }
 export interface RtpCallOptions {
   operator: string
   identity: ParticipantIdentity
@@ -196,7 +198,7 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
 
     const media = (index: number, track: MediaStreamTrack, until: AbortSignal) => {
       const { sender, role } = slots[index]
-      try { options.onMedia({ device: sender, role, track, signal: until }) } catch { /* Its display is not the call. */ }
+      try { options.onMedia({ device: sender, role, track, receiver: setup.links[index].receiver, signal: until }) } catch { /* Its display is not the call. */ }
     }
     const viewer = new RtpViewer(slots, setup.links, limit, signal, media)
     const sounds = new Map(slots.filter(s => !s.local && !s.video && !s.sibling).map(s => [s.id, 1]))
@@ -209,18 +211,32 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
         try { await place.select(sequence, ids, { within: 8000 }) } catch (error) {
           if (signal.aborted) return
           if (callEnded(error) || mustRejoin(error)) { trouble = 'forwarder'; throw error }
-          setTimeout(() => { if (active()) own.show() }, 2000)
+          setTimeout(() => { chosen = undefined; if (active()) own.show() }, 2000)
         }
       },
     })
+    let chosen: string | undefined
     own.show = () => {
       if (signal.aborted) return
-      const pin = page.pin && slots.find(s => s.sender === page.pin && s.role === 'camera' && !s.local)?.id
-      const size = Math.min(limit, page.size)
+      const wanted = page
+      if ('hidden' in wanted) {
+        const { hidden } = wanted, on = new Set(room.participants().flatMap(v => v.tracks.filter(t => t.role === 'camera' && !t.muted).map(t => t.device)))
+        const cameras = slots.filter(s => s.role === 'camera' && !s.local && !hidden.has(s.sender))
+        // Somebody whose camera is off must not take a picture's place.
+        const ids = [...cameras.filter(s => on.has(s.sender)), ...cameras.filter(s => !on.has(s.sender))].slice(0, limit).map(s => s.id)
+        const next = [...ids].sort().join()
+        if (next !== chosen) { chosen = next; gallery.page(ids) }
+        return
+      }
+      const pin = wanted.pin && slots.find(s => s.sender === wanted.pin && s.role === 'camera' && !s.local)?.id
+      const size = Math.min(limit, wanted.size)
       own.pages = viewer.cameraPage(0, size, pin).count
-      gallery.page(viewer.cameraPage(Math.min(page.index, own.pages - 1), size, pin).ids)
+      gallery.page(viewer.cameraPage(Math.min(wanted.index, own.pages - 1), size, pin).ids)
     }
     own.show()
+    // A camera that comes on may take the place of one that is off.
+    const unwatch = room.onChange(() => { if ('hidden' in page && active()) own.show() })
+    signal.addEventListener('abort', unwatch, { once: true })
 
     let roles: RtpMediaRoles | undefined, outgoing: Awaited<ReturnType<typeof openRtpSources>> | undefined
     audience.watchMediaRoles(next => {
@@ -311,11 +327,13 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
     /** A capture started, stopped, was muted or unmuted, or moved device. */
     update(): void { advertise(); current?.sync() },
     /** Which cameras to show. It carries over to the next audience. */
-    show(next: RtpGalleryPage): void { page = { ...next }; queueMicrotask(() => current?.show()) },
+    show(next: RtpGalleryPage): void { page = { ...next }; queueMicrotask(() => { try { current?.show() } catch { /* The audience is ending. */ } }) },
     pages: () => current?.pages ?? 1,
     /** For the call's own diagnostics. No addresses, keys or identifiers. */
-    status: () => ({ phase, trouble, audiences, failures, sending: [...sending], heard: current?.audience.heard().length ?? 0, last,
+    status: () => ({ phase, trouble, epoch: room.epoch, asking: member?.status().asked !== undefined, audiences, failures, sending: [...sending], heard: current?.audience.heard().length ?? 0, last,
       frames: current && frames ? frames.counts(current.audience.digest) : [] }),
     peer: () => current?.peer,
+    /** Milliseconds until the approval ends, unless the keeper renews it. */
+    remaining: () => current?.audience.remaining(),
   }
 }

@@ -90,6 +90,8 @@ const UNKNOWN_AUTHOR: MarkAuthor = { key: '', label: '' }
 
 export interface ShareViewerOptions {
   onAnnotation?: (annotation: ScreenAnnotation, source?: ShareSource) => void
+  /** Drawings reach the others. Without this, Draw is not offered. */
+  canDraw?: () => boolean
   /** Who to credit this device's own strokes to: the same identity shown
    *  for this person everywhere else, resolved fresh for every stroke in
    *  case a name arrives or changes mid-room. */
@@ -313,7 +315,8 @@ export class ShareViewer {
     // On a touch screen a drag with Draw off pans or does nothing, which reads
     // as "I can't draw", so the hint says where drawing starts.
     const touchScreen = win.matchMedia?.('(pointer: coarse)').matches ?? false
-    const idleHint = () => touchScreen
+    const mayDraw = this.#opts.canDraw?.() ?? true
+    const idleHint = () => touchScreen && mayDraw
       ? 'Tap Draw to draw on the screen. Pinch or use + and − to zoom. Drag to move around.'
       : 'Scroll or use + and − to zoom. Drag to move around.'
     const out = makeButton('−', () => setZoom(zoom / 1.25)); out.setAttribute('aria-label', 'Zoom out')
@@ -327,6 +330,7 @@ export class ShareViewer {
       notice.textContent = drawing ? 'Draw on the shared screen. Everyone sees your drawing as you move. Marks fade after a couple of seconds.' : idleHint()
     })
     draw.setAttribute('aria-pressed', 'false'); draw.classList.add('shareDrawButton')
+    draw.hidden = !mayDraw
     const clear = makeButton('Clear marks', () => {
       const current = view.source()
       const shareId = current?.id
@@ -334,6 +338,7 @@ export class ShareViewer {
       const annotation: ScreenAnnotation = { op: 'clear', shareId, strokeId: '' }
       this.#marks.remember(annotation, this.#myAuthor()); this.#opts.onAnnotation?.(annotation, current)
     })
+    clear.hidden = !mayDraw
     const cameraToggle = makeButton('Hide camera', () => { showCamera = !showCamera; refresh() })
     cameraToggle.setAttribute('aria-pressed', 'true')
     const cameraSize = doc.createElement('input'); cameraSize.type = 'range'; cameraSize.min = '120'; cameraSize.max = '320'; cameraSize.value = '200'
