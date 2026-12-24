@@ -58,12 +58,14 @@ let handoff: RtpRelayHandoff | undefined
 let binding: RtpEndpointBinding | undefined
 let prepared: ReturnType<typeof prepareNodeRtpPeer> | undefined
 let admitted: RtpEndpointBinding | undefined
+let awaitingPictures: RtpEndpointBinding | undefined
 let negotiation: Awaited<ReturnType<typeof prepareRtpOffer>> | undefined
 let transportCount = 0
 let retired: Promise<void> | undefined
 function retire(keep = false) {
   mediaRoles = undefined
   admitted = undefined
+  awaitingPictures = undefined
   prepared = undefined
   negotiation = undefined
   capture?.abort()
@@ -490,7 +492,7 @@ function monitor(roles: RtpMediaRoles) {
   viewer!.presentations(roles.screens, sink)
   viewer!.monitorRoom(roles, new Map(slots.filter(s => !s.local && !s.video).map(s => [s.id, 1])))
 }
-async function start() {
+async function start(micOnly = false) {
   const group = admitted
   if (!group || failure || sources) throw Error('Missing confirmed audience')
   const roles = mediaRoles = await rpc('media-roles') as RtpMediaRoles
@@ -514,11 +516,23 @@ async function start() {
     if (slot.local || slot.video) continue
     sink(i, links[i].receiver.track)
   }
-  await Promise.all(slots.flatMap((s, i) => s.local && rtpSlotRole(s) !== 'screen-audio' ? [publish(i)] : []))
-  const sound = slots.findIndex(s => s.local && rtpSlotRole(s) === 'screen-audio')
-  if (sound >= 0) await publish(sound)
+  if (micOnly) {
+    const index = slots.findIndex(s => s.local && rtpSlotRole(s) === 'mic')
+    if (index < 0 || group.serial !== 2) throw Error('Expected a replacement microphone')
+    await publish(index)
+    if (admitted === group) awaitingPictures = group
+  } else await startTracks(group, false)
   if (failure || admitted !== group || capture.signal.aborted) throw Error('Retired gallery')
   return selection
+}
+
+async function startTracks(group: RtpEndpointBinding, picturesOnly: boolean) {
+  await Promise.all(slots.flatMap((s, i) => s.local && (picturesOnly ? s.video : rtpSlotRole(s) !== 'screen-audio')
+    ? [publish(i)] : []))
+  if (failure || admitted !== group || !capture || capture.signal.aborted) throw Error('Retired publisher')
+  const sound = slots.findIndex(s => s.local && rtpSlotRole(s) === 'screen-audio')
+  if (sound >= 0) await publish(sound)
+  if (failure || admitted !== group || capture.signal.aborted) throw Error('Retired publisher')
 }
 
 function marker(i: number) {
@@ -886,6 +900,13 @@ Object.assign(window, { trial: {
     return resamples
   },
   start,
+  async startPictures(digest: string) {
+    const group = awaitingPictures
+    if (!group || group !== admitted || failure || group.digest !== digest || !capture || capture.signal.aborted)
+      throw Error('Missing current microphone generation')
+    awaitingPictures = undefined
+    await startTracks(group, true)
+  },
   adverts: () => rpc('adverts'),
   async startSoundSample(index: number) {
     baseline.set(index, await soundCounters(index))

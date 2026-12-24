@@ -267,6 +267,8 @@ try {
   const spread = Number(process.env.RTP_PRESENCE_SPREAD_MS ?? 0)
   assert(spread === 0 || (audioWindowMs && size > 1 && [4000, 8000, 10000].includes(spread)))
   if (audioWindowMs) console.error('Presence spread ' + spread)
+  const micFirst = process.env.RTP_MIC_FIRST === '1'
+  if (micFirst) assert(audioWindowMs && forced && !retain && !rejoin)
   assert(audioWindowMs === 0 || (!split && forwarderGrant && workers && initialHold >= 1000 &&
     Number.isInteger(audioWindowMs) && audioWindowMs >= 2000 && audioWindowMs <= 5000))
   if (forwarderGrant) assert(!operatorRoom && forced && paired && events)
@@ -411,12 +413,31 @@ try {
     async function startViewers(current, offset = 0) {
       const startTime = performance.now()
       let started = 0
-      // Optional burst diagnostic. Apply to both generations and count
-      // the entire ramp in the recovery and continuing audio timings.
+      // Once every replacement route is confirmed, start speech together.
+      // Keep the full ramp for camera and presentation publishers. Observe
+      // every microphone before permitting the first replacement picture.
+      const speechFirst = micFirst && recovery
+      let initialChoices
+      if (speechFirst) {
+        assert.equal(current.length, continuingCount)
+        initialChoices = await all('start', true)
+        phaseMs.micStarted = elapsed()
+        await wait('playback', rows => {
+          for (const row of rows) for (const [index, item] of row.media.entries()) {
+            const slot = slots[index]
+            if (slot.screen || slot.video) assert(!item.frames && !item.visible, 'Unexpected media before speech')
+          }
+          observeMics(rows)
+          return continuingMicsMs !== undefined
+        }, 'every replacement microphone before pictures')
+        phaseMs.micProved = continuingMicsMs
+        console.error('Recovery microphones ' + JSON.stringify({ count, connectedMs, ...phaseMs }))
+      }
       const choices = await Promise.all(current.map(async (client, i) => {
         if (publishSpacingMs && i) await delay(publishSpacingMs * i)
         try {
-          const selection = await call(client, 'start')
+          if (speechFirst) await call(client, 'startPictures', digest)
+          const selection = speechFirst ? initialChoices[i] : await call(client, 'start')
           started++
           return selection
         } catch (error) {
@@ -1473,7 +1494,7 @@ try {
       'Exceeded the room signalling budget')
   }
   receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: finalTraffic, beforeDeparture, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    separate, micPacketMs, micPacketRates, publishSpacingMs, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    separate, micPacketMs, micPacketRates, publishSpacingMs, micFirst, presenceSpreadMs: spread, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
