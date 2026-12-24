@@ -1,9 +1,10 @@
 import type { RTCPeerConnection as Peer, RTCRtpTransceiver, RtpPacket } from 'werift'
-import { MediaStreamTrack, RTCPeerConnection } from 'werift'
+import { GenericNack, MediaStreamTrack, RTCPeerConnection, RtcpTransportLayerFeedback } from 'werift'
 import type { SourceBinding } from '../../realtime/adapter.js'
 import { RtpOperatorCall } from '../../realtime/rtp-operator.js'
 import { NO_STUN_PLACEHOLDER } from '../webrtc.js'
 import { Backlog, watchTurns } from './backlog.js'
+import { LostSound } from './sound.js'
 import { assertWerift, keepRoute, replaceLogin, type IceConnection, type KeptRoute } from './ice.js'
 
 export interface RelayLogin { url: string; username: string; credential: string }
@@ -261,9 +262,16 @@ export class RtpForwarder {
       }
       this.#stops.push(() => clearTimeout(later))
     }
+    // Only from somebody whose offer says that they can send it again.
+    const lost = !video && t.codecs[0]?.rtcpFeedback.some(f => f.type === 'nack' && !f.parameter) ? new LostSound() : undefined
     const receive = (packet: RtpPacket) => {
       ssrc = packet.header.ssrc
       if (this.#members[position] !== member) return
+      const again = lost?.arrived(packet.header.sequenceNumber, performance.now())
+      if (again?.length) {
+        const { rtcpSsrc: senderSsrc, dtlsTransport } = t.receiver
+        void dtlsTransport.sendRtcp([new RtcpTransportLayerFeedback({ feedback: new GenericNack({ senderSsrc, mediaSourceSsrc: ssrc, lost: again }) })]).catch(() => {})
+      }
       this.relayed(index, packet)
       if (member.backlog.waitedMs > (video ? PICTURE_WAIT_MS : SOUND_WAIT_MS)) { late = true; return }
       // The next pictures build on ones that were dropped.

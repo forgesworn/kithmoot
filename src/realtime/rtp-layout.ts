@@ -16,6 +16,16 @@ export function relayOnly(sdp: string): boolean {
   })
 }
 
+/** Have lost sound sent again, as lost pictures are. No browser offers that
+ * by itself for Opus, but each does it once both descriptions say so. */
+export function repairSound(offer: string): string {
+  return offer.split(/(?=^m=)/m).map(section => {
+    const type = section.startsWith('m=audio ') && /^a=rtpmap:(\d+) opus\/48000\/2\r?$/im.exec(section)?.[1]
+    return !type || new RegExp(`^a=rtcp-fb:${type} nack\\r?$`, 'm').test(section) ? section
+      : section.replace(/^(a=rtpmap:\d+ opus\/48000\/2)(\r?\n)/im, `$1$2a=rtcp-fb:${type} nack$2`)
+  }).join('')
+}
+
 /** Whether a peer still stands by the offer it released. Gathering may go on
  * after that and add relay candidates, which nobody else is told of. It also
  * moves the default address of each section. Nothing else may change. */

@@ -9,7 +9,7 @@ import { KINDS } from '../../src/kinds.js'
 import { guardedWebSocket } from '../../src/guarded-websocket.js'
 import type { RelayPoolClient } from '../../src/relay-pool.js'
 import { gatherRtpRelayOffer } from './forwarded-rtp-route.js'
-import { sameRtpOffer } from '../../src/realtime/rtp-layout.js'
+import { sameRtpOffer, repairSound } from '../../src/realtime/rtp-layout.js'
 import { rtpRoster } from './forwarded-rtp-keeper.js'
 
 type Active = ReturnType<SignedRtpCall['open']>
@@ -213,7 +213,7 @@ async function restart(peer: RTCPeerConnection, rotation: RtpRotation, signal: A
   rotation.progress?.('offer')
   const initial = await peer.createOffer({ iceRestart: true })
   check()
-  await peer.setLocalDescription(initial)
+  await peer.setLocalDescription({ type: 'offer', sdp: repairSound(initial.sdp ?? '') })
   await gatherRtpRelayOffer(peer, signal)
   rotation.progress?.('gathered')
   const offer = peer.localDescription?.sdp

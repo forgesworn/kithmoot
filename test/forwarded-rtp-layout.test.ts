@@ -1,7 +1,7 @@
 import { expect, it } from 'vitest'
 import type { RtpEndpoint } from '../src/realtime/rtp-admission.js'
 import { matchesRtpLayout, rtpEndpointSlots } from '../app/src/forwarded-rtp-layout.js'
-import { sameRtpOffer } from '../src/realtime/rtp-layout.js'
+import { repairSound, sameRtpOffer } from '../src/realtime/rtp-layout.js'
 
 function roster(n: number): RtpEndpoint[] {
   return Array.from({ length: n }, (_, i) => ({ device: 'd' + i, participant: 'p' + (i < 2 ? 0 : i),
@@ -24,6 +24,16 @@ function fixture(n: number, old = 0) {
   }
   return { slots, members, offer: describe(false), answer: describe(true) }
 }
+
+it('has lost sound sent again, and changes nothing else', () => {
+  const sound = 'm=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=rtpmap:111 opus/48000/2\r\na=rtcp-fb:111 transport-cc\r\n'
+  const picture = 'm=video 9 UDP/TLS/RTP/SAVPF 96\r\na=mid:1\r\na=rtpmap:96 VP8/90000\r\n', other = sound.replaceAll('111', '109').replace('mid:0', 'mid:2')
+  const offer = 'v=0\r\n' + sound + picture + other, changed = repairSound(offer)
+  expect(changed.split('\r\n').filter(line => !offer.split('\r\n').includes(line))).toEqual(['a=rtcp-fb:111 nack', 'a=rtcp-fb:109 nack'])
+  expect(changed.split('\r\n').filter(line => !/^a=rtcp-fb:\d+ nack$/.test(line)).join('\r\n')).toBe(offer)
+  expect(repairSound(changed)).toBe(changed)
+  expect(repairSound('v=0\r\n' + picture)).toBe('v=0\r\n' + picture)
+})
 
 it('keeps the approved order for two presentations and 32 publishers including a sibling device', () => {
   const { slots, members, offer, answer } = fixture(32)

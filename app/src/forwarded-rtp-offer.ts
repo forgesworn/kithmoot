@@ -1,4 +1,4 @@
-import { relayOnly, matchesRtpLayout, sameRtpOffer } from '../../src/realtime/rtp-layout.js'
+import { relayOnly, matchesRtpLayout, sameRtpOffer, repairSound } from '../../src/realtime/rtp-layout.js'
 import { boundedRtpSetup as bounded, confirmRtpRelayPair, gatherRtpRelayOffer } from './forwarded-rtp-route.js'
 import { rtpSenderEncoding } from './forwarded-rtp-sources.js'
 import type { RtpEndpointBinding, RtpRelayHandoff } from './forwarded-rtp-handoff.js'
@@ -136,7 +136,7 @@ export async function prepareRtpOffer(peer: RTCPeerConnection, approved: readonl
     const { sdp } = await peer.createOffer()
     check()
     if (!sdp) throw Error('No relay offer')
-    await peer.setLocalDescription({ type: 'offer', sdp: setup.localChart ? chartOffer(sdp, slots) : sdp })
+    await peer.setLocalDescription({ type: 'offer', sdp: repairSound(setup.localChart ? chartOffer(sdp, slots) : sdp) })
     await gatherRtpRelayOffer(peer, signal, 8000)
     check()
     attached()
