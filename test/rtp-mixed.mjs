@@ -73,7 +73,9 @@ export async function mixedPresenterPair(children) {
       await guest.goto(origin)
       await guest.waitForFunction(() => !!window.trial, undefined, { timeout: 10000 })
     }
+    const publishOnApproval = process.env.RTP_PUBLISH_ON_APPROVAL === '1'
     const earlyWithdrawal = process.env.RTP_EARLY_WITHDRAWAL === '1'
+    if (publishOnApproval) assert(earlyWithdrawal && process.env.RTP_PREPARE_RELAY === '1')
     if (earlyWithdrawal) assert(guest && desk && process.env.RTP_FORWARDER_GRANT === '1')
     const localPresenceTiming = process.env.RTP_LOCAL_PRESENCE === '1'
     const nativeTcp = process.env.RTP_NATIVE_TCP === '1'
@@ -157,10 +159,16 @@ export async function mixedPresenterPair(children) {
       const publication = JSON.parse(await read())
       assert.equal(publication.published, true)
       const buffered = publication.buffered ?? 0
-      assert.equal(buffered, delayNative ? clients.length : 0)
+      if (staged && publishOnApproval) {
+        // With per-device publication the Android decision can race the
+        // grants. Its native inbox authenticates each sender on installation.
+        assert(Number.isSafeInteger(buffered) && buffered >= 0 && buffered <= clients.length)
+        recovery.earlyGrants = buffered
+      } else assert.equal(buffered, delayNative ? clients.length : 0)
       progress('encrypted grants')
       if (!delayNative) await each('publish')
-      await wait('status', row => row.accepted === group.length - 1 && row.rejected === 0, clients)
+      await wait('status', row => row.automatic === (staged && publishOnApproval) &&
+        row.accepted === group.length - 1 && row.rejected === 0, clients)
       checkAdmissions(serial, 'grants-' + serial)
       assert.equal(signalling.logins(), ids.length + serial)
       send({ published: true })
@@ -326,7 +334,7 @@ export async function mixedPresenterPair(children) {
         await mark('removed', wait('removed', Boolean, pages, participant))
         await mark('retired', wait('retired', Boolean))
         const [continuing, cleared] = await Promise.all([
-          mark('continuing', all('next', { call, serial: 2, removed: true })),
+          mark('continuing', all('next', { call, serial: 2, removed: true, publishOnApproval })),
           stopped?.cleared ?? mark('cleared', operator('clear', 0)),
         ])
         assert.equal(cleared, 48)
@@ -378,7 +386,7 @@ export async function mixedPresenterPair(children) {
       // Holding its first page reply would introduce an artificial stall.
       exclusion = verifyExclusion(incoming, prior, await incoming(), epoch, desk.proof)
       exclusion.catch(() => {}) // Awaited with the first replacement sample.
-      desk.proof.survivors = { baseline, earlyWithdrawal, controllerMs, nativeMs, cleared, confirmedMs, gathered: refreshed.gathered, ...refreshed.recovery }
+      desk.proof.survivors = { baseline, earlyWithdrawal, publishOnApproval, controllerMs, nativeMs, cleared, confirmedMs, gathered: refreshed.gathered, ...refreshed.recovery }
     }
     const confirmAdverts = (mic, camera = 'live') => wait('adverts', row => row.length === 10 &&
       row.every((value, i) => value === (i === 8 ? mic : i === 9 ? camera : 'live')))
