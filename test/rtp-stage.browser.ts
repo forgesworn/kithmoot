@@ -880,6 +880,9 @@ Object.assign(window, { trial: {
   references: () => references,
   charts: (want: Record<number, string>) => [...displays.entries()].flatMap(([i, tile]) =>
     slots[i].screen ? [chartScore(tile, want[i])] : []),
+  // A page change only needs picture counters until the next full
+  // sound, route and visibility check. Never send media or track IDs.
+  galleryFrames: () => slots.map((slot, i) => slot.video ? displayed(displays.get(i)) : 0),
   sample, confirmedSample: () => sample(true), playback, async close() {
     const ok = await rpc('withdraw')
     await retired

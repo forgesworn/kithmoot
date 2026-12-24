@@ -151,7 +151,7 @@ async function until(method, ok, label, observe = all) {
       console.error(JSON.stringify(snapshot))
       throw Error('Timed out waiting for ' + label)
     }
-    await delay(method === 'sample' ? 40 : 15)
+    await delay(method === 'sample' || method === 'galleryFrames' ? 40 : 15)
   }
 }
 
@@ -738,6 +738,22 @@ try {
       worstQuietMs: Math.max(...reports.flat().map(m => m.longestMs)),
     }))
   }
+  // During page changes, poll only the affected viewers' displayed
+  // frames. Suppress additional keyframe requests for ready cameras.
+  // The subsequent full samples and continuity checks still cover everyone.
+  async function waitForPictures(clients, selections, label, previous) {
+    await until('galleryFrames', async rows => {
+      const pending = new Set()
+      for (const [viewer, ids] of selections.entries()) for (const i of ids) {
+        const count = rows[viewer][i]
+        assert(Number.isSafeInteger(count) && count >= 0)
+        const baseline = previous ? previous.media[i].visible : 0
+        if (count < baseline + 3) pending.add(i)
+      }
+      if (pending.size) await operator('keyframes', [...pending])
+      return pending.size === 0
+    }, label, onPages(clients))
+  }
   async function everyone(page) {
     const selection = allCameras.map(row => row.slice(page * galleryLimit, (page + 1) * galleryLimit))
     mark('all-page-' + page)
@@ -749,10 +765,7 @@ try {
       assert.deepEqual(change.fresh, selection[viewer])
       return change
     }))
-    await until('sample', async rows => {
-      await operator('keyframes', [...new Set(selection.flat())])
-      return rows.every((row, viewer) => selection[viewer].every(i => row.media[i].visible >= 3))
-    }, 'fresh pictures on every page')
+    await waitForPictures(pages, selection, 'fresh pictures on every page')
     const elapsed = Math.round(performance.now() - at)
     assert(elapsed <= 2000, 'Group page recovery took ' + elapsed + ' ms')
     await delay(350)
@@ -813,10 +826,7 @@ try {
     const at = performance.now()
     const { fresh, copies } = await choose(viewer, ++seq, ids, update, navigation)
     if (fresh.length) {
-      await until('sample', async rows => {
-        await operator('keyframes', fresh)
-        return fresh.every(i => rows[viewer].media[i].visible >= before[viewer].media[i].visible + 3)
-      }, 'page recovery')
+      await waitForPictures([pages[viewer]], [fresh], 'page recovery', before[viewer])
       const elapsed = Math.round(performance.now() - at)
       assert(elapsed <= 2000, 'Page recovery took ' + elapsed + ' ms')
       recoveryMs.push(elapsed)
@@ -878,10 +888,7 @@ try {
       mark('automatic-' + count)
       const { fresh, copies } = next.result
       if (fresh.length) {
-        await until('sample', async rows => {
-          await operator('keyframes', fresh)
-          return fresh.every(i => rows[viewer].media[i].visible >= 3)
-        }, 'automatic page recovery')
+        await waitForPictures([pages[viewer]], [fresh], 'automatic page recovery')
         const elapsed = Math.round(performance.now() - controlStart) - selections.at(-1).ms
         assert(elapsed <= 2000, 'Slow automatic gallery recovery')
         recoveryMs.push(elapsed)
