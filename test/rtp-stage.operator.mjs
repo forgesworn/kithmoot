@@ -139,7 +139,7 @@ function route(slots, subscriptions) {
 // come from a confirmed listener in this generation.
 async function open({ offers, sources, lease }) {
   const size = sources.length
-  assert([2, 3, 4, 5, 6, 7, 8, 12].includes(size) && !routes.length && peers.length <= size && !audience)
+  assert([2, 3, 4, 5, 6, 7, 8, 11, 12].includes(size) && !routes.length && peers.length <= size && !audience)
   assert(offers.length === size || (size === 3 && (peers.length === 0 || peers.length === 2) && offers.length === 2))
   assert(offers.every(o => o.digest === lease.digest))
   const generation = audience = new RtpOperatorCall(getPublicKey(secret), lease, sources, control.signal,

@@ -9,7 +9,8 @@
     "Passing these checks cannot establish independent device capacity, human speech quality or ordinary app acceptance.",
     "Attempt 31 repeats the three-client handoff with explicit per-port confirmation. Attempts 12 to 30 belong to the separate removal series.",
     "Trial 41 uses a packaged Electron presenter on M4 with deliberate upload loss only. The operator drops every fifth generated microphone packet before receiver accounting. Upload stages record elapsed ms, active camera ceiling in bit/s (zero while paused), screen fps ceiling and reported microphone loss. Paused input counts cover 1.8 seconds in microphone, camera, share sound and screen order. The quiet measurement covers the impairment through the paused sample.",
-    "Trial 44 uses packaged Electron and seven Chromium processes on M4 with two presenters, 4 cameras per page, listener loss then publisher loss. It ends with a voluntary departure and retirement without readmission."
+    "Trial 44 uses packaged Electron and seven Chromium processes on M4 with two presenters, 4 cameras per page, listener loss then publisher loss. It ends with a voluntary departure and retirement without readmission.",
+    "Trial 46 uses packaged Electron and eleven Chromium processes on M4 with two presenters, 4 cameras per page, listener loss then publisher loss. It ends with a voluntary departure and retirement without readmission."
   ],
   "trials": [
     {
@@ -2334,6 +2335,235 @@
             "seq": 12,
             "count": 4,
             "ms": 50009
+          }
+        ]
+      }
+    },
+    {
+      "attempt": 46,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 12,
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 12,
+        "operatorLogins": 12,
+        "removals": 1,
+        "readmissions": 0
+      },
+      "separate": true,
+      "pressure": {
+        "initialLoad": 0.9375,
+        "peakLoad": 17.2890625,
+        "longestTimerMs": 1003
+      },
+      "authenticatedDevices": 12,
+      "roomLogins": 24,
+      "signedAnswers": 12,
+      "relayPairs": 12,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 28,
+      "seconds": 20,
+      "minRenderMs": 20197,
+      "gaps": {
+        "source": 31,
+        "operator": 56,
+        "listener": 56,
+        "operatorLoop": 31,
+        "controllerLoop": 73
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 268,
+      "minChartScore": 0.986,
+      "galleryLimit": 4,
+      "visitedCameras": 132,
+      "pageQuietMs": 0,
+      "retirementMs": 85,
+      "transitions": [],
+      "soundDirections": 154,
+      "detachMs": [
+        100,
+        106
+      ],
+      "payload": {
+        "elapsedMs": 20194,
+        "cpuMs": 10042,
+        "bytesIn": 6463268,
+        "bytesOut": 45617878
+      },
+      "revision": "742eb74b",
+      "cameraReceiversChecked": true,
+      "staleFirstPageRefused": true,
+      "removedViewerPageRefused": true,
+      "beforeFirstPage": {
+        "holdMs": 1000,
+        "sound": 154,
+        "shares": 22,
+        "cameraPackets": 0
+      },
+      "pinPage": true,
+      "pagesSeen": [
+        4,
+        4,
+        4,
+        2,
+        4,
+        1,
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "groupPageMs": [
+        427,
+        401,
+        815
+      ],
+      "stalePageRefused": true,
+      "date": "2026-12-24",
+      "selectedPairBeforeAnswerCompletion": true,
+      "retain": false,
+      "upload": {
+        "loss": {
+          "seen": 319,
+          "omitted": 63
+        },
+        "stages": [
+          {
+            "ms": 3,
+            "bitrate": 200000,
+            "fps": 12,
+            "lost": 0
+          },
+          {
+            "ms": 1856,
+            "bitrate": 120000,
+            "fps": 4,
+            "lost": 18
+          },
+          {
+            "ms": 3905,
+            "bitrate": 0,
+            "fps": 2,
+            "lost": 33
+          },
+          {
+            "ms": 19931,
+            "bitrate": 120000,
+            "fps": 4,
+            "lost": 63
+          },
+          {
+            "ms": 29827,
+            "bitrate": 160000,
+            "fps": 8,
+            "lost": 63
+          },
+          {
+            "ms": 41810,
+            "bitrate": 200000,
+            "fps": 12,
+            "lost": 63
+          }
+        ],
+        "paused": {
+          "soundPaths": 154,
+          "screens": 22,
+          "input": [
+            73,
+            0,
+            91,
+            3
+          ],
+          "quietMs": 0,
+          "minChartScore": 0.986
+        },
+        "clearedMs": 6384,
+        "recovered": 42022
+      },
+      "impairment": {
+        "packetsOmitted": 46,
+        "reportedLost": 46,
+        "concealedSamples": 43882,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "automatic": true,
+        "observations": [
+          54,
+          54,
+          54,
+          54,
+          54,
+          54,
+          54,
+          54,
+          54,
+          54,
+          54,
+          54
+        ],
+        "changes": [
+          {
+            "viewer": 11,
+            "seq": 10,
+            "count": 1,
+            "ms": 31007
+          },
+          {
+            "viewer": 11,
+            "seq": 11,
+            "count": 0,
+            "ms": 33007
+          },
+          {
+            "viewer": 11,
+            "seq": 12,
+            "count": 1,
+            "ms": 39007
+          },
+          {
+            "viewer": 11,
+            "seq": 13,
+            "count": 2,
+            "ms": 44006
+          },
+          {
+            "viewer": 11,
+            "seq": 14,
+            "count": 3,
+            "ms": 49006
+          },
+          {
+            "viewer": 11,
+            "seq": 15,
+            "count": 4,
+            "ms": 54007
           }
         ]
       }

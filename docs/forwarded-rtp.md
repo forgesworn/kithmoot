@@ -1912,3 +1912,23 @@ no mounted video and no packets forwarded to those viewers.
 These are single-host checks with generated sound and pictures. They
 cannot establish eight independent devices or qualify the ordinary
 client path. The interruption during the membership change remains open.
+
+### Twelve clients with a paired private node
+
+[Trial 46](evidence/rtp-room-guests-20261223.json) on 742eb74b used
+one packaged Electron fixture and eleven Chromium processes on the M4.
+The same 64-port range and aggregate limit applied. All twelve clients
+verified their relay pairs. The initial 20-second window had no measured
+quiet, picture gaps up to 268 ms and at least 98.6% chart overlap. The
+operator received 6,463,268 payload bytes and sent 45,617,878 in 20,194 ms.
+These counts exclude transport overhead. All 132 remote cameras were
+visited in pages of four with group changes taking 427, 401 and 815 ms.
+
+The affected listener reduced its page to one camera and then zero
+before restoring four. The subsequent publisher test omitted 63 of 319
+microphone packets and the camera paused after 3,905 ms. All 154 sound
+paths and 22 screen deliveries advanced in the 1.8 second pause sample.
+The camera sent no packets and the tone probes detected no quiet through
+the impairment sample. Full recovery followed 35,638 ms after loss ended.
+The last member then left voluntarily. This one-host run does not resolve
+the intermittent twelve-client results across two hosts.

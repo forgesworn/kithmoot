@@ -68,7 +68,7 @@ const rejoin = process.env.RTP_REJOIN === '1'
 const forced = process.env.RTP_REMOVE_MEMBER === '1'
 if (forced) assert(events && !rejoin && !split, 'Keeper removal needs the paired room and no guest return')
 if (rejoin) assert(size === 3, 'Only the three-client trial re-admits a guest')
-if (forced) assert([3, 6, 8].includes(size), 'Measure two, five or seven continuing devices')
+if (forced) assert([3, 6, 8, 12].includes(size), 'Measure two, five, seven or eleven continuing devices')
 const continuingCount = forced ? size - 1 : 2
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 const extended = seconds === 2700
