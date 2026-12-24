@@ -8441,7 +8441,7 @@ async function startNewRoom(moderated: boolean, named: RoomPolicy | undefined): 
       throw new PersonError('The account or members changed. Check the room and try again.')
     }
   }
-  checkForm()
+  if (named || ($('namedGroup') as HTMLInputElement).checked) checkForm()
   if (($('roomOnNode') as HTMLInputElement).checked) {
     const owner = nostrSession?.signer, pair = owner && loadPairedNode(deviceStore, owner.pubkey)
     if (!owner || !pair) throw new PersonError('Pair your node under Settings → Calls → Your KithMoot node first.')
