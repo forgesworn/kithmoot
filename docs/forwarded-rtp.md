@@ -2895,3 +2895,39 @@ transport setup and playout remains substantial. These observations
 cover generated media, local private control and short test sessions.
 They do not qualify ordinary client builds, a physical phone, a
 second forwarding site or an independent six-person call.
+
+### Per-device publication after a signed replacement
+
+[Trials 162–165](evidence/rtp-grant-delivery-20261224.json)
+repeat trials 158–161 with `RTP_PUBLISH_ON_APPROVAL=1`. The monitored
+room inbox can now start the participant's single batch as soon as
+that participant validates the signed replacement. The keeper must
+still confirm the roster and policy. Every device rechecks its live
+consent. The operator receives no grant or private decision. The
+initial approval flow is unchanged.
+
+The worker waits for the local batch to be acknowledged and checks
+the distinct senders in its own group before releasing a digest to
+the offer builder. Repeated waits share the same batch. A refusal,
+withdrawal or cancellation retires the old work. The tests hold a
+receipt while all incoming grants are present and check that even
+then no digest is released. A relay receipt alone cannot establish
+delivery to a member.
+
+| Clients | Trial | Controller received approval (ms) | All grants checked (ms) | Relay pairs checked (ms) | Every microphone confirmed (ms) | Longest microphone gap (ms) | Full media (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 162 | 144 | 205 | 625 | 760 | 667 | 1312 |
+| 16 | 163 | 395 | 596 | 1267 | 1428 | 1291 | 1950 |
+| 24 | 164 | 841 | 1114 | 1785 | 2005 | 1744 | 3331 |
+| 32 | 165 | 1339 | 1718 | 2637 | 3270 | 2784 | 6581 |
+
+Each short M4 run passed. The longest steady quiet interval was
+8 ms at 24 and zero in the other three runs. Timing is cumulative
+from the removal request except for the monitored microphone gap.
+In trial 165 the controller observed all layouts by 1671 ms and all
+grants by 1718 ms. Work had already begun before the controller
+observed the approval. Trial 159 observed layouts at 1117 ms and
+grants at 1649 ms. The shorter time between these two observations
+did not translate into consistently faster overall recovery. Leave
+the timing optional. These local results do not qualify physical
+devices or change an ordinary room limit.
