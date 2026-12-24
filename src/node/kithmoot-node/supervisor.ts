@@ -1,6 +1,6 @@
 import { createHash, randomBytes } from 'node:crypto'
 import { schnorr } from '@noble/curves/secp256k1.js'
-import { finalizeEvent, verifyEvent, type Event } from 'nostr-tools/pure'
+import { finalizeEvent, getPublicKey, verifyEvent, type Event } from 'nostr-tools/pure'
 import { parseGroupEvent, MAX_GRANT_SECONDS, type GroupEvent } from '../../group-grants.js'
 import { NodeLedger, NodeRefusal, type DeviceAccess, type NodeOperation, type NodeRoom } from './ledger.js'
 import { type CallBackend, type CallRefusals, type CallStatus, type RelayBackend, type NodeOffer, type SpryState } from './backends.js'
@@ -42,7 +42,17 @@ const SPRY_RESERVE = 2
 const SPRY_WAIT_MS = 3000
 /** Spry's child lease lasts 15 s; renew once 5 s have passed, from the 2 s tick. */
 const LEASE_REFRESH_MS = 5000
-export interface SupervisorOptions { clock?: () => number; sleep?: (ms: number) => Promise<void> }
+type CallGrant = {
+  room: string
+  scope: string
+  child: 'spry' | 'spry-forwarder'
+  pending: 'shelter' | 'forwarder-pending'
+  desired: Record<string, number>
+}
+export interface SupervisorOptions { clock?: () => number; sleep?: (ms: number) => Promise<void>
+  /** Private group calls. Told of each access change as soon as it is
+   * committed, before the relay is updated, which can take seconds. */
+  forwarding?: { sweep(): void } }
 const budgetRefusal = (error: unknown): boolean => error instanceof NodeRefusal && error.code === 'spry-budget'
 class SpryBudget {
   #tokens = SPRY_BURST
@@ -86,10 +96,12 @@ export class NodeSupervisor {
   #refusedAt?: number
   #refusalReadAt = -Infinity
   readonly #receiptKey: Uint8Array
+  readonly #forwarding?: { sweep(): void }
   constructor(readonly ledger: NodeLedger, readonly calls: CallBackend, readonly relay: RelayBackend,
     readonly host: string, receiptKey: Uint8Array, readonly now = () => Math.floor(Date.now() / 1000), options: SupervisorOptions = {}) {
     this.#receiptKey = receiptKey
     this.#clock = options.clock ?? Date.now
+    this.#forwarding = options.forwarding
     this.#budget = new SpryBudget(this.#clock, options.sleep ?? (ms => new Promise(resolve => setTimeout(resolve, ms))))
   }
   /** Only attest to this node's configured HTTPS origin and a fresh client challenge. */
@@ -99,6 +111,12 @@ export class NodeSupervisor {
     const message = JSON.stringify(['kithmoot-node-move-v1', origin, nonce])
     const hash = createHash('sha256').update(message).digest()
     return { v: 1, sig: Buffer.from(schnorr.sign(hash, this.#receiptKey)).toString('hex') }
+  }
+  /** The keys that forward one room's calls, signed by the key the owner
+   * pinned at pairing. Bound to this origin and room. */
+  callIdentity(keys: { operator: string; relayDevice: string }, room: string): { v: 1; operator: string; relayDevice: string; sig: string } {
+    const message = JSON.stringify(['kithmoot-node-call-v1', `https://${this.host}`, room, keys.operator, keys.relayDevice])
+    return { v: 1, ...keys, sig: Buffer.from(schnorr.sign(createHash('sha256').update(message).digest(), this.#receiptKey)).toString('hex') }
   }
   #serial<T>(work: () => Promise<T>, bounded = true): Promise<T> {
     if (bounded && this.#queued >= 64) return Promise.reject(new NodeRefusal(429, 'node-busy'))
@@ -124,14 +142,17 @@ export class NodeSupervisor {
   cancelDeletion(): Promise<{ deleteReady: false }> {
     return this.#serial(async () => { this.ledger.setMeta('deleting', '0'); return { deleteReady: false } })
   }
-  enrol(room: NodeRoom, admission?: unknown, host?: string): Promise<void> { return this.#serial(async () => { this.ledger.enrol(room, admission, host) }).then(() => this.#reconcile()) }
+  enrol(room: NodeRoom, admission?: unknown, host?: string, forwarderDevice?: string): Promise<void> {
+    return this.#serial(async () => { this.ledger.enrol(room, admission, host, forwarderDevice) }).then(() => this.#reconcile())
+  }
   /** One operator message. Rooms it closes lose call and relay access before
    * the answer is sent; a closure a child could not finish stays pending and
    * is retried by the tick, and the answer still says the message applied. */
   hostEvent(actor: string, event: unknown): Promise<HostAnswer> {
     return this.#serial(async () => {
-      const answer = this.ledger.hosts.apply(actor, event)
-      await Promise.allSettled(this.#closeHosted().map(op => this.#resume(op)))
+      const answer = this.ledger.hosts.apply(actor, event), closing = this.#closeHosted()
+      this.#forwarding?.sweep()
+      await Promise.allSettled(closing.map(op => this.#resume(op)))
       try { await this.#project() } catch { /* the tick retries the projection */ }
       return answer
     })
@@ -157,7 +178,7 @@ export class NodeSupervisor {
     return this.#serial(() => this.ledger.admitVeil(room, device, request))
   }
   apply(event: unknown): Promise<{ accepted: true }> {
-    return this.#serial(async () => { this.ledger.apply(event) }).then(() => this.#reconcile()).then(() => ({ accepted: true as const }))
+    return this.#serial(async () => { this.ledger.apply(event); this.#forwarding?.sweep() }).then(() => this.#reconcile()).then(() => ({ accepted: true as const }))
   }
   /** Projects every committed mutation. A caller's ledger write has already
    * committed, so any pass that has not started yet covers it: concurrent
@@ -190,10 +211,20 @@ export class NodeSupervisor {
       // rooms here renews the child lease on every device poll, exhausting
       // Spry's write budget and then amplifying the failure with retries.
       // Mutations and the periodic tick own reconciliation and lease renewal.
-      const state = this.ledger.child(room, 'spry') as unknown as SpryState | undefined
+      const child = this.ledger.forwarder(room)?.device === device ? 'spry-forwarder' : 'spry'
+      const state = this.ledger.child(room, child) as unknown as SpryState | undefined
       if (!this.#ready || !state || state.offer.expiresAt <= this.now() || state.devices[device] !== access.expires) throw new NodeRefusal(503, 'node-reconciling')
       return structuredClone(state.offer)
     })
+  }
+  /** A relay login for the device that forwards this room's group calls. It
+   * needs the same live grant as any other device, and shares Spry's request
+   * budget so that a busy call cannot crowd out a removal. */
+  async forwarderLogin(room: string, key: Uint8Array): Promise<{ username: string; credential: string; expiresAt: number }> {
+    const device = getPublicKey(key), login = this.calls.login?.bind(this.calls)
+    if (!login || this.ledger.forwarder(room)?.device !== device) throw new NodeRefusal(403, 'access-required')
+    const { token } = await this.offer(room, device)
+    return this.#spry(this.#clock() + SPRY_WAIT_MS, () => login(token, key))
   }
   offerRecap(ticket: string, id: string, envelope: string) {
     return this.ledger.recaps.offer(ticket, id, envelope, {
@@ -212,6 +243,7 @@ export class NodeSupervisor {
         try { this.ledger.beginOperation(randomBytes(16).toString('hex'), room.room, { type: 'expired', deadline: room.ends }, true) } catch { /* tried again next tick */ }
       }
       this.#closeHosted()
+      this.#forwarding?.sweep()
       // A failed operation must not prevent another room's removal or lease.
       const pending = this.ledger.operations()
       const results = await Promise.allSettled(pending.map(op => this.#resume(op)))
@@ -309,6 +341,8 @@ export class NodeSupervisor {
             || Number(expiration[0]![1]) <= request.deadline || Number(expiration[0]![1]) > now + 30 * 86400) throw new NodeRefusal(400, 'invalid-closing-events')
         }
         this.ledger.beginOperation(operation, room, payload)
+        // Messages may drain until the deadline. A group call ends now.
+        this.#forwarding?.sweep()
       }
       try { await this.#resume(this.ledger.operation(operation)!) } catch { /* durable pending state is returned to the caller */ }
       return this.operation(operation)
@@ -322,20 +356,33 @@ export class NodeSupervisor {
     const due = new Set(this.ledger.hosts.due(this.now())), hosted = new Set(this.ledger.hosts.hosted())
     const rooms = this.ledger.rooms().filter(r => !this.#tearingDown(r.room) && !due.has(r.room))
     const devices = this.ledger.devices().filter(d => rooms.some(r => r.room === d.room))
-    const acknowledged: string[] = []
+    const acknowledged: CallGrant[] = []
     // The owner's rooms are walked first, so a shortfall in the call budget falls on hosted rooms.
     const ordered = [...rooms.filter(r => !hosted.has(r.room)), ...rooms.filter(r => hosted.has(r.room))]
     const results = await Promise.allSettled([this.#projectCalls(ordered, devices, acknowledged), this.relay.sync(rooms, devices)])
     // A room's re-send mark clears only once Spry acknowledged its additions
     // and the relay holds the same projection; any other room keeps its mark.
-    if (results[1].status === 'fulfilled') for (const room of acknowledged) this.ledger.setChild(room, 'shelter', { pending: false })
+    if (results[1].status === 'fulfilled') for (const { room, pending } of acknowledged)
+      this.ledger.setChild(room, pending, { pending: false })
     if (results.some(r => r.status === 'rejected')) { this.#ready = false; throw new NodeRefusal(503, 'children-pending') }
     this.#ready = true
   }
-  #desired(room: string, devices: DeviceAccess[]): Record<string, number> {
-    return Object.fromEntries(devices.filter(d => d.room === room && d.turn).map(d => [d.device, d.expires]))
+  // Keep the original scope for all ordinary devices. Only the device
+  // pinned by the owner at enrolment can use the auxiliary grant, and
+  // only while the ledger also holds a live authority-signed TURN grant.
+  #callGrants(room: string, devices: DeviceAccess[] = []): CallGrant[] {
+    const pin = this.ledger.forwarder(room)
+    const members: CallGrant = { room, scope: room, child: 'spry', pending: 'shelter', desired: {} }
+    const operator: CallGrant | undefined = pin &&
+      { room, scope: pin.scope, child: 'spry-forwarder', pending: 'forwarder-pending', desired: {} }
+    for (const d of devices) if (d.room === room && d.turn) {
+      const target = operator && d.device === pin?.device ? operator : members
+      target.desired[d.device] = d.expires
+    }
+    return operator ? [members, operator] : [members]
   }
-  async #projectCalls(rooms: NodeRoom[], devices: DeviceAccess[], acknowledged: string[]): Promise<void> {
+  async #projectCalls(rooms: NodeRoom[], devices: DeviceAccess[], acknowledged: CallGrant[]): Promise<void> {
+    const grants = rooms.flatMap(r => this.#callGrants(r.room, devices))
     const deadline = this.#clock() + SPRY_WAIT_MS
     const status = await this.calls.status()
     this.#observe(status)
@@ -343,18 +390,19 @@ export class NodeSupervisor {
     if (!status.leaseActive && !this.#recovering) {
       // Re-send after restart or lapse. The durable marks let a paced
       // recovery resume where it stopped instead of starting again.
-      for (const room of rooms) this.ledger.setChild(room.room, 'shelter', { pending: true })
+      for (const { room, pending } of grants) this.ledger.setChild(room, pending, { pending: true })
       this.#recovering = true; this.#recovered.clear()
     }
     // Once the budget runs out, offers and additions wait for a later pass,
     // but every remaining room is still walked for removals.
     let shortfall: unknown
-    for (const room of rooms) {
-      let state = this.ledger.child(room.room, 'spry') as unknown as SpryState | undefined
+    for (const grant of grants) {
+      const { room, scope, child, pending, desired } = grant
+      let state = this.ledger.child(room, child) as unknown as SpryState | undefined
       try {
-        if (!state) { if (shortfall) continue; state = { offer: await this.#spry(deadline, () => this.calls.offer(room.room)), revision: 0, devices: {} } }
+        if (!state) { if (shortfall) continue; state = { offer: await this.#spry(deadline, () => this.calls.offer(scope)), revision: 0, devices: {} } }
         else if (state.offer.expiresAt <= this.now() + 3600 && !shortfall) {
-          const offer = await this.#spry(deadline, () => this.calls.offer(room.room))
+          const offer = await this.#spry(deadline, () => this.calls.offer(scope))
           state = { offer, revision: state.offer.token === offer.token ? state.revision : 0,
             devices: state.offer.token === offer.token ? state.devices : {} }
         }
@@ -365,41 +413,40 @@ export class NodeSupervisor {
         if (!state) continue
       }
       const current = state
-      this.ledger.setChild(room.room, 'spry', current as unknown as Record<string, unknown>)
-      const desired = this.#desired(room.room, devices)
+      this.ledger.setChild(room, child, current as unknown as Record<string, unknown>)
       const remove = Object.keys(current.devices).filter(k => !(k in desired))
       for (const batch of chunks(remove)) {
         await this.#spry(deadline, () => {
           current.revision++
-          this.ledger.setChild(room.room, 'spry', current as unknown as Record<string, unknown>)
+          this.ledger.setChild(room, child, current as unknown as Record<string, unknown>)
           return this.calls.register(current.offer.token, current.revision, [], batch)
         }, true)
         for (const key of batch) delete current.devices[key]
       }
-      this.ledger.setChild(room.room, 'spry', current as unknown as Record<string, unknown>)
+      this.ledger.setChild(room, child, current as unknown as Record<string, unknown>)
       if (shortfall) continue
       // Re-send after restart/lapse and on admission retries. Persist the
       // union first so a lost add acknowledgement cannot hide a key from
       // a later revocation. Revision is persisted before every request.
       // Only a room whose additions this pass sends is marked.
-      const marked = this.ledger.child(room.room, 'shelter')?.pending === true
-      const additions = Object.keys(desired).filter(k => current.devices[k] !== desired[k] || marked && !this.#recovered.has(`${room.room}:${k}:${desired[k]}`))
+      const marked = this.ledger.child(room, pending)?.pending === true
+      const additions = Object.keys(desired).filter(k => current.devices[k] !== desired[k] || marked && !this.#recovered.has(`${scope}:${k}:${desired[k]}`))
       const groups = new Map<number, string[]>()
       for (const key of additions) { const end = desired[key]!; groups.set(end, [...(groups.get(end) ?? []), key]) }
-      if (additions.length && !marked) this.ledger.setChild(room.room, 'shelter', { pending: true })
+      if (additions.length && !marked) this.ledger.setChild(room, pending, { pending: true })
       try {
         for (const [expiration, keys] of groups) for (const batch of chunks(keys)) {
           await this.#spry(deadline, () => {
             current.revision++
             for (const key of batch) current.devices[key] = desired[key]!
-            this.ledger.setChild(room.room, 'spry', current as unknown as Record<string, unknown>)
+            this.ledger.setChild(room, child, current as unknown as Record<string, unknown>)
             return this.calls.register(current.offer.token, current.revision, batch, [], expiration)
           })
-          if (this.#recovering) for (const key of batch) this.#recovered.add(`${room.room}:${key}:${expiration}`)
+          if (this.#recovering) for (const key of batch) this.#recovered.add(`${scope}:${key}:${expiration}`)
         }
       } catch (error) { if (!budgetRefusal(error)) throw error; shortfall = error; continue }
-      this.ledger.setChild(room.room, 'spry', current as unknown as Record<string, unknown>)
-      if (marked || additions.length) acknowledged.push(room.room)
+      this.ledger.setChild(room, child, current as unknown as Record<string, unknown>)
+      if (marked || additions.length) acknowledged.push(grant)
     }
     if (this.ledger.operations().some(op => op.phase === 'teardown' && op.result.callsRevoked !== true)) throw new NodeRefusal(503, 'call-removal-pending')
     const due = this.#clock() - this.#leasedAt >= LEASE_REFRESH_MS
@@ -407,7 +454,7 @@ export class NodeSupervisor {
       // Only pacing stopped this pass. The lease is renewed solely when it is
       // live and Spry holds nothing the ledger no longer wants; any revocation
       // still owed lets it lapse, as every other failed pass does.
-      if (due && status.leaseActive && !this.#recovering && !this.#owesRemoval(rooms, devices)) await this.#lease(deadline)
+      if (due && status.leaseActive && !this.#recovering && !this.#owesRemoval(grants)) await this.#lease(deadline)
       throw shortfall
     }
     if (due || !status.leaseActive || this.#recovering) {
@@ -422,10 +469,9 @@ export class NodeSupervisor {
   }
   /** Whether any persisted registration, including one whose acknowledgement
    * was lost, is absent from the ledger or outlives the ledger's expiry. */
-  #owesRemoval(rooms: NodeRoom[], devices: DeviceAccess[]): boolean {
-    return rooms.some(room => {
-      const state = this.ledger.child(room.room, 'spry') as unknown as SpryState | undefined
-      const desired = this.#desired(room.room, devices)
+  #owesRemoval(grants: CallGrant[]): boolean {
+    return grants.some(({ room, child, desired }) => {
+      const state = this.ledger.child(room, child) as unknown as SpryState | undefined
       return !!state && Object.entries(state.devices).some(([key, end]) => !(key in desired) || end > desired[key]!)
     })
   }
@@ -453,15 +499,23 @@ export class NodeSupervisor {
     }
     op = this.ledger.operation(op.id)!
     if (op.phase === 'teardown') {
-      const state = this.ledger.child(op.room, 'spry') as unknown as SpryState | undefined
       const result = { ...op.result }
       await Promise.allSettled([
         (async () => {
           if (result.callsRevoked === true) return
-          // Even an empty room may have a grant whose creation ACK was lost.
           const deadline = this.#clock() + SPRY_WAIT_MS
-          const offer = state?.offer ?? await this.#spry(deadline, () => this.calls.offer(op.room), true)
-          await this.#spry(deadline, () => this.calls.remove(offer.token), true)
+          // Try both even if one fails. Keep a durable acknowledgement
+          // for each so a restart retries only unfinished withdrawals.
+          const revoked = await Promise.allSettled(this.#callGrants(op.room).map(async ({ child, scope }) => {
+            const held = this.ledger.child(op.room, child)
+            if (held?.withdrawn === true) return
+            const state = held as unknown as SpryState | undefined
+            // Even an empty room can lose its grant creation acknowledgement.
+            const offer = state?.offer ?? await this.#spry(deadline, () => this.calls.offer(scope), true)
+            await this.#spry(deadline, () => this.calls.remove(offer.token), true)
+            this.ledger.setChild(op.room, child, { withdrawn: true })
+          }))
+          if (revoked.some(r => r.status === 'rejected')) throw new NodeRefusal(503, 'call-removal-pending')
           result.callsRevoked = true
           this.ledger.advance(op.id, 'teardown', result)
         })(),

@@ -76,9 +76,13 @@ export class SimRelay {
 export class SimTransport implements RelayTransport {
   #relay: SimRelay
   #closed = false
+  #once: boolean
 
-  constructor(relay: SimRelay) {
+  /** `once` drops an event that a subscription already had, as the real client
+   * does. Left off, a test can see what stands behind that. */
+  constructor(relay: SimRelay, { once = false }: { once?: boolean } = {}) {
     this.#relay = relay
+    this.#once = once
   }
 
   async publish(event: Event): Promise<void> {
@@ -88,7 +92,11 @@ export class SimTransport implements RelayTransport {
 
   subscribe(filters: Filter[], onEvent: (event: Event) => void, onEose?: () => void): () => void {
     if (this.#closed) throw new Error('transport is closed')
-    const off = this.#relay.subscribe(filters, onEvent)
+    const seen = new Set<string>()
+    const off = this.#relay.subscribe(filters, event => {
+      if (this.#once && seen.has(event.id)) return
+      seen.add(event.id); onEvent(event)
+    })
     onEose?.()
     return off
   }

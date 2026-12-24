@@ -18,6 +18,7 @@ import { pollHex, pollObject, readPollCircle, readPollMotion, VEIL_POLL_ROUTES, 
 import type { Contribution } from 'nostr-veil/proof'
 import { RECAP_ROUTES } from './veil-recap-routes.js'
 import { HOST_ROUTES } from './host-routes.js'
+import { CALL_ANSWER_BYTES, CALL_ROUTES } from './call-routes.js'
 
 export class KithmootNodeError extends Error {
   /** `code` is the node's own short reason for a refusal, when it gave one. */
@@ -25,8 +26,11 @@ export class KithmootNodeError extends Error {
     super(reason === 'unavailable' ? 'Your KithMoot node cannot be reached.' : reason === 'expired' ? 'Your access to this node has expired.' : reason === 'refused' ? 'Your KithMoot node refused this request.' : 'Your KithMoot node returned invalid information.')
   }
 }
-export interface NodeClientOptions { fetcher?: typeof fetch; now?: () => number; signal?: AbortSignal; allowed?: () => boolean }
+export interface NodeClientOptions { fetcher?: typeof fetch; now?: () => number; signal?: AbortSignal; allowed?: () => boolean; /** For one request. */ timeoutMs?: number }
 export interface NodeRoomEnrolmentOptions extends NodeClientOptions {
+  /** Reserve a separate, room-bound TURN registration for a fresh device
+   * key. Owner-created timed rooms only. Needs its own signed TURN grant. */
+  forwarderDevice?: string
   veil?: { startsAt: number; members: readonly string[] }
 }
 type NodeVeilAdmission = { sessionPubkey: string; expiresAt: number }
@@ -51,7 +55,7 @@ export interface NodePairingLink { origin: string; code: string; expiresAt: numb
 export type NodeDeviceAccess =
   /** `callsFull` is the node's word on whether another call can start; absent
    *  when it does not say, as an older node does not. */
-  | { state: 'active'; grant: ParsedGrant; offer: SpryOffer; callsFull?: boolean; secondBellWatch?: true }
+  | { state: 'active'; grant: ParsedGrant; offer: SpryOffer; callsFull?: boolean; secondBellWatch?: true; /** The node forwards this room's calls, and nothing else may carry them. */ callForwarding?: true }
   | { state: 'removed'; grant: ParsedGrant }
   | { state: 'reset'; reset: ParsedReset }
   | { state: 'closed'; closure: Event }
@@ -61,7 +65,8 @@ export type NodeDeviceAccess =
   | { state: 'ended' }
 const KEY = /^[a-f0-9]{64}$/
 const paths = new Set(['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
-  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', VEIL_POLL_ROUTES.manage, RECAP_ROUTES.manage, HOST_ROUTES.mine])
+  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', VEIL_POLL_ROUTES.manage, RECAP_ROUTES.manage, HOST_ROUTES.mine, ...Object.values(CALL_ROUTES)])
+
 function invalid(): never { throw new KithmootNodeError(0, 'invalid') }
 function nodeOrigin(raw: unknown): string {
   if (typeof raw !== 'string') return invalid()
@@ -129,14 +134,24 @@ async function request(origin: string, path: string, value: unknown, identity: P
 async function postNodeJson(url: string, content: string, options: NodeClientOptions, authorization?: string): Promise<Record<string, unknown>> {
   if (options.signal?.aborted || options.allowed?.() === false) throw new KithmootNodeError(403, 'refused')
   let status = 0
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 6000)
   try {
     const response = await (options.fetcher ?? fetch)(url, { method: 'POST', body: content,
       headers: { 'Content-Type': 'application/json', ...(authorization ? { Authorization: authorization } : {}) },
-      credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000) })
+      credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout })
     status = response.status
     if (!response.ok) throw new KithmootNodeError(status, status === 408 || status === 425 || status === 429 || status >= 500 ? 'unavailable' : 'refused', await refusalCode(response))
-    return await body(response, { accessPoll: url.endsWith('/node/v1/access') })
+    return await body(response, { accessPoll: url.endsWith('/node/v1/access'), ...(url.endsWith(CALL_ROUTES.offer) && { limit: CALL_ANSWER_BYTES }) })
   } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(status, status ? 'invalid' : 'unavailable') }
+}
+
+/** One request about a private group call, to the node the room's keeper
+ * signed for. See node-calls.ts, which decides what may be asked again. */
+export function nodeCallRequest(record: NodeRoomRecord, path: typeof CALL_ROUTES[keyof typeof CALL_ROUTES], value: Record<string, unknown>,
+  identity: ParticipantIdentity, options: NodeClientOptions = {}): Promise<Record<string, unknown>> {
+  const now = (options.now ?? (() => Math.floor(Date.now() / 1000)))(), node = pinned(record, now)
+  if (node.existing || node.endsAt === undefined || now >= node.endsAt) return Promise.reject(new KithmootNodeError(0, 'expired'))
+  return request(node.origin, path, { room: node.room, ...value }, identity, options)
 }
 
 async function nodeInfo(origin: string, options: NodeClientOptions): Promise<Record<string, unknown>> {
@@ -145,6 +160,14 @@ async function nodeInfo(origin: string, options: NodeClientOptions): Promise<Rec
     if (!response.ok) throw new KithmootNodeError(response.status, 'refused')
     return await body(response)
   } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(0, 'unavailable') }
+}
+
+/** Whether the room's own node offers to forward private group calls. */
+export async function nodeForwardsCalls(record: NodeRoomRecord, options: NodeClientOptions = {}): Promise<boolean> {
+  const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
+  const info = await nodeInfo(nodeOrigin(node.origin), options)
+  return info.v === 1 && info.profile === 'kithmoot-node/1' && info.origin === node.origin
+    && info.serviceKey === node.serviceKey && Object.hasOwn(info, 'callForwarding') && info.callForwarding === 1
 }
 
 /** Check for an opt-in on the pinned node without disclosing any call data. */
@@ -275,11 +298,15 @@ export async function enrolNodeRoom(pair: PairedKithmootNode, record: NodeRoomRe
   const pairedPorts = readNodeTurnPorts(pair.turnPorts), roomPorts = readNodeTurnPorts(node.turnPorts)
   if (pair.owner !== owner.pubkey || pair.origin !== node.origin || pair.serviceKey !== node.serviceKey || !pairedPorts || !roomPorts
     || pairedPorts.udpTcp !== roomPorts.udpTcp || pairedPorts.tls !== roomPorts.tls) return invalid()
-  const veil = options.veil
+  const { veil, forwarderDevice } = options
+  if (forwarderDevice !== undefined && (typeof forwarderDevice !== 'string' || !KEY.test(forwarderDevice) ||
+    pair.hosted || node.existing || node.endsAt === undefined || veil !== undefined ||
+    [pair.owner, pair.serviceKey, node.authority].includes(forwarderDevice))) return invalid()
   const result = await request(node.origin, '/node/v1/enrol', { room: node.room, authority: node.authority, inviter: node.authority,
     ...(node.endsAt === undefined ? {} : { ends: node.endsAt }), ...(node.existing ? { existing: true } : {}),
+    ...(forwarderDevice === undefined ? {} : { forwarderDevice }),
     ...(veil === undefined ? {} : { veil: { startsAt: veil.startsAt, members: veil.members } }) }, owner, options)
-  if (result.enrolled !== true) return invalid()
+  if (result.enrolled !== true || forwarderDevice !== undefined && result.forwarderReserved !== true) return invalid()
 }
 
 export async function requestNodeVeilChallenge(record: NodeRoomRecord, device: ParticipantIdentity, options: NodeClientOptions = {}): Promise<AdmissionChallenge> {
@@ -379,19 +406,50 @@ export async function queryNodeAccess(record: NodeRoomRecord, grantId: string | 
   if (value.state === 'reset' && grant.type === 'reset') return { state: 'reset', reset: grant }
   if (grant.type !== 'grant' || grant.device !== device.pubkey || grantId !== undefined && grant.grantId !== grantId) return invalid()
   if (value.state === 'removed' && grant.status === 'revoked') return { state: 'removed', grant }
-  const offer = value.offer as Partial<SpryOffer> | undefined
-  if (value.state !== 'active' || !verifyNodeRoomGrant(value.event, node, device.pubkey, now) || !offer || offer.v !== 1 || offer.endpoint !== node.origin
+  if (value.state !== 'active' || !verifyNodeRoomGrant(value.event, node, device.pubkey, now)) return invalid()
+  return { state: 'active', grant, offer: readTurnOffer(node, value.offer, now),
+    ...memberCallsFull(value.callCapacity), ...(value.secondBellWatch === true ? { secondBellWatch: true } : {}), ...(value.callForwarding === 1 ? { callForwarding: true } : {}) }
+}
+function readTurnOffer(node: NodeRoomRecord, value: unknown, now: number): SpryOffer {
+  const offer = value as Partial<SpryOffer> | undefined
+  if (!offer || offer.v !== 1 || offer.endpoint !== node.origin
     || typeof offer.token !== 'string' || !/^[A-Za-z0-9_-]{43}$/.test(offer.token) || !Number.isSafeInteger(offer.expiresAt)
     || offer.expiresAt! <= now || offer.expiresAt! > now + 30 * 86400 + 30) return invalid()
-  return { state: 'active', grant, offer: { v: 1, endpoint: node.origin, token: offer.token, expiresAt: offer.expiresAt! },
-    ...memberCallsFull(value.callCapacity), ...(value.secondBellWatch === true ? { secondBellWatch: true } : {}) }
+  return { v: 1, endpoint: node.origin, token: offer.token, expiresAt: offer.expiresAt! }
 }
+
 /** Four TURN URLs are accepted only for the keeper-signed node record.
  * Existing Spry issuers retain their independent URL rules. */
 export async function nodeTurnCredentials(record: NodeRoomRecord, access: Extract<NodeDeviceAccess, { state: 'active' }>, device: ParticipantIdentity, options: NodeClientOptions = {}): Promise<SpryCredential> {
   const now = (options.now ?? (() => Math.floor(Date.now() / 1000)))(), node = pinned(record, now)
   if (!verifyNodeRoomGrant(access.grant.event, node, device.pubkey, now) || access.offer.endpoint !== node.origin || access.offer.expiresAt <= now) return invalid()
-  const value = await request(node.origin, '/v1/credentials', { grant: access.offer.token }, device, options)
+  return issueTurnLogin(node, access.offer.token, access.grant.expiration, device, options)
+}
+
+/** The keeper holds a fresh transport identity. Only the resulting short
+ * login goes to the forwarder. This does not return member access, a room
+ * invitation or authority to receive a media key. */
+export async function nodeForwarderCredentials(record: NodeRoomRecord, event: GroupEvent, device: ParticipantIdentity,
+  options: NodeClientOptions = {}): Promise<SpryCredential> {
+  const clock = options.now ?? (() => Math.floor(Date.now() / 1000)), now = clock(), node = pinned(record, now)
+  if (node.existing || node.endsAt === undefined || now >= node.endsAt) return invalid()
+  const context = { keepers: [node.authority], servers: [new URL(node.origin).hostname] }
+  const signed = parseGroupEvent(event, { ...context, now })
+  if (!signed.ok || signed.parsed.type !== 'grant') return invalid()
+  const grant = signed.parsed
+  if (grant.status !== 'active' || grant.roomId !== node.room || grant.device !== device.pubkey ||
+    grant.scopes.length !== 1 || grant.scopes[0] !== 'turn' || grant.expiration <= now) return invalid()
+  const answer = await request(node.origin, '/node/v1/access', { room: node.room, grant: grant.grantId }, device, options)
+  const checkedAt = clock()
+  const current = parseGroupEvent(answer.event, { ...context, now: checkedAt })
+  if (answer.state !== 'active' || answer.forwarderReserved !== true || checkedAt >= Math.min(grant.expiration, node.endsAt)
+    || !current.ok || current.parsed.event.id !== grant.event.id) return invalid()
+  return issueTurnLogin(node, readTurnOffer(node, answer.offer, checkedAt).token, grant.expiration, device, options)
+}
+
+async function issueTurnLogin(node: NodeRoomRecord, token: string, expiration: number, device: ParticipantIdentity,
+  options: NodeClientOptions): Promise<SpryCredential> {
+  const value = await request(node.origin, '/v1/credentials', { grant: token }, device, options)
   const receivedAt = (options.now ?? (() => Math.floor(Date.now() / 1000)))()
   // Authenticated issuance time accommodates small clock differences without
   // extending the server's five-minute lifetime. Missing timestamps keep the
@@ -403,7 +461,7 @@ export async function nodeTurnCredentials(record: NodeRoomRecord, access: Extrac
     || typeof value.username !== 'string' || !/^[0-9]{1,12}:[a-f0-9]{24}$/.test(value.username) || typeof value.credential !== 'string' || !/^[A-Za-z0-9+/]{27}=$/.test(value.credential)
     || !Number.isSafeInteger(value.expiresAt) || Number(value.expiresAt) <= receivedAt || issuedAt === undefined && Number(value.expiresAt) > receivedAt + 300
     || Number(value.username.split(':')[0]) !== value.expiresAt || !Number.isSafeInteger(value.accessExpiresAt) || Number(value.accessExpiresAt) < Number(value.expiresAt)
-    || Number(value.accessExpiresAt) > Math.min(access.grant.expiration, node.endsAt ?? Infinity)) return invalid()
+    || Number(value.accessExpiresAt) > Math.min(expiration, node.endsAt ?? Infinity)) return invalid()
   return { urls: value.urls as string[], username: value.username, credential: value.credential, expiresAt: Number(value.expiresAt), accessExpiresAt: Number(value.accessExpiresAt) }
 }
 export async function closeNodeRoom(record: NodeRoomRecord, instruction: NodeCloseInstruction, authority: ParticipantIdentity,
@@ -543,6 +601,12 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
    * rotates all peers except the remote devices in `keep`, whose connections
    * are rotating in place under proof. Return false to use native recovery. */
   rebuildPeers?: (context?: PeerContext, recovery?: { rearmExhausted: true }, keep?: ReadonlySet<string>) => boolean
+  /** A single approved forwarding peer can gather its private relay while
+   * the other members deliver their media grants. Mesh peers leave this off. */
+  preGatherRelay?: boolean
+  /** Restrict this factory to one transport in the signed room. A login
+   * without that route withdraws access. Ordinary rooms keep failover. */
+  requiredTurnUrl?: string
   /** Register the native connection with the embedding's media receivers
    * without wrapping and losing the pinned node factory's identity. */
   onPeer?: (peer: RTCPeerConnection, context?: PeerContext) => void
@@ -552,6 +616,8 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   onCallRefused?: (code: 486 | 508) => void
 } = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; suspendForAccess(): void; recoverAfterAccess(): Promise<void>; currentIceServers(): RTCIceServer[]; diagnostics(): NodeCallDiagnostics; close(): void }> {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, now())
+  const required = options.requiredTurnUrl
+  if (required !== undefined && !node.turnUrls.includes(required)) return invalid()
   const Base = options.PeerConnection ?? globalThis.RTCPeerConnection
   if (!Base) throw new KithmootNodeError(0, 'unavailable')
   const peers = new Set<RTCPeerConnection>(), retiring = new WeakSet<RTCPeerConnection>(), controller = new AbortController()
@@ -607,7 +673,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   let preferredRoute: string | undefined
   const configuration = (): RTCConfiguration => {
     if (!preferredRoute || !credential.urls.includes(preferredRoute)) preferredRoute = routes()[0]!
-    return { bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay', iceServers: [{ urls: [preferredRoute], username: credential.username, credential: credential.credential }] }
+    return { bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay',
+      ...(options.preGatherRelay === true ? { iceCandidatePoolSize: 1 } : {}),
+      iceServers: [{ urls: [preferredRoute], username: credential.username, credential: credential.credential }] }
   }
   const releaseTransports = () => {
     clearTimeout(timer); clearTimeout(expiryTimer); clearTimeout(retry?.timer); retry = undefined
@@ -636,7 +704,11 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     const value = await access()
     if (!allowed() || value.state !== 'active') throw new KithmootNodeError(403, 'refused')
     onActiveAccess?.()
-    return nodeTurnCredentials(node, value, device, requestOptions)
+    // Validate the entire response before narrowing the available URLs.
+    const login = await nodeTurnCredentials(node, value, device, requestOptions)
+    if (required === undefined) return login
+    if (!login.urls.includes(required)) throw new KithmootNodeError(0, 'refused')
+    return { ...login, urls: [required] }
   }
   const notify = (error: KithmootNodeError) => { try { options.onUnavailable?.(error) } catch {} }
   const remaining = () => Math.min(credential.expiresAt - now(), (credentialDeadline - monotonic()) / 1000, (deadline - monotonic()) / 1000)
@@ -732,6 +804,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
           pendingPeers.delete(peer); pendingRestarts.delete(peer)
         }
       }
+      // A protocol owner can withdraw synchronously during rebuild.
+      // Never rearm a rotation on a released or suspended factory.
+      if (stopped || awaitingAccess) return
       // A grant near its own end cannot extend this username. Give the
       // keeper a chance to renew at the end without a per-second mint loop.
       const left = remaining()
@@ -743,6 +818,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       lastFailure = { reason: failure.reason, status: failure.status, at: now() }
       if (failure.reason === 'unavailable') { retryCurrentRoute = true; pendingRoutes.clear() }
       notify(failure)
+      if (stopped || awaitingAccess) return
       if (failure.reason === 'refused') close()
       else if (expired || remaining() <= 0) expire()
       else {

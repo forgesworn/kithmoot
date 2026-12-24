@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { AUDIO_BATCH_VERSION, packAudioBatch } from './audio-batch.js'
+import { cameraPool } from './gallery.js'
+import { planRealtimeSubscriptions } from './subscriptions.js'
+import { AUDIO_BATCH_VERSION, packAudioBatch, unpackAudioBatch } from './audio-batch.js'
 import { connectRealtimeService, discoverRealtimeServices, RealtimeServiceHost } from './service.js'
 import type { SignalEvent, SwarmSession, TransportRuntime } from './runtime.js'
-import { FrameSealer, fragmentPacket } from './wire.js'
+import { datagramPublication, FrameSealer, fragmentPacket } from './wire.js'
 
 const OPERATOR = 'aa'.repeat(32), CLIENT = 'bb'.repeat(32), OTHER = 'cc'.repeat(32), THIRD = 'dd'.repeat(32)
 const PUBLICATION = 'a1'.repeat(16), SECOND = 'b2'.repeat(16)
@@ -40,7 +42,7 @@ class Peer {
   pc = {} as RTCPeerConnection
   closed = false
   start = vi.fn(() => this.ready)
-  send = vi.fn(() => true)
+  send = vi.fn((_bytes: Uint8Array) => true)
   constructor(readonly options: PeerOptions) { this.ready = Peer.nextReady ?? Promise.resolve(); Peer.nextReady = undefined; Peer.instances.push(this) }
   snapshot() { return { closed: this.closed } }
   close() { if (this.closed) return; this.closed = true; this.options.onClose?.() }
@@ -527,6 +529,72 @@ describe('temporary video pauses', () => {
 })
 
 describe('live gallery subscriptions', () => {
+  it('bounds the union of initial subscriptions and later pages before creating or replacing a link', async () => {
+    const { session, service } = host(new Session(), 32)
+    const ids = Array.from({ length: 67 }, (_, i) => identifier(i))
+    const options = { runtime, session, operator: OTHER, ice, publications: [], onDatagram() {} }
+    await expect(connectRealtimeService({ ...options, subscriptions: ids })).rejects.toThrow(/Invalid selected/)
+    const subscriptions = ids.slice(0, 66)
+    const pending = connectRealtimeService({ ...options, subscriptions })
+    const request = session.sendSignal.mock.calls[0][1]
+    session.receive(OTHER, 'live-bound', request.requestId, BOUND_POLICY)
+    const link = await pending
+    link.close()
+    bind(session, CLIENT, 1, [], subscriptions)
+    const peer = Peer.instances.at(-1)!
+    expect(service.router.snapshot().peers).toBe(1)
+    bind(session, CLIENT, 2, [], ids)
+    session.receive(CLIENT, 'live-bind', identifier(3), { publications: [], subscriptions, gallery: 1, cameraPool: [ids[66]] })
+    expect(peer.closed).toBe(false)
+    expect(Peer.instances.at(-1)).toBe(peer)
+  })
+
+  it('routes 32 microphones, paged cameras and two presentations with audio on the same links', () => {
+    vi.useFakeTimers()
+    const session = new Session()
+    const clients = Array.from({ length: 32 }, (_, i) => (i + 1).toString(16).padStart(64, '0'))
+    const service = new RealtimeServiceHost(runtime, session, new Set(clients), ice, clients.length)
+    hosts.push(service)
+    const sources = clients.flatMap((sender, i) => {
+      const source = (role: 'camera' | 'screen', n: number) => ({ sender, role,
+        video: { sender, id: identifier(n) }, audio: { sender, id: identifier(n + 1) } })
+      return i < 2 ? [source('camera', 4 * i), source('screen', 4 * i + 2)] : [source('camera', 4 * i)]
+    })
+    const viewers = clients.map((id, i) => {
+      const local = sources.filter(s => s.sender === id), remote = sources.filter(s => s.sender !== id)
+      const cameras = remote.filter(s => s.role === 'camera').map(s => s.video.id)
+      const fixed = remote.flatMap(s => s.role === 'camera' ? [s.audio.id] : [s.audio.id, s.video.id])
+      const page = (n: number) => cameras.slice(n * 9, n * 9 + 9)
+      const { subscriptions } = planRealtimeSubscriptions(remote, new Set(page(0)))
+      const request = identifier(i + 1)
+      session.receive(id, 'live-bind', request, { publications: local.flatMap(s => [s.video.id, s.audio.id]),
+        subscriptions, gallery: 1, cameraPool: cameraPool(remote, subscriptions), audioBatch: 1 })
+      session.receive(id, 'live-ready', request, {})
+      return { id, request, local, fixed, page }
+    })
+    expect(service.router.snapshot()).toMatchObject({ peers: 32, routes: 68 })
+    const tracks = viewers.flatMap(({ local }, i) => local.flatMap(s => (['audio', 'video'] as const).map(kind =>
+      ({ kind, owner: Peer.instances[i], sealer: new FrameSealer(s[kind], new Uint8Array(32).fill(17)) }))))
+    try {
+      for (let n = 0; n < 4; n++) {
+        if (n) for (const v of viewers) session.receive(v.id, 'live-gallery', v.request, { sequence: n, visible: v.page(n) })
+        for (const { owner, sealer, kind } of tracks) {
+          const frame = sealer.seal({ kind, type: 'key', timestampUs: 20_000 * n, durationUs: 20_000, data: Uint8Array.of(n) })
+          owner.options.onDatagram(fragmentPacket(frame.packet)[0])
+        }
+        vi.advanceTimersByTime(20)
+        viewers.forEach((v, i) => {
+          const send = Peer.instances[i].send
+          const received = send.mock.calls.flatMap(([bytes]) => unpackAudioBatch(bytes) ?? [bytes])
+          expect(received.map(datagramPublication).sort()).toEqual([...v.fixed, ...v.page(n)].sort())
+          send.mockClear()
+        })
+      }
+      expect(service.router.snapshot()).toMatchObject({ receivedDatagrams: 4 * 68, rejected: 0, dropped: 0,
+        forwardedDatagrams: 4 * (32 * 31 + 4 * 31) + 32 * 31 })
+    } finally { for (const { sealer } of tracks) sealer.close() }
+  })
+
   const third = identifier(30), microphone = identifier(31), screen = identifier(32)
   const video = (id: string) => ({ sender: CLIENT, id })
   const gallery = [PUBLICATION, SECOND, third].map(id => ({ sender: CLIENT, role: 'camera' as const, video: video(id) }))
@@ -584,18 +652,37 @@ describe('live gallery subscriptions', () => {
     expect(acks()).toHaveLength(3)
   })
 
-  async function connect(accepted = true) {
+  async function connect(accepted = true, feedback = false) {
     const session = new Session(), onDatagram = vi.fn()
     const pending = connectRealtimeService({ runtime, session, operator: OTHER, ice, publications: [],
       subscriptions: initial, gallery: { remote, hide: vi.fn() }, onDatagram })
     const bind = session.sendSignal.mock.calls[0][1]
     expect(bind.payload).toMatchObject({ subscriptions: initial, gallery: 1, cameraPool: [PUBLICATION, SECOND, third] })
-    session.receive(OTHER, 'live-bound', bind.requestId, { ...BOUND_POLICY, ...(accepted && { gallery: 1 }) })
+    session.receive(OTHER, 'live-bound', bind.requestId, { ...BOUND_POLICY, ...(accepted && { gallery: 1 }), ...(feedback && { keyframeBatch: 1 }) })
     const link = await pending
     return { link, session, onDatagram, receive: Peer.instances.at(-1)!.options.onDatagram,
       ack: (sequence: number, from = OTHER, requestId = bind.requestId) =>
         session.receive(from, 'live-gallery-applied', requestId, { sequence }) }
   }
+
+  it('drops recovery requests queued just before a page change and preserves screen requests', async () => {
+    vi.useFakeTimers()
+    const { link, session, ack } = await connect(true, true)
+    try {
+      session.sendSignal.mockClear()
+      link.requestKeyFrame(PUBLICATION)
+      link.requestKeyFrame(screen)
+      const changed = link.selectCameras([third])
+      ack(1)
+      expect(await changed).toBe(true)
+      await vi.advanceTimersByTimeAsync(25)
+      expect(session.sendSignal.mock.calls.map(([, msg]) => msg.type)).toEqual(['live-gallery', 'live-keyframes'])
+      expect(session.sendSignal.mock.calls[1][1].payload).toEqual({ publications: [screen, third] })
+      link.requestKeyFrame(screen)
+      await vi.advanceTimersByTimeAsync(25)
+      expect(session.sendSignal).toHaveBeenCalledTimes(2)
+    } finally { link.close() }
+  })
 
   it('requires the right confirmation, retries the latest page and ignores late pictures', async () => {
     vi.useFakeTimers()
@@ -647,5 +734,65 @@ describe('live gallery subscriptions', () => {
         gallery: { remote, hide: vi.fn() }, onDatagram() {} })).rejects.toThrow(/Gallery/)
     }
     expect(session.sendSignal).not.toHaveBeenCalled()
+  })
+})
+
+describe('signed recovery requests during group picture loss', () => {
+  it('coalesces bursts only when confirmed, bounds each request and cancels pending work on close', async () => {
+    vi.useFakeTimers()
+    const session = new Session(), ids = Array.from({ length: 32 }, (_, n) => identifier(n + 1))
+    const pending = connectRealtimeService({ runtime, session, operator: OTHER, publications: [],
+      subscriptions: ids, ice, onDatagram() {} })
+    const bind = session.sendSignal.mock.calls[0][1]
+    expect(bind.payload.keyframeBatch).toBe(1)
+    session.receive(OTHER, 'live-bound', bind.requestId, { ...BOUND_POLICY, keyframeBatch: 1 })
+    const peer = await pending
+    session.sendSignal.mockClear()
+    for (const id of ids) {
+      peer.requestKeyFrame(id)
+      peer.requestKeyFrame(id)
+    }
+    peer.requestKeyFrame(PUBLICATION)
+    await vi.advanceTimersByTimeAsync(25)
+    const requests = session.sendSignal.mock.calls.map(([, message]) => message)
+    expect(requests).toHaveLength(4)
+    for (const message of requests) {
+      expect(message).toMatchObject({ requestId: bind.requestId, transport: TRANSPORT, type: 'live-keyframes' })
+      expect(message.payload.publications).toHaveLength(8)
+    }
+    expect(requests.flatMap(msg => msg.payload.publications)).toEqual(ids)
+    await vi.advanceTimersByTimeAsync(1000)
+    peer.requestKeyFrame(ids[0])
+    peer.close()
+    await vi.advanceTimersByTimeAsync(25)
+    expect(session.sendSignal).toHaveBeenCalledTimes(4)
+  })
+
+  it('checks the whole signed list and retains subscription, page and generation limits', () => {
+    const { session } = host()
+    const hidden = identifier(56)
+    bind(session, CLIENT, 1, [PUBLICATION, SECOND, hidden])
+    const listen = (n: number, keyframeBatch?: number) => {
+      session.receive(OTHER, 'live-bind', identifier(n), { publications: [], subscriptions: [PUBLICATION, SECOND],
+        gallery: 1, cameraPool: [PUBLICATION, SECOND, hidden], keyframeBatch })
+      expect(session.sendSignal.mock.calls.at(-1)![1].payload.keyframeBatch).toBe(keyframeBatch === 1 ? 1 : undefined)
+      session.receive(OTHER, 'live-ready', identifier(n), {})
+      session.sendSignal.mockClear()
+    }
+    const ask = (n: number, publications: unknown) => session.receive(OTHER, 'live-keyframes', identifier(n), { publications })
+    listen(2, 2)
+    ask(2, [PUBLICATION, SECOND])
+    expect(session.sendSignal).not.toHaveBeenCalled()
+    listen(3, 1)
+    ask(2, [PUBLICATION, SECOND])
+    for (const list of [null, [PUBLICATION, 'bad'], [PUBLICATION, PUBLICATION],
+      [PUBLICATION, ...Array.from({ length: 8 }, (_, n) => identifier(n))]]) ask(3, list)
+    expect(session.sendSignal).not.toHaveBeenCalled()
+    ask(3, [PUBLICATION, SECOND, hidden, identifier(40)])
+    ask(3, [PUBLICATION, SECOND])
+    session.receive(OTHER, 'live-keyframe', identifier(3), { publication: SECOND })
+    expect(session.sendSignal.mock.calls).toEqual([PUBLICATION, SECOND].map(publication => [CLIENT, {
+      type: 'live-keyframe', requestId: identifier(1), transport: TRANSPORT, payload: { publication },
+    }]))
   })
 })

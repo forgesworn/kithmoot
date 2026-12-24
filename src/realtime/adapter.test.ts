@@ -241,6 +241,41 @@ describe('realtime adapter publication and transport lifetime', () => {
 })
 
 describe('realtime adapter authenticated reception', () => {
+  it('accepts 31 remote cameras and two presentations while keeping a bounded camera pool', async () => {
+    const { options, decoders } = fixture()
+    const remote = Array.from({ length: 33 }, (_, i) => {
+      const sender = (i % 31 + 1).toString(16).padStart(64, '0')
+      return { sender, role: i < 31 ? 'camera' as const : 'screen' as const,
+        audio: { sender, id: (2 * i).toString(16).padStart(32, '0') },
+        video: { sender, id: (2 * i + 1).toString(16).padStart(32, '0') } }
+    })
+    await create({ ...options, remote })
+    expect(decoders).toHaveLength(33)
+    await expect(create({ ...options, remote: [...remote, remote[0]] })).rejects.toThrow(/Invalid realtime call/)
+    await expect(create({ ...options, remote: remote.map(s => ({ ...s, role: 'camera' })) })).rejects.toThrow(/Invalid realtime call/)
+  })
+
+  it('recovers a microphone packet overtaken in transit using only queued playout time', async () => {
+    const f = fixture()
+    const input = { leadMs: () => 90, reset: vi.fn(), push: vi.fn(), close: vi.fn() }
+    const adapter = await create({ ...f.options, audioMixer: { attachPcm: async () => input } })
+    const sealer = new FrameSealer(remoteAudio, ROOM_KEY)
+    try {
+      const packets = Array.from({ length: 5 }, (_, i) =>
+        fragmentPacket(sealer.seal({ ...compressed('audio'), timestampUs: i * 20000 }).packet)[0])
+      const sequences = () => f.decoders[0].push.mock.calls.map(([frame]) => frame.sequence)
+      adapter.receive(packets[0])
+      adapter.receive(packets[2])
+      adapter.receive(packets[3])
+      expect(sequences()).toEqual([0])
+      f.setNow(138)
+      adapter.receive(packets[1])
+      adapter.receive(packets[2])
+      adapter.receive(packets[4])
+      expect(sequences()).toEqual([0, 1, 2, 3, 4])
+    } finally { sealer.close() }
+  })
+
   it('does not request a video keyframe when an authenticated audio frame is rejected by the decoder', async () => {
     const f = fixture(), adapter = await create(f.options), sealer = new FrameSealer(remoteAudio, ROOM_KEY)
     f.decoders[0].push.mockReturnValue(false)
@@ -454,5 +489,59 @@ describe('realtime adapter asynchronous setup and failure isolation', () => {
     expect(f.decoders[0].close).toHaveBeenCalledOnce()
     expect(adapter.snapshot().closed).toBe(true)
     expect(vi.getTimerCount()).toBe(0)
+  })
+})
+
+describe('signed group lifetime', () => {
+  function signedGroup() {
+    const controller = new AbortController()
+    const seal = vi.fn((data: Uint8Array) => data.slice())
+    const open = vi.fn((data: Uint8Array) => data.slice())
+    return { signal: controller.signal, sender: vi.fn(() => ({ seal })), receiver: vi.fn(() => ({ open })),
+      close: vi.fn(() => { controller.abort() }) }
+  }
+
+  it('takes the exact roles and discards queued frames synchronously on revocation', async () => {
+    const group = signedGroup()
+    const f = fixture()
+    const adapter = await create({ ...f.options, signedGroup: group,
+      remote: [{ ...f.options.remote[0], role: 'screen' }] })
+    const link = linkFixture()
+    adapter.replaceForwarder(link)
+    expect(group.sender.mock.calls).toEqual([[video, 'camera'], [audio, 'mic']])
+    expect(group.receiver.mock.calls).toEqual([[remoteVideo, 'screen'], [remoteAudio, 'screen-audio']])
+    f.outputs[0](compressed('audio'))
+    expect(f.entries[0].ciphertext[3]).toBe(50)
+    group.close()
+    f.outputs[0](compressed('audio'))
+    await vi.advanceTimersByTimeAsync(10)
+    expect(f.entries).toHaveLength(0)
+    expect(link.send).not.toHaveBeenCalled()
+    expect(link.close).toHaveBeenCalledOnce()
+    expect(f.decoders[0].close).toHaveBeenCalledOnce()
+    expect(f.encoders[0].close).toHaveBeenCalledOnce()
+    expect(adapter.snapshot().closed).toBe(true)
+    await expect(create({ ...f.options, signedGroup: group })).rejects.toThrow('revoked')
+  })
+
+  it('closes a late queue without starting any codec if the group has already ended', async () => {
+    const group = signedGroup(), f = fixture(), queue = deferred<CiphertextQueue>()
+    const pending = create({ ...f.options, signedGroup: group, queueFactory: () => queue.promise })
+    group.close()
+    queue.resolve(f.queue)
+    await expect(pending).rejects.toThrow('revoked')
+    expect(f.queue.close).toHaveBeenCalledOnce()
+    expect(factories.decoder).not.toHaveBeenCalled()
+    expect(factories.encoder).not.toHaveBeenCalled()
+  })
+
+  it('fails closed if a signed grant is unavailable', async () => {
+    const group = signedGroup(), f = fixture()
+    group.receiver.mockImplementation(() => { throw Error('Missing current grant') })
+    await expect(create({ ...f.options, signedGroup: group })).rejects.toThrow('Missing current grant')
+    expect(group.signal.aborted).toBe(true)
+    expect(f.decoders[0].close).toHaveBeenCalledOnce()
+    expect(f.queue.close).toHaveBeenCalledOnce()
+    expect(factories.encoder).not.toHaveBeenCalled()
   })
 })

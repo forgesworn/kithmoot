@@ -123,7 +123,8 @@ the code into logs, evidence or support messages. Guests use the room's ask
 link; they do not enter server names, logins or ports.
 
 Doctor checks local readiness, service identity, both names' DNS, storage,
-STUN on all four transports and the relay's authentication challenge. A green
+the relay's authentication challenge and refusal of standalone STUN on
+all four transports. Use a paired Spry build with this refusal. A green
 result does not prove outside reachability, TURN allocation or media. The
 JSON output lists those remaining checks. The recorded private proof adds
 actual authenticated allocation on all four transports, including the real

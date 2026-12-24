@@ -88,7 +88,10 @@
     "docs/realtime-call-adapter.md",
     "docs/realtime-wire.md",
     "docs/research/realtime-adapter-qualification-20261024.md",
-    "docs/evidence/realtime-adapter-20261024.json"
+    "docs/evidence/realtime-adapter-20261024.json",
+    "docs/evidence/realtime-gallery-20261222.json",
+    "docs/evidence/realtime-batching-20261222.json",
+    "docs/evidence/realtime-two-hosts-20261223.json"
   ],
   "scripts": {
     "theme": "node scripts/theme-tokens.mjs",
@@ -166,7 +169,7 @@
     "signet-login": "0.25.0",
     "spoken-token": "^2.1.0",
     "timezones-ical-library": "3.0.0",
-    "werift": "^0.24.4",
+    "werift": "0.24.4",
     "ws": "^8.23.1",
     "yjs": "13.6.33",
     "zod": "^4.6.7"

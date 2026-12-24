@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type ElementHandle, type Page } from '@playwright/test'
-import { chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, turnOnMedia, join as joinDoor } from './browser.js'
+import { SYNTHETIC_MIC, closeSettings, openSettings, chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, turnOnMedia, join as joinDoor } from './browser.js'
 import { MAX_PORTRAIT_GALLERY_CROP, slotAspect, TILE_GAP, type SlotShape } from '../app/src/call-layout.js'
 
 /**
@@ -799,6 +799,76 @@ test('a medium desktop window keeps the pictures and chat usable together', asyn
   } finally {
     await Promise.all(contexts.map(context => context.close()))
   }
+})
+
+test('Fleetwing camera paging changes the actual sender and preserves speech in a 32-tile gallery', async ({ browser, baseURL }) => {
+  const contexts = await Promise.all([0, 1].map(() => newDeviceContext(browser, baseURL!)))
+  try {
+    const [viewer, publisher] = await Promise.all(contexts.map(async context => {
+      await context.addInitScript(SYNTHETIC_MIC)
+      const page = await context.newPage()
+      await page.setViewportSize({ width: 1440, height: 900 })
+      await page.goto(baseURL!)
+      await openSettings(page, 'Calls')
+      await page.getByRole('checkbox', { name: /Require Fleetwing/ }).check()
+      await closeSettings(page)
+      return page
+    }))
+    const url = await createRoom(viewer, baseURL!)
+    await open(publisher, url, 'Bo')
+    await joinDoor(publisher)
+    await turnOnMedia(viewer)
+    await turnOnMedia(publisher)
+    for (const page of [viewer, publisher]) {
+      await expect(page.locator('#fleetwingCall')).toContainText('Received signed media', { timeout: 20000 })
+      await expect.poll(async () => (await page.evaluate(inbound)).framesDecoded).toBeGreaterThan(5)
+    }
+    await chooseView(viewer, 'Gallery')
+    // Only the two endpoints exchange media. Extra tiles exercise the real
+    // pager without creating thirty more capture pipelines on the test host.
+    await addStandIns(viewer, Array.from({ length: 30 }, (_, i) => ['Guest ' + i, false]))
+    const pager = viewer.locator('#galleryPager')
+    await expect(viewer.locator('#galleryPageStatus')).toHaveAttribute('aria-label', /, 32 tiles$/)
+    const sending = () => publisher.evaluate(() => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      return pcs.filter(pc => pc.connectionState === 'connected').flatMap(pc =>
+        pc.getSenders().filter(s => s.track?.kind === 'video').map(s => s.getParameters().encodings[0].active))
+    })
+    await pager.getByRole('button', { name: 'Next gallery page' }).focus()
+    await viewer.keyboard.press('End')
+    await expect.poll(sending).toEqual([false])
+    const stopped = await viewer.evaluate(inbound)
+    await expect.poll(async () => (await viewer.evaluate(inbound)).audioEnergy).toBeGreaterThan(stopped.audioEnergy)
+    await expect.poll(async () => (await publisher.evaluate(inbound)).framesDecoded).toBeGreaterThan(10)
+    await pager.focus()
+    await viewer.keyboard.press('Home')
+    await expect.poll(sending).toEqual([true])
+    await expect.poll(async () => (await viewer.evaluate(inbound)).framesDecoded).toBeGreaterThan(stopped.framesDecoded + 5)
+
+    // A popped-out share has a second sink for the same camera. Hiding
+    // that camera there leaves only the presentation active.
+    await publisher.locator('#toggleScreen').click()
+    await expect(viewer.locator('#room video.screenPreview')).toBeVisible()
+    await viewer.locator('#room .participant[data-name="Bo"] .shareExpand').click()
+    const popupReady = viewer.waitForEvent('popup')
+    await viewer.locator('dialog.shareViewer').getByRole('button', { name: 'Pop out', exact: true }).click()
+    const popup = await popupReady
+    await chooseView(viewer, 'Gallery')
+    await pager.focus()
+    await pager.press('End')
+    const ownerCamera = popup.locator('.shareOwnerCamera video')
+    const cameraFrames = () => ownerCamera.evaluate((video: HTMLVideoElement) => video.getVideoPlaybackQuality().totalVideoFrames)
+    const start = await cameraFrames()
+    await expect.poll(cameraFrames).toBeGreaterThan(start + 10)
+    await expect.poll(sending).toEqual([true, true])
+    await popup.getByRole('button', { name: 'Hide camera', exact: true }).click()
+    await expect.poll(async () => (await sending()).filter(Boolean)).toHaveLength(1)
+    const presentation = popup.locator('.shareStage > video')
+    const shareTime = await presentation.evaluate((video: HTMLVideoElement) => video.currentTime)
+    await expect.poll(() => presentation.evaluate((video: HTMLVideoElement) => video.currentTime)).toBeGreaterThan(shareTime)
+    await popup.getByRole('button', { name: 'Show camera', exact: true }).click()
+    await expect.poll(sending).toEqual([true, true])
+  } finally { await Promise.all(contexts.map(context => context.close())) }
 })
 
 test('32 people keep their gallery page and sustained voices get priority on page one and on stage', async ({ browser, baseURL }) => {

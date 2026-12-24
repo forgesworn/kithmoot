@@ -32,23 +32,28 @@ export function slotCipher(role: TrackRole, direction: Direction, seed?: Uint8Ar
   }
   const cipher = initialise()
   return {
-    transform(data: ArrayBuffer): ArrayBuffer {
-      // The RTP packetiser reads the Opus TOC or VP8 frame tag and keyframe
-      // dimensions. Leave just those bytes visible and authenticate them.
-      const bytes = new Uint8Array(data)
-      const size = video ? (bytes[0] & 1 ? 3 : 10) : 1
-      if (bytes.length < size || bytes.length > 8 * 1024 * 1024) throw Error('Invalid frame size')
-      const header = bytes.subarray(0, size)
-      const aad = new Uint8Array(metadata.length + size)
-      aad.set(metadata)
-      aad.set(header, metadata.length)
-      const tail = bytes.subarray(size)
-      const body = cipher instanceof FrameSender ? cipher.seal(tail, aad) : cipher.open(tail, aad)
-      const out = new Uint8Array(size + body.length)
-      out.set(header)
-      out.set(body, size)
-      return out.buffer
-    },
+    transform: (data: ArrayBuffer) => transformCodecFrame(data, video, metadata, cipher),
     free: () => cipher.free(),
   }
+}
+
+// Keep the packetiser-visible bytes identical for mesh and forwarded RTP.
+// Each caller supplies a separately authenticated track and profile.
+export function transformCodecFrame(data: ArrayBuffer, video: boolean, metadata: Uint8Array,
+  cipher: FrameSender | FrameReceiver): ArrayBuffer {
+  // The RTP packetiser reads the Opus TOC or VP8 frame tag and keyframe
+  // dimensions. Leave just those bytes visible and authenticate them.
+  const bytes = new Uint8Array(data)
+  const size = video ? (bytes[0] & 1 ? 3 : 10) : 1
+  if (bytes.length < size || bytes.length > 8 * 1024 * 1024) throw Error('Invalid frame size')
+  const header = bytes.subarray(0, size)
+  const aad = new Uint8Array(metadata.length + size)
+  aad.set(metadata)
+  aad.set(header, metadata.length)
+  const tail = bytes.subarray(size)
+  const body = cipher instanceof FrameSender ? cipher.seal(tail, aad) : cipher.open(tail, aad)
+  const out = new Uint8Array(size + body.length)
+  out.set(header)
+  out.set(body, size)
+  return out.buffer
 }

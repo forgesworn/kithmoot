@@ -1,0 +1,354 @@
+{
+  "date": "2026-12-23",
+  "fixture": "Synthetic macOS trials on one M4. Separate Chromium processes and one packaged Electron fixture. Each viewer sampled inbound audio locally. The operator received only camera IDs and sequence on each gallery update. All selected routes use the isolated Spry TURN. This does not establish independent devices, human intelligibility or production acceptance.",
+  "trials": [
+    {
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "clients": 6,
+      "seconds": 20,
+      "galleryLimit": 4,
+      "separate": true,
+      "relayPairs": 6,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 16,
+      "selectedDirections": 74,
+      "minRenderMs": 20112,
+      "longestQuietMs": 3,
+      "maxPictureGapMs": 268,
+      "minChartScore": 0.979,
+      "groupPageMs": [
+        409,
+        794
+      ],
+      "visitedCameras": 30,
+      "impairment": {
+        "packetsOmitted": 46,
+        "reportedLost": 46,
+        "concealedSamples": 44038,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "automatic": true,
+        "observations": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "changes": [
+          {
+            "viewer": 5,
+            "seq": 7,
+            "count": 1,
+            "ms": 27011
+          },
+          {
+            "viewer": 5,
+            "seq": 8,
+            "count": 0,
+            "ms": 29010
+          },
+          {
+            "viewer": 5,
+            "seq": 9,
+            "count": 1,
+            "ms": 35012
+          },
+          {
+            "viewer": 5,
+            "seq": 10,
+            "count": 2,
+            "ms": 40008
+          },
+          {
+            "viewer": 5,
+            "seq": 11,
+            "count": 3,
+            "ms": 45010
+          },
+          {
+            "viewer": 5,
+            "seq": 12,
+            "count": 4,
+            "ms": 50008
+          }
+        ]
+      },
+      "pagesSeen": [
+        4,
+        1,
+        4,
+        1,
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "pageQuietMs": 0,
+      "pageRenderMs": 30779,
+      "pageWallMs": 30785,
+      "recoveryMs": [
+        361,
+        312,
+        282,
+        404,
+        273,
+        432
+      ],
+      "audioRestartObservedMs": [
+        122,
+        103
+      ],
+      "monitorChange": {
+        "sounds": 7,
+        "disableMs": 60,
+        "enableMs": 58
+      },
+      "pressure": {
+        "initialLoad": 18.0517578125,
+        "peakLoad": 18.0517578125,
+        "longestTimerMs": 1003
+      },
+      "gaps": {
+        "source": 32,
+        "operator": 36,
+        "listener": 38,
+        "operatorLoop": 15,
+        "controllerLoop": 34
+      },
+      "trial": 1,
+      "revision": "95697b80e9138e02f98ac104746aedb3f9c0c0d8",
+      "outcome": "pass",
+      "soundPaths": 40,
+      "pictures": 34,
+      "payload": {
+        "elapsedMs": 20109,
+        "bytesIn": 3694739,
+        "bytesOut": 17275496,
+        "uploads": [
+          1092454,
+          1075306,
+          352724,
+          470479,
+          351370,
+          352406
+        ],
+        "cpuMs": 4609,
+        "rssMiB": 181
+      },
+      "replacements": [
+        {
+          "detachMs": 64,
+          "minScore": 0.91,
+          "audioMs": 104,
+          "pictureMs": 367,
+          "quietMs": 0,
+          "stoppedAudioPackets": 0,
+          "stoppedVideoPackets": 0
+        },
+        {
+          "detachMs": 62,
+          "minScore": 0.938,
+          "audioMs": 82,
+          "pictureMs": 423,
+          "quietMs": 0,
+          "stoppedAudioPackets": 0,
+          "stoppedVideoPackets": 0
+        }
+      ]
+    },
+    {
+      "chromium": "151.0.7922.34",
+      "electron": "44.9.3",
+      "clients": 8,
+      "seconds": 20,
+      "galleryLimit": 4,
+      "separate": true,
+      "relayPairs": 8,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 20,
+      "selectedDirections": 116,
+      "minRenderMs": 20133,
+      "longestQuietMs": 8,
+      "maxPictureGapMs": 268,
+      "minChartScore": 0.986,
+      "groupPageMs": [
+        437,
+        644
+      ],
+      "visitedCameras": 56,
+      "impairment": {
+        "packetsOmitted": 46,
+        "reportedLost": 46,
+        "concealedSamples": 44152,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "automatic": true,
+        "observations": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "changes": [
+          {
+            "viewer": 7,
+            "seq": 7,
+            "count": 1,
+            "ms": 27016
+          },
+          {
+            "viewer": 7,
+            "seq": 8,
+            "count": 0,
+            "ms": 29013
+          },
+          {
+            "viewer": 7,
+            "seq": 9,
+            "count": 1,
+            "ms": 35017
+          },
+          {
+            "viewer": 7,
+            "seq": 10,
+            "count": 2,
+            "ms": 40014
+          },
+          {
+            "viewer": 7,
+            "seq": 11,
+            "count": 3,
+            "ms": 45016
+          },
+          {
+            "viewer": 7,
+            "seq": 12,
+            "count": 4,
+            "ms": 50013
+          }
+        ]
+      },
+      "pagesSeen": [
+        4,
+        3,
+        4,
+        1,
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "pageQuietMs": 0,
+      "pageRenderMs": 30672,
+      "pageWallMs": 30673,
+      "recoveryMs": [
+        381,
+        536,
+        442,
+        366,
+        401,
+        343
+      ],
+      "audioRestartObservedMs": [
+        250,
+        89
+      ],
+      "monitorChange": {
+        "sounds": 9,
+        "disableMs": 64,
+        "enableMs": 66
+      },
+      "pressure": {
+        "initialLoad": 5.90673828125,
+        "peakLoad": 6.5830078125,
+        "longestTimerMs": 1003
+      },
+      "gaps": {
+        "source": 29,
+        "operator": 31,
+        "listener": 40,
+        "operatorLoop": 14,
+        "controllerLoop": 47
+      },
+      "trial": 2,
+      "revision": "9c5dd37611488202b15f637c083d671e3e5c91b8",
+      "outcome": "pass",
+      "soundPaths": 70,
+      "pictures": 46,
+      "payload": {
+        "elapsedMs": 20134,
+        "bytesIn": 4665917,
+        "bytesOut": 25800795,
+        "uploads": [
+          1064332,
+          1072467,
+          353034,
+          470641,
+          352495,
+          360922,
+          413992,
+          578034
+        ],
+        "cpuMs": 5366,
+        "rssMiB": 249
+      },
+      "replacements": [
+        {
+          "detachMs": 70,
+          "minScore": 0.91,
+          "audioMs": 264,
+          "pictureMs": 360,
+          "quietMs": 0,
+          "stoppedAudioPackets": 0,
+          "stoppedVideoPackets": 0
+        },
+        {
+          "detachMs": 65,
+          "minScore": 0.918,
+          "audioMs": 96,
+          "pictureMs": 430,
+          "quietMs": 0,
+          "stoppedAudioPackets": 0,
+          "stoppedVideoPackets": 0
+        }
+      ]
+    }
+  ]
+}

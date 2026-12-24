@@ -59,8 +59,10 @@ six-minute owner link. Its code is in the fragment and is not logged by the
 service. The node stores only the code's digest. A new local pairing command
 invalidates the previous code. The client pairing handlers are in the UI
 review candidates. `status` returns counts; `doctor` checks local service
-identity, DNS, certificate trust, storage, the four STUN transports and the
-relay authentication challenge. It explicitly leaves outside reachability,
+identity, DNS, certificate trust, storage and the relay authentication
+challenge. On UDP, TCP and both TLS listeners the paired Spry service
+must refuse standalone STUN Binding with 403 and no address. Older
+builds that return a mapped address fail the private listener checks. It explicitly leaves outside reachability,
 authenticated relay media and mobile-network acceptance to external checks.
 
 ## Public API behind the TLS front
@@ -637,3 +639,114 @@ TLS gates. A separate Spry occupies 3478/5349 while the node uses 34790/53499
 and 49192:49223. This qualifies the runtime profile and listener coexistence;
 it does not establish Archy's actual app gate, FIPS, UI, public-network or
 physical-phone acceptance.
+
+## Room guests on one private call relay
+
+One paired node can serve several rooms with the same people. Each
+room has its own signed record and sealed Spry grant. A device uses
+a separate key per room. An invitation lets the guest ask the keeper
+for access. The node requires that room's current signed device grant
+before it offers TURN. A login lasts at most five minutes and cannot
+outlive the grant or room. Use an explicit room end for a timed meeting.
+Removing one guest withdraws their access in that room. Closing the room
+also withdraws the remaining registrations after the close finishes.
+These actions leave the other room independent.
+
+To check locally, set E2E_NODE_SPRY_BINARY and E2E_NODE_SHELTER_BINARY
+to checked local spry-node and wok-roomd executables and run
+`npx playwright test test/node-guest-calls.spec.ts --project=chromium --workers=1 --trace off`.
+The fixture uses disposable identities, loopback addresses and a local
+certificate. It checks refusal of standalone address lookups over UDP,
+TCP, TLS and the TLS front on an ephemeral port. It opens two guest
+paths and two forwarding transport paths through the same node.
+It tests WebRTC data markers both ways, withdraws a guest, admits
+the guest again, closes one room and lets the other expire. Each
+direction has its own fresh marker and a 350 ms observation window.
+A working connection must deliver both.
+For a withdrawn connection, delivery in either direction fails the test.
+This does not exercise the public Internet, physical devices or media.
+
+The second test keeps one ongoing room open while the same host
+and guest join three successive timed meetings on that node. Each
+meeting needs a separate keeper approval. It uses the browser room
+code and delivers signed requests and encrypted answers in process.
+The public credential endpoint must return HTTP 404 before admission,
+while both rooms have active connections and after the last meeting.
+Chromium verifies TURN over TCP for the guest in each timed meeting
+and UDP for the ongoing room.
+
+The keeper removes the guest from the first meeting and closes the
+second meeting early. The client refuses to use the node owner's
+identity for the close request. The room authority signs the request
+and the node owner can check its completion. The third meeting ends
+at its signed 18-second deadline. Each time the old login cannot
+renew and fresh markers stop in both directions. The ongoing room
+continues to exchange markers and renew its own login.
+
+Both endpoints also send generated audio and moving video over each
+connection. The test samples both rooms together for 800 ms before
+and after each change. Both senders must continue to send. Inbound
+audio packets, video packets and decoded pictures must advance at
+both ends of the ongoing room. They must also advance in the timed
+meeting before the change and stay flat there afterwards. A missing
+counter fails the check. This measures local TURN isolation after
+the change, without establishing a maximum cut-off delay, audible
+speech, physical device performance or the encrypted group call path.
+
+An open-ended room has no automatic meeting deadline. Close it or remove
+the guest to end continuing access. If visitors should have access for a
+single meeting, give that meeting its own room with a signed end time.
+Ending a call alone does not close a persistent room.
+
+A TURN login authorises transport. It cannot tell whether each byte is
+part of a meeting. Keep the room's membership, signed call decisions and
+media keys independent of that login. The paired Spry build and node
+listener checks must agree about refusing standalone Binding requests.
+An older listener returning a mapped address fails the new check.
+
+### Reserving TURN for a forwarding trial
+
+For a new timed room the node owner may include `forwarderDevice`
+in the signed `POST /node/v1/enrol`. Use a fresh device key for each
+room. The reservation is fixed at enrolment, including across retries.
+Require `forwarderReserved: true` in the acknowledgement. Hosted,
+migrated, Veil and open-ended rooms cannot request this reservation.
+The room list, invitation and public status omit the device key.
+Ordinary room clients do not request it by default.
+
+The reservation alone cannot open a connection. The room authority
+must separately sign a grant for that device with exactly `turn`
+scope. Keep the signing key with the keeper controller. The
+`nodeForwarderCredentials` client checks the signed room, current
+grant, reservation and approved URLs. Only a short TURN login is
+needed at the transport. The node can still observe which room the
+reserved device serves and the relay can observe traffic. Forwarding
+media additionally requires a separate, current, approved call plan.
+The room's media keys never belong in the registration or login.
+
+The node keeps one room and two sealed Spry grants. The additional
+grant has its own opaque scope, registration revisions and retry state.
+It counts against Spry's limit of 64 grants and the key still counts
+against the node's device limit. The first reservation raises the
+ledger version to 5. Older supervisors must refuse to start on this
+database because they cannot withdraw the second grant. Use disposable
+state for the trial. Enrolling ordinary rooms alone leaves the version
+unchanged.
+
+To withdraw forwarding independently, revoke the signed TURN grant
+for that key. Closing the room early withdraws both Spry grants.
+An incomplete teardown keeps the durable room record, retries each
+outstanding withdrawal and withholds the final close receipt. A
+restart preserves completed withdrawals. Both devices' access times
+are bounded by the signed end, even when their device grants last
+longer. An owner closing one room leaves other room records alone.
+The paired service still has shared capacity and a shared child lease.
+An unresolved withdrawal can prevent renewal of that lease.
+
+Run `node test/rtp-grant-capacity.mjs` with the paired executables above
+after `npm run build:lib`. It compares the original shared grant,
+a separate test room and the room-bound reservation. At 32 members
+the shared-grant control must refuse member 32 until a previous key
+is withdrawn. Both other trials require all 32 member logins, refusal
+of cross-grant requests and continuing member access after the
+forwarder's withdrawal. This exercises admission only.

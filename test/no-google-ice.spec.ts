@@ -66,7 +66,7 @@ test('a default room hands its RTCPeerConnections no Google host', async ({ brow
   }
 })
 
-test('a production-style TURN response does not invent optional STUN/TLS', async ({ browser, baseURL }) => {
+test('a production-style TURN response supplies STUN only to the device that allows it', async ({ browser, baseURL }) => {
   test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
 
   const contextA = await newDeviceContext(browser, baseURL!)
@@ -90,6 +90,9 @@ test('a production-style TURN response does not invent optional STUN/TLS', async
     const pageA = await contextA.newPage()
     const pageB = await contextB.newPage()
 
+    await pageA.goto(baseURL!)
+    await openCallSettings(pageA, 'STUN settings')
+    await pageA.getByRole('button', { name: 'Turn off STUN' }).click()
     const url = await createRoom(pageA, baseURL!)
     await joinWithMedia(pageA, url, 'Ada')
     await joinWithMedia(pageB, url, 'Bob')
@@ -103,13 +106,15 @@ test('a production-style TURN response does not invent optional STUN/TLS', async
         .toBeGreaterThan(0)
     }
 
-    const iceServerUrls = await pageB.evaluate(() =>
+    const urls = (page: typeof pageB) => page.evaluate(() =>
       (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.flatMap((pc) =>
         (pc.getConfiguration().iceServers ?? []).flatMap((server) =>
           (Array.isArray(server.urls) ? server.urls : [server.urls]) as string[],
         ),
       ),
     )
+    expect((await urls(pageA)).filter(url => /^stuns?:/i.test(url))).toEqual([])
+    const iceServerUrls = await urls(pageB)
     expect(iceServerUrls).toContain('stun:kithmoot.example:3478')
     expect(iceServerUrls.filter(url => url.toLowerCase().startsWith('stuns:'))).toEqual([])
   } finally {
@@ -178,7 +183,7 @@ test('a member can require credentialed relay-only ICE without querying STUN', a
   }
 })
 
-test('a STUN server saved in Calls › Advanced is the only STUN its own calls use, and stays off the room link', async ({ browser, baseURL }) => {
+test('a STUN server saved in Calls › STUN settings is the only STUN its own calls use, and stays off the room link', async ({ browser, baseURL }) => {
   test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
 
   const contextA = await newDeviceContext(browser, baseURL!)
@@ -194,12 +199,12 @@ test('a STUN server saved in Calls › Advanced is the only STUN its own calls u
     const url = await createRoom(pageA, baseURL!)
 
     await pageB.goto(baseURL!)
-    await openCallSettings(pageB, 'Advanced')
+    await openCallSettings(pageB, 'STUN settings')
     const field = pageB.getByLabel('Your STUN server')
     const status = pageB.locator('#callStunStatus')
     // No example in the field: it would look like a value. The example is in the note.
     await expect(field).not.toHaveAttribute('placeholder', /.+/)
-    await expect(status).toHaveText("Using Cloudflare's public STUN server.")
+    await expect(status).toHaveText("Default STUN fallback is Cloudflare.")
 
     // A relay address is refused here, said why, and nothing is saved.
     await field.fill('turn:relay.example:3478')
@@ -232,11 +237,11 @@ test('a STUN server saved in Calls › Advanced is the only STUN its own calls u
     expect(url).not.toContain('home.example')
 
     // Clearing it goes back to the default.
-    await openCallSettings(pageB, 'Advanced')
+    await openCallSettings(pageB, 'STUN settings')
     await expect(field).toHaveValue('stun:home.example:3478')
     await field.fill('')
     await field.press('Enter')
-    await expect(status).toHaveText("Using Cloudflare's public STUN server.")
+    await expect(status).toHaveText("Default STUN fallback is Cloudflare.")
     expect(await pageB.evaluate(() => localStorage.getItem('kithmoot.call-stun.v1'))).toBeNull()
   } finally {
     await contextA.close()

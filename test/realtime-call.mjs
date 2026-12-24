@@ -13,15 +13,19 @@ import { spawn, execFileSync } from 'node:child_process';
 import { randomBytes, createHash } from 'node:crypto';
 import { getPublicKey } from 'nostr-tools/pure';
 import { strict as assert } from 'node:assert';
-import { continuitySummary, flightSummary } from './realtime-flight.mjs';
+import { continuitySummary, flightSummary, galleryContinuity } from './realtime-flight.mjs';
 import { stageProfile, producerPort, stageSources, stageMonitor, operatorTimerSummary } from './realtime-stage.mjs';
 import { assertShareDetail, assertAudienceTiming, audienceProfile, withViewers } from './realtime-viewers.mjs';
+import { rtpLab } from './rtp-stage.lab.mjs';
 import { buildRealtimeOperator } from '../scripts/build-realtime-operator.mjs';
 
 const root = resolve(import.meta.dirname, '..');
 const output = resolve(process.env.REALTIME_RESULTS_DIR ?? join(root, 'test-results/realtime'));
 const prepared = process.env.REALTIME_PREBUILT ? resolve(process.env.REALTIME_PREPARED_DIR ?? join(root, 'test-results/realtime')) : output;
 const profiles = process.env.REALTIME_PROFILES_DIR;
+const privateSpry = process.env.REALTIME_LOCAL_SPRY_BINARY;
+const closeLab = [];
+let issue;
 const meshBaseline = process.env.REALTIME_TOPOLOGY === 'mesh';
 const media = process.env.REALTIME_MEDIA ?? 'audio-video';
 assert(['audio-video', 'audio', 'audio-listener'].includes(media), 'Unknown generated media profile');
@@ -49,10 +53,19 @@ if (audience) {
     'The audience needs a forwarded stage, PCM and an absolute path to the loopback Sapflow binary');
 }
 const ingressPort = producerPort(process.env, counts, stage, audience);
-const tracePresenters = process.env.REALTIME_TRACE_AUDIO === 'presenters';
+const signedStage = process.env.REALTIME_STAGE_SIGNED === '1';
+if (process.env.REALTIME_STAGE_SIGNED !== undefined)
+  assert(signedStage && stage && !profiles && !audience, 'Use signed media only for a standalone generated stage on the local relay');
+if (privateSpry !== undefined) {
+  assert(isAbsolute(privateSpry) && signedStage && stage && !stage.second && !profiles && !meshBaseline && !audience,
+    'Local TURN requires a signed standalone stage, one host and no external profiles');
+}
+const traceGallery = process.env.REALTIME_TRACE_AUDIO === 'gallery';
+if (traceGallery) assert(stage?.cameras > 1 && counts.every(n => stage.cameras < n - 1), 'Select a paged stage to trace gallery audio');
+const tracePresenters = traceGallery || process.env.REALTIME_TRACE_AUDIO === 'presenters';
 const traceAudio = tracePresenters || process.env.REALTIME_TRACE_AUDIO === '1';
 if (traceAudio) {
-  assert(stage && !profiles, 'Audio timing requires a generated stage with direct ICE');
+  assert(stage && !profiles, 'Audio timing requires a local generated stage');
   assert(tracePresenters || !stage.second, 'Use presenters for separate clocks');
 }
 const diagnoseOperator = (audioOnly || !!stage) && !meshBaseline;
@@ -84,9 +97,23 @@ const results = { format: 1, suite: 'Spry/RelaySwarm/Sapflow realtime adapter', 
       fullKbps: audience.ingest === 'whip' ? audience.fullKbps ?? 3000 : undefined,
       saveData: audience.saveData, saveDataFps: audience.saveDataFps,
       hlsMode: process.env.KITHMOOT_AUDIENCE_HLS_MODE ?? 'low-latency' } }),
-  publicSpry: !!profiles,
+  publicSpry: !!profiles, ...(privateSpry && { localSpry: true }),
   shutdownGraceMs, topology: meshBaseline ? 'mesh' : 'forwarded', groups: [] };
+async function confirmRelayPairs(pages) {
+  return until(async () => {
+    const rows = await Promise.all(pages.map(page => call(page, 'metrics', true)));
+    return rows.every(({ candidate }) => candidate.local === 'relay' && candidate.remote === 'relay' &&
+      candidate.relayProtocol === 'udp') ? rows : false;
+  }, 10000, 'Every selected candidate pair must prove relay/relay over UDP');
+}
 async function profile(name) {
+  if (privateSpry) {
+    // One temporary allocation per endpoint. Never substitute the direct
+    // test profile or a public service if the local issuer is unavailable.
+    const { urls, username, credential } = await issue(randomBytes(12).toString('hex'));
+    assert(/^turn:127\.0\.0\.1:[1-9][0-9]{0,4}\?transport=udp$/.test(urls) && username && credential);
+    return { iceServers: [{ urls: [urls], username, credential }], iceTransportPolicy: 'relay' };
+  }
   if (!profiles) return { iceServers: [], iceTransportPolicy: 'all' };
   const path = join(profiles, name + '.json'), info = await stat(path);
   assert((info.mode & 0o077) === 0 && info.size <= 16384);
@@ -118,7 +145,7 @@ async function until(fn, timeout = 45000, message = 'Realtime qualification time
 }
 // After the ordinary media checks impair one non-presenter only. Observe
 // the same second camera on a separate link as a control.
-async function exerciseGallery(pages, expected, target) {
+async function exerciseGallery(pages, expected, target, windows) {
   const listener = pages[target], sources = expected[target];
   const first = [], hidden = [], screens = [];
   sources.forEach((source, index) => {
@@ -129,7 +156,7 @@ async function exerciseGallery(pages, expected, target) {
   const other = pages.findIndex((_, i) => i !== target && expected[i].some(s => s.video?.id === sources[first[0]].video.id));
   const shared = expected[other].findIndex(s => s.video?.id === sources[first[0]].video.id);
   const read = () => call(listener, 'stageProgress');
-  const check = async visible => {
+  const check = async (step, visible) => {
     const before = await read();
     const witness = (await call(pages[other], 'stageProgress'))[shared];
     const started = performance.now();
@@ -146,10 +173,17 @@ async function exerciseGallery(pages, expected, target) {
     const settled = await read();
     await new Promise(resolve => setTimeout(resolve, 1000));
     const end = await read();
+    if (windows) windows.push({ step, start: before[0].at, end: end[0].at });
     for (const [i, row] of end.entries()) {
       assert(row.audio > settled[i].audio, 'Audio stopped during a page change');
       if (audioPlayout === 'pcm') {
-        assert(row.rendered > settled[i].rendered && row.longGaps === before[i].longGaps, 'Audio gap during a page change');
+        const progress = row.rendered - settled[i].rendered;
+        const gaps = row.longGaps - before[i].longGaps;
+        assert(progress > 0 && gaps === 0, 'Audio gap during a page change ' + JSON.stringify({
+          step, source: i + 1, role: sources[i].role, confirmedMs, freshMs, renderedSamplesAfterSettling: progress,
+          gapsOver150ms: gaps, late: row.late - before[i].late, refused: row.refused - before[i].refused,
+          affectedSources: end.filter((s, j) => s.longGaps > before[j].longGaps || s.rendered <= settled[j].rendered).length,
+        }));
       }
       assert.equal(row.decodingVideo, wanted.includes(i), 'Video decoder allocation disagrees with the gallery');
       if (wanted.includes(i)) assert(row.video > settled[i].video && row.video > ready[i].video, 'A selected picture stopped');
@@ -162,7 +196,7 @@ async function exerciseGallery(pages, expected, target) {
     return { visible: visible.length, offPageCameras: end.length - wanted.length, audioPaths: end.length,
       protectedShares: screens.length, confirmedMs, freshMs };
   };
-  return { next: await check(next), audioAndShares: await check([]), restored: await check(first) };
+  return { next: await check('next', next), audioAndShares: await check('audioAndShares', []), restored: await check('restored', first) };
 }
 
 async function exerciseAudioPriority(pages, expected, target, playout = false) {
@@ -333,6 +367,10 @@ try {
   assert.equal(operatorSha256, backend.bundleSha256, 'The operator must match its guarded backend receipt');
   results.artifacts = { sources: manifest.sources, assets: manifest.assets, backend,
     fixtureSha256: await digest(join(prepared, 'fixture.mjs')), operatorSha256 };
+  if (signedStage) {
+    execFileSync(process.execPath, ['scripts/check-fleetwing.mjs'], { cwd: root, stdio: 'pipe' });
+    results.artifacts.fleetwingSha256 = await digest(join(root, 'app/src/vendor/fleetwing/forgesworn_sframe_bg.wasm'));
+  }
   if (audience) {
     // This standalone HLS origin is independent of the realtime WASM pin.
     results.artifacts.sapflowOriginSha256 = await digest(process.env.KITHMOOT_SAPFLOW_BIN);
@@ -353,6 +391,7 @@ try {
       const pathname = new URL(req.url, 'http://localhost').pathname;
       if (pathname === '/') { res.setHeader('content-type', 'text/html'); res.end('<!doctype html><button id="share">Prepare protected share</button><script type="module" src="/fixture.mjs"></script>'); return; }
       const files = { '/fixture.mjs': join(prepared, 'fixture.mjs') };
+      if (signedStage) files['/fleetwing.wasm'] = join(root, 'app/src/vendor/fleetwing/forgesworn_sframe_bg.wasm');
       if (audience) {
         files['/programme.mjs'] = join(output, 'programme.mjs');
         files['/voice-worklet.js'] = join(root, 'dist/src/programme-worklet.js');
@@ -365,7 +404,8 @@ try {
   await new Promise(resolve => server.listen(stage?.port ?? 0, '127.0.0.1', resolve));
   const port = server.address().port, base = `http://127.0.0.1:${port}`;
   const relayPort = Number(process.env.REALTIME_RELAY_PORT ?? 62974);
-  const relay = start('test/ws-relay.mjs', [], { RELAY_PORT: String(relayPort) });
+  if (privateSpry) issue = await rtpLab({ binary: privateSpry, children: closeLab, maxWait: 15000 }).spry();
+  const relay = start('test/ws-relay.mjs', [], { RELAY_HOST: '127.0.0.1', RELAY_PORT: String(relayPort) });
   await until(async () => { if (relay.exitCode !== null) throw new Error('Local relay did not start'); try { return (await fetch(`http://127.0.0.1:${relayPort}`)).ok; } catch { return false; } }, 10000);
   browser = await chromium.launch({ headless: true, args: ['--autoplay-policy=no-user-gesture-required', '--disable-audio-output'] });
   if (stage?.second) {
@@ -384,10 +424,12 @@ try {
   for (const count of counts) {
     const namespace = randomBytes(16).toString('hex'), key = randomBytes(32).toString('hex'), pages = [], descriptions = [];
     let first, second;
+    // Keep paging and deliberate link faults off the producer and both presenters.
+    const target = audience || stage?.second >= 2 ? count - 2 : 1;
     const routes = tracePresenters
-      ? [0, count - 1].flatMap(from => ['camera', 'screen'].map((role, slot) => ({ from, to: count - 1 - from, role, slot })))
+      ? [0, count - 1].flatMap(from => ['camera', 'screen'].map((role, slot) => ({ from, to: traceGallery ? target : count - 1 - from, role, slot })))
       : traceAudio ? [{ from: 0, to: 1, role: 'camera', slot: 0 }] : [];
-    const collectFlight = async () => {
+    const collectFlight = async windows => {
       const endpoints = [...new Set(routes.flatMap(r => [r.from, r.to]))];
       const [relay, browsers] = await Promise.all([
         operatorSnapshot(first, 'read'),
@@ -396,20 +438,21 @@ try {
       const reports = routes.map((route, i) => {
         const { from, to, role, slot } = route;
         const source = browsers[endpoints.indexOf(from)].sent[slot];
-        const listener = browsers[endpoints.indexOf(to)].received[slot];
+        const listener = browsers[endpoints.indexOf(to)].received[traceGallery ? i : slot];
+        if (windows) return { from: from + 1, to: to + 1, role, steps: windows.map(({ step, start, end }) =>
+          ({ step, trace: galleryContinuity(source, relay[i], listener, start, end) })) };
         if (!tracePresenters) group.audioFlight = flightSummary(source, relay[i], listener);
         return { from: from + 1, to: to + 1, audio: role === 'camera' ? 'microphone' : 'presentation',
           ...continuitySummary(source, relay[i], listener) };
       });
-      group.audioContinuity = reports;
+      if (windows) group.galleryContinuity = reports;
+      else group.audioContinuity = reports;
     };
     const protectedPopups = [];
     const presenters = stage ? [0, count - 1] : count === 4 && !audioOnly ? [0] : [];
     const shareCount = presenters.length;
     const cameras = stage?.cameras ?? count - 1;
     const producer = audience ? 1 : undefined;
-    // Keep paging and deliberate link faults off the producer and both presenters.
-    const target = audience || stage?.second >= 2 ? count - 2 : 1;
     const secondary = index => index >= count - (stage?.second ?? 0);
     const group = { participants: count, playbackEndpoints: oneListener ? 1 : count,
       ...(stage && { stage: { stageAudioBatchMs: stage.stageAudioBatchMs, camerasPerListener: cameras, presenters: shareCount, secondBrowserDevices: stage.second, remoteProducer: !!audience && secondary(producer),
@@ -433,7 +476,7 @@ try {
         const page = shareHost ? await addFixtureFrame(host, i) : host;
         pages.push(page);
         await page.goto(base); await page.waitForFunction(() => !!window.realtimeFixture);
-        descriptions.push(await call(page, 'boot', { base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
+        descriptions.push(await call(page, 'boot', { signed: signedStage, base: base + '/runtime/', relay: `ws://127.0.0.1:${relayPort}`,
           namespace, index: i, audioOnly, audience: !!audience, deferOutbound: diagnoseOperator, lightPeer: oneListener && i > 0, receiveAudioBatches, audioBurstSize,
           audioPlayout, maxSources: count - 1 + shareCount,
           ice: await profile('browser-' + i) }));
@@ -452,6 +495,24 @@ try {
         descriptions[presenter] = await call(page, 'describe');
       }
       const clients = descriptions.map(d => d[0].sender), a = randomBytes(32), b = randomBytes(32);
+      if (signedStage) {
+        const audience = { room: randomBytes(32).toString('hex'), call: randomBytes(16).toString('hex'),
+          epoch: 1, generation: randomBytes(16).toString('hex'),
+          members: clients.map(device => ({ device, join: randomBytes(16).toString('hex') })) };
+        const started = performance.now();
+        const listeners = await Promise.all(pages.map(page => call(page, 'listenGrants', { audience, sources: descriptions })));
+        assert(listeners.every(Boolean), 'Missing signed stage subscriptions');
+        const subscribed = performance.now();
+        const sent = await Promise.all(pages.map(page => call(page, 'publishGrants')));
+        assert(sent.every(n => n === count - 1), 'Missing grant publications');
+        await until(async () => {
+          const statuses = await Promise.all(pages.map(page => call(page, 'grantStatus')));
+          assert(statuses.every(s => s.rejected === 0), 'Unexpected grant rejection');
+          return statuses.every(s => s.accepted === count - 1);
+        }, 15000, 'Missing grant delivery');
+        group.signedStage = { profile: 'KRF2', envelopes: count * (count - 1),
+          subscriptionMs: subscribed - started, exchangeMs: performance.now() - subscribed };
+      }
       if (!meshBaseline) first = await operator(a, clients, namespace, `ws://127.0.0.1:${relayPort}`, 'operator-a');
       const publication = ({ from, role }) => descriptions[from].find(s => s.role === role).audio.id;
       if (traceAudio) await operatorSnapshot(first, routes.map(r => ({
@@ -482,6 +543,12 @@ try {
       if (diagnoseOperator) {
         group.operatorSamples = { periodic: first.periodicSamples };
         await captureOperatorSample(first, group.operatorSamples, 'connected');
+        if (privateSpry) {
+          // No publisher starts until every path passes. Check it again
+          // after the measurement in case the selected pair changed.
+          const rows = await confirmRelayPairs(pages);
+          group.confirmedBeforeMedia = rows.map(row => row.candidate);
+        }
         await Promise.all(pages.map(page => call(page, 'setOutboundPaused', false)));
       }
       group.initial = await healthy(pages, expected);
@@ -566,6 +633,11 @@ try {
       const monitored = monitor && monitor.finish(group.measurement.decodedVideoFrames, durationMs);
       if (monitored) {
         if (audioPlayout === 'pcm') group.measurement.render = monitored.render;
+        if (!audience && audioPlayout === 'pcm') group.measurement.severeAudio = monitored.severeAudio;
+        if (final.every(row => row.pictureRequests)) {
+          const count = key => final.reduce((total, row, i) => total + row.pictureRequests[key] - baseline[i].pictureRequests[key], 0);
+          group.measurement.pictureRequests = { messages: count('messages'), publications: count('publications') };
+        }
         if (audience) group.measurement.audienceTiming = { phases, gapWindows: monitored.gapWindows,
           producerInputs: monitored.producerInputs, producerCadence: monitored.producerCadence, severeAudio: monitored.severeAudio };
         group.measurement.audioPaths = monitored.audioPaths;
@@ -577,6 +649,12 @@ try {
         if (oneListener) group.measurement.wireAudio = audioCadence(baseline, samples, durationMs, wireCounts);
       }
       await endSample;
+      if (signedStage) {
+        const checks = await Promise.all(pages.map(page => call(page, 'grantStatus')));
+        assert(checks.every(s => s.sentMedia > 0 && s.receivedMedia > 0 && !s.invalidMedia && !s.rejected),
+          'Missing or mismatched KRF2 media');
+        group.signedStage.verifiedEndpoints = checks.length;
+      }
       if (traceAudio) {
         await collectFlight();
         if (tracePresenters) assert(group.audioContinuity.every(p => p.complete > 0 && !p.truncated), 'Missing or incomplete audio continuity trace');
@@ -629,10 +707,7 @@ try {
       }
       group.measurement.freshPlaybackEverySource = true;
       assert(!group.operatorSamples?.failures, 'Audio operator snapshots incomplete');
-      if (profiles) group.relayEvidence = await until(async () => {
-        const rows = await Promise.all(pages.map(page => call(page, 'metrics', true)));
-        return rows.every(row => row.candidate.local === 'relay' && row.candidate.remote === 'relay' && row.candidate.relayProtocol === 'udp') ? rows : false;
-      }, 10000, 'Every selected candidate pair must prove relay/relay over UDP');
+      if (profiles || privateSpry) group.relayEvidence = await confirmRelayPairs(pages);
       if (stage) {
         // Hide only the first presenter. Every receiver must still see the
         // other share and hear its audio while the first is covered and silent.
@@ -649,7 +724,15 @@ try {
         await protectedPopups[0].getByRole('button', { name: 'Show my share', exact: true }).click();
         await sharesVisible(false);
         group.independentShareHideResume = true;
-        if (cameras > 1 && cameras < count - 1) group.gallery = await exerciseGallery(pages, expected, target);
+        if (cameras > 1 && cameras < count - 1) {
+          const windows = traceGallery ? [] : undefined;
+          try { group.gallery = await exerciseGallery(pages, expected, target, windows); }
+          finally {
+            if (windows?.length) await collectFlight(windows).catch(() => { group.galleryContinuity = null; });
+          }
+          if (windows) assert(group.galleryContinuity?.every(r => r.steps.length === 3 &&
+            r.steps.every(s => s.trace?.complete > 0 && !s.trace.truncated)), 'Incomplete audio timing for a page change');
+        }
         if (cameras === 2) {
           group.audioPriority = await exerciseAudioPriority(pages, expected, target);
           if (audioPlayout === 'pcm') group.playoutPriority = await exerciseAudioPriority(pages, expected, target, true);
@@ -690,6 +773,10 @@ try {
       }
       group.cleanup = await Promise.all(pages.map(page => call(page, 'shutdown')));
       assert(group.cleanup.every(row => row.callerTracksPreserved));
+      if (signedStage) {
+        assert(group.cleanup.every(row => row.withdrawn), 'Signed group withdrawal failed to stop media');
+        group.signedStage.withdrawnEndpoints = group.cleanup.length;
+      }
       group.operatorShutdown = [await stop(first), await stop(second)]; first = second = undefined;
       assert(group.operatorShutdown.every(r => !r.forced && r.code === 0 && r.stderrBytes === 0), 'Operators must shut down cleanly and quietly without a forced kill');
       assert(group.operatorShutdown.every(r => r.absent || r.stdoutBytes === Buffer.byteLength('Realtime operator ready\n')),
@@ -724,6 +811,7 @@ try {
   }
 } catch (error) { process.stderr.write(error.message + '\n'); process.exitCode = 1; }
 finally {
+  await Promise.all(closeLab.map(stop => stop()));
   if (secondBrowser) await secondBrowser.close();
   if (browser) await browser.close();
   await Promise.all([...children].map(stop));

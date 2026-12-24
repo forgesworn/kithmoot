@@ -1,0 +1,391 @@
+{
+  "date": "2026-12-22",
+  "scope": "Generated WebRTC media on one host with the SDK room-key profile, no physical listening or ordinary room integration",
+  "runtime": {
+    "node": "v24.21.0",
+    "chromium": "151.0.7922.34",
+    "platform": "darwin",
+    "arch": "arm64"
+  },
+  "sourcePins": [
+    {
+      "repository": "sapflow",
+      "reviewedRevision": "27cea3d2fa629ee23724f40a9e6ae75f2a8ac5df"
+    },
+    {
+      "repository": "relayswarm",
+      "reviewedRevision": "de2cbd6f32dc6b890c814324282dd0bcd5574e8f"
+    }
+  ],
+  "fixtureSha256": "7cce941ac9d2b4658976c464915cbf91d9ee0126e3f961b7628dea858814759d",
+  "operatorSha256": "3ef11a03b38d8a1f7a4d8f952fa79c2fc2f4b052ac3709067070d4042b65c094",
+  "audioOperatorSha256": "1cb1d0049d7800e40155389ad61f921156c6b5f084d47e33a8a8c7a8724b2ab8",
+  "audioPlayout": "pcm",
+  "topology": "forwarded",
+  "presenters": 2,
+  "network": "loopback",
+  "runs": [
+    {
+      "participants": 6,
+      "camerasPerListener": 4,
+      "requestedSeconds": 45,
+      "priority": "nice -n 15",
+      "passed": true,
+      "measurement": {
+        "durationMs": 47392,
+        "microphones": {
+          "paths": 30,
+          "stalledWindows": 0,
+          "gapsOver20ms": 6,
+          "gapsOver150ms": 0
+        },
+        "sharedAudio": {
+          "paths": 10,
+          "stalledWindows": 0,
+          "gapsOver20ms": 2,
+          "gapsOver150ms": 0
+        },
+        "video": {
+          "cameras": 24,
+          "hidden": 6,
+          "screens": 10,
+          "minFramesPerSecond": 12.048352517956523,
+          "frozen": 0,
+          "unexpected": 0,
+          "redCentre": 0,
+          "missingEdge": 0
+        },
+        "slowestAudioFramesPerSecond": 49.88144545087429,
+        "syntheticFrameAgeP95Ms": 153,
+        "maxOperatorTimerSlipMs": 37.17716599999767,
+        "uploadBytesByParticipant": [
+          1379978,
+          829764,
+          819221,
+          836278,
+          835550,
+          1391246
+        ],
+        "downloadBytesByParticipant": [
+          4260845,
+          4829150,
+          4802575,
+          4796202,
+          4780902,
+          4216744
+        ]
+      },
+      "independentShareHideResume": true,
+      "gallery": {
+        "next": {
+          "visible": 4,
+          "offPageCameras": 1,
+          "audioPaths": 7,
+          "protectedShares": 2,
+          "confirmedMs": 39.28320900000108,
+          "freshMs": 194.73999999999796
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "offPageCameras": 5,
+          "audioPaths": 7,
+          "protectedShares": 2,
+          "confirmedMs": 23.342791000002762,
+          "freshMs": 176.98370799999975
+        },
+        "restored": {
+          "visible": 4,
+          "offPageCameras": 1,
+          "audioPaths": 7,
+          "protectedShares": 2,
+          "confirmedMs": 32.16554100000212,
+          "freshMs": 357.4236250000031
+        }
+      }
+    },
+    {
+      "participants": 8,
+      "camerasPerListener": 4,
+      "requestedSeconds": 12,
+      "priority": "nice -n 15",
+      "passed": true,
+      "measurement": {
+        "durationMs": 13267,
+        "microphones": {
+          "paths": 56,
+          "stalledWindows": 0,
+          "gapsOver20ms": 8,
+          "gapsOver150ms": 0
+        },
+        "sharedAudio": {
+          "paths": 14,
+          "stalledWindows": 0,
+          "gapsOver20ms": 1,
+          "gapsOver150ms": 0
+        },
+        "video": {
+          "cameras": 32,
+          "hidden": 24,
+          "screens": 14,
+          "minFramesPerSecond": 12.059797526477986,
+          "frozen": 0,
+          "unexpected": 0,
+          "redCentre": 0,
+          "missingEdge": 0
+        },
+        "slowestAudioFramesPerSecond": 49.29442238947877,
+        "syntheticFrameAgeP95Ms": 161,
+        "maxOperatorTimerSlipMs": 46.03691699999945,
+        "uploadBytesByParticipant": [
+          371791,
+          227694,
+          224106,
+          224233,
+          223268,
+          223679,
+          202099,
+          382012
+        ],
+        "downloadBytesByParticipant": [
+          1332410,
+          1491825,
+          1470625,
+          1468300,
+          1455999,
+          1459911,
+          1482172,
+          1322291
+        ]
+      },
+      "independentShareHideResume": true,
+      "gallery": {
+        "next": {
+          "visible": 4,
+          "offPageCameras": 3,
+          "audioPaths": 9,
+          "protectedShares": 2,
+          "confirmedMs": 48.96337499999936,
+          "freshMs": 360.42912499999875
+        },
+        "audioAndShares": {
+          "visible": 0,
+          "offPageCameras": 7,
+          "audioPaths": 9,
+          "protectedShares": 2,
+          "confirmedMs": 31.618375000001834,
+          "freshMs": 199.13541700000133
+        },
+        "restored": {
+          "visible": 4,
+          "offPageCameras": 3,
+          "audioPaths": 9,
+          "protectedShares": 2,
+          "confirmedMs": 39.118625000002794,
+          "freshMs": 348.6547500000015
+        }
+      }
+    },
+    {
+      "participants": 12,
+      "camerasPerListener": 4,
+      "requestedSeconds": 12,
+      "priority": "nice -n 15",
+      "passed": false,
+      "failure": "Audio gap during a page change",
+      "measurement": {
+        "durationMs": 16092,
+        "microphones": {
+          "paths": 132,
+          "stalledWindows": 0,
+          "gapsOver20ms": 441,
+          "gapsOver150ms": 0
+        },
+        "sharedAudio": {
+          "paths": 22,
+          "stalledWindows": 0,
+          "gapsOver20ms": 46,
+          "gapsOver150ms": 0
+        },
+        "video": {
+          "cameras": 48,
+          "hidden": 84,
+          "screens": 22,
+          "minFramesPerSecond": 11.745246474240554,
+          "frozen": 0,
+          "unexpected": 0,
+          "redCentre": 0,
+          "missingEdge": 0
+        },
+        "slowestAudioFramesPerSecond": 47.91314831555274,
+        "syntheticFrameAgeP95Ms": 182,
+        "maxOperatorTimerSlipMs": 202.051958,
+        "uploadBytesByParticipant": [
+          440528,
+          269643,
+          267089,
+          270298,
+          262781,
+          261802,
+          244215,
+          258783,
+          250147,
+          265961,
+          237407,
+          464411
+        ],
+        "downloadBytesByParticipant": [
+          2008866,
+          2194333,
+          2171480,
+          2160436,
+          2148485,
+          2153572,
+          2147145,
+          2159829,
+          2157743,
+          2160567,
+          2189441,
+          1992688
+        ]
+      },
+      "independentShareHideResume": true
+    },
+    {
+      "participants": 12,
+      "camerasPerListener": 4,
+      "requestedSeconds": 12,
+      "priority": "nice -n 15",
+      "passed": false,
+      "failure": "page.evaluate: Error: Real-time peer closed.",
+      "measurement": null
+    },
+    {
+      "participants": 12,
+      "camerasPerListener": 2,
+      "requestedSeconds": 12,
+      "priority": "nice -n 15",
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "measurement": {
+        "durationMs": 16694,
+        "microphones": {
+          "paths": 132,
+          "stalledWindows": 0,
+          "gapsOver20ms": 1071,
+          "gapsOver150ms": 339
+        },
+        "sharedAudio": {
+          "paths": 22,
+          "stalledWindows": 0,
+          "gapsOver20ms": 167,
+          "gapsOver150ms": 44
+        },
+        "video": {
+          "cameras": 24,
+          "hidden": 108,
+          "screens": 22,
+          "minFramesPerSecond": 11.441146163839475,
+          "frozen": 0,
+          "unexpected": 0,
+          "redCentre": 0,
+          "missingEdge": 0
+        },
+        "slowestAudioFramesPerSecond": 45.405176922462424,
+        "syntheticFrameAgeP95Ms": 238,
+        "maxOperatorTimerSlipMs": 383.0280419999981,
+        "uploadBytesByParticipant": [
+          468562,
+          278364,
+          280639,
+          280757,
+          273490,
+          275164,
+          257184,
+          272874,
+          260841,
+          278007,
+          254856,
+          479667
+        ],
+        "downloadBytesByParticipant": [
+          1752948,
+          1945864,
+          1946921,
+          1940404,
+          1924059,
+          1919666,
+          1923625,
+          1927078,
+          1922346,
+          1924892,
+          1942661,
+          1738753
+        ]
+      }
+    },
+    {
+      "participants": 12,
+      "camerasPerListener": 4,
+      "requestedSeconds": 12,
+      "priority": "default",
+      "passed": false,
+      "failure": "Stage audio gap exceeded 150 ms",
+      "measurement": {
+        "durationMs": 17964,
+        "microphones": {
+          "paths": 132,
+          "stalledWindows": 0,
+          "gapsOver20ms": 3473,
+          "gapsOver150ms": 1108
+        },
+        "sharedAudio": {
+          "paths": 22,
+          "stalledWindows": 0,
+          "gapsOver20ms": 532,
+          "gapsOver150ms": 157
+        },
+        "video": {
+          "cameras": 48,
+          "hidden": 84,
+          "screens": 22,
+          "minFramesPerSecond": 11.856944297063771,
+          "frozen": 0,
+          "unexpected": 0,
+          "redCentre": 0,
+          "missingEdge": 0
+        },
+        "slowestAudioFramesPerSecond": 39.07781641567497,
+        "syntheticFrameAgeP95Ms": 272,
+        "maxOperatorTimerSlipMs": 475.63054100000045,
+        "uploadBytesByParticipant": [
+          512991,
+          304095,
+          298191,
+          307191,
+          300275,
+          294681,
+          281323,
+          293937,
+          282439,
+          299171,
+          277837,
+          523157
+        ],
+        "downloadBytesByParticipant": [
+          2258846,
+          2468225,
+          2451185,
+          2441404,
+          2421612,
+          2422841,
+          2419088,
+          2429907,
+          2443414,
+          2449212,
+          2469756,
+          2251471
+        ]
+      }
+    }
+  ]
+}

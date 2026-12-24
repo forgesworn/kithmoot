@@ -1,7 +1,11 @@
+import { AudioFrameOrder } from './audio-order.js'
 import { createRealtimeEncoder, createRealtimeDecoder, DEFAULT_REALTIME_CODEC_CONFIG, type RealtimeCodecConfig } from './codec.js'
 import { FrameSealer, FrameOpener, fragmentPacket, datagramPublication, type Publication, type CompressedFrame } from './wire.js'
+import type { SignedSender, SignedReceiver } from './wire.js'
+import type { TrackRole } from '../types.js'
 import type { DatagramSender } from './forwarder.js'
 import type { CiphertextQueue, QueueFactory } from './runtime.js'
+import { fitsRemoteCapacity } from './capacity.js'
 import { VideoFrameOrder } from './video-order.js'
 import { createRealtimeProcessingAudioContext } from './audio-context.js'
 import type { RealtimePcmAudioMixer } from './playback.js'
@@ -13,7 +17,22 @@ export interface SourceBinding {
   audio?: Publication
 }
 export interface LocalSource extends SourceBinding { stream: MediaStream }
+/** An opt-in, single-use group generation. Each track must have its own
+ * authenticated grant. Revocation ends the entire adapter, including queues. */
+export interface SignedMediaGroup {
+  readonly signal: AbortSignal
+  sender(publication: Publication, role: TrackRole): SignedSender
+  receiver(publication: Publication, role: TrackRole): SignedReceiver
+  close(): void
+}
+
+function roleOf(source: SourceBinding, publication: Publication): TrackRole {
+  if (publication === source.video) return source.role
+  return source.role === 'camera' ? 'mic' : 'screen-audio'
+}
+
 export interface RealtimeCallOptions {
+  signedGroup?: SignedMediaGroup
   roomKey: Uint8Array
   queueFactory: QueueFactory
   local: readonly LocalSource[]
@@ -40,15 +59,21 @@ export class RealtimeCallAdapter {
   #encoders: Encoder[] = []
   #decoders: Decoder[] = []
   #sealers = new Map<string, { sealer: FrameSealer; stream: number; encoder: Encoder | null }>()
-  #receivers = new Map<string, { opener: FrameOpener; decoder: Decoder; kind: 'video' | 'audio'; sequence: number; videoOrder?: VideoFrameOrder }>()
+  #receivers = new Map<string, { opener: FrameOpener; decoder: Decoder; kind: 'video' | 'audio'; audioOrder?: AudioFrameOrder; videoOrder?: VideoFrameOrder }>()
   #playbackContext: AudioContext | undefined
   #timer: ReturnType<typeof setInterval> | undefined
   #closed = false
   #requestedKeys = new Map<string, number>()
   #counters = { encodedFrames: 0, sentFrames: 0, sentDatagrams: 0, receivedFrames: 0, droppedFrames: 0, keyFrameRequests: 0 }
-  private constructor(readonly options: RealtimeCallOptions, queue: CiphertextQueue) { this.#queue = queue }
+  #revoked = () => this.close()
+  private constructor(readonly options: RealtimeCallOptions, queue: CiphertextQueue, private readonly group?: SignedMediaGroup) {
+    this.#queue = queue
+    group?.signal.addEventListener('abort', this.#revoked, { once: true })
+  }
   static async create(options: RealtimeCallOptions): Promise<RealtimeCallAdapter> {
-    if (options.roomKey.length !== 32 || options.local.length > 2 || options.remote.length > 32) throw new Error('Invalid realtime call')
+    const group = options.signedGroup
+    if (group?.signal.aborted) throw new Error('Realtime group revoked')
+    if (options.roomKey.length !== 32 || options.local.length > 2 || !fitsRemoteCapacity(options.remote)) throw new Error('Invalid realtime call')
     const all = [...options.local, ...options.remote].flatMap(v => [v.video, v.audio].filter((p): p is Publication => !!p))
     if (new Set(all.map(p => p.id)).size !== all.length) throw new Error('Duplicate realtime publication')
     for (const source of [...options.local, ...options.remote]) {
@@ -56,8 +81,13 @@ export class RealtimeCallAdapter {
         || [source.video, source.audio].some(p => p && p.sender !== source.sender)) throw new Error('Invalid source binding')
     }
     const queue = await options.queueFactory({ maxBytes: 2 * 1024 * 1024, maxFrames: 64, maxStreams: 4, maxResidenceMs: 200 })
-    const adapter = new RealtimeCallAdapter(options, queue)
-    try { await adapter.#init(); return adapter } catch (error) { adapter.close(); throw error }
+    const adapter = new RealtimeCallAdapter(options, queue, group)
+    try {
+      if (group?.signal.aborted) throw new Error('Realtime group revoked')
+      await adapter.#init()
+      if (adapter.#closed) throw new Error('Realtime call stopped')
+      return adapter
+    } catch (error) { adapter.close(); throw error }
   }
   #config(source: SourceBinding) {
     const { config, screenVideo } = this.options
@@ -70,6 +100,7 @@ export class RealtimeCallAdapter {
       const pcm = source.audio && await this.options.audioMixer?.attachPcm(
         source.audio.id, 1, source.role === 'camera' ? 'speech' : 'unchanged',
       )
+      if (this.#closed) { pcm?.close(); throw new Error('Realtime call stopped') }
       const decoder = await createRealtimeDecoder({ config: this.#config(source),
         audio: !!source.audio, video: !!source.video, deferVideo: source.role === 'camera', pcmPlayout: pcm,
         getAudioContext: () => {
@@ -82,16 +113,22 @@ export class RealtimeCallAdapter {
       this.#decoders.push(decoder)
       for (const publication of [source.video, source.audio]) if (publication) {
         const video = publication === source.video
-        this.#receivers.set(publication.id, { opener: new FrameOpener(publication, this.options.roomKey, this.#now), decoder,
-          kind: video ? 'video' : 'audio', sequence: -1, ...(video ? { videoOrder: new VideoFrameOrder({ now: this.#now,
+        const verifier = this.group?.receiver(publication, roleOf(source, publication))
+        if (this.group && typeof verifier?.open !== 'function') throw new Error('Missing signed receiver')
+        this.#receivers.set(publication.id, { opener: new FrameOpener(publication, this.options.roomKey, this.#now, verifier), decoder,
+          kind: video ? 'video' : 'audio', ...(video ? { videoOrder: new VideoFrameOrder({ now: this.#now,
             onFrame: frame => decoder.push(frame), onDiscontinuity: () => decoder.discontinuity('video'),
-            onKeyFrameRequired: () => this.#requestKeyframe(publication.id) }) } : {}) })
+            onKeyFrameRequired: () => this.#requestKeyframe(publication.id) }) }
+            : { audioOrder: new AudioFrameOrder(frame => decoder.push(frame), this.#now, pcm?.leadMs) }) })
       }
       this.options.onRemoteStream(source, decoder.stream)
+      if (this.#closed) throw new Error('Realtime call stopped')
     }
     for (const source of this.options.local) {
       for (const publication of [source.video, source.audio]) if (publication) {
-        this.#sealers.set(publication.id, { sealer: new FrameSealer(publication, this.options.roomKey), stream: stream++, encoder: null })
+        const signer = this.group?.sender(publication, roleOf(source, publication))
+        if (this.group && typeof signer?.seal !== 'function') throw new Error('Missing signed sender')
+        this.#sealers.set(publication.id, { sealer: new FrameSealer(publication, this.options.roomKey, signer), stream: stream++, encoder: null })
       }
       const encoder = await createRealtimeEncoder(source.stream, frame => this.#publish(source, frame), { config: this.#config(source), onError: () => this.#fail() })
       if (this.#closed) { encoder.close(); throw new Error('Realtime call stopped') }
@@ -147,7 +184,7 @@ export class RealtimeCallAdapter {
         }
       }
     }
-    for (const receiver of this.#receivers.values()) { receiver.opener.tick(); receiver.videoOrder?.tick() }
+    for (const receiver of this.#receivers.values()) { receiver.opener.tick(); receiver.videoOrder?.tick(); receiver.audioOrder?.tick() }
   }
   receive(datagram: Uint8Array): void {
     if (this.#closed) return
@@ -159,7 +196,7 @@ export class RealtimeCallAdapter {
     if (frame && frame.kind === receiver.kind) {
       this.#counters.receivedFrames++
       if (frame.kind === 'video') receiver.videoOrder!.push({ ...frame, kind: 'video' })
-      else if (frame.sequence > receiver.sequence && receiver.decoder.push(frame)) receiver.sequence = frame.sequence
+      else receiver.audioOrder!.push(frame)
     }
   }
   /** Only remote bindings and playback controls leave the adapter. A hidden
@@ -189,23 +226,25 @@ export class RealtimeCallAdapter {
     while (this.#queue.pop(this.#now())) { this.#counters.droppedFrames++ }
     if (old) {
       for (const decoder of this.#decoders) decoder.discontinuity('audio')
-      for (const receiver of this.#receivers.values()) receiver.videoOrder?.reset()
+      for (const receiver of this.#receivers.values()) { receiver.videoOrder?.reset(); receiver.audioOrder?.reset() }
     }
     this.requestKeyFrame()
   }
   snapshot() { return { ...this.#counters, closed: this.#closed, encoders: this.#encoders.map(e => e.stats()), decoders: this.#decoders.map(d => d.stats()),
+    audioOrdering: [...this.#receivers.values()].flatMap(receiver => receiver.audioOrder ? [receiver.audioOrder.stats()] : []),
     videoOrdering: [...this.#receivers.values()].flatMap(receiver => receiver.videoOrder ? [receiver.videoOrder.stats()] : []) } }
   close(): void {
     if (this.#closed) return
     this.#closed = true; clearInterval(this.#timer)
-    const cleanup = [() => this.#queue.close(), () => this.#link?.close(),
+    this.group?.signal.removeEventListener('abort', this.#revoked)
+    const cleanup = [() => this.group?.close(), () => this.#queue.close(), () => this.#link?.close(),
       ...this.#encoders.map(encoder => () => encoder.close()), ...this.#decoders.map(decoder => () => decoder.close())]
     for (const close of cleanup) try { close() } catch { /* Complete the remaining owned-resource cleanup. */ }
     if (this.#playbackContext) void this.#playbackContext.close().catch(() => {})
     this.#playbackContext = undefined
     this.#link = null
     for (const state of this.#sealers.values()) state.sealer.close()
-    for (const receiver of this.#receivers.values()) { receiver.videoOrder?.close(); receiver.opener.close() }
+    for (const receiver of this.#receivers.values()) { receiver.videoOrder?.close(); receiver.audioOrder?.close(); receiver.opener.close() }
     this.#receivers.clear(); this.#sealers.clear(); this.#requestedKeys.clear()
   }
 }

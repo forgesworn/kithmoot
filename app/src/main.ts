@@ -493,7 +493,7 @@ import { messageFindings, routeFinding } from './diagnostic-results.js'
 import './diagnostics.css'
 
 import { populatePrivacyBenchmark } from './privacy-benchmark-view.js'
-import { privacyChecks, privacyIceHosts, roomPrivacyChecks, PRIVACY_PROMPT, PRIVACY_REFERENCES, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
+import { privacyChecks, privacyIceHosts, privacyStunRoute, roomPrivacyChecks, PRIVACY_PROMPT, PRIVACY_REFERENCES, type CallPrivacy, type PrivacyCheckId, type PrivacyRoute } from './privacy-score.js'
 import { dialAngle } from './privacy-dial-input.js'
 import { renderPrivacyDial, type QuickPrivacyAction } from './privacy-dial.js'
 import { devicePrivacyJourney, KEEPER_DID_NOT_ANSWER, KEEPER_DID_NOT_CHANGE, keeperAskFirstSwitch, privacyLevel, roomPrivacyJourney, type KeeperAskFirst, type RoomDoor, type RoomPowers } from './privacy-journey.js'
@@ -591,6 +591,7 @@ import { bytesToHex, hexToBytes, randomBytes } from '@noble/hashes/utils'
 import { base64urlnopad } from '@scure/base'
 import { CallWakeLock } from './wake-lock.js'
 import { fleetwingProgress } from './fleetwing-progress.js'
+import { ForwardedRoomCalls } from './forwarded-room-call.js'
 import { FleetwingCalls, loadFleetwing, saveFleetwing, fleetwingNotice, REOPEN as FLEETWING_REOPEN, UNAVAILABLE as FLEETWING_UNAVAILABLE } from './fleetwing-calls.js'
 import { BrowserForwarderMediaPipeline } from './forwarder-media.js'
 import { relayOnlyIceConfiguration, relayOnlyAvailable, RELAY_ONLY_NO_RELAY } from './relay-only.js'
@@ -930,7 +931,7 @@ const messageActions = new MessageActions()
 installReactionHold($('chatLog'))
 watchScrollingTables($('chatLog'))
 // Where every tile goes on a desktop-sized call. See app/src/call-stage.ts.
-const callStage = installCallStage($('room'), $('whoIsHere'))
+const callStage = installCallStage($('room'), $('whoIsHere'), localStorage, galleryChanged)
 const callFocus = installCallFocus(callStage.refresh)
 for (const target of [$('chatLog'), window]) target.addEventListener('scroll', () => {
   document.querySelectorAll<HTMLElement>('.reactionDetails:popover-open').forEach(positionReactionDetails)
@@ -974,6 +975,8 @@ const shareViewer = new ShareViewer({
     owner.publishAnnotation(annotation)
   },
   author: () => markAuthor(mediaMe()),
+  // Drawings travel between devices that are connected to each other.
+  canDraw: () => { const owner = mediaSession(); return !owner || !forwardedCalls.has(owner) },
 })
 // Letting the person doing the sharing see marks drawn on their own screen -
 // see `notifyDrawingOnMyShare` and `floating-share-preview.ts`. Reuses
@@ -1428,7 +1431,8 @@ let nodeCallsFullTimer: ReturnType<typeof setTimeout> | undefined
  *  without a new port on the node's call relay. */
 function anyLiveConnection(): boolean {
   for (const pc of openConnections.values()) if (pc.connectionState === 'connected') return true
-  return false
+  const s = mediaSession()
+  return !!s && forwardedCalls.get(s)?.peer()?.connectionState === 'connected'
 }
 /** The remote device of each connection a room registered, for counting who
  *  a call has reached. */
@@ -1439,6 +1443,8 @@ function connectedDevices(): Set<string> {
     const device = connectionDevices.get(pc)
     if (device && pc.connectionState === 'connected') reached.add(device.toLowerCase())
   }
+  const s = mediaSession()
+  for (const device of s && forwardedCalls.get(s)?.reached() || []) reached.add(device)
   return reached
 }
 /** Everybody this device has reached on the call it is on, since joining. */
@@ -1512,6 +1518,10 @@ const RELAY_STANDBY_GRACE_MS = 1_500
 // plain STUN (DEFAULT_STUN_URLS, https origins only). A device's own call
 // relay, set in Settings, and a room's own ICE servers come before all this.
 const TURN_CREDENTIAL_ENDPOINT: string | undefined = import.meta.env.VITE_TURN_CREDENTIAL_ENDPOINT ?? '/turn'
+/** Whether this site's own relay gives out logins, as far as this run knows.
+ *  Every build asks `/turn`, which the public site no longer answers, so that
+ *  counts only once it has. A relay that the build names counts until it fails. */
+let defaultRelayAnswers = !!import.meta.env.VITE_TURN_CREDENTIAL_ENDPOINT
 
 // Shared hosting is suggested in the opt-in form, never used by default.
 // A private Bothy adapter must verify access-controlled reads and writes;
@@ -8041,9 +8051,18 @@ async function pairWithPrimary(code: Uint8Array): Promise<void> {
 /** The room's ICE servers; see `resolveIceServers` in ice-resolve.ts. A
  *  missing or failing credential endpoint (the open mint is being retired)
  *  returns plain STUN within a short bound and never throws. */
-function resolveIceServers(urls: string[], relay?: CallRelay): Promise<RTCIceServer[]> {
-  return resolveIceServersFor(urls, { endpoint: TURN_CREDENTIAL_ENDPOINT, location, relay,
+async function resolveIceServers(urls: string[], relay?: CallRelay): Promise<RTCIceServer[]> {
+  const servers = await resolveIceServersFor(urls, { endpoint: TURN_CREDENTIAL_ENDPOINT, location, relay,
     extendedUrls: TURN_CREDENTIAL_ENDPOINT === '/turn', fetch: (input, init) => accountNetwork.fetch(input, init) })
+  if (!relay && TURN_CREDENTIAL_ENDPOINT && isDefaultIceUrls(urls)) {
+    const answers = hasRelay(servers)
+    if (answers !== defaultRelayAnswers) {
+      defaultRelayAnswers = answers
+      renderCalls()
+      renderPrivacyScore()
+    }
+  }
+  return servers
 }
 
 /** An RTCIceServer's `urls` is a string or a list of them. */
@@ -8086,10 +8105,24 @@ const standbyMicrophone = new StandbyMicrophone()
 const standbyRoute = new StandbyRoute()
 
 const fleetwingSessions = new WeakMap<RoomSession, FleetwingCalls>()
+/** New timed rooms have their node forward calls, if it offers to. Off while
+ *  this is being qualified. A room made with it keeps it on every build that
+ *  knows how. */
+const FORWARDED_CALLS = import.meta.env.VITE_FORWARDED_CALLS === 'true'
+/** Rooms whose node forwards their calls. They have no mesh connections. */
+const forwardedCalls = new WeakMap<RoomSession, ForwardedRoomCalls>()
+/** A call whose people change starts again on a new connection. Keep showing
+ *  the last picture until then, or until this time. */
+const heldForNextAudience = new WeakMap<MediaStreamTrack, number>()
+const AUDIENCE_GAP_MS = 5000
+const betweenAudiences = (track: MediaStreamTrack, now: number): boolean => now < (heldForNextAudience.get(track) ?? 0)
+/** The Fleetwing setting no longer matches this open room. It does not apply
+ *  to a room whose node forwards its calls, which always protects them. */
+const fleetwingChanged = (s: RoomSession): boolean => !forwardedCalls.has(s) && fleetwingSessions.has(s) !== loadFleetwing(deviceStore)
 const fleetwingSetting = $('fleetwing') as HTMLInputElement
 function renderFleetwingSetting(failed = false): void {
   fleetwingSetting.checked = loadFleetwing(deviceStore)
-  const changed = session && fleetwingSessions.has(session) !== fleetwingSetting.checked
+  const changed = session && !forwardedCalls.has(session) && fleetwingSessions.has(session) !== fleetwingSetting.checked
   const text = failed ? 'Could not save the choice on this device. Check browser storage and try again.'
     : changed ? FLEETWING_REOPEN : fleetwingSetting.checked ? 'Required when you open a room. To switch back, untick this and reopen the room.' : ''
   setIfChanged($('fleetwingStatus'), text)
@@ -8470,7 +8503,7 @@ async function startNewRoom(moderated: boolean, named: RoomPolicy | undefined): 
       try {
         if (held) await resumeBrowserNodeCreation(deviceStore, held, pair, owner, { allowed: () => nostrSession === account, authoriseVeil: confirmBrowserVeil })
         else held = await createBrowserNodeRoom(deviceStore, pair, owner, { endsAt, name: sanitiseDisplayName(($('roomName') as HTMLInputElement).value), allowed: () => nostrSession === account,
-          veilMembers, authoriseVeil: confirmBrowserVeil,
+          veilMembers, authoriseVeil: confirmBrowserVeil, forwardCalls: FORWARDED_CALLS,
           pendingModerationAt: moderated ? Date.now() : undefined,
           prepared: pending => { adoptNodeRoom(pending); history.replaceState(null, '', encodeRoomUrl(joinLinkBase(), relays, iceUrls)); rememberCurrentRoom() } })
         break
@@ -9114,7 +9147,7 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } =
   const generation = callGeneration
   const revision = micRevision
   const fleetwing = fleetwingSessions.get(s)
-  if (!!fleetwing !== loadFleetwing(deviceStore)) throw new PersonError(FLEETWING_REOPEN)
+  if (fleetwingChanged(s)) throw new PersonError(FLEETWING_REOPEN)
   // Open audio while this call still has the tap's browser activation.
   // Relay preparation and presence can take seconds; Safari may refuse a
   // context first resumed after those awaits.
@@ -9122,6 +9155,12 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } =
   if (fleetwing) {
     try { await fleetwing.prepare() }
     catch { throw new PersonError(FLEETWING_UNAVAILABLE) }
+    if (s !== session || generation !== callGeneration || s.closed || s.call) return
+  }
+  const forwarded = forwardedCalls.get(s)
+  if (forwarded) {
+    try { await forwarded.prepare() }
+    catch { throw new PersonError('This call could not start. Check your connection, or try an up-to-date Chromium browser.') }
     if (s !== session || generation !== callGeneration || s.closed || s.call) return
   }
   // A node room's call relay can be out of ports. Ask the node again only
@@ -9172,7 +9211,7 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } =
   remoteVolume.resume()
   if (!await consentToRecordedCall() || session !== s || s.call || s.closed || generation !== callGeneration) return
   if (screenShare && (screenShare.readyState !== 'live' || switchingRoom || meetingRefuses())) return
-  if (!!fleetwing !== loadFleetwing(deviceStore)) throw new PersonError(FLEETWING_REOPEN)
+  if (fleetwingChanged(s)) throw new PersonError(FLEETWING_REOPEN)
   const existing = s.calls()[0]
   const wasLeftCall = leftCall
   leftCall = false
@@ -11635,14 +11674,19 @@ function publishActiveTracks(): void {
   const s = mediaSession()
   // A capture request can finish after the device choice changed. Do not
   // start a different mode behind the join button, even via standby audio.
-  if (s && !s.call && activeTracks().length && fleetwingSessions.has(s) !== loadFleetwing(deviceStore)) {
+  if (s && !s.call && activeTracks().length && fleetwingChanged(s)) {
     setIfChanged($('status'), FLEETWING_REOPEN)
     return
   }
   for (const pc of openConnections.values()) standbyMicrophone.resume(pc, micTrack)
   if (!micTrack) micClaimedAt = undefined
-  s?.publishTracks(activeTracks(), { audience })
-  s?.advertise(currentAdverts(), currentClaims()).catch(() => {})
+  const forwarded = s && forwardedCalls.get(s)
+  // It says for itself what this device is sending, and only while it is.
+  if (forwarded) forwarded.update()
+  else {
+    s?.publishTracks(activeTracks(), { audience })
+    s?.advertise(currentAdverts(), currentClaims()).catch(() => {})
+  }
   if (s && !s.call && activeTracks().length > 0) {
     const visible = s.calls()[0]?.id
     const id = callToDeclare(visible, callWanted, newCallId)
@@ -11957,7 +12001,7 @@ const convergingCalls = new WeakSet<RoomSession>()
 function renderCallMedia(views: ParticipantView[], me: string): void {
   const owner = mediaSession()
   const ownCall = owner?.call
-  const notice = owner && ownCall ? fleetwingNotice(fleetwingSessions.get(owner), views, ownCall.id, owner.device) : ''
+  const notice = owner && ownCall ? forwardedCalls.get(owner)?.notice() ?? fleetwingNotice(fleetwingSessions.get(owner), views, ownCall.id, owner.device) : ''
   setIfChanged($('fleetwingCall'), notice)
   $('fleetwingCall').hidden = !notice
   let declineNotice = ''
@@ -15260,6 +15304,7 @@ async function startLiveBroadcast(offer: string, output: BroadcastOutput): Promi
   const programme = new LiveProgramme(reason => abort.abort(new Error(reason)), audioOnly)
   const run: LiveCallBroadcast = { held, expected, producer: me, admitted, abort, programme, picture, phase: 'connecting', lastAnnouncement: Infinity }
   liveCallBroadcast = run
+  syncGalleryCameras()
   let video: RecordingVideo | undefined
   try {
     let playback: Promise<void> | undefined
@@ -15780,6 +15825,7 @@ function adoptMeeting(s: RoomSession, next: SignedMeeting, fresh: boolean): void
   if (before && (before.version > next.version ||
       (before.version === next.version && (before.sig !== next.sig || before.audio || before.stage || (!next.audio && !next.stage))))) return
   meetings.set(s.roomId, next)
+  forwardedCalls.get(s)?.refresh()
   // A stage that ends takes what was said about its seats with it.
   if (before?.stage && !next.stage) {
     announcedSeats.mine = undefined
@@ -16276,6 +16322,7 @@ let recordingStartPending = false
 async function startRecording(production = false, previewShare?: string): Promise<void> {
   if (recordingStartPending) return
   recordingStartPending = true
+  syncGalleryCameras()
   try { await beginRecording(production, previewShare) }
   finally { recordingStartPending = false }
 }
@@ -21083,7 +21130,35 @@ function tileKeyFor(device: string, track: MediaStreamTrack): string | undefined
   return undefined
 }
 
+// Apply the final page after a swipe or resize. No room-wide record of
+// the page is published. The mesh addresses only the affected devices.
+let offPagePeople = new Set<string>()
+let galleryChange: ReturnType<typeof setTimeout> | undefined
+function galleryChanged(people: string[]): void {
+  if (people.length === offPagePeople.size && people.every(id => offPagePeople.has(id))) return
+  offPagePeople = new Set(people)
+  clearTimeout(galleryChange)
+  galleryChange = setTimeout(() => {
+    galleryChange = undefined
+    syncGalleryCameras()
+  }, 150)
+}
+
+function syncGalleryCameras(): void {
+  const owner = mediaSession()
+  if (!owner || galleryChange !== undefined) return
+  const all = recordingStartPending || activeRecording?.session === owner || liveCallBroadcast !== undefined
+  const hidden = !owner.call || all || !offPagePeople.size ? [] : owner.participants()
+    .filter(person => offPagePeople.has(person.participant))
+    .flatMap(person => person.devices).filter(device => !shareViewer.showsCamera(device))
+  const forwarded = forwardedCalls.get(owner)
+  if (forwarded) forwarded.hide(hidden)
+  else owner.setOffPageCameras(hidden)
+}
+
 function syncRemoteVideos(): void {
+  // Also catch a new device on the same tile, a recording or a handover.
+  syncGalleryCameras()
   const devices = new Set([...remoteVideos.keys(), ...remoteAudios.keys()].map(tileDevice))
   if (devices.size === 0) {
     tileLiveness.retain([])
@@ -21097,9 +21172,11 @@ function syncRemoteVideos(): void {
   for (const [device, pc] of connectedMediaPeers()) {
     if (devices.has(device)) readReceivers(pc, now)
   }
+  const owner = mediaSession()
+  for (const { device, receiver, track } of owner && forwardedCalls.get(owner)?.media() || []) if (devices.has(device)) noteRtp(receiver, track, now)
   for (const [key, entry] of remoteVideos) {
     const publishing = advertised(key, roster.get(tileDevice(key)))
-    if (entry.track.readyState === 'ended' && holdInterruptedPicture(entry, publishing, now)) continue
+    if (entry.track.readyState === 'ended' && (publishing !== false && betweenAudiences(entry.track, now) || holdInterruptedPicture(entry, publishing, now))) continue
     const clock = entry.el.currentTime
     const hasFrame = hasVideoFrame(entry.el)
     const quality = entry.el.getVideoPlaybackQuality?.()
@@ -21135,9 +21212,8 @@ function syncRemoteVideos(): void {
       callTimeline.record('tile-orphaned', short(key.split('|')[0]), 'video')
       continue
     }
-    // A manual gallery page hides only its video sink. Incoming packets,
-    // call audio and independent popouts remain live; a paused off-page
-    // clock must not be diagnosed as a broken decoder or rebound by recovery.
+    // A paged camera may be paused at the sender. An idle clock here
+    // must never trigger a decoder repair. Audio and shares stay live.
     if (entry.el.hasAttribute('data-gallery-off-page')) {
       entry.el.pause(); entry.stalled = 0; entry.frozenSince = undefined
       continue
@@ -21175,6 +21251,7 @@ function syncRemoteVideos(): void {
   // nothing about the tile claims otherwise, and the sound is there the
   // instant the mic comes back.
   for (const [key, entry] of remoteAudios) {
+    if (betweenAudiences(entry.track, now)) continue
     const clock = entry.el.currentTime
     if (clock > entry.last + 0.001) noteProgress(entry.track, now)
     entry.last = clock
@@ -21685,6 +21762,7 @@ async function collectDiagnostics(): Promise<string> {
 // clipboard writes or a report textarea. This hook is absent from release builds.
 if (import.meta.env.VITE_TEST_DIAGNOSTICS === 'true') {
   Object.defineProperty(window, '__kithmootCollectDiagnostics', { value: collectDiagnostics })
+  Object.defineProperty(window, '__kithmootForwardedCall', { value: () => { const s = mediaSession(); return s && forwardedCalls.get(s)?.diagnostics() } })
   // Node call login rotation counts only: no route, login or address.
   Object.defineProperty(window, '__kithmootNodeRotation', { value: () => {
     const live = mediaSession() ?? session
@@ -22267,7 +22345,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // to the session when this browser has a live encoded-frame worker; the
     // mesh then refuses promotion until that worker has received the epoch
     // key and can attach a transform to every forwarded endpoint.
-    const fleetwing = loadFleetwing(deviceStore) ? new FleetwingCalls(() => {
+    const forwarding = nodeRuntime?.forwarding
+    const fleetwing = !forwarding && loadFleetwing(deviceStore) ? new FleetwingCalls(() => {
       if (created && created === mediaSession()) repaint()
     }) : undefined
     const spryRenewals = fleetwing && relayOnly && !roomNode && !deviceRelay ? new SpryRenewals() : undefined
@@ -22287,7 +22366,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         return !!recordFromOp({ ...record, sig: record.sig }, room, authority)
       },
     } : {}
-    const roomCallProfile = roomNode ? readCallProfile(location.search, localStorage, sessionStorage, 2) : callProfile
+    const roomCallProfile = forwarding ? 2 : roomNode ? readCallProfile(location.search, localStorage, sessionStorage, 2) : callProfile
     const pinnedAuthority = roomAuthority()
     roomMessageTimers = pinnedAuthority ? loadRoomMessageTimers(localStorage, sessionRoomId, pinnedAuthority, nowSeconds()) : undefined
     const s = credential
@@ -22300,7 +22379,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           secret: roomSecret,
           credential,
           deviceSk,
-          factory: roomUsesBothy ? undefined : factory,
+          factory: roomUsesBothy || forwarding ? undefined : factory,
           policy: roomPolicy,
           name,
           roomProfile,
@@ -22314,7 +22393,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // volunteer would accept pairs and carry nothing (see PEER_ASSIST_PAUSED).
           ...(roomNode || chatOnly || PEER_ASSIST_PAUSED ? { peerAssist: false } : { assist: peerAssist.offer, relay: peerAssist.relay }),
           ...forwarderMediaOptions,
-          fleetwing: fleetwing?.create,
+          fleetwing: forwarding ? () => { throw Error('This room\'s node forwards its calls') } : fleetwing?.create,
           ...(roomArchive ? { archive: roomArchive } : {}),
           ...deliveryReceiptHooks(sessionRoomId, credential.pubkey, isQuietPolicy(roomPolicy)),
           // Epochs: follow a rekey signed by the room's authority, and ask it
@@ -22374,7 +22453,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
             try { storeOwnCredentialFor(credentialStore, sessionRoomId, minted, sealSk, pqSeed) } catch { /* storage may be unavailable */ }
           },
           deviceSk,
-          factory: roomUsesBothy ? undefined : factory,
+          factory: roomUsesBothy || forwarding ? undefined : factory,
           policy: roomPolicy,
           name,
           roomProfile,
@@ -22388,7 +22467,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // volunteer would accept pairs and carry nothing (see PEER_ASSIST_PAUSED).
           ...(roomNode || chatOnly || PEER_ASSIST_PAUSED ? { peerAssist: false } : { assist: peerAssist.offer, relay: peerAssist.relay }),
           ...forwarderMediaOptions,
-          fleetwing: fleetwing?.create,
+          fleetwing: forwarding ? () => { throw Error('This room\'s node forwards its calls') } : fleetwing?.create,
           ...(roomArchive ? { archive: roomArchive } : {}),
           ...deliveryReceiptHooks(sessionRoomId, currentIdentity().pubkey, isQuietPolicy(roomPolicy)),
           // Epochs: follow a rekey signed by the room's authority, and ask it
@@ -22438,6 +22517,27 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // Room audio can arrive before Join call. Silence the first track too.
     if (!chatOnly) besideAnotherDevice = requestedMedia.silent
     if (nodeRuntime) { nodeRuntimes.set(s, nodeRuntime); nodeRuntime.attach(s); openingNodeRuntime = undefined }
+    if (forwarding && !chatOnly) forwardedCalls.set(s, new ForwardedRoomCalls(s, forwarding, {
+      sources() {
+        const own = new Map<TrackAdvert['role'], MediaStreamTrack>()
+        if (s !== mediaSession()) return own
+        for (const [role, track] of [['mic', micTrack], ['camera', cameraTrack], ['screen', screenTrack], ['screen-audio', screenAudioTrack]] as const) if (track) own.set(role, track)
+        return own
+      },
+      claims: () => s === mediaSession() ? currentClaims() : {},
+      permits: (device, participant) => allowsMedia(s, roomMeeting(s), participant, device),
+      onMedia({ device, role, track, signal }) {
+        if (s !== mediaSession()) return
+        fixedRemoteRoles.set(track, role)
+        signal.addEventListener('abort', () => heldForNextAudience.set(track, performance.now() + AUDIENCE_GAP_MS), { once: true })
+        attachRemoteTrack(device, track, tileKey(device, role))
+      },
+      changed: () => {
+        const pc = forwardedCalls.get(s)?.peer()
+        if (pc) recordConnection(pc, { tier: 'forwarder', session: ownConnections })
+        if (s === mediaSession()) repaint()
+      },
+    }))
     // A knock for this room waiting over the last page comes down to it.
     renderApprovals()
     sessionIcePrepare.set(s, async () => {
@@ -22616,7 +22716,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         beforePublicRelay = undefined
       },
     })
-    await s.join(chatOnly ? [] : currentAdverts(), chatOnly ? {} : currentClaims())
+    await s.join(chatOnly || forwarding ? [] : currentAdverts(), chatOnly || forwarding ? {} : currentClaims())
     callPresenceReadyAt.set(s, Date.now() + 2500)
     void spryRooms.get(s)?.publish().catch(() => {})
 
@@ -28531,15 +28631,15 @@ function callPathInput(): CallPathInput {
     const relay = loadCallRelay(localStorage)
     if (relay) server = { state: 'saved', host: addressHost(relay.urls[0]) }
   } catch { server = { state: 'unreadable' } }
-  let stun: string | undefined
-  try { stun = loadCallStun(localStorage)?.[0] } catch { stun = undefined }
+  let stun: string[] | undefined
+  try { stun = loadCallStun(localStorage) } catch { stun = undefined }
   const built = relayPage?.view
   return {
     ...(built ? { builtIn: { running: built.running, rowSub: built.rowSub } } : {}),
-    spry, server, ...(stun ? { stun } : {}),
+    spry, server, stun: stun?.[0], stunOff: stun?.length === 0,
     publicRelays: { enabled: publicCallRelays.enabled, chosen: !!(publicCallRelays.selected ?? publicCallRelays.lastGood?.key) },
     hideIp: hideIpDefault(),
-    defaultRelay: !!TURN_CREDENTIAL_ENDPOINT,
+    defaultRelay: defaultRelayAnswers,
   }
 }
 
@@ -28998,12 +29098,27 @@ function renderCallStun(): void {
   try { urls = loadCallStun(localStorage) } catch { urls = undefined }
   ;($('callStun') as HTMLInputElement).value = urls?.join(', ') ?? ''
   $('callStun').removeAttribute('aria-invalid')
-  $('callStunStatus').textContent = stunUsing(urls)
+  $('callStunOff').hidden = urls?.length === 0
+  $('callStunDefault').hidden = urls === undefined
+  $('callStunStatus').textContent = urls === undefined ? "Default STUN fallback is Cloudflare."
+    : urls.length === 0 ? 'STUN is off on this device.'
+    : `Using your STUN server: ${urls.map(addressHost).join(', ')}.`
   renderCalls()
 }
-function stunUsing(urls: string[] | undefined): string {
-  return urls?.length ? `Using your STUN server: ${addressHost(urls[0])}.` : "Using Cloudflare's public STUN server."
+
+function setCallStun(urls: string[] | undefined): void {
+  try {
+    saveCallStun(localStorage, urls)
+  } catch {
+    $('callStunStatus').textContent = 'This browser would not save it. Check its storage settings and try again.'
+    return
+  }
+  renderCallStun()
+  renderPrivacyScore()
 }
+
+$('callStunOff').addEventListener('click', () => setCallStun([]))
+$('callStunDefault').addEventListener('click', () => setCallStun(undefined))
 
 $('callStun').addEventListener('change', () => {
   const input = $('callStun') as HTMLInputElement
@@ -29016,17 +29131,7 @@ $('callStun').addEventListener('change', () => {
     status.textContent = error instanceof Error ? error.message : 'That is not a STUN address.'
     return
   }
-  input.removeAttribute('aria-invalid')
-  try {
-    saveCallStun(localStorage, urls)
-  } catch {
-    status.textContent = 'This browser would not save it. Check its storage settings and try again.'
-    return
-  }
-  input.value = urls?.join(', ') ?? ''
-  status.textContent = stunUsing(urls)
-  renderCalls()
-  renderPrivacyScore()
+  setCallStun(urls)
 })
 
 function enterSettings(): void {
@@ -34117,10 +34222,11 @@ async function checkDiagnostics(symptom: Symptom, target: DiagnosticTarget, sign
   }
   if (liveDiagnosticRoom(target, symptom) !== live) return [finding('turn', 'unknown', 'ROOM_CHANGED', 'The room changed during the check.', 'Run diagnostics in the affected room.')]
   const peers = [...sessionConnections.get(live) ?? []].map(key => openConnections.get(key))
-  const connected = peers.some(peer => peer?.connectionState === 'connected')
+  const forwarded = forwardedCalls.get(live)
+  const connected = forwarded ? forwarded.reached().length > 0 : peers.some(peer => peer?.connectionState === 'connected')
   const others = live.call && live.participants().some(person => person.participant !== live.participant && person.call?.id === live.call?.id)
   const media = finding('media', 'unknown', connected ? 'CALL_NEEDS_MEDIA_CONFIRMATION' : others ? 'CALL_MEDIA_UNCONFIRMED' : 'CALL_NEEDS_ANOTHER_PERSON',
-    connected ? 'A call connection is open.' : others ? 'Another person is on the call, but a media connection hasn’t been confirmed.' : 'Two-way audio and video need another person.',
+    connected ? 'A call connection is open.' : others ? forwarded?.notice() || 'Another person is on the call, but a media connection hasn’t been confirmed.' : 'Two-way audio and video need another person.',
     connected ? 'Ask the other person if they can hear and see you. Check that you can hear and see them too.'
       : 'Join the same call with someone else. Ask them to check audio and video in both directions.')
   if (connected && others) {
@@ -34387,8 +34493,9 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
         login: facts.calls && (({ rotationOutcomes: _, ...login }) => login)(facts.calls) }
     }),
     call: live && read('call', () => {
-      const routes = live.routes
+      const routes = live.routes, forwarded = forwardedCalls.get(live), reached = new Set(forwarded?.reached())
       return {
+        forwarded: forwarded?.diagnostics(),
         onCall: mediaSession() === live && (onCall() || callIsLive()), id: live.call?.id, ownDevice: myDeviceId || undefined,
         joinedAt: live.participants().find(view => view.participant === live.participant)?.call?.since,
         docked: dockedCall?.session === live, relayRequired: sessionRelayBlocked.get(live) || undefined,
@@ -34399,6 +34506,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
           participant: view.participant, self: view.participant === live.participant, agent: view.agent, away: view.callAway,
           devices: view.devices.map(device => {
             const route = routes.get(device)
+              ?? (forwarded && device !== live.device ? { tier: 'forwarder', endpoint: device, connected: reached.has(device), exhausted: false } : undefined)
             return { device, inCall: view.call?.devices.includes(device) === true,
               route: route && { tier: route.tier, endpoint: route.endpoint, connected: route.connected, exhausted: route.exhausted },
               tracks: view.tracks.filter(track => track.device === device).map(track => `${track.role}${track.muted ? ' muted' : ''}`) }
@@ -34425,7 +34533,8 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
   }
   try {
     const own = live && sessionConnections.get(live)
-    const open = new Set(openConnections.values())
+    const open = new Set(openConnections.values()), forwarded = live && forwardedCalls.get(live)?.peer()
+    if (forwarded) open.add(forwarded)
     const records = scope === 'call' && own ? diagnosticConnections(open, own) : []
     const localRoles = new Map<string, 'camera' | 'screen'>()
     if (cameraTrack) localRoles.set(cameraTrack.id, 'camera')
@@ -34935,8 +35044,8 @@ function privacyCalls(inRoom = false): CallPrivacy {
       ? { trust: 'public', service: `Includes the default call relay · ${turnAddressList}.` }
       : { trust: 'chosen', service: `Your chosen TURN · ${turnAddressList}. Operator control is unconfirmed.` }
   } else if (input.builtIn?.running || input.spry.state === 'paired') {
-    turn = { trust: input.defaultRelay && !input.builtIn?.running ? 'controlled-fallback' : 'controlled',
-      service: input.builtIn?.running ? 'The call relay running on this device.' : input.defaultRelay
+    turn = { trust: TURN_CREDENTIAL_ENDPOINT && !input.builtIn?.running ? 'controlled-fallback' : 'controlled',
+      service: input.builtIn?.running ? 'The call relay running on this device.' : TURN_CREDENTIAL_ENDPOINT
         ? 'Your paired Spry is preferred. A default relay can be tried while the private relay is unavailable.'
         : 'Your paired Spry call relay.' }
   } else if (relayUrls.length) {
@@ -34946,8 +35055,9 @@ function privacyCalls(inRoom = false): CallPrivacy {
     turn = { trust: 'public', service: 'A public call relay selected from Nostr listings.' }
   } else {
     turn = input.defaultRelay && !roomIce
-      ? { trust: 'public', service: `This build can request credentials from its default call relay${defaultHost ? ` · ${defaultHost}` : ''}.` }
-      : { trust: 'unknown', service: 'This device has no confirmed call relay for this route.' }
+      ? { trust: 'public', service: `The default call relay${defaultHost ? ` · ${defaultHost}` : ''}.` }
+      : { trust: 'unknown', service: roomIce ? 'This device has no confirmed call relay for this route.'
+        : 'No call relay is set up, and there is no default one. Some calls won’t connect without one.' }
   }
   if (deviceRelay && !roomNode) {
     const test = privacyRelayTest === 'passed' ? 'Test data passed through the saved relay setup in this session.'
@@ -34960,21 +35070,9 @@ function privacyCalls(inRoom = false): CallPrivacy {
   const original = custom ?? (deviceRelay
     ? deviceRelay.urls.flatMap(url => stunFromTurnUrl(url) ?? [])
     : roomIce ?? originStunGuess(location))
-  const stunUrls = original.filter(url => /^stuns?:/i.test(url))
-  const hosts = privacyIceHosts(stunUrls)
-  const publicProviders = new Map([['stun.cloudflare.com', 'Cloudflare']])
-  for (const host of privacyIceHosts(LEGACY_DEFAULT_ICE_URLS)) publicProviders.set(host, 'Google')
-  const anyPublic = hosts.some(host => publicProviders.has(host))
-  const label = hosts.map(host => {
-    const provider = publicProviders.get(host)
-    return provider ? `${provider} (${host})` : host
-  }).join(', ')
   const additionalDiscovery = !custom && !deviceRelay && !roomIce && input.defaultRelay && accountNetwork.nostr
     ? ' The default call relay may also supply a STUN address.' : ''
-  const stun: PrivacyRoute = hosts.length
-    ? { trust: anyPublic ? 'public' : 'chosen', service: `${anyPublic ? 'Includes public STUN' : 'Configured STUN'} · ${label}.${additionalDiscovery}` }
-    : { trust: 'unknown', service: `No STUN address is visible in these settings.${additionalDiscovery}` }
-  return { hideIp, turn, stun }
+  return { hideIp, turn, stun: privacyStunRoute(original, custom?.length === 0, additionalDiscovery) }
 }
 
 function renderPrivacyScore(): void {

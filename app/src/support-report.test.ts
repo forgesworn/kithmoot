@@ -100,6 +100,13 @@ describe('support DM', () => {
     expect(text).not.toMatch(/Alice|PRIVATE_INFORMATION/)
   })
 
+  it('says how a forwarded call stands, in fixed words and counts', () => {
+    const source = input()
+    source.call = { onCall: true, relayReady: true, forwarded: { phase: 'connected', trouble: privateValue, people: 6, unheard: 1, audiences: 3, failures: 0, keeping: true } } as unknown as AgentDiagnosticsInput['call']
+    expect(prepareSupportReport(source).text).toContain('Forwarded call connected people=6 unheard=1 trouble=? joined=3 failed=0 keeping=yes')
+    expect(prepareSupportReport(input()).text).not.toContain('Forwarded call')
+  })
+
   it('does not offer a report after cancellation or claim success on refusal', async () => {
     const report = prepareSupportReport(input())
     const open = vi.fn(() => ({ publishGuarded: async () => { throw Error('blocked: refused') }, close() {} }))

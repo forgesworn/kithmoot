@@ -4,26 +4,26 @@ import { RealtimeForwarder } from './forwarder.js'
 import { FrameSealer, fragmentPacket, inspectDatagram } from './wire.js'
 
 // A deterministic service-cost model, independent of test machine speed.
-// 16 microphones and cameras plus two shared screens with audio. The
+// Microphones and cameras plus two shared screens with audio. The
 // producer sees every camera, other listeners see four plus both shares.
-function stage() {
+function stage(count: number) {
   const frames: { publisher: string; packet: Uint8Array; at: number }[] = []
-  const subscriptions = Array.from({ length: 16 }, () => new Set<string>())
+  const subscriptions = Array.from({ length: count }, () => new Set<string>())
   const publications = subscriptions.map((_, i) => {
     const ids: string[] = []
     for (const kind of ['audio', 'video'] as const) {
       for (const screen of [false, true]) {
-        if (screen && i !== 0 && i !== 15) continue
+        if (screen && i !== 0 && i !== count - 1) continue
         const id = (4 * i + ids.length).toString(16).padStart(32, '0')
         ids.push(id)
         subscriptions.forEach((routes, j) => {
-          if (i !== j && (kind === 'audio' || screen || j === 1 || (i - j + 16) % 16 <= 4)) routes.add(id)
+          if (i !== j && (kind === 'audio' || screen || j === 1 || (i - j + count) % count <= 4)) routes.add(id)
         })
         const encoder = new FrameSealer({ id, sender: 'ab'.repeat(32) }, new Uint8Array(32))
         const hz = kind === 'audio' ? 50 : 12
         const data = new Uint8Array(kind === 'audio' ? 60 : 800)
         for (let k = 0; k < hz * 4; k++) {
-          const at = (k + (i + Number(screen) / 2) / 16) * 1000 / hz
+          const at = (k + (i + Number(screen) / 2) / count) * 1000 / hz
           const { packet } = encoder.seal({ kind, type: 'key', timestampUs: Math.round(at * 1000),
             durationUs: Math.round(1e6 / hz), data })
           frames.push({ publisher: String(i), packet: fragmentPacket(packet)[0], at })
@@ -36,11 +36,10 @@ function stage() {
   return { frames: frames.sort((a, b) => a.at - b.at), publications, subscriptions }
 }
 
-it('keeps up with staggered stage media when sends consume 0.22 ms and callbacks delay timers', () => {
-  const { frames, publications, subscriptions } = stage()
+function simulate({ frames, publications, subscriptions }: ReturnType<typeof stage>, sendMs: number, policy: 'adaptive' | 4) {
   let now = 0, lag = 0, expiry = Infinity
   let fire: (() => void) | undefined
-  const router = new RealtimeForwarder(16, () => now)
+  const router = new RealtimeForwarder(publications.length, () => now, policy)
   // The timer runs in the next idle gap. Until then only an incoming
   // datagram can service a due batch. No test-runner timers are needed.
   vi.stubGlobal('setTimeout', (callback: () => void, ms: number) => {
@@ -61,7 +60,7 @@ it('keeps up with staggered stage media when sends consume 0.22 ms and callbacks
           if (!subscriptions[i].has(meta.publication)) return false
           seen[i].add(meta.publication + '/' + meta.sequence)
         }
-        now += 0.22
+        now += sendMs
         return true
       },
     }, ids, [...subscriptions[i]], true))
@@ -76,9 +75,24 @@ it('keeps up with staggered stage media when sends consume 0.22 ms and callbacks
     router.close()
     vi.unstubAllGlobals()
   }
-  // Four seconds of 270 audio paths at 50 Hz and 105 video paths at 12 Hz.
-  const deliveries = 4 * (270 * 50 + 105 * 12)
-  expect(router.snapshot()).toMatchObject({ rejected: 0, dropped: 0, forwardedDatagrams: deliveries })
-  expect(seen.reduce((n, received) => n + received.size, 0)).toBe(deliveries)
-  expect(lag).toBeLessThan(20)
+  return { ...router.snapshot(), lag, unique: seen.reduce((n, received) => n + received.size, 0) }
+}
+
+it.each([
+  { count: 12, sendMs: 0.30 },
+  { count: 16, sendMs: 0.22 },
+  { count: 32, sendMs: 0.08 },
+])('keeps up with $count publishers when sends consume $sendMs ms and callbacks delay timers', ({ count, sendMs }) => {
+  const fixture = stage(count)
+  const result = simulate(fixture, sendMs, 'adaptive')
+  // Four seconds at 50 Hz per audio path and 12 Hz per video path.
+  // The full gallery adds count - 1 cameras and each other listener has four.
+  const deliveries = 4 * (count - 1) * ((count + 2) * 50 + (1 + 4 + 2) * 12)
+  expect(result).toMatchObject({ rejected: 0, dropped: 0, forwardedDatagrams: deliveries, unique: deliveries })
+  expect(result.lag).toBeLessThan(20)
+  const fixed = simulate(fixture, sendMs, 4)
+  expect(fixed.unique).toBe(deliveries)
+  expect(result.extendedAudioWindows).toBeGreaterThan(0)
+  expect(result.forwardedPackets).toBeLessThan(fixed.forwardedPackets)
+  expect(result.lag).toBeLessThan(fixed.lag)
 }, 30_000)

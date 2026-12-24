@@ -439,7 +439,7 @@ export async function openSettings(page: Page, name?: SettingsPage): Promise<voi
 }
 
 /** A page under Calls (the row on Calls that opens it). */
-export type CallSettingsPage = 'Your KithMoot node' | 'Your Spry node' | 'Relay server' | 'Public call relays' | 'Advanced'
+export type CallSettingsPage = 'Your KithMoot node' | 'Your Spry node' | 'Relay server' | 'Public call relays' | 'STUN settings'
 
 /** Settings › Calls › the page named. */
 export async function openCallSettings(page: Page, name: CallSettingsPage): Promise<void> {
@@ -1034,6 +1034,10 @@ export async function showCallStage(page: Page): Promise<void> {
   if (await page.locator('#roomArea').getAttribute('data-mobile-view') !== 'call') await page.locator('#callChatBarReturn').click()
   await expect(page.locator('#roomArea')).toHaveAttribute('data-mobile-view', 'call')
 }
+
+/** Whether this build names a call relay of its own: the web acceptance build
+ *  does and the desktop one doesn't (`webServer` in playwright.config.ts). */
+export const namesCallRelay = (): boolean => test.info().project.name !== 'chromium-desktop'
 
 /** A temporary invitation sends nothing until the guest chooses to ask. */
 export async function requestAdmission(page: Page): Promise<void> {

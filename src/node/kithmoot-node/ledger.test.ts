@@ -23,6 +23,23 @@ function fixture(ends?: number) {
   return { ledger, authority, owner, device, room, grant, path, options }
 }
 describe('node authorisation ledger', () => {
+  it('protects the forwarder reservation from room or key reuse and older supervisors', () => {
+    const f = fixture(), authority = getPublicKey(f.authority)
+    const room = { room: '02'.repeat(32), inviter: authority, authority, ends: NOW + 3600 }
+    const db = new DatabaseSync(f.path, { readOnly: true })
+    try {
+      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(2)
+      expect(() => f.ledger.enrol(room, undefined, undefined, f.owner)).toThrow('reserved-forwarder')
+      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(2)
+      f.ledger.enrol(room, undefined, undefined, f.device)
+      expect(db.prepare('PRAGMA user_version').get()?.user_version).toBe(5)
+      const pin = f.ledger.forwarder(room.room)!
+      expect(pin.scope).not.toBe(room.room)
+      expect(() => f.ledger.enrol({ ...room, room: pin.scope })).toThrow('reserved-forwarder')
+      expect(() => f.ledger.enrol({ ...room, room: '03'.repeat(32) }, undefined, undefined, f.device)).toThrow('reserved-forwarder')
+      expect(() => f.ledger.apply(f.grant())).toThrow('forwarder-turn-only')
+    } finally { db.close() }
+  })
   it('persists grants, answers identical retries and refuses stale or rebound grant ids', () => {
     const f = fixture(), grant = f.grant()
     expect(f.ledger.apply(grant).changed).toBe(true)

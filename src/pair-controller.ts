@@ -203,7 +203,8 @@ export class PairController {
     this.#health = new PairHealth({
       connection: () => this.#peer?.connection,
       slots: () => this.#peer?.slotMap,
-      advertised: opts.advertised,
+      advertised: () => this.#peer?.receivingCamera === false ? opts.advertised().filter(role => role !== 'camera') : opts.advertised(),
+      cameraPaused: () => this.#peer?.cameraPaused === true,
       onSample: (sample) => this.#observe(sample),
       timing: opts.health,
       clock: this.#clock,

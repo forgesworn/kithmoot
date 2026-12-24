@@ -1061,16 +1061,17 @@ an old reader's `JSON.parse` exactly as any other unknown field always was:
 | `gen` | integer >= 1 | every profile-2 signal | Pair generation. Monotonic per pair, never reused. |
 | `conn` | 16 lower-case hex | every profile-2 signal | Sender's connection instance id, fresh per `RTCPeerConnection`. |
 | `peerConn` | 16 lower-case hex | when known | The connection the sender believes it is addressing. |
-| `seq` | integer >= 1 | offer, answer, ice | Per `conn`, from 1, gapless. |
+| `seq` | integer >= 1 | offer, answer, ice, camera-view | Per `conn`, from 1, gapless. |
 | `first` | integer >= 1 | batched ice | First seq covered by this batch. |
 | `candidates` | string[] | ice | Batched ICE candidates. `candidate` stays on the wire for profile-1 peers. |
 | `ack` | integer >= 0 | any | Highest contiguous seq received from `peerConn`, piggybacked wherever possible. |
 | `re` | integer >= 1 | answer | Seq of the offer being answered. |
 | `restart` | `true` | offer | This offer carries an ICE restart inside the current generation. |
 | `slots` | `{ [mid]: TrackRole }` | generation-opening offer | Exactly four entries - `mic`, `camera`, `screen`, `screen-audio` - each exactly once, keyed by transceiver mid. |
+| `cameraVisible` | boolean | offer, answer, camera-view | Whether this endpoint wants to receive the peer’s camera on this connection. |
 | `rx` | `{ [TrackRole]: 'ok' \| 'dead' }` | health | What the sender is receiving from the recipient, per slot; at least one entry. |
 
-Three new `type` values ride the same envelope: `ack` (a standalone
+Three core profile-2 `type` values ride the same envelope: `ack` (a standalone
 acknowledgement, when nothing else is due to be sent), `health` (a report
 that carries only `rx`, for a single dead slot on an otherwise healthy
 transport - RTCP cannot express that on its own), and `sync` (carries `gen`
@@ -1080,16 +1081,32 @@ old reader rejects all three exactly as it rejects any other unrecognised
 `type` today, which is what keeps them addressed only to peers already known
 to speak profile 2.
 
-Every field above is validated strictly on decode - integer ranges, exact hex
-length, the slot map's fixed shape - and a present-but-malformed field rejects
-the whole signal body rather than being dropped on its own; unlike a roster
-display name or assist offer, there is no "the entry is still someone
-genuinely in the room" to fall back to; a mis-shaped connection id or
-generation number is not safe to act on partially. What is deliberately not
-validated at this layer: whether a field belongs on the `type` it arrived
-with, and any cross-signal bookkeeping such as `gen` ordering or `(conn,
-seq)` receiver dedup - those depend on protocol state the codec does not
-hold and are `Peer`/`Mesh` concerns.
+### Optional camera paging
+
+A profile-2 endpoint advertises paging by including `cameraVisible` on its
+offers and answers. The default for an absent field is visible. Only after
+receiving a description with this field can a peer send a `camera-view`
+change. The update requires `gen`, `conn`, `peerConn`, `seq` and a boolean
+`cameraVisible`. It must omit the ICE batch field `first`.
+It shares the pair's ordered delivery, acknowledgement and
+retry rules. Never send an unsupported update to a legacy receiver, which
+would lose a sequence number. A new connection declares its preference
+again.
+
+A false value requests a pause of the camera encoding for this receiver.
+True removes that request. Neither value grants access, enables a muted
+camera, overrides speech protection or affects microphones or screen
+sharing. Both sides exclude intentional pauses from camera stall detection.
+The preference goes to the individual peer in the existing encrypted
+signal, without sharing the viewer's whole gallery layout.
+
+### Signal validation
+
+The decoder checks integer ranges, hex lengths and the slot map's shape.
+A malformed extension rejects the signal. A connection ID or generation
+number cannot safely be interpreted in part. Apart from the camera paging
+rules above, field placement and cross-signal checks depend on protocol
+state. Peers handle generation ordering and deduplication by `(conn, seq)`.
 
 The web and desktop signalling channel batches a short burst of trickled
 candidates on first send and on retry. An ICE batch covers only contiguous

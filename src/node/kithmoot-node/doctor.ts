@@ -1,4 +1,5 @@
 import { readNodeTurnPorts } from '@forgesworn/fold-kit/node-room'
+import { crc32 } from 'node:zlib'
 import { randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
 import { connect as tcpConnect, type Socket } from 'node:net'
@@ -13,9 +14,20 @@ import { WebSocket } from 'ws'
 function bindingRequest(): Buffer {
   const body = Buffer.alloc(20); body.writeUInt16BE(1); body.writeUInt32BE(0x2112a442, 4); randomBytes(12).copy(body, 8); return body
 }
-function bindingReply(body: Buffer, request: Buffer): boolean {
-  if (body.length < 20 || body.length > 512 || body.readUInt16BE(0) !== 0x101 || body.readUInt16BE(2) + 20 !== body.length
+type BindingPolicy = 'mapped' | 'declined'
+function bindingReply(body: Buffer, request: Buffer, policy: BindingPolicy): boolean {
+  if (body.length < 20 || body.length > 512 || body.readUInt16BE(0) !== (policy === 'declined' ? 0x111 : 0x101) || body.readUInt16BE(2) + 20 !== body.length
     || body.readUInt16BE(2) % 4 || body.readUInt32BE(4) !== 0x2112a442 || !body.subarray(8, 20).equals(request.subarray(8, 20))) return false
+  // Permit only the 403 error and an optional final STUN fingerprint.
+  // A reply disclosing any address must fail this check.
+  if (policy === 'declined') {
+    if (body.length < 28 || body.readUInt16BE(20) !== 9) return false
+    const size = body.readUInt16BE(22)
+    const end = 24 + Math.ceil(size / 4) * 4
+    if (size < 4 || end > body.length || body.readUInt32BE(24) !== 0x0403) return false
+    return end === body.length || (end + 8 === body.length && body.readUInt32BE(end) === 0x80280004
+      && body.readUInt32BE(end + 4) === ((crc32(body.subarray(0, end)) ^ 0x5354554e) >>> 0))
+  }
   let mapped = false
   for (let cursor = 20; cursor < body.length;) {
     if (cursor + 4 > body.length) return false
@@ -28,29 +40,29 @@ function bindingReply(body: Buffer, request: Buffer): boolean {
   return mapped
 }
 /** Local STUN round-trip only: never logs or returns the mapped address. */
-export function probeNodeUdp(host: string, port: number, timeoutMs = 2000): Promise<boolean> {
+export function probeNodeUdp(host: string, port: number, timeoutMs = 2000, policy: BindingPolicy = 'mapped'): Promise<boolean> {
   return new Promise(resolve => {
     const socket = createSocket('udp4'), request = bindingRequest(); let finished = false
     const finish = (value: boolean) => { if (finished) return; finished = true; clearTimeout(timer); try { socket.close() } catch {}; resolve(value) }
     const timer = setTimeout(() => finish(false), timeoutMs)
     socket.on('error', () => finish(false))
-    socket.on('message', (body, peer) => { if (peer.address === host && peer.port === port && bindingReply(body, request)) finish(true) })
+    socket.on('message', (body, peer) => { if (peer.address === host && peer.port === port && bindingReply(body, request, policy)) finish(true) })
     try { socket.send(request, port, host, error => { if (error) finish(false) }) } catch { finish(false) }
   })
 }
-export function probeNodeStream(host: string, port: number, servername?: string, timeoutMs = 2000): Promise<boolean> {
+export function probeNodeStream(host: string, port: number, servername?: string, timeoutMs = 2000, policy: BindingPolicy = 'mapped', ca?: string): Promise<boolean> {
   return new Promise(resolve => {
     const request = bindingRequest(); let socket: Socket | undefined, body = Buffer.alloc(0), finished = false
     const finish = (value: boolean) => { if (finished) return; finished = true; clearTimeout(timer); socket?.destroy(); resolve(value) }
     const timer = setTimeout(() => finish(false), timeoutMs)
     try {
-      socket = servername ? tlsConnect({ host, port, servername, minVersion: 'TLSv1.2', ALPNProtocols: ['stun.turn'] }) : tcpConnect(port, host)
+      socket = servername ? tlsConnect({ host, port, servername, ca, minVersion: 'TLSv1.2', ALPNProtocols: ['stun.turn'] }) : tcpConnect(port, host)
       socket.once(servername ? 'secureConnect' : 'connect', () => socket!.write(request))
       socket.once('error', () => finish(false)); socket.once('close', () => finish(false))
       socket.on('data', chunk => {
         if (body.length + chunk.length > 512) return finish(false)
         body = Buffer.concat([body, chunk])
-        if (body.length >= 20 && body.length >= body.readUInt16BE(2) + 20) finish(bindingReply(body, request))
+        if (body.length >= 20 && body.length >= body.readUInt16BE(2) + 20) finish(bindingReply(body, request, policy))
       })
     } catch { finish(false) }
   })
@@ -99,12 +111,12 @@ export async function doctorNode(directory: string) {
       return addresses.every(rows => rows.length > 0 && rows.every(row => row.family === 4 && row.address === expected))
     }),
     check('storage-reserve', async () => { const state = statfsSync(directory); return state.bavail * state.bsize >= configuration.minFreeBytes }),
-    check(`STUN-UDP-${ports.udpTcp}`, () => probeNodeUdp(configuration.relayIp, ports.udpTcp)),
-    check(`STUN-TCP-${ports.udpTcp}`, () => probeNodeStream(configuration.relayIp, ports.udpTcp)),
-    check(`STUN-TLS-${ports.tls}`, () => probeNodeStream(configuration.relayIp, ports.tls, configuration.host)),
-    check('STUN-TLS-443', () => probeNodeStream(configuration.relayIp, 443, `turn.${configuration.host}`)),
+    check(`STUN-UDP-${ports.udpTcp}`, () => probeNodeUdp(configuration.relayIp, ports.udpTcp, 2000, 'declined')),
+    check(`STUN-TCP-${ports.udpTcp}`, () => probeNodeStream(configuration.relayIp, ports.udpTcp, undefined, 2000, 'declined')),
+    check(`STUN-TLS-${ports.tls}`, () => probeNodeStream(configuration.relayIp, ports.tls, configuration.host, 2000, 'declined')),
+    check('STUN-TLS-443', () => probeNodeStream(configuration.relayIp, 443, `turn.${configuration.host}`, 2000, 'declined')),
   ])
   return { v: 1, version: NODE_VERSION, localReady: checks.every(check => check.ok), checks: checks.sort((a, b) => a.name.localeCompare(b.name)),
     externalPending: ['Independent DNS and public certificate trust', 'UDP/TCP/TLS reachability from another network', 'Authenticated TURN allocations and media over TLS443', 'Mobile-data and physical GrapheneOS call acceptance'],
-    note: 'Local STUN and TLS checks do not qualify outside TURN media. No mapped address or participant data is recorded.' }
+    note: 'The paired relay must decline standalone STUN on all four listeners. Local checks do not qualify outside TURN media.' }
 }

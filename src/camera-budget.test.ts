@@ -2,6 +2,7 @@ import { describe, it, expect, vi } from 'vitest'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { type CameraControl, capCameraSender, cameraRungFor, CAMERA_RUNG_MEDIUM, CAMERA_RUNG_SMALL } from './camera-budget.js'
 import { Mesh } from './mesh.js'
+import { validSignalExtensions } from './signal.js'
 import type { MeshSession } from './mesh.js'
 import { Peer } from './peer.js'
 import type { ParticipantView } from './session.js'
@@ -30,11 +31,14 @@ describe('cameraRungFor', () => {
     for (const recipients of [0, 1, -1, Number.NaN, Number.POSITIVE_INFINITY]) expect(cameraRungFor(recipients)).toBeUndefined()
   })
 
-  it('steps down on the Android rungs: two or three recipients, then four or more', () => {
+  it('steps down on the Android rungs: keep the aggregate camera ceiling below 4 Mbit/s for a 32-person call', () => {
     expect(cameraRungFor(2)).toBe(CAMERA_RUNG_MEDIUM)
     expect(cameraRungFor(3)).toBe(CAMERA_RUNG_MEDIUM)
     expect(cameraRungFor(4)).toBe(CAMERA_RUNG_SMALL)
-    expect(cameraRungFor(40)).toBe(CAMERA_RUNG_SMALL)
+    expect(cameraRungFor(7)).toBe(CAMERA_RUNG_SMALL)
+    expect(cameraRungFor(8)).toEqual({ maxBitrate: 240_000, maxFramerate: 12, maxHeight: 270 })
+    expect(cameraRungFor(16)).toEqual({ maxBitrate: 120_000, maxFramerate: 10, maxHeight: 180 })
+    for (let n = 2; n <= 31; n++) expect(cameraRungFor(n)!.maxBitrate * n).toBeLessThan(4_000_000)
     expect(CAMERA_RUNG_MEDIUM).toEqual({ maxBitrate: 800_000, maxFramerate: 24, maxHeight: 540 })
     expect(CAMERA_RUNG_SMALL).toEqual({ maxBitrate: 500_000, maxFramerate: 15, maxHeight: 360 })
   })
@@ -302,6 +306,125 @@ describe('Peer.setCameraRung', () => {
 })
 
 describe('SlotPeer.setCameraRung (call profile 2)', () => {
+  it('retains microphone, share and speech priority across page loss, retry and resume', async () => {
+    const pair = new SlotPair()
+    let speech!: CameraControl
+    Object.assign(pair.politeFactory, { onCameraBudgetReady: (_: unknown, control: CameraControl) => { speech = control } })
+    const mic = slotTrack('mic'), camera = slotTrack('camera'), screen = slotTrack('screen')
+    await pair.polite.start([mic, camera, screen])
+    await pair.impolite.start([slotTrack('mic', '2')])
+    await settleSlots()
+    await pair.connect()
+    const sender = (track: MediaStreamTrack) => pair.live('polite').getTransceivers()
+      .map(t => t.sender as unknown as FakeRtpSender).find(s => s.track === track)!
+    const encoding = (track: MediaStreamTrack) => sender(track).parameters.encodings[0]!
+    pair.clock.advance(250) // Deliver the original answer and ICE acknowledgements first.
+    await settleSlots()
+    pair.clock.advance(250)
+    await settleSlots()
+    const mark = pair.sent.length
+    pair.polite.setCameraRung(cameraRungFor(31))
+    pair.cut = ({ body }) => body.type === 'camera-view'
+    pair.impolite.setCameraVisible(false)
+    pair.impolite.setCameraVisible(false)
+    await settleSlots()
+    expect(pair.since(mark, 'camera-view')).toHaveLength(1)
+    const request = pair.since(mark, 'camera-view')[0]!.body
+    expect(validSignalExtensions(request)).toBe(true)
+    for (const wrong of [{ seq: 0 }, { first: 1 }, { peerConn: undefined }, { cameraVisible: undefined }, { type: 'ice' as const }]) {
+      expect(validSignalExtensions({ ...request, ...wrong })).toBe(false)
+    }
+    expect(encoding(camera).active).not.toBe(false)
+    pair.cut = () => false
+    pair.impolite.retransmitNow()
+    await settleSlots()
+    expect(encoding(camera)).toMatchObject({ active: false, maxBitrate: 120_000 })
+    expect(pair.impolite.receivingCamera).toBe(false)
+    speech(true)
+    pair.impolite.setCameraVisible(true)
+    await settleSlots()
+    expect(encoding(camera).active).toBe(false)
+    speech(false, 'medium')
+    expect(encoding(camera)).toMatchObject({ active: true, maxBitrate: 120_000 })
+    await pair.polite.handleSignal(request)
+    await settleSlots()
+    expect(encoding(camera).active).toBe(true)
+    expect(encoding(mic).active).not.toBe(false)
+    expect(encoding(screen).active).not.toBe(false)
+    expect(pair.since(mark, 'offer', 'answer')).toEqual([])
+    pair.close()
+  })
+
+  it('restores a camera republished after a page change with no camera attached', async () => {
+    const pair = new SlotPair()
+    const mic = slotTrack('mic'), camera = slotTrack('camera')
+    try {
+      await pair.polite.start([mic, camera])
+      await pair.impolite.start([slotTrack('mic', '2')])
+      await settleSlots()
+      await pair.connect()
+      const sender = pair.live('polite').getTransceivers().map(t => t.sender as unknown as FakeRtpSender)
+        .find(s => s.track === camera)!
+      pair.impolite.setCameraVisible(false)
+      await settleSlots()
+      expect(sender.parameters.encodings[0]!.active).toBe(false)
+      await pair.polite.start([mic])
+      pair.impolite.setCameraVisible(true)
+      await settleSlots()
+      await pair.polite.start([mic, camera])
+      await settleSlots()
+      expect(sender.parameters.encodings[0]!.active).toBe(true)
+    } finally { pair.close() }
+  })
+
+  it('never queues a page update to an older fixed-slot peer', async () => {
+    const pair = new SlotPair()
+    pair.cut = ({ body }) => { delete body.cameraVisible; return false }
+    await pair.impolite.start([slotTrack('camera')])
+    await settleSlots()
+    pair.polite.setCameraVisible(false)
+    expect(pair.polite.receivingCamera).toBe(true)
+    expect(pair.since(0, 'camera-view')).toEqual([])
+    pair.close()
+  })
+
+  it('supports every direction of 32 simulated cameras and microphones through all four pages', async () => {
+    const tracks = Array.from({ length: 32 }, (_, i) => [slotTrack('mic', String(i)), slotTrack('camera', String(i))])
+    const pairs: { a: number; b: number; link: SlotPair }[] = []
+    try {
+      for (let a = 0; a < 32; a++) for (let b = a + 1; b < 32; b++) {
+        const link = new SlotPair()
+        pairs.push({ a, b, link })
+        link.polite.setCameraRung(cameraRungFor(31))
+        link.impolite.setCameraRung(cameraRungFor(31))
+        link.polite.setCameraVisible(b < 9)
+        link.impolite.setCameraVisible(a < 9)
+      }
+      await Promise.all(pairs.flatMap(({ a, b, link }) => [link.polite.start(tracks[a]!), link.impolite.start(tracks[b]!)]))
+      await settleSlots()
+      await Promise.all(pairs.map(({ link }) => link.connect()))
+      const seen = new Set<string>()
+      for (let page = 0; page < 4; page++) {
+        for (const { a, b, link } of pairs) {
+          link.polite.setCameraVisible(Math.floor(b / 9) === page)
+          link.impolite.setCameraVisible(Math.floor(a / 9) === page)
+        }
+        await settleSlots()
+        for (const { a, b, link } of pairs) {
+          for (const [side, from, to] of [['polite', a, b], ['impolite', b, a]] as const) {
+            const senders = link.live(side).getTransceivers().map(t => t.sender as unknown as FakeRtpSender)
+            const [mic, camera] = tracks[from]!.map(t => senders.find(s => s.track === t)!.parameters.encodings[0]!)
+            expect(mic!.active).not.toBe(false)
+            expect(camera!.maxBitrate).toBe(120_000)
+            expect(camera!.active !== false).toBe(Math.floor(from / 9) === page)
+            if (camera!.active !== false) seen.add(from + ':' + to)
+          }
+        }
+      }
+      expect(seen.size).toBe(32 * 31)
+    } finally { for (const { link } of pairs) link.close() }
+  }, 30_000)
+
   it('steps the camera slot down with no signalling, leaves a share alone, and lifts it again', async () => {
     const pair = new SlotPair()
     const mic = slotTrack('mic'), camera = slotTrack('camera'), screen = Object.assign(slotTrack('screen'), { contentHint: 'detail' }) as MediaStreamTrack

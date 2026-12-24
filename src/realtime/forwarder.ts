@@ -7,7 +7,9 @@ interface PendingAudio { from: AttachedPeer; bytes: Uint8Array; deadlineMs: numb
 interface AudioQueue { entries: PendingAudio[]; size: number }
 interface AttachedPeer { id: string; link: DatagramSender; publications: Set<string>; subscriptions: Set<string>; paused?: Set<string>; hidden?: Set<string>; audio?: AudioQueue }
 export type StageAudioBatchMs = 4 | 8 | 'adaptive'
-// With fifteen recipients, 2.5 ms is about 167 µs per channel send.
+// At twelve publishers a 20 ms microphone round can already require
+// 132 deliveries. Measure the flush cost before adding any waiting time.
+const MIN_STAGE_PUBLISHERS = 12
 // Two slow flushes in one microphone period indicate sustained pressure.
 const SLOW_FLUSH_MS = 2.5
 const AUDIO_PERIOD_MS = 20
@@ -93,10 +95,9 @@ export class RealtimeForwarder {
     queue.entries.push(pending)
     queue.size += size
     if (this.#audioTimer === undefined) {
-      // On a full stage each 20 ms microphone block can trigger fifteen native
-      // sends. Give negotiated receivers up to 8 ms to share a channel message.
+      // Give negotiated receivers up to 8 ms to share a channel message.
       // Never extend an open batch or move the expiry of its first datagram.
-      const extended = this.#publishers >= 16 && (this.stageAudioBatchMs === 8
+      const extended = this.#publishers >= MIN_STAGE_PUBLISHERS && (this.stageAudioBatchMs === 8
         || (this.stageAudioBatchMs === 'adaptive' && arrived < this.#busyUntil))
       const wait = extended ? 8 : AUDIO_BATCH_WAIT_MS
       this.#counters.audioWindows++
@@ -111,10 +112,10 @@ export class RealtimeForwarder {
     this.#flushAt = Infinity
     const peers = this.#pendingAudio
     this.#pendingAudio = new Set()
-    const measure = this.stageAudioBatchMs === 'adaptive' && this.#publishers >= 16
+    const measure = this.stageAudioBatchMs === 'adaptive' && this.#publishers >= MIN_STAGE_PUBLISHERS
     const started = measure ? this.now() : 0
     for (const recipient of peers) this.#flushAudio(recipient)
-    if (!measure || this.#publishers < 16) return
+    if (!measure || this.#publishers < MIN_STAGE_PUBLISHERS) return
     const end = this.now()
     if (end - started < SLOW_FLUSH_MS) return
     if (end - this.#lastSlowFlush <= AUDIO_PERIOD_MS) this.#busyUntil = end + RECOVERY_MS
@@ -153,7 +154,7 @@ export class RealtimeForwarder {
     const peer = this.#peers.get(id)
     if (!peer) return
     this.#peers.delete(id)
-    if (peer.publications.size && --this.#publishers < 16) {
+    if (peer.publications.size && --this.#publishers < MIN_STAGE_PUBLISHERS) {
       this.#lastSlowFlush = this.#busyUntil = -Infinity
     }
     if (peer.audio) {

@@ -5,7 +5,7 @@ import { deriveRoom } from '../../src/room.js'
 import { sanitiseDisplayName } from '../../src/display-name.js'
 import type { PairedKithmootNode } from '../../src/kithmoot-node.js'
 import type { NodeDeviceStore, NodeDeviceSnapshot } from '../../src/node-device-access.js'
-import { GrantReceiver } from '../../src/group-grants.js'
+import { GrantReceiver, parseGroupEvent } from '../../src/group-grants.js'
 import type { NodeKeeperStore, NodeKeeperSnapshot } from '../../src/node-admission.js'
 import { pendingNodeRoomClose, type NodeRoomCloseStore, type NodeCloseReference, type PendingNodeRoomClose } from '../../src/node-room-close.js'
 import type { DeviceStore } from './device-store.js'
@@ -101,6 +101,12 @@ export interface BrowserNodeRoom {
   startsAt: number
   name?: string
   pendingModerationAt?: number
+  /** The node forwards this room's calls. Nothing else may ever carry them,
+   *  so once this is known it stays. */
+  callForwarding?: true
+  /** Lets the node's forwarder reach this room's relay until the room ends,
+   *  and nothing more. Kept until the node has it. */
+  forwarderGrant?: Event
   /** Private and fixed at creation. Only the device that set up the gate keeps this roster. */
   veil?: NodeVeilPolicy
   /** Only for this live join. Never serialised into StoredNodeRoom. */
@@ -109,7 +115,16 @@ export interface BrowserNodeRoom {
 interface StoredNodeRoom {
   v: 1 | 2; node: Event; source?: { link: string; activated: boolean }; participant: string; secret: string; authoritySk?: string
   phase: 'creating' | 'active'; grant?: Event; epochHint: number; startsAt: number; name?: string; veil?: NodeVeilPolicy
-  pendingModerationAt?: number
+  pendingModerationAt?: number; callForwarding?: true; forwarderGrant?: Event
+}
+/** The relay-only grant that a room's keeper signs for the node's forwarder,
+ * whatever the time is now. */
+export function readForwarderGrant(event: Event, node: NodeRoomRecord): { device: string } | undefined {
+  const read = parseGroupEvent(event, { keepers: [node.authority], servers: [new URL(node.origin).hostname] })
+  if (!read.ok || read.parsed.type !== 'grant') return undefined
+  const { roomId, device, status, scopes, expiration } = read.parsed
+  return roomId === node.room && status === 'active' && scopes.length === 1 && scopes[0] === 'turn' && expiration === node.endsAt &&
+    ![node.authority, node.serviceKey].includes(device) ? { device } : undefined
 }
 function decodeRoom(raw: StoredNodeRoom, store: DeviceStore, participant: string, room: string, now: number): BrowserNodeRoom | undefined {
   let secret: Uint8Array | undefined, authoritySk: Uint8Array | undefined, deviceSk: Uint8Array | undefined
@@ -145,11 +160,14 @@ function decodeRoom(raw: StoredNodeRoom, store: DeviceStore, participant: string
       const expiration = raw.grant?.tags.find(tag => tag[0] === 'expiration')?.[1]
       if (!expiration || !verifyNodeRoomGrant(raw.grant, node, getPublicKey(deviceSk), Math.min(now, Number(expiration) - 1))) return undefined
     }
+    if (raw.callForwarding !== undefined && (raw.callForwarding !== true || node.existing || node.endsAt === undefined)) return undefined
+    if (raw.forwarderGrant !== undefined && (!raw.callForwarding || !authoritySk || !readForwarderGrant(raw.forwarderGrant, node))) return undefined
     const value: BrowserNodeRoom = { node, ...(raw.source ? { source: { ...raw.source } } : {}), participant, secret, deviceSk, ...(authoritySk ? { authoritySk } : {}), phase: raw.phase,
       ...(raw.grant ? { grant: raw.grant } : {}), epochHint: raw.epochHint, startsAt: raw.startsAt,
       ...(veil ? { veil } : {}),
       ...(sanitiseDisplayName(raw.name) ? { name: sanitiseDisplayName(raw.name) } : {}),
-      ...(raw.pendingModerationAt === undefined ? {} : { pendingModerationAt: raw.pendingModerationAt }) }
+      ...(raw.pendingModerationAt === undefined ? {} : { pendingModerationAt: raw.pendingModerationAt }),
+      ...(raw.callForwarding ? { callForwarding: true as const } : {}), ...(raw.forwarderGrant ? { forwarderGrant: raw.forwarderGrant } : {}) }
     secret = undefined; authoritySk = undefined; deviceSk = undefined
     return value
   } catch { return undefined } finally { secret?.fill(0); authoritySk?.fill(0); deviceSk?.fill(0) }
@@ -180,7 +198,8 @@ export function storeNodeRoom(store: DeviceStore, value: BrowserNodeRoom, now = 
     ...(value.authoritySk ? { authoritySk: bytesToHex(value.authoritySk) } : {}), phase: value.phase, ...(value.grant ? { grant: value.grant } : {}),
     epochHint: value.epochHint, startsAt: value.startsAt, ...(value.name ? { name: sanitiseDisplayName(value.name) } : {}),
     ...(value.veil === undefined ? {} : { veil: readNodeVeilPolicy(value.veil, value.node.endsAt) }),
-    ...(value.pendingModerationAt === undefined ? {} : { pendingModerationAt: value.pendingModerationAt }) }
+    ...(value.pendingModerationAt === undefined ? {} : { pendingModerationAt: value.pendingModerationAt }),
+    ...(value.callForwarding ? { callForwarding: true as const } : {}), ...(value.forwarderGrant ? { forwarderGrant: value.forwarderGrant } : {}) }
   const checked = decodeRoom(raw, store, value.participant, value.node.room, now)
   if (!checked) throw Error('Node room recovery could not be saved')
   try {

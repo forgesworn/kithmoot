@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createRoom, newDeviceContext, openCall, openCallSettings, openSettings, roomMenuItem, showChats, startRoom } from './browser.js'
+import { createRoom, namesCallRelay, newDeviceContext, openCall, openCallSettings, openSettings, roomMenuItem, showChats, startRoom } from './browser.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { testRelays } from './relays.js'
 
@@ -10,7 +10,10 @@ import { testRelays } from './relays.js'
  * relays page asks any Nostr relay for adverts.
  */
 
-const FRESH_BODY = 'Calls try a direct connection, then use the default call relay when the network needs it. You do not need to set anything up. A relay you choose below takes priority.'
+/** What a fresh device says, with and without a relay named by the build. */
+const fresh = () => namesCallRelay()
+  ? { head: 'Direct, with automatic relay fallback', body: 'Calls try a direct connection, then use the default call relay when the network needs it. You do not need to set anything up. A relay you choose below takes priority.' }
+  : { head: 'Direct only', body: 'Calls connect device to device. Some networks block that, so a call may not connect. Set up a relay below to carry those calls.' }
 const SERVER = { 'kithmoot.call-relay.v1': JSON.stringify({ urls: ['turn:relay.example.org:3478'], username: 'user', credential: 'password' }) }
 
 async function visit(browser: Parameters<typeof newDeviceContext>[0], baseURL: string, storage: Record<string, string> = {},
@@ -24,23 +27,23 @@ async function visit(browser: Parameters<typeof newDeviceContext>[0], baseURL: s
   return { page, close: () => context.close() }
 }
 
-test('the list has Calls after Messages and a fresh device explains automatic relay fallback', async ({ browser, baseURL }) => {
+test('the list has Calls after Messages and a fresh device says whether a relay stands behind its calls', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!)
   try {
     await openSettings(page)
     await expect(page.locator('#settingsPane [data-settings-page="main"] .infoRowTitle')).toHaveText(['Account', 'Profile', 'Notifications', 'Messages', 'Calls', 'Display', 'Privacy', 'Relays', 'Keyboard shortcuts', 'About and help', 'What’s new'])
     await expect(page.getByRole('button', { name: /Connections/ })).toHaveCount(0)
-    await expect(page.locator('#settingsSubcalls')).toHaveText('Direct, with automatic relay fallback')
+    await expect(page.locator('#settingsSubcalls')).toHaveText(fresh().head)
     await openSettings(page, 'Calls')
-    await expect(page.locator('#callsHead')).toHaveText('Direct, with automatic relay fallback')
-    await expect(page.locator('#callsBody')).toHaveText(FRESH_BODY)
+    await expect(page.locator('#callsHead')).toHaveText(fresh().head)
+    await expect(page.locator('#callsBody')).toHaveText(fresh().body)
     // A browser has no built-in relay.
     const rows = page.locator('[data-settings-page="calls"] .infoRows > button:not([hidden]) .infoRowTitle')
-    await expect(rows).toHaveText(['My microphone', 'Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'Advanced'])
+    await expect(rows).toHaveText(['My microphone', 'Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'STUN settings'])
     await expect(page.locator('#callsSubSpry')).toHaveText('Not paired')
     await expect(page.locator('#callsSubServer')).toHaveText('Not set up')
     await expect(page.locator('#callsSubPublic')).toHaveText('Off')
-    await expect(page.locator('#callsSubAdvanced')).toHaveText('STUN server: Cloudflare')
+    await expect(page.locator('#callsSubAdvanced')).toHaveText('STUN server: Cloudflare (default fallback)')
     await expect(page.locator('#callsHead')).toHaveAttribute('aria-live', 'polite')
     // No bordered boxes from the old page: the only fieldsets are Display's and Where files go.
     const fieldsets = await page.evaluate(() => ({
@@ -55,7 +58,7 @@ test('the same Calls settings on a phone', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!, {}, { width: 390, height: 844 })
   try {
     await openSettings(page, 'Calls')
-    await expect(page.locator('[data-settings-page="calls"] .infoRows > button:not([hidden]) .infoRowTitle')).toHaveText(['My microphone', 'Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'Advanced'])
+    await expect(page.locator('[data-settings-page="calls"] .infoRows > button:not([hidden]) .infoRowTitle')).toHaveText(['My microphone', 'Your KithMoot node', 'Your Spry node', 'Relay server', 'Public call relays', 'STUN settings'])
     await expect(page.locator('#settingsRowCallRelay')).toBeHidden()
   } finally { await close() }
 })
@@ -275,7 +278,7 @@ test('only the Public call relays page asks Nostr relays for adverts', async ({ 
 test('Back from each page under Calls lands on Calls with focus on the row, and Back from Calls on the list', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!)
   try {
-    for (const [row, title] of [['callsRowSpry', 'Your Spry node'], ['callsRowServer', 'Relay server'], ['callsRowPublic', 'Public call relays'], ['callsRowAdvanced', 'Advanced']] as const) {
+    for (const [row, title] of [['callsRowSpry', 'Your Spry node'], ['callsRowServer', 'Relay server'], ['callsRowPublic', 'Public call relays'], ['callsRowAdvanced', 'STUN settings']] as const) {
       await openSettings(page, 'Calls')
       await page.locator(`#${row}`).click()
       await expect(page.locator('#settingsTitle')).toHaveText(title)
@@ -290,17 +293,25 @@ test('Back from each page under Calls lands on Calls with focus on the row, and 
   } finally { await close() }
 })
 
-test('Advanced reports which STUN server is used, and the Calls row follows', async ({ browser, baseURL }) => {
+test('STUN settings show the default, custom server and saved off choice', async ({ browser, baseURL }) => {
   const { page, close } = await visit(browser, baseURL!)
   try {
-    await openCallSettings(page, 'Advanced')
-    await expect(page.locator('#callStunStatus')).toHaveText("Using Cloudflare's public STUN server.")
+    await openCallSettings(page, 'STUN settings')
+    await expect(page.locator('#callStunStatus')).toHaveText("Default STUN fallback is Cloudflare.")
     const field = page.getByLabel('Your STUN server')
     await field.fill('stun:stun.example.org:3478')
     await field.press('Enter')
     await expect(page.locator('#callStunStatus')).toHaveText('Using your STUN server: stun.example.org.')
     await page.locator('#settingsBack').click()
     await expect(page.locator('#callsSubAdvanced')).toHaveText('STUN server: stun.example.org')
+    await page.locator('#callsRowAdvanced').click()
+    await page.getByRole('button', { name: 'Turn off STUN' }).click()
+    await expect(page.locator('#callStunStatus')).toHaveText('STUN is off on this device.')
+    await page.reload()
+    await openCallSettings(page, 'STUN settings')
+    await expect(page.locator('#callStunStatus')).toHaveText('STUN is off on this device.')
+    await page.getByRole('button', { name: 'Use default STUN' }).click()
+    await expect(page.locator('#callStunStatus')).toHaveText('Default STUN fallback is Cloudflare.')
   } finally { await close() }
 })
 
@@ -366,9 +377,12 @@ test('privacy badge sits with the navigation and tracks device settings', async 
     await expect(badge).toHaveAccessibleName('Privacy level 1 of 11')
     await badge.click()
     await expect(page.locator('#privacyScoreTotal')).toHaveText('64 / 100')
-    await expect(dial.locator('[data-level="4"]')).toHaveClass(/configured/)
+    // Hiding the address is only configured once a relay can carry the call.
+    if (namesCallRelay()) await expect(dial.locator('[data-level="4"]')).toHaveClass(/configured/)
+    else await expect(dial.locator('[data-level="4"]')).not.toHaveClass(/configured/)
     await dial.locator('[data-level="4"]').click()
-    await expect(dial.locator('[data-dial-status]')).toHaveText('Configured · Level 4')
+    if (namesCallRelay()) await expect(dial.locator('[data-dial-status]')).toHaveText('Configured · Level 4')
+    else await expect(dial.locator('[data-dial-status]')).not.toContainText('Configured')
     await expect(comparison.locator('li').first()).toContainText('64 / 100')
     await expect(page.locator('#privacyScoreChecks')).toContainText('Relay-only calls skip separate STUN discovery.')
     await page.getByRole('button', { name: 'Change STUN server' }).click()
@@ -383,7 +397,7 @@ test('privacy badge sits with the navigation and tracks device settings', async 
     await page.locator('#lookupProfiles').uncheck()
     await page.locator('#profileSettingsClose').click()
     await expect(profiles).toBeFocused()
-    await expect(badge).toHaveAccessibleName('Privacy level 4 of 11')
+    await expect(badge).toHaveAccessibleName(`Privacy level ${namesCallRelay() ? 4 : 3} of 11`)
   } finally { await context.close() }
 })
 
@@ -477,7 +491,9 @@ test('room privacy reports its own rules independently of the device score', asy
     await expect(page.locator('#roomPrivacyJoinDetail')).toContainText('Anyone with a valid shared link')
     await expect(page.locator('#roomPrivacyChecks')).toContainText('Room message relays')
     await expect(page.locator('#roomPrivacyChecks')).toContainText('Members choose where uploads go')
-    await expect(page.locator('#railPrivacyScore')).toHaveAccessibleName('Privacy level 4 of 11')
+    // Opening the room asked for a relay login and got none, so Hide my IP
+    // address has nothing to go through and level 4 is not reached.
+    await expect(page.locator('#railPrivacyScore')).toHaveAccessibleName('Privacy level 3 of 11')
   } finally { await close() }
 })
 

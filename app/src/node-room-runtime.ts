@@ -1,3 +1,4 @@
+import { randomBytes } from '@noble/hashes/utils'
 import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import { signNodeRoom, readNodeRoom, type NodeRoomRecord, type NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
 import { deriveRoom } from '../../src/room.js'
@@ -7,11 +8,14 @@ import { hostRoomEpoch } from '../../src/epoch.js'
 import type { RoomSession } from '../../src/session.js'
 import type { PeerContext } from '../../src/peer.js'
 import { CONTROL_CHANNEL, encodeControl } from '../../src/control.js'
-import { KithmootNodeError, enrolNodeRoom, nodeRoomTransport, nodeKeeperInbox, nodeCallFactory, type NodeClientOptions, type PairedKithmootNode, type NodeDeviceAccess } from '../../src/kithmoot-node.js'
+import { buildGrant, newGrantId, type GroupEvent } from '../../src/group-grants.js'
+import { nodeCallIdentity } from '../../src/node-calls.js'
+import { KithmootNodeError, enrolNodeRoom, nodeForwardsCalls, postNodeGrant, nodeRoomTransport, nodeKeeperInbox, nodeCallFactory, type NodeClientOptions, type PairedKithmootNode, type NodeDeviceAccess } from '../../src/kithmoot-node.js'
 import { openNodeDeviceAccess, type NodeDeviceAccessController } from '../../src/node-device-access.js'
 import { beginNodeJoin, openNodeKeeperAdmissions, type NodeKeeperAdmissions, type NodeKeeperSnapshot } from '../../src/node-admission.js'
 import { prepareNodeRoomClose, pendingNodeRoomClose, submitPendingNodeRoomClose } from '../../src/node-room-close.js'
-import { nodeDeviceKeyFor, adoptExistingNodeDeviceKey, loadNodeRoom, storeNodeRoom, nodeKeeperStore, nodeAccessStore, nodeCloseStore, loadPendingNodeClose, seedNodeKeeper, type BrowserNodeRoom } from './node-rooms.js'
+import { rtpRoomTransport } from './forwarded-rtp-node.js'
+import { readForwarderGrant, nodeDeviceKeyFor, adoptExistingNodeDeviceKey, loadNodeRoom, storeNodeRoom, nodeKeeperStore, nodeAccessStore, nodeCloseStore, loadPendingNodeClose, seedNodeKeeper, type BrowserNodeRoom } from './node-rooms.js'
 import type { DeviceStore } from './device-store.js'
 import { watchNodeNetwork } from './node-network-recovery.js'
 import { claimNodeKeeper } from './node-room-keepers.js'
@@ -24,6 +28,8 @@ type BrowserNodeClientOptions = NodeClientOptions & { authoriseVeil?: AuthoriseB
 const now = () => Math.floor(Date.now() / 1000)
 export async function createBrowserNodeRoom(store: DeviceStore, pair: PairedKithmootNode, owner: ParticipantIdentity,
   options: BrowserNodeClientOptions & { endsAt?: number; name?: string; membersPolicy?: RoomPolicy; pendingModerationAt?: number;
+    /** Have the node forward this room's calls, if it offers to and the room can have it. */
+    forwardCalls?: boolean
     veilMembers?: readonly string[]; prepared?: (state: BrowserNodeRoom) => void } = {}): Promise<BrowserNodeRoom> {
   const at = (options.now ?? now)()
   const veil = options.veilMembers === undefined ? undefined : readNodeVeilPolicy({ startsAt: at, members: options.veilMembers }, options.endsAt)
@@ -34,6 +40,12 @@ export async function createBrowserNodeRoom(store: DeviceStore, pair: PairedKith
     endsAt: options.endsAt, ...(options.membersPolicy ? { existing: { destruct: false, policy: options.membersPolicy } } : {}) }), at)!
   const state: BrowserNodeRoom = { node, participant: owner.pubkey, secret, deviceSk, authoritySk, phase: 'creating', epochHint: 0, startsAt: at, name: options.name,
     ...(veil ? { veil } : {}), pendingModerationAt: options.pendingModerationAt }
+  if (options.forwardCalls && node.endsAt !== undefined && !node.existing && !veil && !pair.hosted && await nodeForwardsCalls(node, options)) {
+    const { relayDevice } = await nodeCallIdentity(node, owner, options)
+    state.callForwarding = true
+    state.forwarderGrant = buildGrant({ authoritySk, roomId: room, device: relayDevice, server: new URL(node.origin).hostname, scopes: ['turn'],
+      grantId: newGrantId(randomBytes), createdAt: at, expiration: node.endsAt })
+  }
   // Persist root custody BEFORE anything can enrol the room remotely.
   storeNodeRoom(store, state, at)
   options.prepared?.(state)
@@ -45,14 +57,18 @@ export async function resumeBrowserNodeCreation(store: DeviceStore, state: Brows
   if (!state.authoritySk || state.participant !== owner.pubkey) throw Error('Reconnect the account that created this room.')
   const at = (options.now ?? now)()
   if (state.veil && !options.authoriseVeil) throw Error('Complete the Veil membership check to create this room.')
-  await enrolNodeRoom(pair, state.node, owner, { ...options, veil: state.veil })
+  // The same reservation and grant each time, or a retry would be refused.
+  const forwarder = state.forwarderGrant && readForwarderGrant(state.forwarderGrant, state.node)
+  if (state.callForwarding && !forwarder) throw Error('This room cannot reserve its call forwarder.')
+  await enrolNodeRoom(pair, state.node, owner, { ...options, veil: state.veil, ...(forwarder && { forwarderDevice: forwarder.device }) })
+  if (state.forwarderGrant) await postNodeGrant(state.node, state.forwarderGrant as GroupEvent, localIdentity(state.authoritySk), options)
   if (state.veil) await options.authoriseVeil!(state.node, state.deviceSk, options, state.veil)
   const keeper = await openNodeKeeperAdmissions({ ...options, node: state.node, authoritySk: state.authoritySk, roomSecret: state.secret,
     keeperParticipant: state.participant, epochHint: () => state.epochHint, store: nodeKeeperStore(store, state.participant, state.node.room) })
   try {
     const credential = await createDeviceCredential({ identity: owner, devicePubkey: getPublicKey(state.deviceSk), roomId: state.node.room,
       expiresAt: Math.min(at + 86400, state.node.endsAt ?? Infinity) })
-    state.grant = await keeper.authoriseKeeperDevice(credential); state.phase = 'active'; storeNodeRoom(store, state, at)
+    state.grant = await keeper.authoriseKeeperDevice(credential); state.phase = 'active'; delete state.forwarderGrant; storeNodeRoom(store, state, at)
   } finally { keeper.close() }
 }
 export async function askBrowserNodeRoom(store: DeviceStore, node: NodeRoomRecord, participant: ParticipantIdentity,
@@ -210,7 +226,13 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
   access = await openNodeDeviceAccess(state.node, device, state.grant, nodeAccessStore(store, state.participant, state.node.room), requestOptions)
   const first = await startup(refresh).catch(error => { controller.abort(); access!.close(); throw error })
   if (first.state !== 'active') { access.close(); throw Error('This device no longer has access to the room.') }
-  const pool = nodeRoomTransport(state.node, device, 'room', { allowed: () => live() && access!.allowed() })
+  if (first.callForwarding && !state.callForwarding) {
+    state.callForwarding = true
+    try { storeNodeRoom(store, state, (options.now ?? now)()) } catch (error) { controller.abort(); access.close(); throw error }
+  }
+  // Its socket sends no call message but this room's own forwarded ones.
+  const relayOptions = { allowed: () => live() && access!.allowed() }
+  const pool = state.callForwarding ? rtpRoomTransport(state.node, device, relayOptions) : nodeRoomTransport(state.node, device, 'room', relayOptions)
   const root = deriveRoom(state.secret)
   const close = () => {
     if (stopped) return
@@ -279,7 +301,7 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
       .finally(() => { probing = false })
   }
   try {
-    calls = await startup(() => nodeCallFactory(state.node, device, refresh, { ...requestOptions, allowed: () => live() && access!.allowed(), onUnavailable: unavailable,
+    if (!state.callForwarding) calls = await startup(() => nodeCallFactory(state.node, device, refresh, { ...requestOptions, allowed: () => live() && access!.allowed(), onUnavailable: unavailable,
       onRecovering: signalling => {
         if (signalling === 'probe') probeSignalling()
         else { pool.reconnect(); inbox?.reconnect() }
@@ -317,7 +339,16 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
       void learnMembers().catch(() => {})
     }
     return {
-      state, pool, factory: calls.factory, allowed: () => live() && access!.allowed(), close,
+      state, pool,
+      /** Absent when the node forwards this room's calls. */
+      factory: calls?.factory,
+      /** For the calls that the node forwards, if it does. */
+      forwarding: state.callForwarding && {
+        node: state.node, relay: pool, secret: state.deviceSk, access: refresh, signal: requestOptions.signal,
+        /** Present once this device can keep the room's calls. */
+        authority: () => state.authoritySk,
+      },
+      allowed: () => live() && access!.allowed(), close,
       currentIceServers: () => calls?.currentIceServers() ?? [],
       /** In memory only: access, keeper and call relay login state. */
       diagnostics: () => ({ access: lastAccess, accessFailure: lastAccessFailure, connectionLost, callsFull, callRefusal,

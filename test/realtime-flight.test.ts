@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { AudioFlight, ProducerCadence } from './realtime-flight.js'
 import { FrameSealer, fragmentPacket } from '../src/realtime/wire.js'
 
-const { flightSummary, continuitySummary } = await import(new URL('./realtime-flight.mjs', import.meta.url).href)
+const { flightSummary, continuitySummary, galleryContinuity } = await import(new URL('./realtime-flight.mjs', import.meta.url).href)
 const sample = (...rows: unknown[]) => ({ rows, clockShiftMs: 0, overflow: false })
 describe('generated single-host microphone timing', () => {
   it('attributes a 250 ms delay to the uplink and keeps missing packets out of decoder percentiles', () => {
@@ -105,6 +105,19 @@ describe('generated audio continuity on independent clocks', () => {
       expect(result).not.toHaveProperty('rows')
     },
   )
+
+  it('matches only the page transition on the listener clock and keeps its first gap', () => {
+    const source = sample(...[1, 2, 3, 4].map(i => [i, { capture: 5000 + i * 20, sent: 5010 + i * 20 }]))
+    const operator = sample(...[1, 2, 3, 4].map(i => [i, { entered: i * 20, left: 1 + i * 20 }]))
+    const receiver = sample(...[100, 120, 320, 620].map((t, i) =>
+      [i + 1, { received: 10000 + t, submitted: 10001 + t, decoded: 10002 + t }]))
+    const result = galleryContinuity(source, operator, receiver, 10122, 10322)
+    expect(result.intervals.sent.samples).toBe(2)
+    expect(result.intervals.decoded.maxMs).toBe(200)
+    expect(result.decodedOver150.firstObserved.received).toBe(1)
+    expect(galleryContinuity(source, operator, receiver, 1, 10322)).toBeNull()
+    expect(galleryContinuity(source, operator, receiver, 10122, 10321)).toBeNull()
+  })
 
   it('counts the final continuous gap and keeps the thresholds strict', () => {
     const result = continuitySummary(...gaps(180, 80, 90, 150, 151, 166, 170))

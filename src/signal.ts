@@ -1,3 +1,4 @@
+import type { RtpEndpoint, RtpPermit, RtpPlan } from './realtime/rtp-admission.js'
 import type { ExpirationDeadline } from './expiration.js'
 import { finalizeEvent, generateSecretKey, getPublicKey, getEventHash, type Event } from 'nostr-tools/pure'
 import { nip44 } from 'nostr-tools'
@@ -24,8 +25,8 @@ export interface ScreenAnnotation {
   points?: AnnotationPoint[]
 }
 
-export type SignalType = 'offer' | 'answer' | 'ice' | 'assist' | 'annotation' | 'ack' | 'health' | 'sync' | 'relay-test' | 'relay-test-result'
-const SIGNAL_TYPES: readonly SignalType[] = ['offer', 'answer', 'ice', 'assist', 'annotation', 'ack', 'health', 'sync', 'relay-test', 'relay-test-result']
+export type SignalType = 'offer' | 'answer' | 'ice' | 'assist' | 'annotation' | 'ack' | 'health' | 'camera-view' | 'sync' | 'relay-test' | 'relay-test-result'
+const SIGNAL_TYPES: readonly SignalType[] = ['offer', 'answer', 'ice', 'assist', 'annotation', 'ack', 'health', 'camera-view', 'sync', 'relay-test', 'relay-test-result']
 
 export interface SignalBody {
   /**
@@ -120,6 +121,9 @@ export interface SignalBody {
    *  carries. Exactly four entries - mic, camera, screen, screen-audio -
    *  each exactly once. */
   slots?: Record<string, TrackRole>
+  /** Present in profile-2 descriptions from endpoints supporting gallery paging.
+   * Later changes travel reliably on that same connection. */
+  cameraVisible?: boolean
   /** On a `health` signal: what the sender is receiving from the recipient,
    *  per slot. At least one entry, each role at most once. */
   rx?: Partial<Record<TrackRole, 'ok' | 'dead'>>
@@ -141,6 +145,32 @@ export interface WrapOptions {
   expiresAt?: ExpirationDeadline
 }
 
+/** The experimental forwarder has a separate reader. Never pass a bundle
+ * of private track keys into the ordinary mesh signal dispatcher. */
+interface ForwardedSignal {
+  type: 'fleetwing-grants-v1'
+  roomId: string
+  grants: Partial<Record<TrackRole, string>>
+}
+
+function validForwardedSignal(body: ForwardedSignal): boolean {
+  const { grants } = body
+  if (body.type !== 'fleetwing-grants-v1' || typeof body.roomId !== 'string' || !/^[0-9a-f]{64}$/.test(body.roomId) ||
+    Object.keys(body).length !== 3 ||
+    !grants || typeof grants !== 'object' || Array.isArray(grants)) return false
+  const entries = Object.entries(grants)
+  return entries.length >= 1 && entries.length <= 4 &&
+    entries.every(([role, value]) => TRACK_ROLES.includes(role as TrackRole) &&
+      typeof value === 'string' && /^[0-9a-f]{224}$/.test(value)) &&
+    new Set(Object.values(grants).map(value => value.slice(0, 32))).size === entries.length
+}
+
+export function wrapForwardedSignal(roomId: string, grants: ForwardedSignal['grants'], opts: WrapOptions): Event {
+  const body: ForwardedSignal = { type: 'fleetwing-grants-v1', roomId, grants }
+  if (!validForwardedSignal(body)) throw Error('Invalid forwarded grants')
+  return wrapPayload(body, opts)
+}
+
 /**
  * Wrap a signal for exactly one peer.
  *
@@ -150,6 +180,93 @@ export interface WrapOptions {
  * who sent it - only that someone sent something to the recipient.
  */
 export function wrapSignal(body: SignalBody, opts: WrapOptions): Event {
+  return wrapPayload(body, opts)
+}
+
+interface RtpChallenge extends Omit<RtpPlan, 'room' | 'members'> {
+  type: 'fleetwing-challenge-v1'
+  roomId: string
+  nodeId: string
+  participant: string
+  sid: string
+  join: string
+  roles: readonly TrackRole[]
+}
+
+export function wrapRtpChallenge(body: RtpChallenge, opts: WrapOptions) {
+  return wrapPayload(body, opts)
+}
+
+export function unwrapRtpChallenge(wrap: Event, opts: UnwrapOptions) {
+  return readPayload(wrap, opts, raw => {
+    const body = raw as RtpChallenge
+    if (body?.type !== 'fleetwing-challenge-v1' || Object.keys(body).length !== 12) return null
+    return body
+  }, true)
+}
+
+interface RtpReady extends Omit<RtpPlan, 'room' | 'members'> {
+  type: 'fleetwing-ready-v1'
+  roomId: string
+  nodeId: string
+  endpoint: RtpEndpoint
+}
+
+/** Device to keeper only. The admission controller independently checks
+ * the current join, challenge, node, operator and allowed publications. */
+export function wrapRtpReady(body: RtpReady, opts: WrapOptions) {
+  return wrapPayload(body, opts)
+}
+
+export function unwrapRtpReady(wrap: Event, opts: UnwrapOptions) {
+  return readPayload(wrap, opts, raw => {
+    const body = raw as RtpReady
+    if (body?.type !== 'fleetwing-ready-v1' || Object.keys(body).length !== 9 ||
+        !body.endpoint || Object.keys(body.endpoint).length !== 6) return null
+    return body
+  }, true)
+}
+
+interface RtpDecision {
+  type: 'fleetwing-permit-v1'
+  roomId: string
+  plan: RtpPlan
+  permit: RtpPermit
+}
+
+/** Transport only. The admission reader also verifies the independent
+ * keeper signature and pinned node before the plan can be used. */
+export function wrapRtpDecision(plan: RtpPlan, permit: RtpPermit, opts: WrapOptions) {
+  return wrapPayload({ type: 'fleetwing-permit-v1', roomId: plan.room, plan, permit }, opts)
+}
+
+export function unwrapRtpDecision(wrap: Event, opts: UnwrapOptions) {
+  return readPayload(wrap, opts, raw => {
+    const body = raw as RtpDecision
+    if (body?.type !== 'fleetwing-permit-v1' || Object.keys(body).length !== 4 ||
+        body.plan?.room !== body.roomId || !body.permit) return null
+    return body
+  }, true)
+}
+
+/** From one of the owner's devices to the others, all of which hold the room's
+ * key: this one keeps the call, or has just stopped. */
+export interface RtpKeeping { type: 'fleetwing-keeper-v1'; roomId: string; nodeId: string; call: string; device: string; since: number; done: boolean }
+export function wrapRtpKeeping(body: Omit<RtpKeeping, 'type'>, opts: WrapOptions) {
+  return wrapPayload({ type: 'fleetwing-keeper-v1', ...body }, opts)
+}
+export function unwrapRtpKeeping(wrap: Event, opts: UnwrapOptions) {
+  const inner = readPayload(wrap, opts, raw => {
+    const body = raw as RtpKeeping
+    if (body?.type !== 'fleetwing-keeper-v1' || Object.keys(body).length !== 7 || typeof body.nodeId !== 'string' || typeof body.call !== 'string' ||
+        !/^[0-9a-f]{64}$/.test(body.device) || !Number.isSafeInteger(body.since) || body.since < 0 || typeof body.done !== 'boolean') return null
+    return body
+  }, true)
+  // Only somebody holding the room's key may say so.
+  return inner && inner.from === getPublicKey(opts.recipientSk) ? inner : null
+}
+
+function wrapPayload(body: SignalBody | ForwardedSignal | RtpDecision | RtpReady | RtpChallenge | RtpKeeping, opts: WrapOptions): Event {
   // One captured instant for both layers. Sampling twice can straddle a Unix
   // second: the outer event then appears newer than the signed inner signal,
   // which makes boundary staleness checks nondeterministic.
@@ -275,7 +392,7 @@ function validRx(value: unknown): value is Partial<Record<TrackRole, 'ok' | 'dea
  * plausible - unlike a roster display name or assist offer, there is no
  * "the entry is still genuinely someone in the room" to fall back to.
  *
- * Deliberately NOT checked here: whether a field belongs on the `type` it
+ * Apart from camera paging, we do not check whether a field belongs on the `type` it
  * arrived with (a `slots` map on something other than a generation-opening
  * offer, `re` without an outstanding offer, and so on), and generation/
  * connection bookkeeping such as `gen` ordering or `(conn, seq)` dedup.
@@ -301,6 +418,12 @@ export function validSignalExtensions(body: SignalBody): boolean {
   if (body.re !== undefined && !isPositiveInt(body.re)) return false
   if (body.restart !== undefined && body.restart !== true) return false
   if (body.slots !== undefined && !validSlotMap(body.slots)) return false
+  if (body.type === 'camera-view' || body.cameraVisible !== undefined) {
+    if (!['offer', 'answer', 'camera-view'].includes(body.type) || typeof body.cameraVisible !== 'boolean' ||
+      !isPositiveInt(body.gen) || !Number.isSafeInteger(body.gen) || !isHex16(body.conn) ||
+      !isPositiveInt(body.seq) || !Number.isSafeInteger(body.seq)) return false
+    if (body.type === 'camera-view' && (!isHex16(body.peerConn) || body.first !== undefined)) return false
+  }
   if (body.rx !== undefined && !validRx(body.rx)) return false
   // The two new types that carry no other required field are meaningless
   // without the one field that is their whole point.
@@ -319,6 +442,33 @@ export function unwrapSignalEvent(
   wrap: Event,
   opts: UnwrapOptions,
 ): { id: string; from: string; createdAt: number; body: SignalBody } | null {
+  return readPayload(wrap, opts, value => {
+    const body = value as SignalBody
+    if (Object.hasOwn(body, 'grants') || Object.hasOwn(body, 'permit') || Object.hasOwn(body, 'endpoint')) return null
+    if (!SIGNAL_TYPES.includes(body.type)) return null
+    if (body.type === 'annotation' && !validScreenAnnotation(body.annotation)) return null
+    if (body.type === 'relay-test' && !validRelayTestRequest(body.relayTest)) return null
+    if (body.type === 'relay-test-result' && !validRelayTestResult(body.relayTest)) return null
+    if (!validSignalExtensions(body)) return null
+    // Canonicalise the two connection-id fields the same way every other hex
+    // identifier on this wire is canonicalised - see `normaliseHex` - so a
+    // later `(conn, seq)` dedup or equality check is correct by construction.
+    if (body.conn !== undefined) body.conn = normaliseHex(body.conn)
+    if (body.peerConn !== undefined) body.peerConn = normaliseHex(body.peerConn)
+    return body
+  })
+}
+
+export function unwrapForwardedSignal(wrap: Event, opts: UnwrapOptions) {
+  return readPayload(wrap, opts, value => {
+    const body = value as ForwardedSignal
+    return validForwardedSignal(body) ? body : null
+  }, true)
+}
+
+function readPayload<T extends { roomId: string }>(
+  wrap: Event, opts: UnwrapOptions, read: (value: unknown) => T | null, forwarded = false,
+): { id: string; from: string; createdAt: number; body: T } | null {
   try {
     if (wrap.kind !== KINDS.SIGNAL_WRAP || typeof wrap.content !== 'string' || wrap.content.length > MAX_SIGNAL_WRAP_LENGTH) return null
     if (!Array.isArray(wrap.tags) || wrap.tags.length > 16 || wrap.tags.some(t => !Array.isArray(t) || t.length > 8 || t.some(v => typeof v !== 'string' || v.length > 2048))) return null
@@ -344,19 +494,10 @@ export function unwrapSignalEvent(
     const maxAge = opts.maxAgeSeconds ?? SIGNAL_MAX_AGE_SECONDS
     if (Math.abs(now - inner.created_at) > maxAge) return null
 
-    const body = JSON.parse(inner.content) as SignalBody
-    if (!hexEquals(body.roomId, opts.roomId)) return null
-    if (!SIGNAL_TYPES.includes(body.type)) return null
-    if (body.type === 'annotation' && !validScreenAnnotation(body.annotation)) return null
-    if (body.type === 'relay-test' && !validRelayTestRequest(body.relayTest)) return null
-    if (body.type === 'relay-test-result' && !validRelayTestResult(body.relayTest)) return null
-    if (!validSignalExtensions(body)) return null
-    // Canonicalise the two connection-id fields the same way every other hex
-    // identifier on this wire is canonicalised - see `normaliseHex` - so a
-    // later `(conn, seq)` dedup or equality check is correct by construction.
-    if (body.conn !== undefined) body.conn = normaliseHex(body.conn)
-    if (body.peerConn !== undefined) body.peerConn = normaliseHex(body.peerConn)
+    const body = read(JSON.parse(inner.content))
+    if (!body || !hexEquals(body.roomId, opts.roomId)) return null
     const calls = inner.tags.filter(tag => tag[0] === 'call-id')
+    if (forwarded && (calls.length !== 1 || inner.tags.filter(t => t[0] === 'p').length !== 1)) return null
     if (calls.length > 1 || (calls.length === 1 && !hexEquals(calls[0]?.[1] ?? '', opts.roomId))) return null
 
     // The inner event must be addressed to us, not merely wrapped to us.

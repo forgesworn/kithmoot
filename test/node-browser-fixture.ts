@@ -8,11 +8,16 @@ import { createServer as tcpServer, connect } from 'node:net'
 import { createServer as httpsServer } from 'node:https'
 import { request as httpRequest, createServer as httpServer } from 'node:http'
 import { generateSecretKey, getPublicKey, verifyEvent, finalizeEvent } from 'nostr-tools/pure'
+import { createNodeFront } from '../src/node/kithmoot-node/front.js'
 import { NodeLedger } from '../src/node/kithmoot-node/ledger.js'
 import { SpryBackend, ShelterBackend } from '../src/node/kithmoot-node/backends.js'
 import { NodeSupervisor } from '../src/node/kithmoot-node/supervisor.js'
 import { nodeHttp, preparePairing } from '../src/node/kithmoot-node/http.js'
 import { nodeRelayRange } from '../src/node/kithmoot-node/relay-ports.js'
+import { NodeCalls } from '../src/node/kithmoot-node/calls.js'
+import { forwarderProcesses } from '../src/node/kithmoot-node/forwarder-process.js'
+import { fork } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 
 async function freePort() {
   const server = tcpServer(); await new Promise<void>(r => server.listen(0, '127.0.0.1', r))
@@ -21,12 +26,14 @@ async function freePort() {
 }
 /** Real supervisor, Spry and Shelter. Only the browser's production host
  * routing is replaced; signatures keep their production HTTPS/WSS audiences. */
-export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?: boolean; recapPilot?: boolean; collectiveRequests?: boolean; relayIp?: string; sourceRelayPort?: number; additionalOrigins?: string[]; turnPorts?: { udpTcp: number; tls: number };
+export async function nodeBrowserFixture(appOrigin: string, options: { pairedFront?: boolean; chatOnly?: boolean; recapPilot?: boolean; collectiveRequests?: boolean; relayIp?: string; sourceRelayPort?: number; additionalOrigins?: string[]; turnPorts?: { udpTcp: number; tls: number };
   relayPortCount?: number; aggregateBytesPerSecond?: number;
   /** Room limit for both the ledger and Shelter. Omitted keeps their shared default of 32. */
   maxRooms?: number; /** First allocation port; lets two fixtures coexist. Default 49400. */ relayPortFirst?: number;
   /** Supervisor tick interval. Default 1000; the production supervisor ticks every 2000. */ heartbeatMs?: number;
   now?: () => number;
+  /** Forward group calls as `runNode` does. Needs a built `dist`. */ callForwarding?: boolean;
+  /** Modules for the forwarder's process to load first, to measure it or make it fail. */ forwarderModules?: string[];
   onRequest?: (value: { method: string; path: string; origin?: string }) => void } = {}) {
   const spry = process.env.E2E_NODE_SPRY_BINARY, shelter = process.env.E2E_NODE_SHELTER_BINARY
   if (!shelter || !options.chatOnly && !spry) throw Error('Set checked native fixture executables; chat-only qualification needs Shelter and supplies no real TURN service')
@@ -35,12 +42,17 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
   if (!Number.isSafeInteger(bandwidth) || bandwidth < 1 || bandwidth > 67108864) throw Error('Invalid fixture bandwidth budget')
   const directory = mkdtempSync(join(tmpdir(), 'kithmoot-node-browser-')), children: ChildProcess[] = []
   const sockets = new Set<Duplex>(), key = generateSecretKey(), serviceKey = getPublicKey(key), origin = 'https://node.example'
+  let forwarding: NodeCalls | undefined, forwarders: ReturnType<typeof forwarderProcesses> | undefined
   let ledger: NodeLedger | undefined, supervisor: NodeSupervisor | undefined, http: ReturnType<typeof nodeHttp> | undefined
+  let front: ReturnType<typeof createNodeFront> | undefined
   let credentials: ReturnType<typeof httpServer> | undefined
   let bridge: ReturnType<typeof httpsServer> | undefined, heartbeat: ReturnType<typeof setInterval> | undefined
   const close = async () => {
     clearInterval(heartbeat)
+    forwarding?.close()
+    forwarders?.close()
     for (const socket of sockets) socket.destroy()
+    if (front?.server.listening) await front.close()
     await supervisor?.stop().catch(() => {})
     await Promise.all([credentials && new Promise<void>(r => { credentials!.close(() => r()); credentials!.closeAllConnections() }), http && new Promise<void>(r => { http!.close(() => r()); http!.closeAllConnections() }), bridge && new Promise<void>(r => { bridge!.close(() => r()); bridge!.closeAllConnections() })])
     for (const child of children) if (child.exitCode === null) {
@@ -93,10 +105,26 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
       await new Promise(r => setTimeout(r, 40))
     }
     ledger = new NodeLedger(join(directory, 'ledger.sqlite'), { host: 'node.example', serviceKey, salt: randomBytes(32).toString('hex'), recapPilot: options.recapPilot, collectiveRequests: options.collectiveRequests, now: options.now, ...(options.maxRooms ? { maxRooms: options.maxRooms } : {}) })
-    supervisor = new NodeSupervisor(ledger, calls, relay, 'node.example', key, options.now)
-    http = nodeHttp(supervisor, { origin, origins: [appOrigin, ...(options.additionalOrigins ?? [])], serviceKey, turnPorts }); await new Promise<void>(r => http!.listen(0, '127.0.0.1', r))
+    if (options.callForwarding) {
+      forwarders = forwarderProcesses({
+        login: async room => ({ url: `turn:${options.relayIp ?? '127.0.0.1'}:${turnPort}?transport=udp`, ...await forwarding!.relayLogin(room, device => supervisor!.forwarderLogin(room, device)) }),
+        start: () => fork(fileURLToPath(new URL(import.meta.url.includes('/dist/test/') ? '../src/node/rtp-forwarder/child.js' : '../dist/src/node/rtp-forwarder/child.js', import.meta.url)), [], { env: {}, execArgv: (options.forwarderModules ?? []).flatMap(module => ['--import', module]), stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }),
+      })
+      forwarding = new NodeCalls(ledger, key, forwarders.open, options.now)
+    }
+    supervisor = new NodeSupervisor(ledger, calls, relay, 'node.example', key, options.now, { forwarding })
+    http = nodeHttp(supervisor, { origin, forwarding, origins: [appOrigin, ...(options.additionalOrigins ?? [])], serviceKey, turnPorts }); await new Promise<void>(r => http!.listen(0, '127.0.0.1', r))
     const address = http.address(); if (!address || typeof address === 'string') throw Error('http listener')
     const desk = `http://127.0.0.1:${address.port}`
+    let frontPort: number | undefined
+    if (options.pairedFront) {
+      front = createNodeFront({ host: 'node.example', deskPort: address.port, spryPort, shelterPort: relayPort, turnPorts, callForwarding: options.callForwarding,
+        relayIp: options.relayIp ?? '127.0.0.1' }, { cert: readFileSync(cert), key: readFileSync(tlsKey) })
+      await new Promise<void>((resolve, reject) => front!.server.once('error', reject).listen(0, '127.0.0.1', resolve))
+      const listener = front.server.address()
+      if (!listener || typeof listener === 'string') throw Error('Missing local TLS front')
+      frontPort = listener.port
+    }
     if (options.chatOnly) {
       credentials = httpServer(async (request, response) => {
         try {
@@ -155,7 +183,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { chatOnly?
     // stderr, with fixture secrets removed.
     const diagnostics = () => ({ directory, spryPort, pids: children.map(child => child.pid), stderr: startupErrors.map(text =>
       text.replaceAll(turnSecret, '[fixture secret]').replaceAll(Buffer.from(key).toString('hex'), '[fixture key]')) })
-    return { chatOnly: !!options.chatOnly, relayMetrics, diagnostics, desk, calls: `http://127.0.0.1:${spryPort}`, websocket: `wss://localhost:${tls.port}/events`, supervisor, ledger, relay, close,
+    return { frontPort, chatOnly: !!options.chatOnly, relayMetrics, diagnostics, desk, calls: `http://127.0.0.1:${spryPort}`, websocket: `wss://localhost:${tls.port}/events`, supervisor, ledger, relay, close,
       native: { origin, port: tls.port, certificate: readFileSync(cert, 'utf8') },
       pairing() { const pair = preparePairing(supervisor!); return '#kithmoot-node=' + Buffer.from(JSON.stringify({ v: 1, node: origin, code: pair.code, expiresAt: pair.expiresAt })).toString('base64url') } }
   } catch (error) { await close(); throw error }

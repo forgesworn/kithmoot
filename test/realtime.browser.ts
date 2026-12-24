@@ -1,5 +1,7 @@
 /// <reference path="../app/src/desktop.d.ts" />
 // Generated media only. No OS camera, microphone or screen is captured here.
+import { VIDEO_PAUSE_LEASE_MS } from '../src/realtime/audio-priority.js'
+import { StageGrants } from './realtime-grants.js'
 import { AudioFlight, ProducerCadence } from './realtime-flight.js'
 import { datagramPublication } from '../src/realtime/wire.js'
 import { RealtimeCallAdapter, planRealtimeSubscriptions, loadRealtimeRuntime, connectRealtimeService, newPublication, discoverRealtimeServices,
@@ -9,10 +11,11 @@ import { createMeshTransport } from './realtime-mesh.js'
 import { createOpusLoad } from './realtime-opus-load.js'
 import { createRealtimeProcessingAudioContext } from '../src/realtime/audio-context.js'
 
+let grants: StageGrants | undefined
 let runtime: TransportRuntime, queueFactory: QueueFactory
 let pool: InstanceType<TransportRuntime['RelayPool']>, session: InstanceType<TransportRuntime['RelaySwarmSession']>
 let adapter: RealtimeCallAdapter | undefined, connection: Awaited<ReturnType<typeof connectRealtimeService>> | undefined
-let local: LocalSource[] = [], received: { source: SourceBinding; video?: HTMLVideoElement }[] = []
+let local: LocalSource[] = [], received: { source: SourceBinding; video?: HTMLVideoElement; pauseUntil?: number }[] = []
 let own: { stop(): void }[] = [], share: BrowserShare | undefined
 let ice: { iceServers: RTCIceServer[]; iceTransportPolicy: RTCIceTransportPolicy }
 let mixer: RealtimePcmAudioMixer, audioSink: HTMLAudioElement
@@ -44,9 +47,10 @@ async function selectCameras(indices: number[]) {
   return connection!.selectCameras(ids)
 }
 function stageProgress() {
+  const at = incomingFlights?.length ? performance.timeOrigin + performance.now() : undefined
   const decoders = adapter!.snapshot().decoders
   return received.map(({ source }, index) => ({
-    decodingVideo: decoders[index]!.videoDecoderActive,
+    at, decodingVideo: decoders[index]!.videoDecoderActive,
     wire: source.video ? incomingPictures.get(source.video.id) ?? 0 : 0,
     rendered: decoders[index]!.pcmRender?.renderedSamples ?? 0,
     longGaps: decoders[index]!.pcmRender?.gapsOver150ms ?? 0,
@@ -99,7 +103,7 @@ function generatedPicture(index: number, audience: boolean): MediaStream {
   let frame = 0
   let previousPaint: number | undefined
   const paint = () => {
-    if (audience) {
+    if (audience || grants) {
       const now = performance.now()
       if (previousPaint !== undefined) cameraIntervalMs = Math.max(cameraIntervalMs ?? 0, Math.round(now - previousPaint))
       previousPaint = now
@@ -136,14 +140,31 @@ function generated(index: number, audioOnly: boolean, audience: boolean): MediaS
   own.push({ stop: () => { oscillator.stop(); stream.getAudioTracks().forEach(track => track.stop()); void audio.close() } })
   return stream
 }
-async function boot(options: { base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean; audience?: boolean;
+// Aggregate synthetic feedback only. Never retain the routes or the signed messages.
+const pictureRequests = { messages: 0, publications: 0 }
+async function boot(options: { signed?: boolean; base: string; relay: string; namespace: string; index: number; ice: typeof ice; audioOnly?: boolean; audience?: boolean;
   deferOutbound?: boolean; lightPeer?: boolean; receiveAudioBatches?: boolean; audioBurstSize?: number; audioPlayout?: string; maxSources?: number }) {
   const loaded = await loadRealtimeRuntime(new URL(options.base)); runtime = loaded.transport; queueFactory = loaded.queueFactory; ice = options.ice
   outboundPaused = options.deferOutbound ?? false
   receiveAudioBatches = options.receiveAudioBatches
   audioBurstSize = options.audioBurstSize ?? 0
   pool = new runtime.RelayPool([options.relay]); await pool.connect()
-  session = new runtime.RelaySwarmSession({ pool, swarmId: options.namespace }); session.onSignal(event => { void event })
+  if (options.signed) grants = new StageGrants(options.relay)
+  session = new runtime.RelaySwarmSession({ pool, swarmId: options.namespace, secretKey: grants?.secret }); session.onSignal(event => { void event })
+  const sendSignal = session.sendSignal.bind(session)
+  session.sendSignal = (to, message) => {
+    const result = sendSignal(to, message)
+    if (message.type === 'live-video-pause' && Array.isArray(message.payload.paused)) {
+      const until = performance.now() + VIDEO_PAUSE_LEASE_MS
+      for (const row of received)
+        row.pauseUntil = message.payload.paused.includes(row.source.video?.id) ? until : undefined
+    }
+    if (message.type === 'live-keyframe' || message.type === 'live-keyframes') {
+      pictureRequests.messages++
+      pictureRequests.publications += Array.isArray(message.payload.publications) ? message.payload.publications.length : 1
+    }
+    return result
+  }
   session.start()
   if (options.lightPeer) {
     lightPeerIndex = options.index
@@ -221,7 +242,7 @@ async function begin(options: { audience?: boolean; producer?: boolean; trace?: 
     }
   }
   try {
-    adapter = await RealtimeCallAdapter.create({ roomKey, queueFactory, local, remote,
+    adapter = await RealtimeCallAdapter.create({ roomKey, signedGroup: grants?.start(), queueFactory, local, remote,
       audioMixer: usePcmPlayout ? (options.prioritiseAudio ? pressureMixer : mixer) : undefined,
       config: { width: 320, height: 180, framerate: 12, videoBitrate: 200_000, audioBitrate: 24_000 },
       screenVideo: options.audience ? { width: 1280, height: 720, framerate: 12, videoBitrate: 1_600_000 } : undefined,
@@ -267,6 +288,7 @@ async function replace(operator: string, planned?: string[], prioritiseAudio = f
     gallery: pageable ? adapter!.gallery : undefined,
     audioPriority: prioritiseAudio ? { remote, sample: () => adapter!.snapshot() } : undefined,
     onDatagram: bytes => {
+      grants?.observe(bytes, false)
       if (producerCadence) producerCadence.get(datagramPublication(bytes) ?? '')?.received.mark(performance.now())
       if (incomingFlights) for (const probe of incomingFlights) probe.packet(bytes, 'received')
       if (requested) {
@@ -297,6 +319,7 @@ async function replace(operator: string, planned?: string[], prioritiseAudio = f
       if (outboundPaused) return false
       const at = outgoing && performance.now()
       const accepted = next.send(bytes, options)
+      if (accepted) grants?.observe(bytes, true)
       if (accepted && outgoing) for (const probe of outgoing) probe.packet(bytes, 'sent', at)
       return accepted
     },
@@ -355,7 +378,8 @@ async function metrics(includeIce = false) {
         if (markerValid) latencyMs = (Date.now() - stamp * 10) % 655360
       }
     }
-    return { role: row.source.role, rms, videoTime: row.video?.currentTime ?? 0, audioTime: audioSink.currentTime,
+    const pauseRequested = row.pauseUntil !== undefined && row.pauseUntil > performance.now()
+    return { role: row.source.role, ...(pauseRequested && { pauseRequested }), rms, videoTime: row.video?.currentTime ?? 0, audioTime: audioSink.currentTime,
       width: row.video?.videoWidth ?? 0, height: row.video?.videoHeight ?? 0, pixels, latencyMs, markerValid, audible: !audioSink.paused && !audioSink.muted,
       audioError: audioSink.error?.code ?? null, videoError: row.video?.error?.code ?? null }
   })
@@ -366,13 +390,22 @@ async function metrics(includeIce = false) {
   const selectedId = stats.find(v => v.type === 'transport' && v.selectedCandidatePairId)?.selectedCandidatePairId
   const pair = selectedId ? report.get(selectedId) : stats.find(v => v.type === 'candidate-pair' && v.nominated && v.state === 'succeeded')
   const localCandidate = pair ? report.get(pair.localCandidateId) : undefined, remoteCandidate = pair ? report.get(pair.remoteCandidateId) : undefined
+  // Diagnose a peer-reflexive selection without saving any addresses,
+  // ports, SDP or credentials. Keep the strict relay/relay requirement.
+  const signalled = connection?.pc.remoteDescription?.sdp.split(/\r?\n/).filter(l => l.startsWith('a=candidate:'))
+    .map(l => l.split(' ')) ?? []
+  const relay = signalled.filter(row => row[6] === 'typ' && row[7] === 'relay')
   const longest = cameraIntervalMs
   cameraIntervalMs = undefined
   const now = performance.now()
   return { producerCadence: producerCadence && Array.from(producerCadence.values(), probe => probe.take(now)),
     cameraIntervalMs: longest, adapter: adapter?.snapshot(), transport: mesh?.snapshot() ?? connection?.snapshot(), media, errors, injectedDrops, unrequestedDatagrams,
-    wireAudioFrames: opusLoad?.frames(),
-    candidate: { local: localCandidate?.candidateType, remote: remoteCandidate?.candidateType, relayProtocol: localCandidate?.relayProtocol,
+    pictureRequests: { ...pictureRequests }, wireAudioFrames: opusLoad?.frames(),
+    candidate: { ...(grants && ice.iceTransportPolicy === 'relay' && {
+        signalled: signalled.length, relayed: relay.length,
+        matchesRelay: !!remoteCandidate && relay.some(row =>
+          row[4] === remoteCandidate.address && Number(row[5]) === remoteCandidate.port),
+      }), local: localCandidate?.candidateType, remote: remoteCandidate?.candidateType, relayProtocol: localCandidate?.relayProtocol,
       roundTripTimeMs: typeof pair?.currentRoundTripTime === 'number' ? pair.currentRoundTripTime * 1000 : null },
     sourceTracksLive: local.every(s => s.stream.getTracks().every(t => t.readyState === 'live')) }
 }
@@ -380,15 +413,21 @@ async function shutdown() {
   probe = undefined
   clearInterval(pressureTimer)
   pressureAudio.length = 0
-  opusLoad?.close(); adapter?.close(); connection?.close(); mesh?.close(); share?.stop(); session?.close(); pool?.close()
+  // Withdraw before any explicit teardown. Check the adapter and its link
+  // have stopped as a direct consequence of losing the signed audience.
+  const withdrawn = grants?.withdraw() && adapter?.snapshot().closed && connection?.snapshot().closed
+  opusLoad?.close(); adapter?.close(); connection?.close(); mesh?.close(); share?.stop(); session?.close(); pool?.close(); grants?.close()
   const callerTracksPreserved = local.filter(s => s.role === 'camera').every(s => s.stream.getTracks().every(t => t.readyState === 'live'))
   for (const { video } of received) if (video) { video.pause(); video.srcObject = null }
   if (audioSink) { audioSink.pause(); audioSink.srcObject = null }
   mixer?.close()
   own.forEach(v => v.stop()); own = []; received = []; local = []
-  return { callerTracksPreserved }
+  return { callerTracksPreserved, withdrawn }
 }
-Object.assign(window, { realtimeFixture: { programmeInputs: () => ({ local, received, mixer }), delayStageAudio, stageProgress, selectCameras, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
+Object.assign(window, { realtimeFixture: {
+  listenGrants: (plan: Parameters<StageGrants['listen']>[0]) => grants!.listen(plan),
+  publishGrants: () => grants!.publish(), grantStatus: () => grants!.status(),
+  programmeInputs: () => ({ local, received, mixer }), delayStageAudio, stageProgress, selectCameras, boot, describe, protectedShare, begin, replace, metrics, shutdown, startMesh, delayIncomingAudio,
   flight: () => ({ sent: outgoing?.map(probe => probe.read()), received: incomingFlights?.map(probe => probe.read()) }),
   refuseStagePcm(enable: boolean) { refusePcm = enable },
   setOutboundPaused(paused: boolean) {

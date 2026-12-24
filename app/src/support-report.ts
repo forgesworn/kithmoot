@@ -1,7 +1,7 @@
 import { bytesToHex, randomBytes } from '@noble/hashes/utils'
 import { wrapEvent } from 'nostr-tools/nip17'
 import { generateSecretKey } from 'nostr-tools/pure'
-import type { AgentDiagnosticsInput, ConnectionFacts } from './agent-diagnostics.js'
+import { forwardedCallFacts, type AgentDiagnosticsInput, type ConnectionFacts } from './agent-diagnostics.js'
 import { publishToInboxRelays, type InboxCarrier } from './nostr-message-publish.js'
 
 declare const __DIAGNOSTICS_VERSION__: string
@@ -72,6 +72,8 @@ export function prepareSupportReport(input: AgentDiagnosticsInput) {
   if (scope === 'call') {
     const live = input.connections.filter(c => c.current)
     lines.push(`On call=${flag(input.call?.onCall)} relay ready=${flag(input.call?.relayReady)} peers=${count(live.length)} recent attempts=${count(input.connections.length - live.length)}`)
+    const forwarded = forwardedCallFacts(input.call?.forwarded)
+    if (forwarded) lines.push(`Forwarded call ${forwarded.phase ?? '?'} people=${count(forwarded.people)} unheard=${count(forwarded.unheard)} trouble=${forwarded.trouble ?? 'none'} joined=${count(forwarded.audiences)} failed=${count(forwarded.failures)} keeping=${flag(forwarded.keeping)}`)
     if (input.media) {
       const active = input.media.localTracks.filter(t => t.readyState === 'live' && t.enabled && !t.muted)
       lines.push(`Active local tracks audio=${count(active.filter(t => t.kind === 'audio').length)} video=${count(active.filter(t => t.kind === 'video').length)}`)

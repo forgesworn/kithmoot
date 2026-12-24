@@ -134,6 +134,7 @@ export interface PairHealthOptions {
    * with only their microphone on.
    */
   advertised: () => readonly TrackRole[]
+  cameraPaused?: () => boolean
   /** Every completed sample. */
   onSample?: (sample: PairHealthSample) => void
   /** Defaults to the constants above; tests shorten them. */
@@ -318,7 +319,7 @@ export class PairHealth {
       const inbound = this.#verdict(live, now, memory.progressAt, memory.liveSince, this.#deadMs)
 
       // ---- the other direction ------------------------------------------
-      const sending = transceiver?.sender.track != null
+      const sending = transceiver?.sender.track != null && !(role === 'camera' && this.#opts.cameraPaused?.())
       if (!sending) memory.sendingSince = undefined
       else if (memory.sendingSince === undefined) memory.sendingSince = Math.max(now, this.#connectedAt ?? now)
 

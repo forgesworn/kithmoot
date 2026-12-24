@@ -185,9 +185,19 @@ describe('conference audio mixer', () => {
     mixer.close()
   })
 
+  it('can opt into 31 microphones and two presentation audio inputs', async () => {
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 33 })
+    try {
+      for (let i = 0; i < 33; i++) await mixer.attachPcm(String(i), 1, i < 31 ? 'speech' : 'unchanged')
+      expect(mixer.stats().sources).toBe(33)
+      expect(b.worklets[0].options.outputChannelCount).toHaveLength(33)
+      await expect(mixer.attachPcm('extra')).rejects.toThrow(REALTIME_AUDIO_SOURCE_INVALID)
+    } finally { mixer.close() }
+  })
+
   it('rejects invalid capacity before allocating a context and closes failed startup resources', async () => {
     const b = setup()
-    for (const maxSources of [0, 33, 1.5, NaN]) await expect(createRealtimeAudioMixer({ maxSources })).rejects.toThrow(REALTIME_AUDIO_SOURCE_INVALID)
+    for (const maxSources of [0, 34, 1.5, NaN]) await expect(createRealtimeAudioMixer({ maxSources })).rejects.toThrow(REALTIME_AUDIO_SOURCE_INVALID)
     expect(b.contexts).toHaveLength(0)
     b.failResume()
     await expect(createRealtimeAudioMixer()).rejects.toThrow(REALTIME_AUDIO_MIXER_UNAVAILABLE)
@@ -224,6 +234,24 @@ describe('conference audio mixer', () => {
     expect(replacement.push(960, copy)).toBe(true)
     mixer.close()
     expect(worklet.port.close).toHaveBeenCalledOnce()
+  })
+
+  it('reports only current scheduled audio for an attached PCM input', async () => {
+    const b = setup(), mixer = await createRealtimeAudioMixer({ maxSources: 1 })
+    try {
+      const input = await mixer.attachPcm('voice')
+      expect(input.leadMs!()).toBe(0)
+      expect(input.push(960, samples => samples.fill(.1))).toBe(true)
+      const first = input.leadMs!()
+      expect(first).toBeGreaterThanOrEqual(40)
+      b.contexts[0].currentTime += .01
+      expect(input.leadMs!()).toBeCloseTo(first - 10, 1)
+      input.reset()
+      expect(input.leadMs!()).toBe(0)
+      input.push(960, () => {})
+      input.close()
+      expect(input.leadMs!()).toBe(0)
+    } finally { mixer.close() }
   })
 
   it('retains per-slot queue credits across resets and resumes when the processor releases them', async () => {

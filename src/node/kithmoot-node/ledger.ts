@@ -14,6 +14,7 @@ export { NodeRefusal } from './refusal.js'
 export interface NodeRoom { room: string; authority: string; inviter: string; ends?: number; existing?: true }
 export interface DeviceAccess { room: string; device: string; expires: number; turn: boolean; read: boolean; write: boolean }
 export interface NodeOperation { id: string; room: string; binding: string; phase: string; payload: Record<string, unknown>; result: Record<string, unknown> }
+type ChildName = 'spry' | 'shelter' | 'spry-forwarder' | 'forwarder-pending'
 type RoomRow = NodeRoom & { state: 'active' | 'closing' }
 type VeilPolicy = { startsAt: number; members: string[] }
 type VeilAdmissionReceipt = { sessionPubkey: string; expiresAt: number }
@@ -117,13 +118,15 @@ export class NodeLedger {
     this.#db = db
     try {
       const version = Number(db.prepare('PRAGMA user_version').get()?.user_version)
-      if (![0, 1, 2, 3, 4].includes(version)) throw new Error('Unsupported node state version')
+      if (![0, 1, 2, 3, 4, 5].includes(version)) throw new Error('Unsupported node state version')
       db.exec(`PRAGMA foreign_keys=ON; PRAGMA secure_delete=ON; PRAGMA synchronous=FULL; PRAGMA journal_mode=WAL;
         CREATE TABLE IF NOT EXISTS meta (key TEXT PRIMARY KEY,value TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS rooms (room TEXT PRIMARY KEY,authority TEXT NOT NULL,inviter TEXT NOT NULL,ends INTEGER,state TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS grants (id TEXT PRIMARY KEY,room TEXT NOT NULL REFERENCES rooms(room) ON DELETE CASCADE,
           device TEXT NOT NULL,created INTEGER NOT NULL,expiration INTEGER NOT NULL,status TEXT NOT NULL,event TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS floors (room TEXT PRIMARY KEY REFERENCES rooms(room) ON DELETE CASCADE,created INTEGER NOT NULL,event TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS call_forwarders (room TEXT PRIMARY KEY REFERENCES rooms(room) ON DELETE CASCADE,
+          device TEXT NOT NULL UNIQUE,scope TEXT NOT NULL UNIQUE);
         CREATE TABLE IF NOT EXISTS children (room TEXT NOT NULL REFERENCES rooms(room) ON DELETE CASCADE,name TEXT NOT NULL,value TEXT NOT NULL,PRIMARY KEY(room,name));
         CREATE TABLE IF NOT EXISTS operations (id TEXT PRIMARY KEY,room TEXT NOT NULL,binding TEXT NOT NULL,phase TEXT NOT NULL,payload TEXT NOT NULL,result TEXT NOT NULL);
         CREATE TABLE IF NOT EXISTS closed (room_hash TEXT PRIMARY KEY,closed_at INTEGER NOT NULL,proof TEXT);
@@ -189,13 +192,20 @@ export class NodeLedger {
       ...(row.ends === null ? {} : { ends: Number(row.ends) }), ...(row.existing === 1 ? { existing: true as const } : {}), state: row.state as RoomRow['state'] } : undefined
   }
   rooms(): RoomRow[] { return (this.#db.prepare('SELECT room FROM rooms ORDER BY room').all() as { room: string }[]).map(r => this.room(r.room)!) }
+  /** Private supervisor state. The opaque scope never becomes a room or a relay address. */
+  forwarder(room: string): { device: string; scope: string } | undefined {
+    const row = this.#db.prepare('SELECT device,scope FROM call_forwarders WHERE room=?').get(room)
+    return row && { device: String(row.device), scope: String(row.scope) }
+  }
   /** `host` is a signer other than the owner: the room is enrolled under
    * that person's host grant, within its limits, or refused. */
-  enrol(room: NodeRoom, admission?: unknown, host?: string): void {
+  enrol(room: NodeRoom, admission?: unknown, host?: string, forwarderDevice?: string): void {
     const now = this.#clock()
     if (!KEY.test(room.room) || !KEY.test(room.authority) || room.inviter !== room.authority || room.authority === this.#serviceKey
       || room.existing !== undefined && (room.existing !== true || host !== undefined)
       || room.ends !== undefined && (!Number.isSafeInteger(room.ends) || room.ends <= now || room.ends > now + 30 * 86400)) refusal(400, 'invalid-room')
+    if (forwarderDevice !== undefined && (typeof forwarderDevice !== 'string' || !KEY.test(forwarderDevice)
+      || room.ends === undefined || host !== undefined || room.existing || admission !== undefined)) refusal(400, 'invalid-forwarder')
     const policy = veilPolicy(room, admission)
     this.#transaction(() => {
       if (this.meta('deleting') === '1') refusal(409, 'node-deleting')
@@ -209,6 +219,7 @@ export class NodeLedger {
       if (old) {
         // The owner is never told a host's room is theirs.
         if (host === undefined && this.hosts.hostOf(room.room) !== undefined) refusal(409, 'room-hosted')
+        if (this.forwarder(room.room)?.device !== forwarderDevice) refusal(409, 'room-already-enrolled')
         if (old.authority !== room.authority || old.inviter !== room.inviter || old.ends !== room.ends || old.existing !== room.existing || old.state !== 'active') refusal(409, 'room-already-enrolled')
         if (this.#db.prepare('SELECT policy FROM veil_rooms WHERE room=?').get(room.room)?.policy !== policy) refusal(409, 'room-already-enrolled')
         if (host !== undefined && this.hosts.hostOf(room.room) !== host) refusal(409, 'room-already-enrolled')
@@ -220,10 +231,28 @@ export class NodeLedger {
       // The id is the owner's from here: a host's old record of it must not outlive this room's own closure.
       if (host === undefined) this.hosts.release(room.room)
       if (host !== undefined && this.hosts.hosted().length >= hostShare(this.#maxRooms)) refusal(429, 'host-node-full')
-      if (this.rooms().length >= this.#maxRooms) refusal(429, 'too-many-rooms')
+      const rooms = this.rooms()
+      // The paired Spry backend has 64 grant slots. A reserved transport
+      // consumes a second slot, never a second room or a larger server limit.
+      const reserved = Number(this.#db.prepare('SELECT count(*) AS n FROM call_forwarders').get()?.n)
+      if (rooms.length >= this.#maxRooms || rooms.length + reserved + 1 + Number(forwarderDevice !== undefined) > 64)
+        refusal(429, 'too-many-rooms')
+      if (this.#db.prepare('SELECT 1 FROM call_forwarders WHERE scope=? OR device=?').get(room.room, room.authority))
+        refusal(409, 'reserved-forwarder')
+      if (forwarderDevice !== undefined && ([this.meta('owner'), this.#serviceKey, room.authority, ...rooms.map(r => r.authority)].includes(forwarderDevice)
+        || this.#db.prepare('SELECT 1 FROM call_forwarders WHERE device=?').get(forwarderDevice)
+        || this.#db.prepare('SELECT 1 FROM grants WHERE device=? AND expiration>?').get(forwarderDevice, now)))
+        refusal(409, 'reserved-forwarder')
       if (this.#db.prepare('SELECT 1 FROM grants WHERE device=? AND expiration>?').get(room.authority, now)) refusal(403, 'authority-is-device')
       this.#db.prepare('INSERT INTO rooms(room,authority,inviter,ends,state,existing) VALUES(?,?,?,?,?,?)')
         .run(room.room, room.authority, room.inviter, room.ends ?? null, 'active', room.existing ? 1 : 0)
+      if (forwarderDevice !== undefined) {
+        const scope = hash(`${this.#salt}:spry-forwarder-v1:${room.room}`)
+        if (this.room(scope)) refusal(409, 'reserved-forwarder')
+        this.#db.prepare('INSERT INTO call_forwarders(room,device,scope) VALUES(?,?,?)').run(room.room, forwarderDevice, scope)
+        // Earlier supervisors would close only one of the two grants.
+        this.#raise(5)
+      }
       if (grant !== undefined) this.hosts.addRoom(grant, room.room, now)
       if (policy !== undefined) {
         this.#db.prepare('INSERT INTO veil_rooms(room,policy) VALUES(?,?)').run(room.room, policy)
@@ -323,6 +352,9 @@ export class NodeLedger {
         if ([this.meta('owner'), this.#serviceKey, ...this.rooms().map(r => r.authority)].includes(event.device)) refusal(403, 'protected-key')
         if (this.#db.prepare('SELECT 1 FROM grants WHERE device=? AND room<>? AND expiration>?').get(event.device, event.roomId, now)) refusal(403, 'device-belongs-to-another-room')
         if (event.status === 'active') {
+          const reserved = this.#db.prepare('SELECT room FROM call_forwarders WHERE device=?').get(event.device)
+          if (reserved && (reserved.room !== event.roomId || event.scopes.length !== 1 || event.scopes[0] !== 'turn'))
+            refusal(403, 'forwarder-turn-only')
           if (this.hosts.blocked(event.device)) refusal(403, 'key-blocked')
           if (!this.active().some(g => g.roomId === event.roomId && g.device === event.device)) {
             this.hosts.admitDevice(event.roomId, now)
@@ -437,11 +469,11 @@ export class NodeLedger {
     })
     this.#parsed.clear()
   }
-  child(room: string, name: 'spry' | 'shelter'): Record<string, unknown> | undefined {
+  child(room: string, name: ChildName): Record<string, unknown> | undefined {
     const row = this.#db.prepare('SELECT value FROM children WHERE room=? AND name=?').get(room, name)
     return row ? JSON.parse(String(row.value)) : undefined
   }
-  setChild(room: string, name: 'spry' | 'shelter', value: Record<string, unknown>): void {
+  setChild(room: string, name: ChildName, value: Record<string, unknown>): void {
     this.#db.prepare('INSERT INTO children(room,name,value) VALUES(?,?,?) ON CONFLICT(room,name) DO UPDATE SET value=excluded.value').run(room, name, JSON.stringify(value))
   }
   /** `own` marks a close the node began itself (a room's end, or a hosted

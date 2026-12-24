@@ -26,7 +26,7 @@
  * profile 1.
  */
 
-import { CameraBudget, capCameraSender, type CameraRung } from './camera-budget.js'
+import { CameraBudget, capCameraSender, hasCameraPause, type CameraRung } from './camera-budget.js'
 import { normaliseHex } from './hex.js'
 import { hideLocalAddressesInSignal, hideLocalCandidateJson, type AddressCarryingSignal, HIDE_HOST_CANDIDATES } from './local-address-filter.js'
 import { SignalChannel } from './signal-channel.js'
@@ -183,6 +183,10 @@ export class SlotPeer implements NegotiatingPeer {
   #tracks: MediaStreamTrack[] = []
   /** The group-call camera rung, if any. See `setCameraRung`. */
   readonly #cameraBudget = new CameraBudget()
+  #wantsCamera = true
+  #sentCameraView = true
+  #peerSupportsPaging = false
+  #offPage = false
   #hasRemoteDescription = false
   #pendingCandidates: RTCIceCandidateInit[] = []
   #closed = false
@@ -365,14 +369,24 @@ export class SlotPeer implements NegotiatingPeer {
     this.#applyCameraRung()
   }
 
+  // Only send a numbered update after the remote description advertises
+  // support. An older receiver would discard an unknown sequence number.
+  setCameraVisible(visible: boolean): void {
+    this.#wantsCamera = visible
+    if (!this.#peerSupportsPaging || !this.#channel || this.#sentCameraView === visible || this.#closed) return
+    this.#sentCameraView = visible
+    this.#channel.send({ type: 'camera-view', cameraVisible: visible })
+  }
+
+  get receivingCamera(): boolean { return !this.#peerSupportsPaging || this.#wantsCamera }
+  get cameraPaused(): boolean { return this.#offPage || this.#cameraBudget.reduced }
+
   #applyCameraRung(): void {
-    const published = new Set(this.#tracks)
-    // A slot's sender belongs to its transceiver; ask for those directly.
-    const senders = this.#pc?.getTransceivers?.().map((transceiver) => transceiver.sender) ?? this.#pc?.getSenders?.() ?? []
-    for (const sender of senders) {
-      const rung = this.#cameraBudget.current, paused = this.#cameraBudget.reduced
-      if (sender.track && published.has(sender.track)) capCameraSender(sender, rung, () => !this.#closed && this.#cameraBudget.current === rung && this.#cameraBudget.reduced === paused, paused)
-    }
+    const sender = this.#slots?.sender('camera')
+    if (!sender?.track || !this.#tracks.includes(sender.track)) return
+    const rung = this.#cameraBudget.current, paused = this.cameraPaused
+    capCameraSender(sender, rung, () => !this.#closed && this.#slots?.sender('camera') === sender &&
+      this.#cameraBudget.current === rung && this.cameraPaused === paused, paused)
   }
 
   close(): void {
@@ -552,7 +566,7 @@ export class SlotPeer implements NegotiatingPeer {
       this.#restarted = false
       // A new generation's senders start uncapped; so do engines that expose
       // no encodings before negotiation.
-      if (this.#cameraBudget.applies) this.#applyCameraRung()
+      if (this.#offPage || this.#cameraBudget.applies) this.#applyCameraRung()
       this.#preferShareEncoding(true)
       if (this.#retiring && this.#handoverTimer === undefined) {
         this.#handoverTimer = this.#clock.setTimer(MEDIA_HANDOVER_SETTLE_MS, () => {
@@ -627,6 +641,7 @@ export class SlotPeer implements NegotiatingPeer {
       body.slots = map
       this.#slotMap = map
     }
+    body.cameraVisible = this.#sentCameraView = this.#wantsCamera
     const seq = channel.send(body)
     this.#openingOfferSeq = opts.opening ? seq : undefined
   }
@@ -730,10 +745,20 @@ export class SlotPeer implements NegotiatingPeer {
   async #deliver(body: ChannelSignal): Promise<void> {
     if (this.#closed || !this.#pc) return
     const signal = body as unknown as SignalBody
+    const description = signal.type === 'offer' || signal.type === 'answer'
+    if (description || (signal.type === 'camera-view' && this.#peerSupportsPaging)) {
+      if (description) this.#peerSupportsPaging = typeof signal.cameraVisible === 'boolean'
+      const offPage = signal.cameraVisible === false
+      if (this.#offPage !== offPage) {
+        this.#offPage = offPage
+        this.#applyCameraRung()
+      }
+    }
     if (signal.type === 'offer') await this.#applyOffer(signal)
     else if (signal.type === 'answer') await this.#applyAnswer(signal)
     else if (signal.type === 'ice') await this.#applyIce(signal)
     else if (signal.type === 'health') await this.#applyHealth(signal)
+    if (description) this.setCameraVisible(this.#wantsCamera)
   }
 
   /**
@@ -767,7 +792,7 @@ export class SlotPeer implements NegotiatingPeer {
     if (!rx || !this.#slots) return
     const now = this.#clock.now()
     for (const [role, verdict] of Object.entries(rx) as [TrackRole, 'ok' | 'dead'][]) {
-      if (verdict !== 'dead') continue
+      if (verdict !== 'dead' || (role === 'camera' && this.cameraPaused)) continue
       // Our own measurement beats their claim about it.
       if (this.#opts.outboundReceived?.(role) === true) continue
       const last = this.#repairedAt.get(role)
@@ -810,7 +835,8 @@ export class SlotPeer implements NegotiatingPeer {
 
     const answer = await pc.createAnswer()
     await pc.setLocalDescription(answer)
-    channel.send({ type: 'answer', sdp: answer.sdp, re: body.seq })
+    this.#sentCameraView = this.#wantsCamera
+    channel.send({ type: 'answer', sdp: answer.sdp, re: body.seq, cameraVisible: this.#sentCameraView })
     this.#preferShareEncoding()
     await this.#drainCandidates()
   }
@@ -906,7 +932,7 @@ export class SlotPeer implements NegotiatingPeer {
     }
     if (!slots) return
     const broken = await slots.apply(this.#tracks, resolve)
-    if (this.#cameraBudget.applies) this.#applyCameraRung()
+    if (this.#offPage || this.#cameraBudget.applies || hasCameraPause(slots.sender('camera'))) this.#applyCameraRung()
     this.#preferShareEncoding()
     if (broken.length === 0) return
     // The only path in §3.1 where a slot change still costs a negotiation.
@@ -946,6 +972,7 @@ export class SlotPeer implements NegotiatingPeer {
     const slots = this.#slots
     this.#channel?.close()
     this.#channel = undefined
+    this.#peerSupportsPaging = this.#offPage = false
     this.#slots = undefined
     this.#slotMap = undefined
     this.#openingOfferSeq = undefined

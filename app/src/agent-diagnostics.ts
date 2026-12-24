@@ -77,6 +77,26 @@ export interface ConnectionFacts {
   stats?: StatsSummary
 }
 
+export interface ForwardedCallFacts {
+  phase?: string; trouble?: string
+  /** Everybody approved for the call as it is now, this device included, and
+   *  those of them whose media this device cannot open yet. */
+  people: number; unheard: number
+  /** How often this device took a new place in the call, and how often it failed. */
+  audiences?: number; failures?: number
+  /** This device decides who is on the call, for the others. */
+  keeping?: boolean
+}
+const FORWARDED_PHASES = ['finding-route', 'waiting', 'connecting', 'connected', 'ended']
+const FORWARDED_TROUBLES = ['route', 'connection', 'forwarder', 'media-keys']
+/** Only the fixed words and counts, whatever was passed in. */
+export function forwardedCallFacts(facts: ForwardedCallFacts | undefined): ForwardedCallFacts | undefined {
+  const known = (value: string | undefined, words: string[]) => value === undefined ? undefined : words.includes(value) ? value : '?'
+  const count = (value: number | undefined) => Number.isSafeInteger(value) && value! >= 0 ? value : undefined
+  return facts && { phase: known(facts.phase, FORWARDED_PHASES), trouble: known(facts.trouble, FORWARDED_TROUBLES), people: count(facts.people) ?? 0,
+    unheard: count(facts.unheard) ?? 0, audiences: count(facts.audiences), failures: count(facts.failures), keeping: facts.keeping === true }
+}
+
 type PictureRole = 'camera' | 'screen'
 export interface PictureSample {
   role: PictureRole
@@ -120,6 +140,9 @@ export interface AgentDiagnosticsInput {
     relayRequired?: boolean; relayReady: boolean; relayMissingShown: boolean
     iceServers: Array<{ urls: string[]; login: boolean }>
     people: PersonFacts[]
+    /** Set when the room's node forwards the call: this device then has one
+     *  connection, to the forwarder, for everybody. */
+    forwarded?: ForwardedCallFacts
   }
   connections: ConnectionFacts[]
   callRelay: { manual?: { urls: string[]; standby: boolean }; spryHost?: string; relayLost?: boolean }
@@ -321,6 +344,17 @@ function noLocalMedia(input: AgentDiagnosticsInput): boolean {
   return matches.length === 1 && matches[0]!.device === call.ownDevice && matches[0]!.inCall && !matches[0]!.tracks.length
 }
 
+const farEnd = (c: ConnectionFacts) => !c.remote && c.tier === 'forwarder' ? "the room's forwarder" : `device ${shortId(c.remote) ?? '?'}`
+
+function forwardedHints(call: NonNullable<AgentDiagnosticsInput['call']>): string[] {
+  const { phase, trouble } = forwardedCallFacts(call.forwarded)!
+  if (trouble === 'route') return ["This device could not get through the room node's call relay, so it cannot take part in the call. It does not try another way."]
+  if (trouble) return [`The call was interrupted (${trouble}) and this device is reconnecting.`]
+  if (phase === 'waiting' && call.people.some(person => !person.self && person.devices.some(device => device.inCall)))
+    return ['This device is waiting to be let into the call. Somebody who manages this room must have it open.']
+  return []
+}
+
 /** Plain sentences about what stands out, worst first. Only what the
  *  figures show; never a guess dressed as a finding. */
 export function diagnosticHints(input: AgentDiagnosticsInput, idleSource?: string): string[] {
@@ -361,12 +395,12 @@ export function diagnosticHints(input: AgentDiagnosticsInput, idleSource?: strin
     }
     const relays = (c.gathered.relay ?? 0) + (c.stats?.localCandidates.relay ?? 0)
     if (c.policy === 'relay' && relays === 0 && c.gathering === 'complete') {
-      hints.push(`The relay-only connection to device ${shortId(c.remote) ?? '?'} gathered no relay candidate, so it cannot connect. Check that this network reaches ${c.servers.flatMap(s => s.urls)[0] ?? 'the call relay'} and that the login is accepted.`)
+      hints.push(`The relay-only connection to ${farEnd(c)} gathered no relay candidate, so it cannot connect. Check that this network reaches ${c.servers.flatMap(s => s.urls)[0] ?? 'the call relay'} and that the login is accepted.`)
     } else if ((input.app.now - c.madeAt) / 1000 > 15) {
       const age = Math.round((input.app.now - c.madeAt) / 1000), who = shortId(c.remote) ?? '?'
       hints.push(c.signalling === 'have-local-offer'
         ? `This device offered a connection to device ${who} ${age} s ago and has had no answer. The fault is most likely on that device: get a paste from it too.`
-        : `The connection to device ${who} has been "${c.connection}" for ${age} s.`)
+        : `The connection to ${farEnd(c)} has been "${c.connection}" for ${age} s.`)
     }
   }
   if (noLocalMedia(input)) {
@@ -382,30 +416,35 @@ export function diagnosticHints(input: AgentDiagnosticsInput, idleSource?: strin
     }
     if (!c.stats || (input.app.now - c.madeAt) / 1000 < 10) continue
     if ((!idleSource || idleSource !== c.remote) && !c.stats.inbound.some(row => row.bytes > 0)) {
-      hints.push(`The connection to device ${shortId(c.remote) ?? '?'} is up, but no audio or video has arrived on it.`)
+      hints.push(`The connection to ${farEnd(c)} is up, but no audio or video has arrived on it.`)
     }
     const camera = c.stats.inbound.find(row => row.tile?.role === 'camera' && row.tile.state === 'visible' &&
       row.recent && row.recent.ms >= 2000 && row.recent.tileFrames === 0)?.recent
     if (camera && (camera.framesDecoded ?? 0) > 0) {
-      hints.push(`This device decoded new camera frames from device ${shortId(c.remote) ?? '?'}, but the visible tile recorded no new frames in the same interval.`)
+      hints.push(`This device decoded new camera frames from ${farEnd(c)}, but the visible tile recorded no new frames in the same interval.`)
     } else if (camera && (camera.framesReceived ?? 0) > 0 && camera.framesDecoded === 0) {
-      hints.push(`New camera frames arrived from device ${shortId(c.remote) ?? '?'}, but this device decoded none in the same interval.`)
+      hints.push(`New camera frames arrived from ${farEnd(c)}, but this device decoded none in the same interval.`)
     }
     const longest = Math.max(0, ...c.stats.inbound.map(row => row.frozenMs ?? 0))
-    if (longest >= 1000) hints.push(`The browser recorded ${(longest / 1000).toFixed(1)} seconds of freezes in total on one video stream from device ${shortId(c.remote) ?? '?'}.`)
+    if (longest >= 1000) hints.push(`The browser recorded ${(longest / 1000).toFixed(1)} seconds of freezes in total on one video stream from ${farEnd(c)}.`)
   }
   for (const person of input.call?.people ?? []) {
     for (const device of person.devices) {
       if (device.inCall && device.route?.exhausted) hints.push(`Every route to device ${shortId(device.device)} has been tried and none worked.`)
     }
   }
+  if (input.call?.onCall && input.call.forwarded) hints.push(...forwardedHints(input.call))
   if (input.call?.onCall) {
+    const waits = (input.call.people ?? []).filter(person => !person.self).flatMap(person => person.devices)
+      .filter(device => device.inCall && device.route?.tier === 'forwarder' && !device.route.connected).map(device => shortId(device.device))
+    if (waits.length && (!input.call.joinedAt || input.app.now / 1000 - input.call.joinedAt > 15))
+      hints.push(`The forwarder has not connected this device with ${waits.length === 1 ? 'device' : 'devices'} ${waits.join(', ')} yet.`)
     // A device reached through a forwarder has a connected route but no
     // connection of its own; one just joined has not had time for either.
     const connected = new Set(input.connections.filter(c => c.current).map(c => c.remote))
     const settled = !input.call.joinedAt || input.app.now / 1000 - input.call.joinedAt > 15
     const waiting = !settled ? [] : (input.call.people ?? []).filter(person => !person.self).flatMap(person => person.devices)
-      .filter(device => device.inCall && device.route?.connected !== true && !connected.has(device.device))
+      .filter(device => device.inCall && device.route?.connected !== true && device.route?.tier !== 'forwarder' && !connected.has(device.device))
     // A pair opens its connection only once one side holds a microphone or
     // camera track (src/slot-peer.ts, src/mesh.ts): two devices holding none
     // are idle by design, not failing. A muted microphone is still a held
@@ -448,6 +487,7 @@ const GUIDE = [
   '- Ids are the first 8 hex characters of an account, room, call or device key. Match call.id and device ids against a paste from the other device.',
   '- room.route says where messages and call signals travel: "node" (one KithMoot node), "relays" (Nostr relays) or "bothy" (text only).',
   '- A connection with policy "relay" must go through a call relay (TURN); direct paths are never tried.',
+  '- call.forwarded means the room node forwards this call. Each device then has one connection, to the forwarder, for everybody, and never one to another device.',
   '- node.login is this device\'s call relay login from the room node: when it last renewed, when it runs out, and the last failure. A failure reason of "unavailable" means the node did not answer or was busy (no reply, 408, 425, 429 or 5xx), "refused" that it said no, "invalid" that its answer failed this device\'s checks.',
   '- fleetwing counts incoming frames accepted and rejected for each track on this connection. Compare two reports. Duplicates can also be rejected. A missing count is unknown.',
   '- connections[].timeline is this device\'s view of one connection, oldest first, in UTC. errors[] are ICE error codes from the relay: 401/403 refused login, 486/508 full, 701 could not reach the server on one interface.',
@@ -674,6 +714,7 @@ export function buildAgentDiagnostics(input: AgentDiagnosticsInput, others?: rea
       onCall: input.call.onCall, id: shortId(input.call.id), ownDevice: shortId(input.call.ownDevice), docked: input.call.docked,
       joinedAt: input.call.joinedAt ? utc(input.call.joinedAt) : undefined,
       relayRequired: input.call.relayRequired, relayReady: input.call.relayReady, relayMissingShown: input.call.relayMissingShown,
+      forwarded: forwardedCallFacts(input.call.forwarded),
       iceServers: input.call.iceServers.map(server => ({ urls: server.urls.map(iceServerAddress).filter(Boolean), login: server.login })),
       people: input.call.people.map(person => ({
         account: shortId(person.participant), self: person.self || undefined, agent: person.agent || undefined, away: person.away || undefined,

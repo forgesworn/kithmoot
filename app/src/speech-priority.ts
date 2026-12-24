@@ -7,7 +7,7 @@ import type { StatLike } from '../../src/uplink.js'
 const EXPIRY_MS = 12_000
 
 // Opus in a call is packetised at 20 ms unless the negotiated format says
-// otherwise (`ptime=` or `minptime=`): fifty packets a second.
+// otherwise. A minimum packet duration alone does not specify the rate.
 const DEFAULT_PTIME_MS = 20
 // A sender that cannot keep up sends well under its expected packet rate
 // (measured: 4 to 13 percent while CPU-starved, 100 percent unimpaired).
@@ -180,19 +180,19 @@ function format(stats: readonly StatLike[], out: StatLike): string {
   return typeof codec?.sdpFmtpLine === 'string' ? codec.sdpFmtpLine : ''
 }
 
-function packetTime(line: string): number {
+function packetTime(line: string, negotiated?: 40 | 60): number {
   const ptime = Number(/(?:^|;)\s*ptime=(\d+)/.exec(line)?.[1])
-  return Number.isFinite(ptime) && ptime >= 10 && ptime <= 120 ? ptime : DEFAULT_PTIME_MS
+  return Number.isFinite(ptime) && ptime >= 10 && ptime <= 120 ? ptime : negotiated ?? DEFAULT_PTIME_MS
 }
 
-function sample(stats: readonly StatLike[], out: StatLike): Rate | undefined {
+function sample(stats: readonly StatLike[], out: StatLike, negotiated?: 40 | 60): Rate | undefined {
   const line = format(stats, out)
   // Discontinuous transmission sends next to nothing in silence: the rate
   // says nothing about a busy device then.
   if (/(?:^|;)\s*usedtx=1/.test(line)) return
   const sent = out.packetsSent, at = out.timestamp
   if (typeof sent !== 'number' || !Number.isSafeInteger(sent) || sent < 0 || typeof at !== 'number' || !Number.isFinite(at)) return
-  return { id: out.id as string, timestamp: at, sent, ptime: packetTime(line) }
+  return { id: out.id as string, timestamp: at, sent, ptime: packetTime(line, negotiated) }
 }
 
 /** The busy-device rule protects every encoder while the microphone cannot
@@ -215,7 +215,7 @@ export class SpeechPriority {
   get pausedKeys(): readonly string[] { return this.#pausedKeys }
   get overridden(): boolean { return this.#override }
 
-  update(key: string, connection: object | undefined, stats: readonly StatLike[], mic?: string, camera?: string): void {
+  update(key: string, connection: object | undefined, stats: readonly StatLike[], mic?: string, camera?: string, micPacketMs?: 40 | 60): void {
     const reduce = connection && this.#controls.get(connection)
     if (!reduce || !mic) return this.#release(key)
     let path = this.#paths.get(key)
@@ -232,7 +232,7 @@ export class SpeechPriority {
       this.#paths.set(key, path)
     }
     const out = outgoing(stats, mic)
-    if (out) this.#rate(path, sample(stats, out))
+    if (out) this.#rate(path, sample(stats, out, micPacketMs))
     this.#lossRule(path, out && reading(stats, out))
     this.#cameraRule(path, !path.applied && camera ? cameraOut(stats, camera) : undefined)
     this.#sync()

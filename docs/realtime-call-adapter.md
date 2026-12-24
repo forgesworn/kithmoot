@@ -1,5 +1,8 @@
 # Realtime call adapter
 
+See the separate [signed RTP forwarding trial](forwarded-rtp.md) for native
+WebRTC, room withdrawal and two-presenter evidence.
+
 This experimental adapter combines KithMoot endpoint media, RelaySwarm
 encrypted rendezvous/datagrams, Sapflow's bounded ciphertext queue and
 operator-selected TURN such as Spry. It is a separate SDK path. Preparing it
@@ -63,6 +66,16 @@ A late keyframe can unlock following deltas. Receiving an unusable future
 delta never advances the delivered cursor past that keyframe. Lost chains
 are fenced and request recovery rather than feeding incomplete dependencies
 to a decoder.
+
+A PCM listener can recover audio that arrives just out of order. After
+authentication the adapter can hold up to three 20 ms packets per source,
+at most 1,500 bytes each. It reserves 20 ms of scheduled sound for decoding
+and handoff. Only the excess can be spent waiting, up to 40 ms from the
+first overtaking packet. Expiry is serviced on arrival and the existing
+5 ms adapter tick, which can run late under load. The first packet, in-order
+sound and playback without spare PCM time go straight to the decoder.
+Forwarder replacement and withdrawal discard the pending packets. The
+adapter reports pending, recovered and skipped counts per audio publication.
 
 The sender pairs each 20 ms Opus packet with its input capture time.
 It keeps up to three times in submission order and discards output
@@ -166,6 +179,15 @@ const connection = await connectRealtimeService({
 ```
 
 ### Live camera pages
+
+A viewer in a 32-device trial can have 31 remote microphone/camera
+bindings and two remote presentations, each with sound. Allow up to 33
+remote bindings with at most 32 camera bindings. For this trial create
+the listener mixer with `createRealtimeAudioMixer({ maxSources: 33 })`
+and pass it as `audioMixer` to the adapter. The default stays at 32
+inputs. Provision the operator for 32 peers and up to 66 subscription
+IDs per viewer, including the off-page camera pool. Paging reduces
+delivered video while reserving the routes needed for later pages.
 
 The fixed plan above caps the gallery for this connection. For live
 paging, build the adapter with **all approved remote bindings** and pass
@@ -351,7 +373,7 @@ node dist/realtime-forwarder.mjs /private/path/operator.json
 ```
 
 The default `"stageAudioBatchMs": "adaptive"` starts at 4 ms. When
-at least 16 peers publish, two slow audio flushes in one 20 ms period
+at least 12 peers publish, two slow audio flushes in one 20 ms period
 temporarily select 8 ms for new batches. This can reduce channel sends
 at the cost of up to 4 ms more waiting and more speech affected by a
 lost packet. Only receivers that negotiated batching are eligible.
@@ -444,12 +466,51 @@ lower end-to-end latency. See the [combined stage results](programme-listening.m
 
 ### Forwarded cameras and two protected presentations
 
+For a quick receiver check run `node test/realtime-gallery-check.mjs`.
+One Chromium page receives generated Opus and VP8 on 31 camera/microphone
+bindings and two 720p presentations with audio. It checks PCM output,
+selected camera playback, hidden decoder suspension, both presentation
+colours and a return to page one. Samples are reused across publications.
+This checks one receiver with in-memory forwarding and the SDK wire format.
+It leaves capture, physical listening, membership, Fleetwing integration,
+network behaviour and simultaneous playback on all devices untested.
+
+A separate `npx vitest run test/fleetwing-forwarding.test.ts` check
+carries one Fleetwing-signed sample for each media role inside the SDK
+envelope. It supplies the grants in memory. All 31 receivers must open
+the same sample and an endpoint in a different epoch must reject it.
+That sample test does not exercise signed timestamps or withdrawal.
+
+Run `node test/realtime-gallery-check.mjs --signed` for the
+[experimental signed profile](realtime-wire.md#experimental-signed-group-frames).
+The fixture passes `ForwardedFleetwing` as `signedGroup` at adapter
+creation. Before startup the 31 publishers each create 31 encrypted
+device envelopes with `wrapGrants`. The one running listener checks its
+31 envelopes with `acceptWrapped` against 66 approved publications.
+The remaining 930 envelopes have no running recipient. Setup is separate
+from measured playback. Closing the group ends the adapter, including
+pending setup, codecs and queued media. Close the group if setup fails.
+
+On 23 December, Chromium 151 decoded all 33 audio sources in both profiles.
+Camera pages showed 9, 9, 9 and 4 cameras, then 9 on return. Both 720p
+presentations advanced. Neither run recorded a drop, rejection or audio
+gap over 150 ms. This was one receiver with generated samples. The
+`test/realtime-signed.test.ts` checks separately cover role, generation,
+offline removal, joining, replay and mismatched profiles. The
+[signed stage](#signed-stage-and-grant-exchange-on-23-december-2026)
+below checks delivery to every member through a local WebSocket relay.
+
+The following full-browser trials require the prepared native backend.
+These are selectable workloads. See the measured results below before
+choosing a supported configuration.
+
 ```sh
+REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=6 REALTIME_STAGE_CAMERAS=4 REALTIME_STAGE_SECONDS=45 npm run test:realtime
 REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 REALTIME_STAGE_CAMERAS=all REALTIME_STAGE_SECONDS=45 npm run test:realtime
 REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=16 REALTIME_STAGE_CAMERAS=4 REALTIME_STAGE_SECONDS=45 npm run test:realtime
 ```
 
-Choose 4, 8, 12 or 16 participants, 4–120 seconds and either `all` or a
+Choose 4, 6, 8, 12, 16, 24 or 32 participants, 4–120 seconds and either `all` or a
 positive number of remote cameras below the participant count. Each listener
 sees the next cameras in a circular order. With an audience, the
 programme producer always receives the full approved gallery so that
@@ -505,9 +566,206 @@ groups stalls and decoder drops by sender and receiver process. A path
 between two participants on the second browser still visits the first
 machine's operator.
 
+#### Local gallery trials on 22 December 2026
+
+The [trial measurements](evidence/realtime-gallery-20261222.json) cover
+one Mac running Chromium, the native operator and generated media over
+loopback. Each publisher used one link. Every trial included two protected
+presentations with audio. All used PCM and four cameras per viewer except
+the two-camera comparison.
+
+| Browsers | Requested measurement | Result |
+| ---: | ---: | --- |
+| 6 | 45 s | All 30 mic and 10 presentation audio paths advanced. No gap over 150 ms in steady playback. Hiding a share and paging passed. |
+| 8 | 12 s | All 56 mic and 14 presentation audio paths advanced. No gap over 150 ms in steady playback. Hiding a share and paging passed. |
+| 12 | 12 s | One trial failed audio during paging and a repeat closed a peer during setup. Trials with two cameras and with normal process priority both had gaps over 150 ms during steady playback. |
+
+Shorter gaps occurred even in the successful runs. Across the measured
+12-browser runs the largest operator timer delay was 476 ms. To separate
+host contention from operator and endpoint costs, repeat with the operator
+and browsers on separate machines before increasing the load. These trials
+establish neither real-network performance nor capacity in an ordinary room.
+
+#### Twelve-publisher audio trials
+
+The [follow-up trials](evidence/realtime-batching-20261222.json)
+used the same Mac, four visible cameras per viewer and two presentations
+with audio. The browser bundle stayed the same. The candidate measures
+audio flushes at 12 publishers, down from 16. A six-publisher check passed
+without opening any longer batches.
+
+| Twelve publishers | Channel sends/s | Gaps over 150 ms | Outcome |
+| --- | ---: | ---: | --- |
+| Previous default | 2,763 | 599 | Failed |
+| Fixed 4 ms | 2,768 | 554 | Failed |
+| Fixed 8 ms, two runs | 2,297 and 2,232 | 0 and 0 | Both passed |
+| Adaptive, two runs | 2,283 and 2,283 | 64 and 0 | Failed then passed |
+| Adaptive, longer repeat | 2,281 | 1,024 | Failed |
+
+The short trials requested 12 seconds of measurements. One 45-second
+trial lost a peer during setup before receiving media. The longer repeat
+measured 59.6 seconds including sampling delays. The 48 selected camera
+paths and 22 share videos kept advancing. The operator timer ran up to
+607 ms late. Counts sum gaps across 132 microphone and 22 share audio
+paths, so one interruption can affect many counts. The automatic policy
+reduced send volume under pressure. Further work needs to separate the
+operator and clients and measure audible speech on independent hosts.
+
+#### Two Macs on 23 December 2026
+
+The [eleven split runs](evidence/realtime-two-hosts-20261223.json)
+used direct ICE, four visible cameras per viewer, two protected shares
+with audio and generated speech. The M1 ran the operator. A second Mac ran
+all or part of the browser workload. All clients used the SDK room key
+with `KRF1`. The signed feedback in these runs covers control messages
+only. The `KRF2` receiver check above ran separately.
+The machines shared other work. The network and load varied between runs.
+
+| Clients on M1 + M4 Max | Build | Audio gaps over 150 ms per run | Result |
+| --- | --- | --- | --- |
+| 0 + 6, then 0 + 8 | Previous | 0, 0 | Passed |
+| 0 + 12 | Previous | 423, 0 | Audio stalled, then a share check failed while paging |
+| 0 + 12 | RelaySwarm 0.6.0 | 13 | Failed |
+| 0 + 12 | With signed feedback batches | 1, then 289 with fixed 8 ms audio batches | Failed |
+| 2 + 4 | With signed feedback batches | 7, 0 | Failed then passed |
+| 2 + 6 | With signed feedback batches | 0 | Passed |
+| 4 + 8 | With signed feedback batches | 794 | Failed |
+
+The dependency update reuses RelaySwarm's session-scoped conversation
+keys. The first twelve-client run with feedback batching sent 18 messages
+for 18 picture requests. The fixed audio comparison sent 44 for 57.
+Neither change demonstrates reliable speech at this size. The last run
+had gaps even on paths confined to the M1. The slowest operator tick took
+806 ms of elapsed time and 65 ms of thread CPU. Other trials recorded
+gaps before the operator received audio despite regular browser sends.
+Probe the route, native queues and scheduling separately. Keep playback
+and video checks independent of operator packet counters.
+
+For a paged stage set `REALTIME_TRACE_AUDIO=gallery` to follow both
+presenters' microphones and screen sound to the listener changing pages.
+`audioContinuity` covers the usual stage run. `galleryContinuity` adds
+one summary per source and page, retaining completed steps on failure.
+Each step starts with the last decoded sequence at the previous sample
+and ends with the last decoded sequence at the end of the step. The other
+machines match these same sequences. Timing cannot be assigned to a step
+that has no decoder progress. Traces contain aggregate timings and counts.
+The independent worklet gap check still decides the playback result.
+
+#### Signed stage and grant exchange on 23 December 2026
+
+Two separate checks use generated keys and the pinned Fleetwing Wasm.
+The controller supplies a synthetic authorised membership and track list.
+Each browser resolves the expected tracks by the authenticated publisher
+inside the envelope. Grant events travel through the local test relay to recipients.
+The media operator receives opaque publication IDs and encrypted media. No camera,
+microphone, display or physical audio output is used.
+
+Run `node test/realtime-grants-check.mjs` for the 32-device exchange.
+Each isolated Chromium context opens a loopback WebSocket subscription,
+then publishes one signed, encrypted bundle per other device. A round
+ends only after each recipient accepts 31 bundles and opens one signed
+marker per remote track. Each page withdraws its group. The controller
+then replaces one page and repeats with a fresh generation and fresh
+publication IDs. The other 31 devices keep their identities.
+
+Two runs each delivered 992 bundles per round. After subscription, first
+delivery to the whole group took 4.77 and 4.74 seconds. The replacement
+rounds took 3.76 and 2.96 seconds. Each round verified 2,108 copies of
+68 markers across the 32 contexts. Only the bundles travelled through
+the test relay. The controller passed the markers in memory. This checks
+the grant exchange independently of codecs and sustained media.
+
+For a signed audio and video trial with the prepared backend, run
+
+```sh
+REALTIME_STAGE_SIGNED=1 REALTIME_AUDIO_PLAYOUT=pcm REALTIME_PARTICIPANTS=6 \
+  REALTIME_STAGE_CAMERAS=4 REALTIME_STAGE_SECONDS=20 REALTIME_TRACE_AUDIO=gallery \
+  npm run test:realtime
+```
+
+The default standalone fixture uses direct ICE and local test signalling.
+Use the split browser settings above to move all clients to another Mac.
+For isolated relay-only qualification, add
+`REALTIME_LOCAL_SPRY_BINARY=/absolute/path/to/spry-turn` to the command
+above on one host. This profile refuses external profiles and split
+browsers. It starts a loopback listener and issues temporary TURN
+credentials to each browser and the operator. All selected pairs must
+show two relay candidates over UDP before publishing and after the
+measurement. No direct fallback is allowed.
+
+The fixture checks the signed media format at both ends of each client
+link. Each client signs and encrypts its generated streams once. Each
+listener opens signed frames before decoding. At teardown, withdrawing
+the group must close the adapter and its link before explicit cleanup.
+The four-camera setting tests paging on one listener. With two cameras
+the same listener also undergoes two deliberate faults after paging.
+
+The [measurements](evidence/realtime-signed-stage-20261223.json) include
+failed runs. The M1 ran the forwarding service. All clients ran in one
+Chromium browser on the M4 Max except for the M1 control. The generated
+stage used 320 by 180 video at 12 fps for cameras and both protected
+presentations. This workload cannot establish screen readability.
+The table counts steady PCM interruptions longer than 150 ms across
+individual paths. A single disruption can affect many paths. Hiding
+one share, restoring it, paging and deliberately impairing a listener
+are separate checks. A zero still allows shorter gaps and refused blocks.
+
+| Signed clients | Cameras per listener | Steady gaps per run | Outcome |
+| --- | ---: | --- | --- |
+| 6 on M4 Max | 4 | 0, 134, 0 | Passed once. Audio stalled in the second run. Four sources failed on the return page in the third. |
+| 8 on M4 Max | 4 | 0, 263 | Passed once. Audio stalled in the repeat. |
+| 12 on M4 Max | 4 | 26 | Two listeners each had 13 long gaps. No frozen video in steady playback. |
+| 6 on M1 | 4 | 0 | Passed, including all six local withdrawals. |
+| 6 on M4 Max | 2 | 0 | Passed both deliberate faults, then all six withdrawals. |
+| 8 on M4 Max | 2 | 0 | Passed both deliberate faults, then all eight withdrawals. |
+| 12 on M4 Max | 2 | 0, 38 | A picture froze in the first run. The repeat failed both audio and video. |
+
+At six and eight the two-camera trials each passed one short steady
+interval, independent share hiding and three page changes. Subsequently
+the test delayed incoming audio at one listener in 440 ms batches, then
+separately made the PCM output refuse blocks. In both cases the second
+camera stopped consuming downlink while the leading picture, both shares
+and another listener's view continued. It resumed on the original link.
+The steady counts exclude these deliberate faults.
+
+At twelve the slowest camera delivered 279 frames in the first
+two-camera trial. Every other visible camera and share delivered at
+least 363. That build did not track pause requests. On repeat, two
+of 16 frozen paths overlapped a local camera pause request at both ends
+of a sampling window. Eleven of the 16 were screen paths. A request
+alone cannot establish delivery to the operator. The original freeze
+check counts all 16. All 38 long audio gaps in the repeat were recorded
+in one observation window across nine listeners, with 28 microphone
+gaps and ten share audio gaps.
+
+In the six-client stall, all 40 paths reported a long gap in one
+observation window. The longest interval between camera callbacks in
+that window was 55 ms. The four presenter paths had browser sends at
+most 28 ms apart and operator receipts up to 433 ms apart. In the
+eight-client stall, the largest gap between browser receipts was
+656 ms. The longest gap between decoder submissions was 3.74 seconds.
+Across the four traces, 1,353 received packets never reached submission.
+Every submitted packet in the comparable range produced decoder output.
+All 70 paths together recorded 23,402 late drops in steady playback.
+Repeated late arrivals can prevent fresh speech from reaching a decoder
+even while traffic continues. These measurements leave the cause of the
+delivery delay unresolved.
+
+Earlier `KRF1` runs in the same file tested the bounded audio reorder
+queue. Before the change all 24 reordered arrivals on the four traced
+paths in the six-client run missed submission. After the change 3 of 3,
+0 of 16 and 11 of 15 reached submission at six, eight and twelve clients
+respectively. Twelve also passed once before the change. Network
+conditions varied. The queue can use spare playback time for small
+arrival inversions. It cannot cover a prolonged interruption.
+
+These trials leave live room admission, automatic membership changes,
+the private TURN route, independent devices, Android and sustained
+32-way media open. They do not change ordinary room calls.
+
 #### Finding pauses in generated stage audio
 
-For a 16-person forwarded stage with batching enabled, compare
+For a forwarded stage with 12, 16, 24 or 32 publishers and batching enabled, compare
 `REALTIME_STAGE_AUDIO_BATCH_MS=adaptive`, `4` and `8`. Read the selected
 policy in `stage.stageAudioBatchMs`. For each counter under `forwarding`,
 subtract `operatorSamples.measurementStart` from
@@ -795,3 +1053,21 @@ WAN loss/jitter, long-duration reliability and battery use need their own
 evidence. Nothing here establishes an Online Safety Act exemption; the
 combined offering's legal classification remains unresolved in
 [the existing assessment](research/combined-call-transport-20261023.md).
+
+### Local Spry and the signed RelaySwarm transport
+
+[Three isolated trials](evidence/rtp-relayswarm-private-20261223.json)
+failed the selected route requirement. The first checked after media.
+Six clients verified signed streams. There were no observed steady
+render gaps across the 40 synthetic audio paths. The p95 measured
+picture age was 153 ms on 320 by 180 sources. Chromium classified
+the local candidate as relay and the operator candidate as peer
+reflexive on every link. These observations cannot establish either
+an approved relay at the far end or a direct connection.
+
+The next two trials withheld media until every link passed. Each
+browser saw a single operator relay candidate in signalling. None
+could confirm it as the selected remote candidate, even when delivered
+before the offer. Both trials stopped before sending generated media.
+The normal signalling order is retained. This separate transport has
+no approval to replace the native RTP trial or to forward room traffic.
