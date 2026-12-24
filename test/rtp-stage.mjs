@@ -234,7 +234,9 @@ try {
   const invitation = hex(32)
   const issued = Math.floor(Date.now() / 1000)
   const id = deriveRoom(Buffer.from(invitation, 'hex')).roomId
-  const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({ room: id, authoritySk, children, pages, events })
+  const operatorRoom = process.env.RTP_OPERATOR_ROOM === '1'
+  if (operatorRoom) assert(forced && paired && events && size === 32)
+  const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({ room: id, authoritySk, children, pages, events, operatorRoom })
   if (desk) sampleRelay = desk.sampleRelay
   const node = desk ? desk.node : readNodeRoom(signNodeRoom({ authoritySk,
     room: id, serviceKey: getPublicKey(generateSecretKey()),
@@ -1294,6 +1296,10 @@ try {
     const expectedLogins = size + (forced ? continuingCount : rejoin ? retain ? 1 : 5 : 0)
     assert.equal(desk.proof.memberLogins, expectedLogins)
     assert.equal(desk.proof.operatorLogins, expectedLogins)
+    if (operatorRoom) {
+      assert(desk.proof.operatorExcluded)
+      await desk.retireOperator()
+    }
   }
   const finalTraffic = roomTraffic?.()
   if (forced && finalTraffic) {

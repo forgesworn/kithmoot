@@ -9,6 +9,7 @@ import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { nodeBrowserFixture } from '../dist/test/node-browser-fixture.js'
 import { claimKithmootNode, enrolNodeRoom, parseKithmootNodePairingLink, postNodeGrant } from '../dist/src/kithmoot-node.js'
 import { buildGrant, buildRevocation, parseGroupEvent } from '../dist/src/group-grants.js'
+import { deriveRoom } from '../dist/src/room.js'
 import { localIdentity } from '../dist/src/identity.js'
 import { spryCredentials } from '../dist/src/spry.js'
 import { probeNodeUdp } from '../dist/src/node/kithmoot-node/doctor.js'
@@ -133,7 +134,7 @@ async function nodeEvents(fixture, devices, node, members) {
   } }
 }
 
-export async function pairedRoom({ room, authoritySk, children, pages, events }) {
+export async function pairedRoom({ room, authoritySk, children, pages, events, operatorRoom = false }) {
   const turnPorts = { udpTcp: 34893, tls: 53597 }
   // Allow both generations to hold an allocation at each end during
   // removal. This is the local test range, independent of deployed nodes.
@@ -174,11 +175,11 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
     return proof.relaySamples
   }
   const members = new Map()
-  async function register(device, scopes) {
-    const grant = buildGrant({ authoritySk, roomId: room, device, server: new URL(node.origin).hostname,
+  async function register(device, scopes, record = node) {
+    const grant = buildGrant({ authoritySk, roomId: record.room, device, server: new URL(record.origin).hostname,
       scopes, grantId: randomBytes(16).toString('hex'), createdAt: now(), expiration })
-    await postNodeGrant(node, grant, owner, { fetcher })
-    const offer = await fixture.supervisor.offer(room, device)
+    await postNodeGrant(record, grant, owner, { fetcher })
+    const offer = await fixture.supervisor.offer(record.room, device)
     return { grant, offer }
   }
 
@@ -186,7 +187,21 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
   // room grant, invitation, message key or device key to the forwarder.
   const infra = generateSecretKey(), infraDevice = getPublicKey(infra)
   children.push(async () => infra.fill(0))
-  const infrastructure = await register(infraDevice, ['turn'])
+  // Explicit capacity experiment only. One separately enrolled,
+  // expiring room on this same private node holds only the operator.
+  // Never create it in response to a refused login.
+  let transport = node
+  if (operatorRoom) {
+    assert(events && pages.length === 32)
+    const separate = deriveRoom(randomBytes(32)).roomId
+    transport = readNodeRoom(signNodeRoom({ authoritySk, room: separate, serviceKey: pair.serviceKey,
+      origin: pair.origin, turnPorts: pair.turnPorts, now: start, endsAt: expiration }), start)
+    assert(transport && transport.room !== room && transport.endsAt === node.endsAt)
+    assert.deepEqual(transport.turnUrls, node.turnUrls)
+    await enrolNodeRoom(pair, transport, owner, { fetcher })
+    proof.operatorRoom = true
+  }
+  const infrastructure = await register(infraDevice, ['turn'], transport)
   const scope = fixture.ledger.devices().find(d => d.device === infraDevice)
   assert(scope?.turn && !scope.read && !scope.write)
   proof.turnOnlyOperator = true
@@ -198,8 +213,27 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
     return { urls, username: login.username, credential: login.credential }
   }
 
+  async function retireOperator() {
+    assert(operatorRoom && !proof.operatorWithdrawn)
+    const parsed = parseGroupEvent(infrastructure.grant)
+    assert(parsed.ok && parsed.parsed.type === 'grant')
+    await postNodeGrant(transport, buildRevocation(parsed.parsed, authoritySk,
+      Math.max(now(), infrastructure.grant.created_at + 1)), owner, { fetcher })
+    await assert.rejects(fixture.supervisor.offer(transport.room, infraDevice), /access-required/)
+    await assert.rejects(operatorLogin(), { status: 403 })
+    proof.operatorWithdrawn = true
+  }
   async function admit(index, device, page = pages[index]) {
     const { grant, offer } = await register(device, ['turn', 'relay-read', 'relay-write'])
+    if (operatorRoom) {
+      assert(offer.token !== infrastructure.offer.token)
+      await assert.rejects(fixture.supervisor.offer(transport.room, device), /access-required/)
+      if (index === 0) {
+        await assert.rejects(fixture.supervisor.offer(room, infraDevice), /access-required/)
+        await assert.rejects(spryCredentials(offer, Buffer.from(infra).toString('hex'), fetcher), { status: 403 })
+        proof.operatorExcluded = true
+      }
+    }
     const prior = members.get(index)
     if (prior) {
       assert(prior.removed && prior.device === device && prior.offer.token === offer.token)
@@ -219,6 +253,7 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
         assert(current && !current.removed && body === JSON.stringify({ grant: current.offer.token }))
         const response = await fetcher(node.origin + '/v1/credentials', { method: 'POST', body,
           headers: { Authorization: authorization, 'Content-Type': 'application/json' } })
+        if (!response.ok) console.error('Member login status ' + response.status)
         assert.equal(response.status, 200, 'Device login was refused')
         const login = await response.json()
         assert(login.accessExpiresAt === expiration && login.expiresAt <= now() + 300)
@@ -252,5 +287,12 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
     assert(member && !member.removed)
     return [{ urls, grant: member.grant }, await operatorLogin()]
   }
-  return { node, admit, native, logins, operatorLogin, withdraw, proof, sampleRelay, signalling: devices => nodeEvents(fixture, devices, node, members) }
+  // Isolated capacity probe, with no browser or operator process.
+  async function probeLogin(index, key, other = false) {
+    const member = members.get(index)
+    assert(!pages[index] && member.device === getPublicKey(key))
+    const offer = other ? infrastructure.offer : member.offer
+    await spryCredentials(offer, Buffer.from(key).toString('hex'), fetcher)
+  }
+  return { node, admit, native, logins, operatorLogin, retireOperator, probeLogin, withdraw, proof, sampleRelay, signalling: devices => nodeEvents(fixture, devices, node, members) }
 }
