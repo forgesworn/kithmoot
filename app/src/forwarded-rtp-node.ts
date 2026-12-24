@@ -71,24 +71,28 @@ export async function publishRtpBatch(grants: ReadonlyMap<string, NostrEvent>, w
  * one grant per other join, even when a decision follows early grants.
  * The main room socket continues to monitor membership and collect replies. */
 export function keeperRtpPublisher(room: RoomSession, node: NodeRoomRecord, secret: Uint8Array,
-  signal: AbortSignal, options: NodeRelayOptions = {}) {
+  signal: AbortSignal, options: NodeRelayOptions = {}, invited?: readonly string[]) {
   const device = localIdentity(secret)
   const call = room.call?.id, join = room.callJoin, epoch = room.epoch
   signal.throwIfAborted()
   room.assertNodeRtpTrial(node)
   if (!call || !join || device.pubkey !== room.device) throw Error('Inactive RTP publisher')
-  const roster = rtpRoster(room, call, join)
+  // A round names who it is for, and its own check follows those people. The
+  // first form is for a roster that may not change at all.
+  const roster = invited ? undefined : rtpRoster(room, call, join)
   const snapshot = JSON.stringify(roster)
-  const remaining = new Map(roster.filter(m => m.device !== room.device).map(m => [m.device, 2]))
+  const remaining = new Map((invited ?? roster!.map(m => m.device)).filter(device => device !== room.device).map(device => [device, 2]))
   const deadline = performance.now() + 20_000
-  let group: Active | undefined, started = false, stopped = false, complete = false
-  let pending = remaining.size * 3
+  let group: Active | undefined, started = false, stopped = false, complete = false, writing = 0, granted = false
+  // Everyone in the approved audience has an invitation, a decision and a
+  // grant. Somebody invited who never answered is owed nothing more.
+  const finished = () => granted && !writing && !!group && group.members.every(m => !remaining.get(m.device))
   function allowed() {
     if (stopped || signal.aborted || performance.now() >= deadline) return false
     try {
       room.assertNodeRtpTrial(node)
       return room.call?.id === call && room.callJoin === join && room.epoch === epoch &&
-        (options.allowed?.() ?? true) && (group ? group.verify() : JSON.stringify(rtpRoster(room, call!, join!)) === snapshot)
+        (options.allowed?.() ?? true) && (group ? group.verify() : !roster || JSON.stringify(rtpRoster(room, call!, join!)) === snapshot)
     } catch { return false }
   }
   const carrier = nodeRoomTransport(node, device, 'room', { ...options, allowed })
@@ -114,9 +118,11 @@ export function keeperRtpPublisher(room: RoomSession, node: NodeRoomRecord, secr
   async function write(event: NostrEvent) {
     try {
       check(true)
+      writing++
       await carrier.publish(event)
       check(true)
-      if (--pending === 0) { complete = true; stop() }
+      writing--
+      if (finished()) { complete = true; stop() }
     } catch (e) { stop(); throw e }
   }
   return {
@@ -141,8 +147,9 @@ export function keeperRtpPublisher(room: RoomSession, node: NodeRoomRecord, secr
         check(!started && active === group)
         started = true
         const grants = active.publish(secret)
-        check(grants.size === remaining.size && [...grants.keys()].every(key => remaining.has(key)))
-        await publishRtpBatch(grants, write)
+        check((invited ? grants.size === active.members.length - 1 : grants.size === remaining.size) && [...grants.keys()].every(key => remaining.has(key)))
+        let left = grants.size
+        await publishRtpBatch(grants, event => { if (--left === 0) granted = true; return write(event) })
       } catch (e) { stop(); active.close(); throw e }
     },
   }

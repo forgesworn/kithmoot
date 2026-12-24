@@ -179,18 +179,22 @@ it('renews active media and replaces the audience on departure, rejoin and an au
     expect(() => a.receive[1](privatePacket)).toThrow()
     await rooms[2].setCall(call)
     await wait(3)
-    expect(b.groups.every(g => g.signal.aborted)).toBe(true)
+    // A newcomer has no key, so the others carry on until the keeper decides.
+    expect(b.groups.every(g => g.verify())).toBe(true)
+    expect(b.receive[0](b.send(voice))).toEqual(voice)
     expect(() => calls[2].open(a.plan, a.permit, route)).toThrow()
     calls[2].close()
     calls[2] = join(rooms[2])
     const c = open(3, 3)
+    expect(b.groups.every(g => g.signal.aborted)).toBe(true)
     expect(() => c.receive[1](privatePacket)).toThrow()
     const fresh = c.send(voice)
     for (const hear of c.receive) expect(hear(fresh)).toEqual(voice)
-    // A higher signed serial withdraws even if the old room view is
-    // still present and the replacement cannot open yet.
+    // The keeper's decision is what counts, not a room view that still shows
+    // the person it leaves out. They can no longer send or hear.
     const removal = plans(4, 2)
-    for (const admission of calls) expect(() => admission.open(removal, issue(removal), route)).toThrow()
+    for (const admission of calls.slice(0, 2)) expect(admission.open(removal, issue(removal), route).verify()).toBe(true)
+    expect(() => calls[2].open(removal, issue(removal), route)).toThrow()
     expect(c.groups.every(g => g.signal.aborted)).toBe(true)
     expect(() => calls[0].open(c.plan, c.permit, route)).toThrow()
     const invalid = open(5, 3, false)

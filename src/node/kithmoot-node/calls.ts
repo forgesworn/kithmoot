@@ -16,6 +16,7 @@ export interface ForwardingRoute {
   readonly expires: number
   readonly sources: readonly (readonly SourceBinding[])[]
 }
+export type Selection = 'selected' | 'connecting' | 'refused'
 /** One room's forwarder. It outlives a change of audience, so that people who
  * stay can keep their connections. It holds no key and learns no room, device
  * or person: positions, routing labels and publications only. The caller has
@@ -25,12 +26,17 @@ export interface ForwarderCall {
    * old position whose empty connection it may reuse, or -1. */
   start(route: ForwardingRoute, keep: readonly number[]): Promise<void>
   /** The first description from this position, or a relay restart. A failure
-   * closes this position only. Throw NodeRefusal if nothing was attempted. */
-  answer(position: number, offer: string): Promise<string>
+   * closes this position only. Throw NodeRefusal if nothing was attempted.
+   *
+   * This and the two below name the audience they are for. The forwarder must
+   * refuse any other before it touches a connection: a request can be overtaken
+   * by a removal, and its position may then belong to somebody else. */
+  answer(digest: string, position: number, offer: string): Promise<string>
   /** The first accepted page also starts forwarding for this position. The
-   * forwarder must first confirm a relay at both ends of its own pair. */
-  select(position: number, sequence: number, ids: readonly string[]): Promise<boolean>
-  renew(expires: number): Promise<boolean>
+   * forwarder must first confirm a relay at both ends of its own pair, and
+   * says `connecting` until then. Repeating the last accepted page is fine. */
+  select(digest: string, position: number, sequence: number, ids: readonly string[]): Promise<Selection>
+  renew(digest: string, expires: number): Promise<boolean>
   /** Ask for every route to end, before returning. Empty connections may wait
    * for `start`, except those of the positions in `gone`. */
   stop(gone: readonly number[]): void
@@ -123,6 +129,10 @@ export class NodeCalls {
     const now = this.now()
     return this.ledger.devices().find(d => d.room === room && d.device === device && d.turn && d.expires > now)
   }
+  /** A device that may use this room's forwarder once the keeper lets it in. */
+  admits(room: string, device: string): boolean {
+    return !this.#stopped && this.ledger.forwarder(room) !== undefined && !!this.#access(room, device)
+  }
   /** No approval may outlast the room, the forwarder's grant or any member's. */
   #until(record: NodeRoom & { ends: number }, devices: readonly string[], expires: unknown): number {
     const now = this.now()
@@ -207,6 +217,8 @@ export class NodeCalls {
       await forwarder.start({ digest, operator: this.identity(record.room).operator, expires, sources: structuredClone(sources) as SourceBinding[][] }, keep)
     } catch (error) {
       if (error instanceof NodeRefusal) throw error
+      // A later audience may already be using this forwarder.
+      if (call.closed && !held.closed) throw new NodeRefusal(409, 'call-withdrawn')
       this.#release(held)
       throw new NodeRefusal(503, 'forwarder-unavailable')
     }
@@ -226,7 +238,10 @@ export class NodeCalls {
     if (expires <= call.expires) throw new NodeRefusal(409, 'stale-call-instruction')
     if (!call.ready) throw new NodeRefusal(409, 'call-opening')
     this.#sequence.set(record.room, value.sequence as number)
-    if (!await call.held.running!.renew(expires).catch(() => false) || call.closed) { this.#release(call.held); throw new NodeRefusal(409, 'call-not-open') }
+    const renewed = await call.held.running!.renew(call.digest, expires).catch(() => false)
+    // Ended meanwhile, perhaps for a later audience on the same forwarder.
+    if (call.closed) throw new NodeRefusal(409, 'call-not-open')
+    if (!renewed) { this.#release(call.held); throw new NodeRefusal(409, 'call-not-open') }
     this.#arm(call, expires)
     return { renewed: true }
   }
@@ -272,7 +287,7 @@ export class NodeCalls {
   }
   async #answer(call: Generation, position: number, offer: string): Promise<Answer> {
     let answer: string
-    try { answer = await call.held.running!.answer(position, offer) } catch (error) {
+    try { answer = await call.held.running!.answer(call.digest, position, offer) } catch (error) {
       if (error instanceof NodeRefusal) throw error
       call.failed.add(position)
       throw new NodeRefusal(409, call.closed ? 'call-not-open' : 'call-rejoin')
@@ -284,8 +299,10 @@ export class NodeCalls {
     const { call, position } = this.#member(actor, value), { sequence, ids } = value
     if (!Number.isSafeInteger(sequence) || (sequence as number) < 1 || !Array.isArray(ids) || ids.length > 9
       || ids.some(id => typeof id !== 'string' || !/^[0-9a-f]{32}$/.test(id))) throw new NodeRefusal(400, 'invalid-request')
-    const selected = await call.held.running!.select(position, sequence as number, ids as string[]).catch(() => false)
-    return { selected: selected === true && !call.closed }
+    const selection = await call.held.running!.select(call.digest, position, sequence as number, ids as string[]).catch(() => 'refused' as const)
+    if (call.closed) throw new NodeRefusal(409, 'call-not-open')
+    if (selection === 'connecting') throw new NodeRefusal(409, 'call-connecting')
+    return { selected: selection === 'selected' }
   }
 
   /** Call after every change of access, before waiting for the relay. */

@@ -8,6 +8,7 @@ import { readRtpDecision, sealRtpDecisions } from '../../src/realtime/rtp-decisi
 import { SLOT_ORDER } from '../../src/peer-slots.js'
 import { signRtpPlan, type RtpEndpoint } from '../../src/realtime/rtp-admission.js'
 import { readRtpChallenge, requestRtpSlots } from '../../src/realtime/rtp-readiness.js'
+import type { RtpAnnounce } from '../../src/realtime/rtp-routing.js'
 import type { TrackRole } from '../../src/types.js'
 import { removalRound, type RtpRecoveryPolicy } from './forwarded-rtp-recovery.js'
 import { keeperRtpPublisher, publishRoomSignal, publishRtpBatch } from './forwarded-rtp-node.js'
@@ -347,7 +348,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       },
       // A renewal can extend only the exact live, fully granted audience.
       // Keep the signed decision private even from the operator.
-      async renewMeeting(authority: Uint8Array, policy: RtpRecoveryPolicy) {
+      async renewMeeting(authority: Uint8Array, policy: RtpRecoveryPolicy, announce?: (digest: string, expires: number) => Promise<void>) {
         const group = current, previous = approved
         if (renewing || !group || !previous || !live() || delivered !== group ||
             group.grantedDigest() !== previous.digest || !publisher?.complete)
@@ -367,6 +368,8 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
           const envelopes = sealRtpDecisions(node, plan, next, authority)
           const me = plan.members.findIndex(m => m.device === room.device)
           if (me < 0 || !allowed()) throw Error('Stale keeper renewal')
+          await announce?.(group.digest, expires)
+          if (!allowed()) throw Error('Renewal permission withdrawn')
           // The local reader is last so that a missing relay receipt
           // cannot be mistaken for a successfully extended meeting.
           await Promise.all(envelopes.map((event, i) =>
@@ -405,12 +408,12 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
         publishRecovery = options?.publishOnApproval === true
         recoveryTimer = setTimeout(close, 20_000)
         if (invitation) respond()
-        return async (authority: Uint8Array, policy: RtpRecoveryPolicy) => {
+        return async (authority: Uint8Array, policy: RtpRecoveryPolicy, announce?: RtpAnnounce) => {
           if (!live() || recovery !== round || invitation || requested || queued)
             throw Error('Stale keeper recovery')
           try {
             return await round.approve(authority, (device, participant, role) =>
-              state.serial <= round.serial && policy(device, participant, role))
+              state.serial <= round.serial && policy(device, participant, role), announce)
           } catch (e) {
             if (room.epoch === round.epoch && state.serial <= round.serial) close()
             throw e

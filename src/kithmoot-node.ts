@@ -18,6 +18,7 @@ import { pollHex, pollObject, readPollCircle, readPollMotion, VEIL_POLL_ROUTES, 
 import type { Contribution } from 'nostr-veil/proof'
 import { RECAP_ROUTES } from './veil-recap-routes.js'
 import { HOST_ROUTES } from './host-routes.js'
+import { CALL_ANSWER_BYTES, CALL_ROUTES } from './call-routes.js'
 
 export class KithmootNodeError extends Error {
   /** `code` is the node's own short reason for a refusal, when it gave one. */
@@ -25,7 +26,7 @@ export class KithmootNodeError extends Error {
     super(reason === 'unavailable' ? 'Your KithMoot node cannot be reached.' : reason === 'expired' ? 'Your access to this node has expired.' : reason === 'refused' ? 'Your KithMoot node refused this request.' : 'Your KithMoot node returned invalid information.')
   }
 }
-export interface NodeClientOptions { fetcher?: typeof fetch; now?: () => number; signal?: AbortSignal; allowed?: () => boolean }
+export interface NodeClientOptions { fetcher?: typeof fetch; now?: () => number; signal?: AbortSignal; allowed?: () => boolean; /** For one request. */ timeoutMs?: number }
 export interface NodeRoomEnrolmentOptions extends NodeClientOptions {
   /** Reserve a separate, room-bound TURN registration for a fresh device
    * key. Owner-created timed rooms only. Needs its own signed TURN grant. */
@@ -64,7 +65,8 @@ export type NodeDeviceAccess =
   | { state: 'ended' }
 const KEY = /^[a-f0-9]{64}$/
 const paths = new Set(['/node/v1/claim', '/node/v1/enrol', '/groups/v1/events', '/node/v1/access', '/node/v1/close',
-  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', VEIL_POLL_ROUTES.manage, RECAP_ROUTES.manage, HOST_ROUTES.mine])
+  '/node/v1/operation', '/node/v1/status', '/node/v1/veil/challenge', '/node/v1/veil/admit', '/v1/credentials', VEIL_POLL_ROUTES.manage, RECAP_ROUTES.manage, HOST_ROUTES.mine, ...Object.values(CALL_ROUTES)])
+
 function invalid(): never { throw new KithmootNodeError(0, 'invalid') }
 function nodeOrigin(raw: unknown): string {
   if (typeof raw !== 'string') return invalid()
@@ -132,14 +134,24 @@ async function request(origin: string, path: string, value: unknown, identity: P
 async function postNodeJson(url: string, content: string, options: NodeClientOptions, authorization?: string): Promise<Record<string, unknown>> {
   if (options.signal?.aborted || options.allowed?.() === false) throw new KithmootNodeError(403, 'refused')
   let status = 0
+  const timeout = AbortSignal.timeout(options.timeoutMs ?? 6000)
   try {
     const response = await (options.fetcher ?? fetch)(url, { method: 'POST', body: content,
       headers: { 'Content-Type': 'application/json', ...(authorization ? { Authorization: authorization } : {}) },
-      credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal: options.signal ? AbortSignal.any([options.signal, AbortSignal.timeout(6000)]) : AbortSignal.timeout(6000) })
+      credentials: 'omit', redirect: 'error', cache: 'no-store', referrerPolicy: 'no-referrer', signal: options.signal ? AbortSignal.any([options.signal, timeout]) : timeout })
     status = response.status
     if (!response.ok) throw new KithmootNodeError(status, status === 408 || status === 425 || status === 429 || status >= 500 ? 'unavailable' : 'refused', await refusalCode(response))
-    return await body(response, { accessPoll: url.endsWith('/node/v1/access') })
+    return await body(response, { accessPoll: url.endsWith('/node/v1/access'), ...(url.endsWith(CALL_ROUTES.offer) && { limit: CALL_ANSWER_BYTES }) })
   } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(status, status ? 'invalid' : 'unavailable') }
+}
+
+/** One request about a private group call, to the node the room's keeper
+ * signed for. See node-calls.ts, which decides what may be asked again. */
+export function nodeCallRequest(record: NodeRoomRecord, path: typeof CALL_ROUTES[keyof typeof CALL_ROUTES], value: Record<string, unknown>,
+  identity: ParticipantIdentity, options: NodeClientOptions = {}): Promise<Record<string, unknown>> {
+  const now = (options.now ?? (() => Math.floor(Date.now() / 1000)))(), node = pinned(record, now)
+  if (node.existing || node.endsAt === undefined || now >= node.endsAt) return Promise.reject(new KithmootNodeError(0, 'expired'))
+  return request(node.origin, path, { room: node.room, ...value }, identity, options)
 }
 
 async function nodeInfo(origin: string, options: NodeClientOptions): Promise<Record<string, unknown>> {
@@ -148,6 +160,14 @@ async function nodeInfo(origin: string, options: NodeClientOptions): Promise<Rec
     if (!response.ok) throw new KithmootNodeError(response.status, 'refused')
     return await body(response)
   } catch (error) { if (error instanceof KithmootNodeError) throw error; throw new KithmootNodeError(0, 'unavailable') }
+}
+
+/** Whether the room's own node offers to forward private group calls. */
+export async function nodeForwardsCalls(record: NodeRoomRecord, options: NodeClientOptions = {}): Promise<boolean> {
+  const node = pinned(record, (options.now ?? (() => Math.floor(Date.now() / 1000)))())
+  const info = await nodeInfo(nodeOrigin(node.origin), options)
+  return info.v === 1 && info.profile === 'kithmoot-node/1' && info.origin === node.origin
+    && info.serviceKey === node.serviceKey && Object.hasOwn(info, 'callForwarding') && info.callForwarding === 1
 }
 
 /** Check for an opt-in on the pinned node without disclosing any call data. */

@@ -6,6 +6,7 @@ import { readRtpPlan, rtpRoutingLabel, verifyRtpAnswer, type RtpPlan, type RtpPe
 import { relayOnly } from '../../src/realtime/rtp-layout.js'
 import { matchesRtpLayout, rtpEndpointSlots } from './forwarded-rtp-layout.js'
 import { openApprovedRtp, type RtpRoom } from './forwarded-rtp-room.js'
+import type { OpenRtpKeys } from './forwarded-rtp-keys.js'
 
 export { relayOnly }
 
@@ -34,7 +35,7 @@ export class SignedRtpCall {
   #changing = false
   #retire?: () => void
 
-  constructor(private readonly room: RtpRoom, node: NodeRoomRecord, private readonly time = clock) {
+  constructor(private readonly room: RtpRoom, node: NodeRoomRecord, private readonly time = clock, private readonly openKeys?: OpenRtpKeys) {
     this.#node = readNodeRoom(structuredClone(node.event), Math.floor(time.now() / 1000), node.authority) ?? denied()
     if (room.roomId !== this.#node.room || node.room !== room.roomId) denied()
     this.#call = room.call?.id ?? denied()
@@ -70,7 +71,11 @@ export class SignedRtpCall {
     if (this.#closed || room.callJoin !== this.#join || route.signal.aborted) return denied()
     const slots = rtpEndpointSlots(next.ordered, room.device)
     const admission = new AbortController()
-    const group = openApprovedRtp(room, { ...next, signal: admission.signal }, route)
+    // Elsewhere, such as in a worker, the keys keep their own deadline too.
+    const keys = this.openKeys?.({ digest: next.digest, slots })
+    let group: ReturnType<typeof openApprovedRtp>
+    try { group = openApprovedRtp(room, { ...next, signal: admission.signal }, route, keys) } catch (error) { keys?.close(); throw error }
+    if (keys) group.signal.addEventListener('abort', () => keys.close(), { once: true })
     const snapshot: RtpPlan = { ...next, nonce: plan.nonce }
     const label = rtpRoutingLabel(next.digest, room.device, this.#join)
     let authenticated = false
@@ -150,6 +155,7 @@ export class SignedRtpCall {
             matchesRtpLayout(slots, offer, answer, retired) &&
             verifyRtpAnswer(next.operator, next.digest, label, offer, answer, proof)) {
           authenticated = true
+          keys?.permit(deadline - time.monotonic())
           return true
         }
         stop()
@@ -158,13 +164,14 @@ export class SignedRtpCall {
       verify: () => valid() && group.verify(),
       // Never rely on an envelope count. Only distinct approved senders
       // accepted by the current room contribute to readiness.
-      grantedDigest: () => valid() && group.grantsReady() ? next.digest : undefined,
+      grantedDigest: () => valid() && group.grantsReady() && (!keys || keys.ready()) ? next.digest : undefined,
       renew: (update: RtpPermit) => {
         if (!valid() || !group.verify()) return false
         const renewed = readRtpPlan(this.#node, snapshot, update, now())
         if (renewed.digest !== next.digest || renewed.expires <= expires || !valid()) return false
         expires = renewed.expires
         arm()
+        if (authenticated) keys?.permit(deadline - time.monotonic())
         return true
       },
       publish(secret: Uint8Array) {

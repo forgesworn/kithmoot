@@ -4,6 +4,7 @@ import type { Event as NostrEvent } from 'nostr-tools/pure'
 import { parseGroupEvent } from '../src/group-grants.js'
 import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-rtp-handoff.js'
 import { KithmootNodeError, nodeTurnCredentials } from '../src/kithmoot-node.js'
+import { nodeCallMember } from '../src/node-calls.js'
 import { openNodeRtpPeer, prepareNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { openRtpSources, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
 import { playoutReport } from './rtp-stage.sample.js'
@@ -14,7 +15,7 @@ import { RtpViewer, type RtpViewSlot } from '../app/src/forwarded-rtp-viewer.js'
 
 const worker = new Worker('/worker.js', { type: 'module' })
 let pc: RTCPeerConnection, device: string, context: AudioContext
-type Settings = { clockAudio?: boolean; traceAudio?: boolean; galleryLimit?: number; pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
+type Settings = { throughNode?: boolean; clockAudio?: boolean; traceAudio?: boolean; galleryLimit?: number; pairedTone: boolean; node: NodeRoomRecord; token: string; grant: NostrEvent }
 let settings: Settings, lifetime: AbortController | undefined
 let mediaRoles: RtpMediaRoles | undefined
 let failure = false
@@ -34,6 +35,9 @@ declare global {
     trialLateLogin?: (request: { body: string; authorization: string }) => Promise<number>
     trialCredentials?: (request: { body: string; authorization: string }) => Promise<RTCIceServer>
     trialRefresh?: () => Promise<RTCIceServer>
+    /** The node's own HTTP interface, reached by way of the harness. */
+    trialNode?: (request: { path: string; body: string; authorization: string }) => Promise<{ status: number; body: string }>
+    trialKeeper?: (instruction: { action: string; value: unknown }) => Promise<boolean>
     trialRestart?: (offer: string) => Promise<{ answer: string; proof: string }>
   }
 }
@@ -91,6 +95,10 @@ worker.onmessage = e => {
   if (e.data === 'handoff') return retire(true)
   if (e.data === 'revoked') return retire()
   if (e.data === 'failed') return stopFor('worker refusal')()
+  if (e.data?.update === 'keeper') {
+    const done = (ok: boolean) => worker.postMessage({ method: 'keeper-done', arg: ok })
+    return void window.trialKeeper!({ action: e.data.action, value: e.data.value }).then(done, () => done(false))
+  }
   if (e.data?.update === 'trial-transform') {
     console.error('RTP transform ' + e.data.reason + ' slot ' + e.data.index)
     return
@@ -354,6 +362,33 @@ async function queueLogin() {
   return true
 }
 
+// The product's requests, signed by this device. Only the last hop to the
+// node's loopback listener belongs to the harness.
+function place(at: Pick<RtpEndpointBinding, 'digest' | 'label'>) {
+  return nodeCallMember(settings.node, { pubkey: device, signEvent: event => rpc('node-request', event) as Promise<NostrEvent> }, at, {
+    signal: lifetime?.signal,
+    fetcher: (async (url: string, init: RequestInit) => {
+      init.signal?.throwIfAborted()
+      const { status, body } = await window.trialNode!({ path: new URL(url).pathname, body: String(init.body),
+        authorization: new Headers(init.headers).get('Authorization')! })
+      init.signal?.throwIfAborted()
+      return new Response(body, { status, headers: { 'content-type': 'application/json' } })
+    }) as typeof fetch,
+  })
+}
+async function enter(ice: RTCIceServer & { grant: NostrEvent }) {
+  const from = performance.now(), at = binding ?? await rpc('binding') as RtpEndpointBinding
+  const { sdp } = await offer(prepared ? null : ice), offered = performance.now()
+  const { answer, proof } = await place(at).offer(sdp), answered = performance.now()
+  const trial = (window as unknown as { trial: { answer(value: unknown): Promise<unknown> } }).trial
+  await trial.answer({ answer: { type: 'answer', sdp: answer }, proof })
+  const connected = performance.now()
+  const { sequence, ids } = await start()
+  await place(at).select(sequence, ids)
+  return { offerMs: Math.round(offered - from), answerMs: Math.round(answered - offered),
+    connectMs: Math.round(connected - answered), selectMs: Math.round(performance.now() - connected) }
+}
+
 // Test-only mapping. Run the actual node grant, request signature, login
 // validation and peer factory. Reach the paired node only via loopback.
 function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndpointBinding, prepare: true): ReturnType<typeof prepareNodeRtpPeer>
@@ -389,9 +424,9 @@ function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndp
     // A remote test browser can reach the node only over its approved
     // TCP route. Preserve the entire signed room and original login.
     ...(paired && match[1] === 'tcp' && { requiredTurnUrl: relay }),
-    rotation: window.trialRestart && {
+    rotation: (window.trialRestart || window.trialNode) && {
       ...binding, current: () => lifetime === owner ? admitted : undefined,
-      exchange: offer => window.trialRestart!(offer),
+      exchange: offer => window.trialNode ? place(admitted!).offer(offer) : window.trialRestart!(offer),
       proven: () => { rotations++; note('selected') },
       progress: stage => { phase = stage; note(stage) },
     },
@@ -399,7 +434,8 @@ function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndp
       if (url !== node.origin + '/v1/credentials' || init?.body !== JSON.stringify({ grant: token }) ||
           !new Headers(init.headers).has('Authorization')) throw Error('Unexpected credential request')
       if (paired) {
-        if (supplied || !window.trialCredentials) throw Error('Unexpected paired renewal')
+        if ((supplied && !window.trialNode) || !window.trialCredentials) throw Error('Unexpected paired renewal')
+        if (supplied) { refreshed++; note('refreshed') }
         const issued = await window.trialCredentials({ body: String(init.body), authorization: new Headers(init.headers).get('Authorization')! })
         ice = { urls: address, username: issued.username, credential: issued.credential }
         supplied = true
@@ -897,7 +933,7 @@ Object.assign(window, { trial: {
     return true
   },
   publish: () => rpc('publish'), status: () => rpc('status'),
-  offer,
+  offer, enter,
   async answer({ answer, proof }: { answer: RTCSessionDescriptionInit; proof: string }) {
     const operation = negotiation
     if (!operation) throw Error('Missing private offer')

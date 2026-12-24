@@ -8,7 +8,7 @@ import { SLOT_ORDER } from '../../src/peer-slots.js'
 import { readRtpPlan, signRtpPlan, type RtpPlan, type RtpPermit } from '../../src/realtime/rtp-admission.js'
 import { sealRtpDecisions } from '../../src/realtime/rtp-decision.js'
 import { collectRtpRequests, sealRtpChallenges } from '../../src/realtime/rtp-readiness.js'
-import { projectRtpRoutes } from '../../src/realtime/rtp-routing.js'
+import { projectRtpRoutes, rtpRouteDevices, type RtpAnnounce } from '../../src/realtime/rtp-routing.js'
 import { newPublication } from '../../src/realtime/wire.js'
 import { rtpRoster, watchRtpRequests } from './forwarded-rtp-keeper.js'
 
@@ -66,7 +66,7 @@ export function removalRound(room: RoomSession, node: NodeRoomRecord, relay: Rel
   let started = false
   return {
     serial, epoch, tracks: Object.freeze(tracks), check, validate,
-    async approve(authority: Uint8Array, policy: RtpRecoveryPolicy) {
+    async approve(authority: Uint8Array, policy: RtpRecoveryPolicy, announce?: RtpAnnounce) {
       if (started || typeof policy !== 'function') throw Error('Unavailable removal approval')
       started = true
       check(policy)
@@ -87,12 +87,14 @@ export function removalRound(room: RoomSession, node: NodeRoomRecord, relay: Rel
         validate(plan, expires)
         const permit = signRtpPlan(node, plan, authority, issued, expires)
         const decisions = sealRtpDecisions(node, plan, permit, authority)
+        const routes = projectRtpRoutes(node, plan, permit, now())
+        await announce?.(routes, rtpRouteDevices(node, plan, permit, now()))
         await Promise.all(decisions.map(async event => {
           check(policy)
           return sendKeeperEnvelope(event)
         }))
         check(policy)
-        return projectRtpRoutes(node, plan, permit, now())
+        return routes
       } finally { pending.close() }
     },
   }

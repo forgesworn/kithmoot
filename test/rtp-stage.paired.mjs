@@ -13,6 +13,8 @@ import { deriveRoom } from '../dist/src/room.js'
 import { localIdentity } from '../dist/src/identity.js'
 import { spryCredentials } from '../dist/src/spry.js'
 import { probeNodeUdp } from '../dist/src/node/kithmoot-node/doctor.js'
+import { nodeCallIdentity } from '../dist/src/node-calls.js'
+import { request } from 'node:https'
 
 const now = () => Math.floor(Date.now() / 1000)
 
@@ -171,8 +173,21 @@ async function nodeEvents(fixture, devices, node, members, port = 0) {
   } }
 }
 
+function throughFront(fixture, path, { method, headers, body, signal }) {
+  return new Promise((resolve, reject) => {
+    const call = request({ host: '127.0.0.1', port: fixture.frontPort, servername: 'node.example', ca: fixture.native.certificate,
+      path, method, signal, headers: { ...headers, Host: 'node.example', 'Content-Length': Buffer.byteLength(body) } }, reply => {
+      const chunks = []
+      reply.on('data', chunk => chunks.push(chunk)).once('error', reject)
+        .once('end', () => resolve(new Response(Buffer.concat(chunks), { status: reply.statusCode, headers: { 'content-type': reply.headers['content-type'] ?? '' } })))
+    })
+    call.once('error', reject).end(body)
+  })
+}
+
 export async function pairedRoom({ room, authoritySk, children, pages, events, operatorRoom = false, forwarderGrant = false,
-    signalPort = 0, forwards = [] }) {
+    signalPort = 0, forwards = [], nodeForwarder = false }) {
+  assert(!nodeForwarder || forwarderGrant)
   if (forwards.length || signalPort) {
     assert(forwarderGrant && events && !operatorRoom && forwards.length > 0 && forwards.length <= pages.length / 2)
     const ports = [signalPort, ...forwards]
@@ -187,12 +202,14 @@ export async function pairedRoom({ room, authoritySk, children, pages, events, o
   assert(aggregateBytesPerSecond === 12000000 || (pages.length >= 24 &&
     [24000000, 36000000].includes(aggregateBytesPerSecond)), 'Unexpected local relay budget')
   const fixture = await nodeBrowserFixture('https://app.example', { turnPorts, pairedFront: events, relayPortFirst: 49920,
-    relayPortCount, aggregateBytesPerSecond })
+    relayPortCount, aggregateBytesPerSecond, callForwarding: nodeForwarder })
   children.push(fixture.close)
   assert(await probeNodeUdp('127.0.0.1', turnPorts.udpTcp, 2000, 'declined'), 'Expected paired Spry without standalone STUN')
   const fetcher = (url, init) => {
     const { origin, pathname } = new URL(url)
     assert.equal(origin, fixture.native.origin)
+    // Calls go through the node's own TLS front, as they would outside.
+    if (pathname.startsWith('/node/v1/call/')) return throughFront(fixture, pathname, init)
     return fetch((pathname === '/v1/credentials' ? fixture.calls : fixture.desk) + pathname, init)
   }
   const owner = localIdentity(authoritySk)
@@ -204,7 +221,10 @@ export async function pairedRoom({ room, authoritySk, children, pages, events, o
   assert(!forwarderGrant || (events && !operatorRoom))
   // A fresh transport key per room. Reserve it in the owner's signed
   // enrolment before the authority issues a TURN-only device grant.
-  const infra = generateSecretKey(), infraDevice = getPublicKey(infra)
+  const infra = generateSecretKey()
+  // The node holds both of its own keys. Nothing here can log in as it.
+  const identity = nodeForwarder ? await nodeCallIdentity(node, owner, { fetcher }) : undefined
+  const infraDevice = identity?.relayDevice ?? getPublicKey(infra)
   children.push(async () => infra.fill(0))
   await enrolNodeRoom(pair, node, owner, { fetcher, ...(forwarderGrant && { forwarderDevice: infraDevice }) })
   if (forwarderGrant) {
@@ -284,7 +304,7 @@ export async function pairedRoom({ room, authoritySk, children, pages, events, o
       if (operatorRoom) await assert.rejects(fixture.supervisor.offer(transport.room, device), /access-required/)
       if (index === 0) {
         if (operatorRoom) await assert.rejects(fixture.supervisor.offer(room, infraDevice), /access-required/)
-        await assert.rejects(spryCredentials(offer, Buffer.from(infra).toString('hex'), fetcher), { status: 403 })
+        if (!identity) await assert.rejects(spryCredentials(offer, Buffer.from(infra).toString('hex'), fetcher), { status: 403 })
         proof.operatorExcluded = true
       }
     }
@@ -355,5 +375,5 @@ export async function pairedRoom({ room, authoritySk, children, pages, events, o
     const offer = other ? infrastructure.offer : member.offer
     await spryCredentials(offer, Buffer.from(key).toString('hex'), fetcher)
   }
-  return { node, admit, native, logins, memberRoute, operatorLogin, retireOperator, probeLogin, withdraw, proof, sampleRelay, signalling: devices => nodeEvents(fixture, devices, node, members, signalPort) }
+  return { node, operator: identity?.operator, fetcher, admit, native, logins, memberRoute, operatorLogin, retireOperator, probeLogin, withdraw, proof, sampleRelay, signalling: devices => nodeEvents(fixture, devices, node, members, signalPort) }
 }

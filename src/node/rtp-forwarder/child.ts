@@ -6,9 +6,9 @@ import { RtpForwarder, type AudienceRoute, type RelayLogin } from './forwarder.j
 
 export type ForwarderCommand =
   | { method: 'start'; route: AudienceRoute; keep: readonly number[] }
-  | { method: 'answer'; position: number; offer: string; login: RelayLogin }
-  | { method: 'select'; position: number; sequence: number; ids: readonly string[] }
-  | { method: 'renew'; expires: number }
+  | { method: 'answer'; digest: string; position: number; offer: string; login: RelayLogin }
+  | { method: 'select'; digest: string; position: number; sequence: number; ids: readonly string[] }
+  | { method: 'renew'; digest: string; expires: number }
   | { method: 'stop'; gone: readonly number[] }
   | { method: 'close' }
 
@@ -17,9 +17,9 @@ function serve(): void {
   async function run(command: ForwarderCommand): Promise<unknown> {
     switch (command.method) {
       case 'start': return forwarder.start(command.route, command.keep)
-      case 'answer': return forwarder.answer(command.position, command.offer, command.login)
-      case 'select': return forwarder.select(command.position, command.sequence, command.ids)
-      case 'renew': return forwarder.renew(command.expires)
+      case 'answer': return forwarder.answer(command.digest, command.position, command.offer, command.login)
+      case 'select': return forwarder.select(command.digest, command.position, command.sequence, command.ids)
+      case 'renew': return forwarder.renew(command.digest, command.expires)
       case 'stop': return forwarder.stop(command.gone)
       case 'close': return end()
     }

@@ -1,6 +1,7 @@
 import type { SignedRtpCall } from './forwarded-rtp-call.js'
 
-type Admission = Pick<ReturnType<SignedRtpCall['open']>, 'signal' | 'digest' | 'slots' | 'transform' | 'close'>
+type Admission = Pick<ReturnType<SignedRtpCall['open']>, 'signal' | 'digest' | 'transform' | 'close'> & {
+  readonly slots: readonly Pick<ReturnType<SignedRtpCall['open']>['slots'][number], 'id' | 'sender' | 'role' | 'local'>[] }
 type Frame = RTCEncodedAudioFrame | RTCEncodedVideoFrame
 
 /** Worker-local binding. A numerical transceiver position may be reused

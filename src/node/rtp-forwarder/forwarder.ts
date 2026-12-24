@@ -12,6 +12,7 @@ export interface AudienceRoute {
   expires: number
   sources: readonly (readonly SourceBinding[])[]
 }
+export type Selection = 'selected' | 'connecting' | 'refused'
 type Port = ReturnType<ReturnType<RtpOperatorCall['prepare']>>
 interface Member {
   readonly pc: Peer
@@ -21,8 +22,8 @@ interface Member {
   media: RTCRtpTransceiver[]
   port?: Port
   active: boolean
-  /** Pictures this person's device has asked for. */
-  requests: number
+  /** The last page accepted from this person. Its reply can be lost. */
+  page?: string
   /** Descriptions are being exchanged. Not a connection anybody can keep. */
   busy: boolean
 }
@@ -89,6 +90,7 @@ export class RtpForwarder {
       if (member.busy || gone.includes(position)) { this.#drop(member); continue }
       member.port = undefined
       member.active = false
+      member.page = undefined
       member.media = []
       for (const t of member.pc.getTransceivers()) {
         // A stopped werift sender still holds its retransmission history.
@@ -106,9 +108,9 @@ export class RtpForwarder {
     this.#control.abort()
     for (const member of this.#members.splice(0)) if (member) this.#drop(member)
   }
-  renew(expires: number): boolean {
+  renew(digest: string, expires: number): boolean {
     const route = this.#route
-    return !!route && !!this.#call?.renew({ digest: route.digest, operator: route.operator, expires })
+    return route?.digest === digest && !!this.#call?.renew({ digest: route.digest, operator: route.operator, expires })
   }
   #drop(member: Member): void {
     const position = this.#members.indexOf(member)
@@ -119,10 +121,11 @@ export class RtpForwarder {
     void member.pc.close().catch(() => {})
   }
 
-  /** Any failure closes this position until the next audience. */
-  async answer(position: number, offer: string, login: RelayLogin): Promise<string> {
+  /** Any failure closes this position until the next audience. A request for
+   * another audience is refused before it can reach anybody's connection. */
+  async answer(digest: string, position: number, offer: string, login: RelayLogin): Promise<string> {
     const call = this.#call, route = this.#route
-    if (!call?.live || !route?.sources[position]) throw Error('No audience')
+    if (route?.digest !== digest || !call?.live || !route.sources[position]) throw Error('No such audience')
     let member = this.#members[position]
     try {
       if (member?.port) return await this.#restart(member, call, offer, login)
@@ -135,7 +138,7 @@ export class RtpForwarder {
       if (member?.busy) throw Error('Already negotiating')
       const finish = call.prepare(position, route.digest, route.sources[position]![0]!.sender, offer, member?.layout)
       if (!member) {
-        member = { pc: this.#connect(login), layout: [], media: [], active: false, requests: 0, busy: false }
+        member = { pc: this.#connect(login), layout: [], media: [], active: false, busy: false }
         this.#members[position] = member
       }
       member.busy = true
@@ -210,7 +213,7 @@ export class RtpForwarder {
     for (const [i, slot] of call.slots.entries()) {
       const t = member.media[i]!
       if (slot.owner === position) this.#receive(member, position, i, slot.video, t)
-      else if (slot.video) this.#stops.push(t.sender.onPictureLossIndication.subscribe(() => { member.requests++; this.#keyframes[i]?.() }).unSubscribe)
+      else if (slot.video) this.#stops.push(t.sender.onPictureLossIndication.subscribe(() => { this.pictureAsked(i, position); this.#keyframes[i]?.() }).unSubscribe)
     }
   }
   #receive(member: Member, position: number, index: number, video: boolean, t: RTCRtpTransceiver): void {
@@ -218,7 +221,9 @@ export class RtpForwarder {
     const ask = () => {
       later = undefined
       asked = performance.now()
-      if (ssrc !== undefined) void t.receiver.sendRtcpPLI(ssrc).catch(() => {})
+      if (ssrc === undefined) return
+      this.pictureAsked(index)
+      void t.receiver.sendRtcpPLI(ssrc).catch(() => {})
     }
     if (video) {
       this.#keyframes[index] = () => {
@@ -250,33 +255,36 @@ export class RtpForwarder {
     this.#stops.push(t.receiver.track!.onReceiveRtp.subscribe(receive).unSubscribe)
   }
 
-  select(position: number, sequence: number, ids: readonly string[]): boolean {
+  select(digest: string, position: number, sequence: number, ids: readonly string[]): Selection {
     const call = this.#call, route = this.#route, member = this.#members[position], port = member?.port
-    if (!call?.live || !route || !member || !port) return false
+    if (route?.digest !== digest || !call?.live || !route.sources[position]) return 'refused'
+    if (!member || !port) return 'connecting'
+    const page = JSON.stringify([sequence, ids])
+    if (member.active && member.page === page) return 'selected'
     const label = route.sources[position]![0]!.sender
     if (!member.active) {
-      if (!this.#proven(member)) return false
-      if (!port.activate(route.digest, label)) return false
+      if (!this.#proven(member)) return 'connecting'
+      if (!port.activate(route.digest, label)) return 'refused'
       member.active = true
     }
     const fresh = call.slots.flatMap(({ id, video }, i) => video && ids.includes(id) && !port.allows(id) ? [i] : [])
-    if (!port.select(route.digest, label, sequence, ids)) return false
+    if (!port.select(route.digest, label, sequence, ids)) return 'refused'
+    member.page = page
     for (const i of fresh) this.#keyframes[i]?.()
     // Presentations and their first picture do not wait for a page change.
     if (sequence === 1) for (const [i, slot] of call.slots.entries()) if (slot.screen && slot.video && slot.owner !== position) this.#keyframes[i]?.()
-    return true
+    return 'selected'
   }
   /** For measurement only: each packet received, and each copy sent. */
   protected relayed(_slot: number, _packet: RtpPacket, _viewer?: number): void {}
+  /** For measurement only: a picture request from a viewer, or to its sender. */
+  protected pictureAsked(_slot: number, _viewer?: number): void {}
   /** This position's connection uses a relay at both ends and may send. */
   ready(position: number): boolean {
     const member = this.#members[position]
     return !!member?.port && this.#proven(member)
   }
-  counts(position: number): { held: number; stale: number; requests: number } | undefined {
-    const member = this.#members[position]
-    return member?.kept && { ...member.kept.counts, requests: member.requests }
-  }
+  counts(position: number): KeptRoute['counts'] | undefined { return this.#members[position]?.kept?.counts }
   /** Both ends of this member's selected pair, and current consent. */
   #proven(member: Member): boolean {
     const { pc } = member, connection = connectionOf(pc), pair = connection.nominated

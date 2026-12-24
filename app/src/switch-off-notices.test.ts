@@ -41,7 +41,6 @@ describe('meeting codes when the service is gone', () => {
 
 describe('calls without a relay', () => {
   const location = { protocol: 'https:', hostname: 'kithmoot.forgesworn.dev' }
-  const stunOnly = (servers: RTCIceServer[]) => expect(hasRelay(servers)).toBe(false)
   const mint = (fetch: (input: string, init?: RequestInit) => Promise<Response>) => resolveIceServers([], { endpoint: '/turn', location, fetch, timeoutMs: 40 })
 
   it('names the notice and puts its element in the call screen', () => {
@@ -49,25 +48,24 @@ describe('calls without a relay', () => {
     expect(html).toContain('id="relayMissingNote"')
   })
   for (const status of [404, 410, 500]) {
-    it(`returns STUN promptly when the mint answers ${status}`, async () => {
-      const servers = await mint(async () => reply(status))
-      stunOnly(servers)
-      expect(servers.length).toBeGreaterThan(0)
+    it(`adds no server of its own when the mint answers ${status}`, async () => {
+      // A refusal must not send anybody to a public address service instead.
+      expect(await mint(async () => reply(status))).toEqual([])
     })
   }
-  it('returns STUN when the network fails', async () => {
-    stunOnly(await mint(async () => { throw new TypeError('Failed to fetch') }))
+  it('adds none when the network fails', async () => {
+    expect(await mint(async () => { throw new TypeError('Failed to fetch') })).toEqual([])
   })
-  it('returns STUN when the mint never answers, even if fetch ignores abort', async () => {
+  it('adds none when the mint never answers, even if fetch ignores abort', async () => {
     const started = Date.now()
-    stunOnly(await mint(() => new Promise<Response>(() => {})))
+    expect(await mint(() => new Promise<Response>(() => {}))).toEqual([])
     expect(Date.now() - started).toBeLessThan(1000)
   })
-  it('returns STUN when there is no endpoint, and never calls fetch', async () => {
+  it('adds none when there is no endpoint, and never calls fetch', async () => {
     let called = false
     const servers = await resolveIceServers([], { endpoint: undefined, location, fetch: async () => { called = true; return reply(200) } })
     expect(called).toBe(false)
-    stunOnly(servers)
+    expect(servers).toEqual([])
   })
   it('still uses a working mint', async () => {
     const servers = await mint(async () => reply(200, { urls: ['turn:kithmoot.forgesworn.dev:3478'], username: 'u', credential: 'c', ttl: 3600 }))

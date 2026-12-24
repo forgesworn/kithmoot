@@ -23,6 +23,19 @@ export function projectRtpRoutes(node: NodeRoomRecord, plan: RtpPlan, permit: Rt
   return { digest, sources, lease: { digest, operator, expires } }
 }
 
+export type RtpRoutes = ReturnType<typeof projectRtpRoutes>
+/** Runs once the keeper has signed an approval and before any member hears of
+ * it, so that the forwarder is ready when the first of them asks. Nothing is
+ * sent if it fails. */
+export type RtpAnnounce = (routes: RtpRoutes, devices: readonly string[]) => Promise<void>
+
+/** Which device holds each position of the projected routes. For the node
+ * that checks their access, and nobody further along: a forwarder is given
+ * the routes without this. */
+export function rtpRouteDevices(node: NodeRoomRecord, plan: RtpPlan, permit: RtpPermit, now: number): string[] {
+  return readRtpPlan(node, plan, permit, now).ordered.map(({ device }) => device)
+}
+
 function requireLayout(ok: boolean): asserts ok {
   if (!ok) throw Error('Invalid forwarding layout')
 }

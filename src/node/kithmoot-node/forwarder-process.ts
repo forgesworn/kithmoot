@@ -56,24 +56,29 @@ export function forwarderProcesses(options: ForwarderProcessOptions): { open: Op
         child.send({ id, command }, error => { if (error) end() })
       })
     }
-    let login: { value: Promise<RelayLogin>; until: number; uses: number } | undefined
-    function relayLogin(): Promise<RelayLogin> {
-      if (!login || login.uses >= LOGIN_USES || login.until <= now()) {
-        const next = login = { value: options.login(room), until: now() + LOGIN_REUSE_MS, uses: 0 }
+    let login: { value: Promise<RelayLogin>; until: number; positions: Set<number> } | undefined
+    /** Never the same login twice for one position: a renewal needs a new one. */
+    function relayLogin(position: number): Promise<RelayLogin> {
+      if (!login || login.positions.size >= LOGIN_USES || login.positions.has(position) || login.until <= now()) {
+        const next = login = { value: options.login(room), until: now() + LOGIN_REUSE_MS, positions: new Set() }
         next.value.catch(() => { if (login === next) login = undefined })
       }
-      login.uses++
+      login.positions.add(position)
       return login.value
     }
     const forwarder: ForwarderCall = {
-      start: async (route, keep) => { await call({ method: 'start', route, keep }) },
-      answer: async (position, offer) => {
-        const answer = await call({ method: 'answer', position, offer, login: await relayLogin() })
+      // Positions change hands here, so what each has used no longer applies.
+      start: async (route, keep) => { login = undefined; await call({ method: 'start', route, keep }) },
+      answer: async (digest, position, offer) => {
+        const answer = await call({ method: 'answer', digest, position, offer, login: await relayLogin(position) })
         if (typeof answer !== 'string') throw Error('Invalid forwarder answer')
         return answer
       },
-      select: async (position, sequence, ids) => await call({ method: 'select', position, sequence, ids }) === true,
-      renew: async expires => await call({ method: 'renew', expires }) === true,
+      select: async (digest, position, sequence, ids) => {
+        const selection = await call({ method: 'select', digest, position, sequence, ids })
+        return selection === 'selected' || selection === 'connecting' ? selection : 'refused'
+      },
+      renew: async (digest, expires) => await call({ method: 'renew', digest, expires }) === true,
       stop: gone => { void call({ method: 'stop', gone }, STOP_MS).catch(() => {}) },
       close: () => {
         if (ended || closing) return

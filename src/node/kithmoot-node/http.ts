@@ -231,9 +231,10 @@ export function nodeHttp(supervisor: NodeSupervisor, options: {
         return reply(await supervisor.close(actor, value as unknown as CloseRequest))
       }
       case CALL_ROUTES.identity: {
-        // The owner needs both public keys before the room is enrolled.
+        // The owner needs both public keys before the room is enrolled. A
+        // member needs them before it can check the keeper's first approval.
         object(value, ['room'])
-        if (typeof value.room !== 'string' || supervisor.ledger.room(value.room)?.authority !== actor) owner()
+        if (typeof value.room !== 'string' || supervisor.ledger.room(value.room)?.authority !== actor && !forwarding!.admits(value.room, actor)) owner()
         return reply(supervisor.callIdentity(forwarding!.identity(value.room as string), value.room as string))
       }
       case CALL_ROUTES.open:

@@ -5,7 +5,7 @@ import type { RoomSession } from '../../src/session.js'
 import { signRtpPlan } from '../../src/realtime/rtp-admission.js'
 import { sealRtpDecisions } from '../../src/realtime/rtp-decision.js'
 import { collectRtpRequests, sealRtpChallenges, type RtpPermission } from '../../src/realtime/rtp-readiness.js'
-import { projectRtpRoutes } from '../../src/realtime/rtp-routing.js'
+import { projectRtpRoutes, rtpRouteDevices, type RtpAnnounce } from '../../src/realtime/rtp-routing.js'
 import type { watchNodeRtp } from './forwarded-rtp-inbox.js'
 import { rtpRoster, watchRtpRequests } from './forwarded-rtp-keeper.js'
 import type { RtpRecoveryPolicy } from './forwarded-rtp-recovery.js'
@@ -58,7 +58,7 @@ export async function inviteRtpMeeting(room: RoomSession, record: NodeRoomRecord
     await Promise.all(envelopes.map(inbox.sendKeeperEnvelope))
     check()
   } catch (error) { release(); inbox.close(); throw error }
-  return async (signer: Uint8Array) => {
+  return async (signer: Uint8Array, announce?: RtpAnnounce) => {
     if (taken) throw Error('Meeting invitation already consumed')
     taken = true
     try {
@@ -69,10 +69,12 @@ export async function inviteRtpMeeting(room: RoomSession, record: NodeRoomRecord
       const issued = now(), expires = Math.min(issued + 210, node.endsAt ?? Infinity)
       const permit = signRtpPlan(node, plan, signer, issued, expires)
       const decisions = sealRtpDecisions(node, plan, permit, signer)
+      const routes = projectRtpRoutes(node, plan, permit, now())
+      check()
+      await announce?.(routes, rtpRouteDevices(node, plan, permit, now()))
       check()
       await Promise.all(decisions.map(inbox.sendKeeperEnvelope))
       check()
-      const routes = projectRtpRoutes(node, plan, permit, now())
       if (!accepted(routes.digest)) throw Error('Local keeper approval missing')
       return routes
     } catch (error) { inbox.close(); throw error }

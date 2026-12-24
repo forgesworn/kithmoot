@@ -21,6 +21,21 @@ export function rtpRoster(room: RoomSession, call: string, local: string) {
   return rows.sort((a, b) => a.device < b.device ? -1 : 1)
 }
 
+/** Everyone now in the call who could take part, and nobody else. Somebody on
+ * an older app is left out rather than stopping the call for the others. */
+export function rtpPresent(room: Pick<RoomSession, 'participants' | 'removed'>, call: string) {
+  const rows: Omit<RtpPermission, 'roles'>[] = []
+  for (const view of room.participants()) {
+    if (view.call?.id !== call || view.agent || room.removed.has(view.participant)) continue
+    for (const device of view.call.devices) {
+      const sid = view.sids?.[device], join = view.callJoins?.[device]
+      if (sid && join && view.devices.includes(device) && view.callProfiles?.[device] === 2 &&
+          view.fleetwingDevices?.includes(device)) rows.push({ device, participant: view.participant, sid, join })
+    }
+  }
+  return rows.sort((a, b) => a.device < b.device ? -1 : 1)
+}
+
 /** The keeper uses its admitted device socket in the room partition.
  * Its authority inbox for external join requests is a different partition.
  * Collect only ciphertext here. The keeper still has to authenticate each

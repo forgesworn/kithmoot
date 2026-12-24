@@ -4,6 +4,7 @@ import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { hexToBytes } from '@noble/hashes/utils'
 import { rtpRoomTransport } from '../app/src/forwarded-rtp-node.js'
 import { spryHash } from '../src/spry.js'
+import { CALL_ROUTES } from '../src/call-routes.js'
 import { RoomSession } from '../src/session.js'
 import { localIdentity } from '../src/identity.js'
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
@@ -73,6 +74,19 @@ const permitted = (device: string, participant: string, role: TrackRole) =>
   !room.removed.has(participant) && !!permissions?.some(m =>
     m.device === device && m.participant === participant && m.roles.includes(role))
 
+// Ask the disposable keeper outside this worker to instruct the node.
+let instructed: ((ok: boolean) => void) | undefined
+let throughNode = false
+async function instruct(action: string, value: unknown) {
+  if (instructed) throw Error('Keeper instruction already pending')
+  const done = new Promise<boolean>(resolve => { instructed = resolve })
+  self.postMessage({ update: 'keeper', action, value })
+  const ok = await done
+  instructed = undefined
+  if (!ok) throw Error('Node refused the keeper')
+}
+const announce = () => throughNode ? (routes: unknown, devices: readonly string[]) => instruct('open', { routes, devices }) : undefined
+
 async function meeting(action: string, data: { key: number[]; devices?: string[] }) {
   const key = Uint8Array.from(data.key)
   data.key.fill(0)
@@ -104,13 +118,14 @@ async function meeting(action: string, data: { key: number[]; devices?: string[]
       if (!confirmMeeting) throw Error('No keeper invitation')
       const approve = confirmMeeting
       confirmMeeting = undefined
-      const projection = await approve(key)
+      const projection = await approve(key, announce())
       const wire = JSON.stringify(projection)
       for (const m of permissions!) for (const field of [m.device, m.participant, m.join])
         if (wire.includes(field)) throw Error('Private membership in operator projection')
       return projection
     }
-    if (action === 'renewMeeting') return await inbox.renewMeeting(key, permitted)
+    if (action === 'renewMeeting') return await inbox.renewMeeting(key, permitted,
+      throughNode ? (digest, expires) => instruct('renew', { digest, expires }) : undefined)
     // Resend the original, still unexpired permit in fresh envelopes.
     // A duplicate relay event would test only relay deduplication.
     const previous = initialDecision
@@ -249,6 +264,13 @@ self.onmessage = async ({ data }) => {
   try {
     switch (data.method) {
       case 'device': return self.postMessage(local)
+      case 'keeper-done': return instructed?.(data.arg === true)
+      case 'node-request': {
+        const { kind, tags, created_at, content } = data.arg, url = String(tags[0]?.[1])
+        if (!throughNode || kind !== 27235 || content !== '' || ![CALL_ROUTES.offer, CALL_ROUTES.select].some(path => url === pinnedNode.origin + path))
+          throw Error('Unexpected node request')
+        return self.postMessage(await localIdentity(secret).signEvent({ kind, tags, created_at, content }))
+      }
       case 'login': {
         const { kind, tags, created_at, content } = data.arg
         if (!group?.verify() || !['https://forwarded.example', 'https://node.example'].includes(pinnedNode.origin) ||
@@ -261,6 +283,7 @@ self.onmessage = async ({ data }) => {
       case 'identity':
         clockAudio = data.arg.clockAudio === true
         traceAudio = data.arg.traceAudio === true
+        throughNode = data.arg.throughNode === true
         return self.postMessage(await join(data.arg))
       case 'present': return self.postMessage(room.participants().filter(v => v.call?.id === room.call?.id)
         .reduce((n, v) => n + Object.keys(v.callJoins ?? {}).length, 0))
@@ -315,7 +338,7 @@ self.onmessage = async ({ data }) => {
           const routes = await approve(key, (device, participant, role) =>
             !room.removed.has(participant) && room.participants().some(v => v.participant === participant &&
               v.call?.id === room.call?.id && v.call?.devices.includes(device)) &&
-            ['mic', 'camera', 'screen', 'screen-audio'].includes(role))
+            ['mic', 'camera', 'screen', 'screen-audio'].includes(role), announce())
           return self.postMessage(routes)
         } finally { key.fill(0) }
       }

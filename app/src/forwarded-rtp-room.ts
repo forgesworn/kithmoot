@@ -4,7 +4,7 @@ import type { RoomSession } from '../../src/session.js'
 import type { TrackRole } from '../../src/types.js'
 import { SLOT_ORDER } from '../../src/peer-slots.js'
 import type { Publication } from '../../src/realtime/wire.js'
-import { ForwardedFleetwing, type ForwardedAudience } from './forwarded-fleetwing.js'
+import { ForwardedFleetwing, type ForwardedAudience, type FrameKeys } from './forwarded-fleetwing.js'
 import { forwardedRtp } from './forwarded-rtp.js'
 
 export type RtpRoom = Pick<RoomSession, 'roomId' | 'device' | 'sid' | 'call' | 'callJoin' | 'epoch' | 'closed' |
@@ -24,7 +24,7 @@ const key = (v: string) => typeof v === 'string' && /^[0-9a-f]{64}$/.test(v)
  * Callers must close the connection and discard queued playout on abort.
  * Neither an operator nor a signal can add roles, devices or capabilities. */
 export function openApprovedRtp(room: RtpRoom, approval: RtpRoomApproval,
-  route: { operator: string; policy: 'relay'; signal: AbortSignal }) {
+  route: { operator: string; policy: 'relay'; signal: AbortSignal }, keys?: FrameKeys) {
   const { signal, operator, epoch, call, generation, room: roomId } = approval
   const routeLifetime = route.signal
   if (!key(operator) || route.policy !== 'relay' || route.operator !== operator || !routeLifetime || !signal)
@@ -48,7 +48,7 @@ export function openApprovedRtp(room: RtpRoom, approval: RtpRoomApproval,
     approved.set(device, plan)
   }
   const local = room.device
-  const group = new ForwardedFleetwing({ room: roomId, epoch, call, generation, members }, local, 'rtp')
+  const group = new ForwardedFleetwing({ room: roomId, epoch, call, generation, members }, local, 'rtp', keys)
   const accepted = new Set<string>()
   const retire = () => group.close()
   const current = () => {
@@ -61,6 +61,9 @@ export function openApprovedRtp(room: RtpRoom, approval: RtpRoomApproval,
       if (view.call?.id !== call) continue
       for (const device of view.call.devices) {
         const member = remaining.get(device)
+        // Somebody new holds no key and no place at the forwarder. Carry on
+        // without them until the keeper approves an audience that has them.
+        if (!member && !members.some(m => m.device === device)) continue
         if (view.agent || !member || !view.devices.includes(device) || view.participant !== member.participant ||
           view.sids?.[device] !== member.sid || view.callJoins?.[device] !== member.join ||
           view.callProfiles?.[device] !== 2 || !view.fleetwingDevices?.includes(device)) return false

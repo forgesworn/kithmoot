@@ -107,7 +107,7 @@ export async function nodeBrowserFixture(appOrigin: string, options: { pairedFro
     if (options.callForwarding) {
       forwarders = forwarderProcesses({
         login: async room => ({ url: `turn:${options.relayIp ?? '127.0.0.1'}:${turnPort}?transport=udp`, ...await forwarding!.relayLogin(room, device => supervisor!.forwarderLogin(room, device)) }),
-        start: () => fork(fileURLToPath(new URL('../dist/src/node/rtp-forwarder/child.js', import.meta.url)), [], { env: {}, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }),
+        start: () => fork(fileURLToPath(new URL(import.meta.url.includes('/dist/test/') ? '../src/node/rtp-forwarder/child.js' : '../dist/src/node/rtp-forwarder/child.js', import.meta.url)), [], { env: {}, execArgv: [], stdio: ['ignore', 'ignore', 'ignore', 'ipc'] }),
       })
       forwarding = new NodeCalls(ledger, key, forwarders.open, options.now)
     }

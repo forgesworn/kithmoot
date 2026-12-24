@@ -34,6 +34,12 @@ class Measured extends RtpForwarder {
   }
 }
 const forwarder = new Measured()
+// Picture requests by slot, with the time from the start of this audience.
+let pictures = [], audienceAt = 0
+Measured.prototype.pictureAsked = (slot, viewer) => {
+  if (pictures.length < 400) pictures.push([Math.round(performance.now() - audienceAt), slot, viewer ?? 'sender'])
+  if (viewer === undefined) states[slot].requests++
+}
 let call, slots = [], kept = 0
 // Media sections on each connection, including those of earlier audiences.
 let sections = []
@@ -42,7 +48,7 @@ let sections = []
 const login = ice => ice ? { url: ice.urls, username: ice.username, credential: ice.credential } : { url: '', username: '', credential: '' }
 async function answer(position, offer, ice) {
   const current = call, { digest, labels } = current
-  const sdp = await forwarder.answer(position, offer, login(ice))
+  const sdp = await forwarder.answer(digest, position, offer, login(ice))
   assert(current === call)
   return { sdp, proof: signRtpAnswer(secret, digest, labels[position], offer, sdp) }
 }
@@ -53,6 +59,8 @@ async function open({ offers, sources, lease }) {
   states = slots.map(() => ({ last: 0, gap: 0, gapEndMs: 0, bytesIn: 0, bytesOut: 0, input: 0, requests: 0, copies: Array(size).fill(0) }))
   call = { digest: lease.digest, labels: sources.map(s => s[0].sender), size, restarts: Array(size).fill(0) }
   sections = sources.map((_, i) => (i < kept ? sections[i] : 0) + slots.length)
+  pictures = []
+  audienceAt = performance.now()
   forwarder.start({ ...lease, sources }, sources.map((_, i) => i < kept ? i : -1))
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(i, offer.sdp, ice)))
   call.joined = offers.length
@@ -97,6 +105,7 @@ function measure() {
     operatorLoopMs: Math.round(loop.max / 1e6), states }
 }
 function clear(keep = 0) {
+  if (call) console.error('Picture requests ' + JSON.stringify({ size: call.size, kept, pictures }))
   stopPauses?.()
   stopPauses = undefined
   loop.disable()
@@ -112,7 +121,7 @@ async function run(method, arg) {
     case 'open': return open(arg)
     case 'extend': return extend(arg)
     case 'rotate': return rotate(arg)
-    case 'permit': return arg.digest === call.digest && arg.operator === operatorKey && forwarder.renew(arg.expires)
+    case 'permit': return arg.digest === call.digest && arg.operator === operatorKey && forwarder.renew(arg.digest, arg.expires)
     case 'activate':
       assert(arg.digest === call.digest && arg.labels.slice(0, call.joined).every((label, i) => label === call.labels[i]))
       return connected()
@@ -122,13 +131,15 @@ async function run(method, arg) {
       const { viewer, digest, label, seq, ids } = arg
       if (!Number.isSafeInteger(viewer) || !call || digest !== call.digest || label !== call.labels[viewer] || !Array.isArray(ids)) return false
       if (seq === 1) for (const [i, state] of states.entries()) if (slots[i].video && !slots[i].screen) assert.equal(state.copies[viewer], 0)
-      if (!forwarder.select(viewer, seq, ids)) return false
-      assert(!forwarder.select(viewer, seq - 1, []))
+      if (forwarder.select(digest, viewer, seq, ids) !== 'selected') return false
+      assert.equal(forwarder.select(digest, viewer, seq, ids), 'selected')
+      assert.equal(forwarder.select(digest, viewer, seq - 1, []), 'refused')
+      assert.equal(forwarder.select('0'.repeat(64), viewer, seq + 1, []), 'refused')
       return { fresh: slots.flatMap(({ id }, i) => ids.includes(id) ? [i] : []), copies: states.map(s => s.copies) }
     }
     // The forwarder asks for its own key frames. The trial may not.
     case 'keyframes': return
-    case 'heartbeat': return { loopMs: Math.round(loop.max / 1e6), counts: call?.labels.map((_, i) => forwarder.counts(i)) }
+    case 'heartbeat': return { loopMs: Math.round(loop.max / 1e6), pictures, counts: call?.labels.map((_, i) => forwarder.counts(i)) }
     case 'snapshot': return states
     case 'reset': return reset(arg === 'steady')
     case 'measure': return measure()

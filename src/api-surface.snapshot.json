@@ -1092,6 +1092,7 @@
     "nextCreatedAt",
     "nextStatsNotice",
     "nodeCallFactory",
+    "nodeForwarderCredentials",
     "nodeKeeperInbox",
     "nodeQuietRoomTransport",
     "nodeRoomTransport",

@@ -8,6 +8,25 @@ import type { TrackRole } from '../../src/types.js'
 import { SLOT_ORDER } from '../../src/peer-slots.js'
 import { FrameSender, FrameReceiver } from './vendor/fleetwing/forgesworn_sframe.js'
 
+export type FrameKey = readonly [id: number, kid: bigint, key: Uint8Array, binding: Uint8Array, epoch: bigint, track: Uint8Array]
+type Held<T> = { cipher?: T; free(): void }
+/** Where this audience's frame keys are used. By default that is this thread.
+ * A page keeps them in the worker that its media passes through. */
+export interface FrameKeys {
+  sender(pub: Publication, role: TrackRole, key: FrameKey, seed: Uint8Array): Held<FrameSender> & { verificationKey: Uint8Array }
+  receiver(pub: Publication, role: TrackRole, key: FrameKey, verificationKey: Uint8Array): Held<FrameReceiver>
+}
+export const localFrameKeys: FrameKeys = {
+  sender(_pub, _role, key, seed) {
+    const cipher = FrameSender.signed(...key, seed)
+    try { return { cipher, verificationKey: cipher.public_key(), free: () => cipher.free() } } catch (error) { cipher.free(); throw error }
+  },
+  receiver(_pub, _role, key, verificationKey) {
+    const cipher = FrameReceiver.signed(...key, verificationKey)
+    return { cipher, free: () => cipher.free() }
+  },
+}
+
 export interface ForwardedAudience {
   room: string
   call: string
@@ -41,9 +60,10 @@ export class ForwardedFleetwing implements SignedMediaGroup {
   #room: string
   #context: string
   #epoch: bigint
-  #tracks = new Map<string, { binding: string; cipher: FrameSender | FrameReceiver; taken: boolean }>()
+  #tracks = new Map<string, { binding: string; held: Held<FrameSender | FrameReceiver>; taken: boolean }>()
 
-  constructor(audience: ForwardedAudience, private readonly local: string, readonly transport: 'krf2' | 'rtp' = 'krf2') {
+  constructor(audience: ForwardedAudience, private readonly local: string, readonly transport: 'krf2' | 'rtp' = 'krf2',
+      private readonly keys: FrameKeys = localFrameKeys) {
     if (transport !== 'krf2' && transport !== 'rtp') throw Error('Unknown forwarded profile')
     const { room, call, epoch, generation, members } = audience
     if (!deviceId(room) || !nonce(call) || !nonce(generation) || !Number.isSafeInteger(epoch) || epoch < 0
@@ -68,24 +88,19 @@ export class ForwardedFleetwing implements SignedMediaGroup {
     return bytesToHex(sha256(new TextEncoder().encode(context)))
   }
 
-  #arguments(pub: Publication, binding: string, key: Uint8Array) {
-    return [4, BigInt('0x' + pub.id.slice(0, 16)), key, hexToBytes(binding), this.#epoch, hexToBytes(pub.id)] as const
+  #arguments(pub: Publication, binding: string, key: Uint8Array): FrameKey {
+    return [4, BigInt('0x' + pub.id.slice(0, 16)), key, hexToBytes(binding), this.#epoch, hexToBytes(pub.id)]
   }
 
   issue(pub: Publication, role: TrackRole): ForwardedGrant {
     const binding = this.#binding(pub, role)
     if (pub.sender !== this.local || this.#tracks.has(pub.id) || this.#roles.has(pub.sender + role)) throw Error('Invalid publisher')
     const key = fresh(), seed = fresh()
-    let cipher: FrameSender | undefined
     try {
-      cipher = FrameSender.signed(...this.#arguments(pub, binding, key), seed)
-      const verificationKey = cipher.public_key()
-      this.#tracks.set(pub.id, { binding, cipher, taken: false })
+      const held = this.keys.sender(pub, role, this.#arguments(pub, binding, key), seed)
+      this.#tracks.set(pub.id, { binding, held, taken: false })
       this.#roles.add(pub.sender + role)
-      return { binding, key: key.slice(), verificationKey }
-    } catch (error) {
-      cipher?.free()
-      throw error
+      return { binding, key: key.slice(), verificationKey: held.verificationKey }
     } finally { seed.fill(0); key.fill(0) }
   }
 
@@ -146,7 +161,7 @@ export class ForwardedFleetwing implements SignedMediaGroup {
         const entry = this.#tracks.get(id)
         this.#tracks.delete(id)
         this.#roles.delete(opened.from + role)
-        entry?.cipher.free()
+        entry?.held.free()
       }
       return false
     }
@@ -158,17 +173,17 @@ export class ForwardedFleetwing implements SignedMediaGroup {
     if (from !== pub.sender || from === this.local || this.#tracks.has(pub.id) || this.#roles.has(pub.sender + role)
       || grant.binding !== binding
       || grant.key.length !== 32 || grant.verificationKey.length !== 32) throw Error('Invalid forwarded grant')
-    const cipher = FrameReceiver.signed(...this.#arguments(pub, binding, grant.key), grant.verificationKey)
-    this.#tracks.set(pub.id, { binding, cipher, taken: false })
+    const held = this.keys.receiver(pub, role, this.#arguments(pub, binding, grant.key), grant.verificationKey)
+    this.#tracks.set(pub.id, { binding, held, taken: false })
     this.#roles.add(pub.sender + role)
   }
 
   #take<T extends FrameSender | FrameReceiver>(pub: Publication, role: TrackRole, kind: { prototype: T; new(...args: never[]): T }) {
     const record = this.#tracks.get(pub.id)
-    if (!record || record.taken || record.binding !== this.#binding(pub, role) || !(record.cipher instanceof kind))
+    if (!record || record.taken || record.binding !== this.#binding(pub, role) || !(record.held.cipher instanceof kind))
       throw Error('No current forwarded grant')
     record.taken = true
-    return record.cipher
+    return record.held.cipher
   }
 
   sender(pub: Publication, role: TrackRole) { return this.#take(pub, role, FrameSender) }
@@ -177,8 +192,8 @@ export class ForwardedFleetwing implements SignedMediaGroup {
   close(): void {
     if (this.signal.aborted) return
     this.#controller.abort()
-    for (const { cipher } of this.#tracks.values()) {
-      try { cipher.free() } catch { /* Release every other track as well. */ }
+    for (const { held } of this.#tracks.values()) {
+      try { held.free() } catch { /* Release every other track as well. */ }
     }
     this.#tracks.clear()
     this.#roles.clear()
