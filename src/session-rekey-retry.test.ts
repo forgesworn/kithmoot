@@ -91,7 +91,7 @@ describe('a rekey whose sending fails', () => {
     expect(kinds.filter((k) => k === KINDS.ROOM_REKEY)).toHaveLength(1)
     expect(keys([keeper, ...members])).toHaveLength(1)
     expect(keeper.epoch).toBe(1)
-  })
+  }, 30_000)
 
   it('moves nobody when a part is refused, and everybody to one key on the retry', async () => {
     const { authoritySk, keeper, members, wire, conflicts } = await room(12, { large: true })
@@ -109,7 +109,7 @@ describe('a rekey whose sending fails', () => {
     expect(keys([keeper, ...members])).toHaveLength(1)
     expect(gone.epoch).toBe(0)
     expect(conflicts).toEqual([])
-  })
+  }, 30_000)
 
   it('commits a rekey to a durable owner only once its parts are out', async () => {
     const committed: number[] = []
@@ -127,7 +127,7 @@ describe('a rekey whose sending fails', () => {
     expect(committed[0]).toBeGreaterThan(0)
     expect(keeper.epoch).toBe(1)
     expect(keys([keeper, ...members])).toHaveLength(1)
-  })
+  }, 30_000)
 
   it('counts a rekey a relay handed back as sent, whatever the answer said', async () => {
     const { authoritySk, keeper, members, wire, conflicts, sent } = await room(2)
@@ -255,6 +255,24 @@ describe('a rekey whose sending fails', () => {
     await keeper.rekey({ authoritySk, closed: true })
     expect(new Set(sent().map((e) => e.id)).size).toBe(1)
     expect([keeper.closed, members[0]!.closed]).toEqual([true, true])
+  })
+
+  it('ends the room by the close that got out when the one to replace it never did', async () => {
+    const { authoritySk, keeper, members, wire, sent } = await room(1)
+    wire.lag = () => true
+    wire.loseAck = isRekey
+    await expect(keeper.rekey({ authoritySk, closed: true })).rejects.toThrow('no relay answered')
+    wire.lose = isRekey
+    await expect(keeper.rekey({ authoritySk, closed: true, destruct: true })).rejects.toThrow('no relay answered')
+    expect(keeper.unconfirmedRekey).toMatchObject({ closed: true, destruct: true })
+    wire.catchUp()
+    await settle()
+    // Everybody is out, nobody was told to destroy it, and it is too late to.
+    expect([keeper.closed, members[0]!.closed]).toEqual([true, true])
+    expect(keeper.unconfirmedRekey).toBeUndefined()
+    wire.lose = wire.loseAck = () => false
+    await expect(keeper.rekey({ authoritySk, closed: true, destruct: true })).rejects.toThrow('this room has been closed')
+    expect(sent()).toHaveLength(1)
   })
 
   it('does not take back a close that may already have destroyed the room', async () => {

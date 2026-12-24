@@ -312,12 +312,13 @@ events linked via `["e", <primaryId>]` and verified against the authority's
 epoch `commit` in the primary body. An authority publishes every shard before
 the primary, so a send that stops part way moves nobody: a shard means nothing
 without the primary that names it. An authority that cannot tell whether a relay
-kept a rekey sends the same signed events again on a retry, never a second rekey
-for that epoch. The one exception is a closing rekey with the self-destruct flag
-sent after one without it: the room ends whichever a device reads first, and
-neither hands out a key, but a device that reads the plain one first is not told
-to self-destruct. Relays promise no order, so a reader keeps a
-shard that arrives before its primary and one that arrives after it. Legacy credentials without `pqseal` continue
+kept a rekey should send the same signed events again on a retry, not sign a
+second rekey for that epoch, for as long as it still has them. This library
+holds them in memory, so a restart loses them. The one exception is a closing
+rekey with the self-destruct flag sent after one without it: the room ends
+whichever a device reads first, and neither hands out a key, but a device that
+reads the plain one first is not told to self-destruct. Relays promise no order,
+so a reader keeps a shard that arrives before its primary and one that arrives after it. Legacy credentials without `pqseal` continue
 with classical NIP-44 sealing. Direct message invites encrypted to a PQ-capable
 recipient use `pqdm1.<b64u(ct)>.<outerNip44>` over the inner `PeerCrypt`
 payload (`kithmoot/v1/pq-dm-invite-mlkem768`). See fold-kit's `docs/seal-key.md`,
