@@ -266,7 +266,10 @@ try {
   const audioWindowMs = Number(process.env.RTP_AUDIO_WINDOW_MS ?? 0)
   const spread = Number(process.env.RTP_PRESENCE_SPREAD_MS ?? 0)
   assert(spread === 0 || (audioWindowMs && size > 1 && [4000, 8000, 10000].includes(spread)))
+  const localTiming = process.env.RTP_LOCAL_PRESENCE === '1'
+  if (localTiming) assert(spread > 0)
   if (audioWindowMs) console.error('Presence spread ' + spread)
+  if (localTiming) console.error('Presence timing local')
   const micFirst = process.env.RTP_MIC_FIRST === '1'
   if (micFirst) assert(audioWindowMs && forced && !retain && !rejoin)
   assert(audioWindowMs === 0 || (!split && forwarderGrant && workers && initialHold >= 1000 &&
@@ -292,7 +295,9 @@ try {
       grant: buildGrant({ authoritySk, roomId: node.room, device: devices[i], server: new URL(node.origin).host,
       scopes: ['turn', 'relay-read', 'relay-write'], grantId: hex(16), createdAt: issued, expiration: issued + 7200 }) }
     return call(page, 'identity', { url: signalling.url, invitation, call: callId, pairedTone, node, operatorKey, galleryLimit,
-      clockAudio: !!audioWindowMs, heartbeatAdvanceMs: Math.round(spread * i / (size - 1)), ...access })
+      clockAudio: !!audioWindowMs, ...access, ...(localTiming
+        ? { heartbeatWindowMs: spread }
+        : { heartbeatAdvanceMs: spread ? Math.round(spread * i / (size - 1)) : 0 }) })
   }))
   assert.equal(signalling.count(), size)
   const { room, epoch } = joined[0]
@@ -1494,7 +1499,7 @@ try {
       'Exceeded the room signalling budget')
   }
   receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: finalTraffic, beforeDeparture, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    separate, micPacketMs, micPacketRates, publishSpacingMs, micFirst, presenceSpreadMs: spread, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    separate, micPacketMs, micPacketRates, publishSpacingMs, micFirst, presenceSpreadMs: spread, localTiming, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }

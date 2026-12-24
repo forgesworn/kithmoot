@@ -27,8 +27,9 @@ let loginPayload: string, websocketImplementation: typeof WebSocket
 let plannedChange = false
 let references: TrackAdvert[] = [], adverts: TrackAdvert[] = []
 let claims: Partial<Record<SingularRole, number>> = {}
-async function join({ url, invitation, call, node, operatorKey, token, heartbeatAdvanceMs = 0 }: {
-  url: string; invitation: string; call: string; node: NodeRoomRecord; operatorKey: string; token: string; heartbeatAdvanceMs?: number
+async function join({ url, invitation, call, node, operatorKey, token, heartbeatAdvanceMs, heartbeatWindowMs }: {
+  url: string; invitation: string; call: string; node: NodeRoomRecord; operatorKey: string; token: string
+  heartbeatAdvanceMs?: number; heartbeatWindowMs?: number
 }) {
   if (!/^ws:\/\/127\.0\.0\.1:\d+$/.test(url)) throw Error('Local relay required')
   await init({ module_or_path: '/fleetwing.wasm' })
@@ -45,7 +46,9 @@ async function join({ url, invitation, call, node, operatorKey, token, heartbeat
     identity: localIdentity(generateSecretKey()), deviceSk: secret, secret: hexToBytes(invitation),
     // Keep the normal room reply jitter. Simultaneous arrivals can
     // share a single presence answer on the keeper's room connection.
-    timing: { heartbeatAdvanceMs }, epochSettleMs: 0, fleetwing: () => { throw Error('Unexpected mesh') },
+    // Choose the offset locally once. No roster, device ID or shared clock.
+    timing: { heartbeatAdvanceMs: heartbeatAdvanceMs ?? Math.floor(Math.random() * ((heartbeatWindowMs ?? 0) + 1)) },
+    epochSettleMs: 0, fleetwing: () => { throw Error('Unexpected mesh') },
     node, authority: node.authority, transport: relay,
   })
   await room.join([], {})
