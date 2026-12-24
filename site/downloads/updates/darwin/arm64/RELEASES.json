@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.295",
+  "currentRelease": "0.1.296",
   "releases": [
     {
-      "version": "0.1.295",
+      "version": "0.1.296",
       "updateTo": {
-        "version": "0.1.295",
-        "name": "0.1.295",
-        "pub_date": "2026-12-24T17:54:09Z",
-        "notes": "Files, photos and voice notes go to blossom.ditto.pub, a public server run by Soapbox. The old default, blossom.yakihonne.com, now refuses KithMoot’s encrypted files. If you had chosen it, the next file you send asks first and says why. Choose between Ditto, data.haus and Nostria in Settings → Privacy → Where files go. Each says who runs it and how big a file it takes. Your own server and Nowhere are still there. On Linux with Wayland, choose whether people see your pointer in a window you share. If you remove someone and the room’s keeper can’t confirm it, KithMoot tells you, so you can try again.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.295/KithMoot-0.1.295-mac-arm64.zip",
-        "sha256": "d5e84dc84286db708ad8222832cbf5d23af2e335198c7d57b8b418640bc8ee35",
-        "size": 219974853
+        "version": "0.1.296",
+        "name": "0.1.296",
+        "pub_date": "2026-12-24T21:11:35Z",
+        "notes": "Show opens a file the first time you press it. Before, pressing it straight after sending sometimes did nothing.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.296/KithMoot-0.1.296-mac-arm64.zip",
+        "sha256": "ae3d50048e56821ccf84b77231266d656df91101df2c84f323a55a2f008c9149",
+        "size": 219973946
       }
     }
   ]
