@@ -998,6 +998,15 @@ try {
     upload = { loss, stages, paused, clearedMs, recovered }
     console.error('Publisher feedback ' + JSON.stringify(upload))
   }
+  // Split an unavailable route from rejected signed frames. Keep
+  // this failure report to fixture positions and aggregate counts.
+  function assertReceivers(stage, rows) {
+    const missingRelay = rows.flatMap((r, client) => r.relay ? [] : [client])
+    const rejected = rows.flatMap((r, client) => r.media.flatMap((m, slot) =>
+      m.rejected === 0 ? [] : [{ client, slot, count: m.rejected }]))
+    assert(!missingRelay.length && !rejected.length,
+      stage + ' ' + JSON.stringify({ missingRelay, rejected: rejected.slice(0, 16), tracks: rejected.length }))
+  }
   // Check stop/restart of share sound and voice independently on the
   // original transceivers. In-flight media may drain before silence.
   const recoveries = [], restartDetails = []
@@ -1029,7 +1038,7 @@ try {
       controllerLoopMs: Math.round(loop.max / 1e6) })
   }
   assert(recoveries.every(ms => ms <= 500), 'Audio restart above 500 ms: ' + JSON.stringify({ recoveries, restartDetails }))
-  assert((await all('sample')).every(r => r.relay && r.media.every(m => m.rejected === 0)))
+  assertReceivers('Audio restart', await all('sample'))
   // Stop each presentation, including its own sound, independently. The
   // controller supplies the stop command and a test-only glyph reference.
   // No content matching is required in the actual signalling protocol.
@@ -1061,6 +1070,7 @@ try {
     await delay(550)
     const after = await all('sample')
     const resumed = await operator('snapshot')
+    assertReceivers('Share withdrawn ' + index, after)
     for (const i of [index, audio]) {
       assert(paused[i].input > 0, 'No presentation traffic before stop')
       assert.equal(resumed[i].input, paused[i].input, 'Stopped presentation still uploading')
@@ -1122,6 +1132,7 @@ try {
   const silent = rows => played.every(i => rows[viewer].media[i].quiet)
   const speaking = rows => rows.every((r, i) => i === viewer || r.media[voice].audible)
   const withdrawn = await until('sample', silent, 'monitor withdrawal')
+  assertReceivers('Monitor withdrawn', withdrawn)
   const disableMs = Math.round(performance.now() - changed)
   await delay(250)
   const held = await all('sample')
@@ -1133,7 +1144,7 @@ try {
   const enableMs = Math.round(performance.now() - enabling)
   const monitorChange = { sounds: played.length, disableMs, enableMs }
   assert(enableMs <= 500, 'Monitor resumption over 500 ms: ' + JSON.stringify(monitorChange))
-  assert((await all('sample')).every(r => r.relay && r.media.every(m => m.rejected === 0)))
+  assertReceivers('Monitor resumed', await all('sample'))
   // The last guest leaves. Monitor one continuing speaker per listener
   // in a ring, and check every remaining microphone after the change.
   const arm = () => Promise.all(pages.slice(0, continuingCount).map((page, listener) => {

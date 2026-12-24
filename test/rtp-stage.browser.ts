@@ -537,7 +537,14 @@ async function audioFeedback() {
 async function sample() {
   const counts = await rpc('counts') as { frames: number; rejected: number }[]
   const stats = await pc.getStats()
-  const transports = [...stats.values()].filter(s => s.type === 'transport')
+  // One WebRTC report can cover the entire room. Keep the first
+  // inbound entry for each MID, as the per-slot lookup did.
+  const inbound = new Map<string, RTCInboundRtpStreamStats>()
+  const transports = []
+  for (const row of stats.values()) {
+    if (row.type === 'transport') transports.push(row)
+    if (row.type === 'inbound-rtp' && !inbound.has(row.mid)) inbound.set(row.mid, row)
+  }
   const pair = transports.length === 1 ? stats.get(transports[0].selectedCandidatePairId) : undefined
   const relay = pair?.type === 'candidate-pair' && pair.state === 'succeeded' &&
     stats.get(pair.localCandidateId)?.type === 'local-candidate' && stats.get(pair.remoteCandidateId)?.type === 'remote-candidate' &&
@@ -549,7 +556,8 @@ async function sample() {
     const tile = displays.get(i)
     const { audible, quiet, offsetHz } = marker(i)
     const q = tile?.getVideoPlaybackQuality()
-    const rx = !slot.local && [...stats.values()].find(s => s.type === 'inbound-rtp' && s.mid === links[i].mid)
+    const mid = links[i].mid
+    const rx = slot.local || mid === null ? undefined : inbound.get(mid)
     const timing = pictures.get(i)
     const now = performance.now()
     const pictureGapMs = timing && Math.round(Math.max(timing.longest, now - timing.last))
