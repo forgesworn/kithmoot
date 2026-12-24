@@ -1,3 +1,5 @@
+import type { SpeechLimit } from '../../src/camera-budget.js'
+import { SpeechPriority } from './speech-priority.js'
 import { requireRtpRelayPair } from './forwarded-rtp-route.js'
 import { shareBitrate } from '../../src/share-encoding.js'
 import type { TrackAdvert, TrackRole } from '../../src/types.js'
@@ -33,6 +35,22 @@ export function rtpSenderEncoding(slot: Slot): RTCRtpEncodingParameters {
     maxBitrate: slot.screen ? shareBitrate(1280 * 720) : 200_000, scaleResolutionDownBy: 1 }
 }
 
+// Keep text at source resolution. Give up motion first, then stop only
+// the camera. Each recovery step still caps the two video encoders.
+type Pressure = 'paused' | SpeechLimit | undefined
+function publishingEncoding(slot: Slot, pressure: Pressure): RTCRtpEncodingParameters {
+  const encoding = { ...rtpSenderEncoding(slot), active: true }
+  if (!slot.video || !pressure) return encoding
+  if (slot.screen) {
+    const [maxFramerate, maxBitrate] = {
+      paused: [2, 400_000], low: [4, 800_000], medium: [8, 1_600_000],
+    }[pressure]
+    return { ...encoding, maxFramerate, maxBitrate }
+  }
+  if (pressure === 'paused') return { ...encoding, active: false }
+  return { ...encoding, maxFramerate: pressure === 'low' ? 6 : 9, maxBitrate: pressure === 'low' ? 120_000 : 160_000 }
+}
+
 interface RtpSourceAuthority {
   /** The current verified generation. Abort before detaching its peer. */
   signal: AbortSignal
@@ -57,6 +75,10 @@ export async function openRtpSources(
   const owned = new Map<TrackRole, Owned>()
   const pending = new Map<TrackRole, Promise<void>>()
   const live = new Set<TrackRole>()
+  const speech = new SpeechPriority(() => {})
+  let pressure: Pressure
+  let polling: ReturnType<typeof setInterval> | undefined
+  let reading = false
   let closed = false
   let published = Promise.resolve()
   let previous = ''
@@ -83,10 +105,15 @@ export async function openRtpSources(
     source.track.removeEventListener('ended', source.ended)
     source.track.enabled = false
     source.track.stop()
+    if (role === 'mic') {
+      clearInterval(polling)
+      if (!closed) speech.update('publisher', undefined, [])
+    }
   }
   function close() {
     if (closed) return
     closed = true
+    speech.clear()
     signal.removeEventListener('abort', close)
     for (const role of owned.keys()) release(role)
   }
@@ -155,11 +182,59 @@ export async function openRtpSources(
     return role !== 'screen-audio' || (!!screen && allowed('screen', screen))
   }
 
+  function current(role: TrackRole, source: Owned) {
+    if (closed || owned.get(role) !== source) return false
+    check()
+    const { link } = local.get(role)!
+    if (!allowed(role, source.track) || !link.sender.transform || link.currentDirection !== 'sendonly')
+      throw Error('RTP source withdrawn')
+    return true
+  }
+
+  async function configure(role: TrackRole, source: Owned) {
+    if (!current(role, source)) return
+    const { link: { sender }, slot } = local.get(role)!
+    const params = sender.getParameters()
+    if (sender.track !== source.track || params.encodings.length !== 1) throw Error('Unexpected RTP sender')
+    const encoding = publishingEncoding(slot, pressure)
+    Object.assign(params.encodings[0], encoding)
+    if (role === 'screen') params.degradationPreference = 'maintain-resolution'
+    await sender.setParameters(params)
+    if (!current(role, source)) return
+    if (encoding.active) live.add(role)
+    else live.delete(role)
+  }
+
+  speech.register(peer, (paused, limit) => {
+    if (closed) return
+    pressure = paused ? 'paused' : limit
+    for (const role of ['camera', 'screen'] as const) {
+      const source = owned.get(role)
+      if (source) void update(role, () => configure(role, source)).then(announce).catch(fail)
+    }
+  })
+
+  // One upload per source, independent of gallery size or page changes.
+  // Never attribute an old report to a replacement microphone or camera.
+  async function sample() {
+    const mic = owned.get('mic'), camera = owned.get('camera')
+    if (closed || reading || !mic || !live.has('mic')) return
+    reading = true
+    try {
+      let report: RTCStatsReport
+      try { report = await peer.getStats() } catch { return }
+      if (!current('mic', mic)) return
+      const video = camera && owned.get('camera') === camera && live.has('camera') ? camera.track.id : undefined
+      speech.update('publisher', peer, [...report.values()], mic.track.id, video)
+    } catch { fail() }
+    finally { reading = false }
+  }
+
   async function start(role: TrackRole, track: MediaStreamTrack) {
     const entry = local.get(role)
     try {
       check()
-      if (!entry || owned.has(role) || (role === 'screen-audio' && pending.has('screen')) ||
+      if (!entry || owned.has(role) || (role === 'screen-audio' && !live.has('screen')) ||
           [...owned.values()].some(s => s.track === track) ||
           track.kind !== (entry.slot.video ? 'video' : 'audio') || !allowed(role, track))
         throw Error('Unapproved RTP source')
@@ -170,25 +245,11 @@ export async function openRtpSources(
     const source = { track, ended: () => { void stop(role).catch(fail) } }
     owned.set(role, source)
     track.addEventListener('ended', source.ended, { once: true })
-    const { link, slot } = entry
     await update(role, async () => {
-      const current = () => {
-        if (closed || owned.get(role) !== source) return false
-        check()
-        if (!allowed(role, track) || !link.sender.transform || link.currentDirection !== 'sendonly')
-          throw Error('RTP source withdrawn')
-        return true
-      }
-      if (!current()) return
-      const sender = link.sender
-      await sender.replaceTrack(track)
-      if (!current()) return
-      const params = sender.getParameters()
-      if (sender.track !== track || params.encodings.length !== 1) throw Error('Unexpected RTP sender')
-      Object.assign(params.encodings[0], rtpSenderEncoding(slot), { active: true })
-      if (role === 'screen') params.degradationPreference = 'maintain-resolution'
-      await sender.setParameters(params)
-      if (current()) live.add(role)
+      if (!current(role, source)) return
+      await entry.link.sender.replaceTrack(track)
+      await configure(role, source)
+      if (role === 'mic' && current(role, source)) polling = setInterval(sample, 2000)
     })
     await announce()
     if (closed || owned.get(role) !== source) throw Error('RTP source stopped')

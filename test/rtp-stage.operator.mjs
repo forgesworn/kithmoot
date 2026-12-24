@@ -428,6 +428,31 @@ function run(method, arg) {
       for (const i of fresh) routes[i]?.keyframe()
       return { fresh, copies: routes.map(r => r.state.copies) }
     }
+    case 'uploadFault': {
+      // Local lab only. Drop generated microphone packets before Werift
+      // counts them, so its normal receiver reports reach the publisher.
+      assert(peers.length === 3 && slots[0].owner === 0 && !slots[0].video && !slots[0].screen)
+      const receiver = media[0][0].receiver
+      if (arg === true) {
+        assert(!routes[0].restore)
+        const handle = receiver.handleRTP
+        assert.equal(typeof handle, 'function')
+        let seen = 0, omitted = 0
+        receiver.handleRTP = function (...args) {
+          if (++seen % 5 === 0) { omitted++; return }
+          return handle.apply(this, args)
+        }
+        routes[0].restore = () => {
+          receiver.handleRTP = handle
+          return { seen, omitted }
+        }
+        return true
+      }
+      assert(arg === false && routes[0].restore)
+      const result = routes[0].restore()
+      delete routes[0].restore
+      return result
+    }
     case 'fault':
       assert(arg === -1 || arg === peers.length - 1)
       routes[0].state.omitFor = arg

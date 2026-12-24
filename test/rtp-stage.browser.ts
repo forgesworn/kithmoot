@@ -665,6 +665,19 @@ Object.assign(window, { trial: {
     deliverLogin = undefined
     return deliver && await deliver()
   },
+  async upload() {
+    if (!sources || failure) throw Error('Missing publisher')
+    const stats = [...(await pc.getStats()).values()]
+    const encoders = slots.flatMap((slot, i) => {
+      if (!slot.local) return []
+      const sender = links[i].sender
+      const { active, maxBitrate, maxFramerate, scaleResolutionDownBy } = sender.getParameters().encodings[0]
+      const sent = stats.find(row => row.type === 'outbound-rtp' && row.mid === links[i].mid)
+      const report = sent && stats.find(row => row.type === 'remote-inbound-rtp' && row.localId === sent.id)
+      return [[rtpSlotRole(slot), { active, maxBitrate, maxFramerate, scaleResolutionDownBy, lost: report?.packetsLost }]]
+    })
+    return Object.fromEntries(encoders)
+  },
   async incoming() {
     const stats = await pc.getStats()
     const received = [...stats.values()].filter(s => s.type === 'inbound-rtp')

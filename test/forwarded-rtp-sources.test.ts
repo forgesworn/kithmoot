@@ -9,8 +9,9 @@ const slots = [
   { local: true, screen: true, video: true },
   { local: false, screen: false, video: false },
 ]
+let sequence = 0
 function track(video = false) {
-  const t = Object.assign(new EventTarget(), { kind: video ? 'video' : 'audio', readyState: 'live',
+  const t = Object.assign(new EventTarget(), { id: String(++sequence), kind: video ? 'video' : 'audio', readyState: 'live',
     enabled: true, stop() { this.readyState = 'ended' } })
   return t as unknown as MediaStreamTrack
 }
@@ -197,4 +198,89 @@ it('retires all capture when room presence cannot be updated', async () => {
   await expect(sources.start('mic', mic)).rejects.toThrow('Unavailable')
   expect(life.signal.aborted).toBe(true)
   expect([mic.readyState, camera.readyState]).toEqual(['ended', 'ended'])
+})
+
+async function publishing() {
+  const setup = fixture()
+  const { open, links, consent, stats } = setup
+  const sources = await open(), mic = track(), sound = track()
+  consent.add('screen-audio')
+  await sources.start('mic', mic)
+  await sources.start('camera', track(true))
+  await sources.start('screen', track(true))
+  await sources.start('screen-audio', sound)
+  const encoding = (i: number) => links[i].sender.getParameters().encodings[0]
+  let n = 0
+  async function tick(lost: number, source = mic) {
+    const timestamp = n++ * 2000
+    stats.set('input', { type: 'media-source', id: 'input', kind: 'audio', trackIdentifier: source.id })
+    stats.set('audio', { type: 'outbound-rtp', kind: 'audio', id: 'audio', mediaSourceId: 'input', timestamp, packetsSent: n * 100 })
+    stats.set('report', { type: 'remote-inbound-rtp', kind: 'audio', id: 'report', localId: 'audio', timestamp, packetsLost: lost })
+    await vi.advanceTimersByTimeAsync(2000)
+  }
+  return { ...setup, sources, mic, sound, tick, encoding }
+}
+
+it('protects only the publishing microphone, slowing presentation motion and recovering on fresh reports', async () => {
+  vi.useFakeTimers()
+  try {
+    const { life, tick, sound, encoding, authority, links, stats } = await publishing()
+    const original = links.map((_, i) => encoding(i))
+    await tick(0, sound)
+    await tick(6, sound)
+    await tick(12, sound)
+    expect(encoding(1)).toEqual(original[1])
+    await tick(0)
+    await tick(6)
+    expect(encoding(1)).toMatchObject({ active: true, maxBitrate: 120_000 })
+    expect(encoding(3)).toMatchObject({ active: true, maxFramerate: 4, scaleResolutionDownBy: 1 })
+    await tick(12)
+    expect(encoding(1).active).toBe(false)
+    expect(authority.presence.mock.calls.at(-1)?.[0]).toEqual(['mic', 'screen', 'screen-audio'])
+    expect(encoding(3)).toMatchObject({ active: true, maxFramerate: 2, scaleResolutionDownBy: 1 })
+    expect(links[3].sender.getParameters()).toMatchObject({ degradationPreference: 'maintain-resolution' })
+    for (const i of [0, 2]) expect(encoding(i)).toEqual(original[i])
+    // Repeated or absent reports cannot earn recovery.
+    await vi.advanceTimersByTimeAsync(12_000)
+    expect(encoding(1).active).toBe(false)
+    stats.delete('report')
+    await vi.advanceTimersByTimeAsync(2000)
+    await tick(12)
+    for (const [camera, fps] of [[120_000, 4], [160_000, 8], [200_000, 12]]) {
+      for (let i = 0; i < 5; i++) await tick(12)
+      expect(encoding(1)).toMatchObject({ active: true, maxBitrate: camera })
+      expect(encoding(3).maxFramerate).toBe(fps)
+    }
+    expect(links.map((_, i) => encoding(i))).toEqual(original)
+    expect(authority.presence.mock.calls.at(-1)?.[0]).toContain('camera')
+    life.abort()
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
+it('cannot restart a withdrawn camera or share from a delayed pressure update', async () => {
+  vi.useFakeTimers()
+  try {
+    const { life, tick, consent, sources, links, mic, sound, authority } = await publishing()
+    await tick(0)
+    await tick(6)
+    await tick(12)
+    const proceed = Promise.withResolvers<void>()
+    const camera = links[1].sender
+    const apply = camera.setParameters.bind(camera)
+    camera.setParameters = async p => { await proceed.promise; await apply(p) }
+    for (let i = 0; i < 5; i++) await tick(12)
+    const old = camera.track!
+    consent.delete('camera')
+    consent.delete('screen')
+    const stopped = sources.recheck()
+    expect([old.readyState, sound.readyState]).toEqual(['ended', 'ended'])
+    proceed.resolve()
+    await stopped
+    await tick(12)
+    expect(links.slice(0, 4).map(l => l.sender.track)).toEqual([mic, null, null, null])
+    expect(authority.presence.mock.calls.at(-1)?.[0]).toEqual(['mic'])
+    expect(authority.retire).not.toHaveBeenCalled()
+    life.abort()
+  } finally { vi.useRealTimers() }
 })

@@ -119,6 +119,8 @@ const desktop = process.env.RTP_ELECTRON_BINARY
 const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
 const impair = process.env.RTP_IMPAIR_VIEWER === '1'
+const impairUpload = process.env.RTP_IMPAIR_PUBLISHER === '1'
+if (impairUpload) assert(size === 3 && paired && events && !split)
 const automatic = process.env.RTP_AUTOMATIC === '1'
 if (automatic) assert(impair, 'Autonomous feedback needs a loss and recovery phase')
 const selections = []
@@ -856,6 +858,69 @@ try {
     assert.fail('Speech interruption while paging: ' + JSON.stringify({ pageQuietMs, pageRenderMs,
       pageWallMs, pageControllerLoopMs, pageOperatorLoopMs, impairment, steps, failed }))
   }
+  let upload
+  if (impairUpload) {
+    // The listener impairment and page measurements are over. Test the
+    // first publisher separately, including the camera of each bystander.
+    const start = performance.now()
+    const stages = []
+    const elapsed = () => Math.round(performance.now() - start)
+    async function waitForUpload(active, ceiling, timeout) {
+      const end = performance.now() + timeout
+      for (;;) {
+        const [first, ...others] = await all('upload')
+        const { mic, camera, screen } = first
+        assert(mic.active && first['screen-audio'].active && screen.active && screen.scaleResolutionDownBy === 1)
+        assert(others.every(row => row.camera.active && row.camera.maxBitrate === 200_000))
+        const bitrate = camera.active ? camera.maxBitrate : 0
+        if (stages.at(-1)?.bitrate !== bitrate || stages.at(-1)?.fps !== screen.maxFramerate)
+          stages.push({ ms: elapsed(), bitrate, fps: screen.maxFramerate, lost: mic.lost })
+        if (camera.active === active && bitrate === ceiling && screen.maxFramerate === (active ? 12 : 2)) return
+        assert(performance.now() < end, 'Missing publisher response ' + JSON.stringify(stages))
+        await delay(200)
+      }
+    }
+    await waitForUpload(true, 200_000, 3000)
+    await all('continuity', 'reset')
+    await operator('uploadFault', true)
+    let loss, paused, recovered
+    try {
+      await waitForUpload(false, 0, 30_000)
+      assert(stages.some(r => r.bitrate === 120_000 && r.fps === 4))
+      await checkAdverts([1])
+      await delay(600)
+      const before = await operator('snapshot')
+      const pictures = await all('sample')
+      await delay(1800)
+      const after = await operator('snapshot')
+      const current = await all('sample')
+      assert.equal(after[1].input, before[1].input, 'Camera still uploading')
+      for (const i of [0, 2, 3]) assert(after[i].input > before[i].input, 'Publisher stopped sound or presentation')
+      for (const [i, row] of current.entries()) {
+        assert(row.relay)
+        if (i === 0) continue
+        assert(row.media[3].width === 1280 && row.media[3].visible > pictures[i].media[3].visible)
+      }
+      const scores = (await all('charts', Object.assign({}, ...await all('references')))).flat()
+      assert(scores.length === 4 && Math.min(...scores) >= .9)
+      const audio = (await all('continuity', 'report')).flat()
+      assert(audio.length === 10)
+      paused = { input: after.slice(0, 4).map((r, i) => r.input - before[i].input),
+        quietMs: Math.max(...audio.map(a => a.longestMs)), minChartScore: Math.floor(Math.min(...scores) * 1000) / 1000 }
+    } finally { loss = await operator('uploadFault', false) }
+    const clearedMs = elapsed()
+    assert(loss.omitted > 0 && loss.omitted === Math.floor(loss.seen / 5))
+    await waitForUpload(true, 200_000, 100_000)
+    const back = stages.slice(stages.findIndex(r => r.bitrate === 0) + 1)
+    assert(back.some(r => r.bitrate === 120_000 && r.fps === 4) && back.some(r => r.bitrate === 160_000 && r.fps === 8))
+    await checkAdverts()
+    const initial = await all('sample')
+    await until('sample', rows => rows.slice(1).every((r, i) =>
+      r.media[1].visible > initial[i + 1].media[1].visible && r.media[0].audible && r.media[2].audible), 'publisher recovery')
+    recovered = elapsed()
+    upload = { loss, stages, paused, clearedMs, recovered }
+    console.error('Publisher feedback ' + JSON.stringify(upload))
+  }
   // Check stop/restart of share sound and voice independently on the
   // original transceivers. In-flight media may drain before silence.
   const recoveries = [], restartDetails = []
@@ -1150,7 +1215,7 @@ try {
   receipt = { pairedNode: desk ? desk.proof : undefined, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
-    roomCaptureConfirmed: true, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
+    roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
   if (automatic) console.error('Viewer selections ' + JSON.stringify(selections))
