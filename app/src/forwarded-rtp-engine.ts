@@ -354,7 +354,7 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
     show(next: RtpGalleryPage): void { page = { ...next }; queueMicrotask(() => { try { current?.show() } catch { /* The audience is ending. */ } }) },
     pages: () => current?.pages ?? 1,
     /** For the call's own diagnostics. No addresses, keys or identifiers. */
-    status: () => ({ phase, trouble, epoch: room.epoch, asking: member?.status().asked !== undefined, audiences, failures, sending: [...sending], heard: current?.audience.heard().length ?? 0, last,
+    status: () => ({ phase, trouble, epoch: room.epoch, asking: member?.status().asked !== undefined, audiences, failures, sending: [...sending], heard: current?.audience.heard().length ?? 0, keys: member?.status().keys, last,
       frames: current && frames ? frames.counts(current.audience.digest) : [] }),
     peer: () => current?.peer,
     /** The latest round that this device has a place in. */

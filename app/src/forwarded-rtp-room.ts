@@ -107,6 +107,11 @@ export function openApprovedRtp(room: RtpRoom, approval: RtpRoomApproval,
       accepted.add(local)
       return events
     },
+    /** The same keys again for one of the others. */
+    publishAgain(device: string, secret: Uint8Array, expiresAt?: number) {
+      requireCurrent()
+      return group.wrapAgain(device, secret, expiresAt)
+    },
     receive(event: Event, secret: Uint8Array) {
       if (!verify() || getPublicKey(secret) !== local) return false
       let source: string | undefined

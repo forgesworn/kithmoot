@@ -29,10 +29,13 @@ async function room(size: number, joined = size) {
   const node = readNodeRoom(signNodeRoom({ authoritySk: authority, room: deriveRoom(secret).roomId, serviceKey: getPublicKey(generateSecretKey()),
     origin: 'https://trial.example', now: seconds(), endsAt: seconds() + 3600 }), seconds())!
   const call = { id: hex(101), since: seconds() }, stopped = new AbortController()
+  const wire = { lost: 0, lose: (_event: Event): boolean => false,
+    /** What the relay brings the person with this key. */
+    carry: (_to: Uint8Array, _event: Event, deliver: () => void) => deliver() }
   const connect = (key: Uint8Array) => {
     const carrier = new SimTransport(sim), relay = rtpRoomTransport(node, localIdentity(key))
     relay.publish = vi.fn(carrier.publish.bind(carrier))
-    relay.subscribe = carrier.subscribe.bind(carrier)
+    relay.subscribe = (filters, onEvent, onEose) => carrier.subscribe(filters, event => wire.carry(key, event, () => onEvent(event)), onEose)
     release.push(() => relay.close())
     return relay
   }
@@ -55,7 +58,7 @@ async function room(size: number, joined = size) {
   const access = new Map(people.map(p => [p.session.device, seconds() + 3600])), states: RtpKeeperState[] = []
   const at = { open: vi.fn(async (_routes: { digest: string; lease: { expires: number } }, _devices: readonly string[]) => {}),
     renew: vi.fn(async (_digest: string, _expires: number) => {}), withdraw: vi.fn(async (_digest: string) => {}) }
-  const refused = new Set<string>(), wire = { lost: 0, lose: (_event: Event): boolean => false }
+  const refused = new Set<string>()
   const [own] = people
   const keep = () => {
     const keeper = keepRtpCall(own.session, node, own.relay, own.key, { call: call.id, operator, authority, node: at as never, signal: stopped.signal,
@@ -301,6 +304,45 @@ it('asks again for a media key that was lost on its way', async () => {
   await vi.waitFor(() => expect(lost).toBe(1), { timeout: 5000 })
   expect(c.member.audience()!.heard()).not.toContain(b.session.device)
   await r.together([a, b, c], 5000)
+  expect(r.at.open).toHaveBeenCalledOnce()
+}, 15000)
+
+it('has the media key of somebody whom the room shows only after it came', async () => {
+  const r = await room(3, 0), [a, b, c] = r.people
+  // One person's own notices reach one other late, but not their media key.
+  const held: (() => void)[] = [], arrived = new Set<string>(), theirs = new Set<string>(), publish = b.relay.publish
+  let late = true
+  b.relay.publish = vi.fn(event => { theirs.add(event.id); return publish(event) })
+  r.carry = (to, event, deliver) => {
+    if (to === c.key && late && event.kind !== KINDS.SIGNAL_WRAP && theirs.has(event.id)) return void held.push(deliver)
+    if (to === c.key && unwrapForwardedSignal(event, { recipientSk: c.key, roomId: r.node.room })?.from === b.session.device) arrived.add(event.id)
+    deliver()
+  }
+  for (const p of [a, b, c]) await p.join()
+  r.keep()
+  await vi.waitFor(() => expect(arrived.size).toBe(1), { timeout: 8000 })
+  expect(c.member.audience()).toBeUndefined()
+  late = false
+  for (const deliver of held.splice(0)) deliver()
+  await r.together([a, b, c], 1000)
+  expect(arrived.size).toBe(1)
+  expect(c.member.status().keys).toEqual({ ahead: 1, asked: 0 })
+  expect(r.at.open).toHaveBeenCalledOnce()
+}, 15000)
+
+it('is sent a media key again that it could not use when it came', async () => {
+  const r = await room(3), [a, b, c] = r.people
+  const wraps = new Set<string>()
+  // The first reaches this person's client, which then has no use for it.
+  r.carry = (to, event, deliver) => {
+    if (to === c.key && unwrapForwardedSignal(event, { recipientSk: c.key, roomId: r.node.room })?.from === b.session.device && wraps.add(event.id).size === 1) return
+    deliver()
+  }
+  r.keep()
+  await vi.waitFor(() => expect(wraps.size).toBe(1), { timeout: 5000 })
+  await r.together([a, b, c], 4000)
+  expect(wraps.size).toBe(2)
+  expect(c.member.status().keys).toEqual({ ahead: 0, asked: 1 })
   expect(r.at.open).toHaveBeenCalledOnce()
 }, 15000)
 

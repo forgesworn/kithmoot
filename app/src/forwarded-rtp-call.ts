@@ -204,6 +204,11 @@ export class SignedRtpCall {
         progress()
         return events
       },
+      /** For one of the others who has not had this device's keys. */
+      publishAgain(device: string, secret: Uint8Array) {
+        if (!valid()) return denied()
+        return group.publishAgain(device, secret, expires)
+      },
       receive(event: Event, secret: Uint8Array) {
         if (!valid() || !group.receive(event, secret) || !valid()) return false
         progress()

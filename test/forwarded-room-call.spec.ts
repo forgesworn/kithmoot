@@ -691,7 +691,10 @@ function withPhone(trial: Awaited<ReturnType<typeof room>>, native: ReturnType<t
         if (old?.pages !== step.pages || old.phone !== step.phone) steps.push(step)
         return rows.every(row => row.heard === pages.length && row.seen === pages.length) && reached.heard === pages.length && reached.seen === pages.length
       }, { message: label, timeout, intervals: [100] }).toBe(true)
-    } finally { trial.log(label, { at: trial.at(), ms: Date.now() - from, steps, last }) }
+    } finally {
+      const keys = await Promise.all(pages.map(page => page.evaluate(() => (window as unknown as { __kithmootForwardedCall?(): { keys?: unknown } }).__kithmootForwardedCall?.()?.keys).catch(() => undefined)))
+      trial.log(label, { at: trial.at(), ms: Date.now() - from, keys, steps, last })
+    }
   }
   const did = (what: string) => expect.poll(() => {
     const last = native.stages().at(-1)

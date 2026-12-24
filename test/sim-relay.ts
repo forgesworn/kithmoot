@@ -88,7 +88,9 @@ export class SimTransport implements RelayTransport {
 
   subscribe(filters: Filter[], onEvent: (event: Event) => void, onEose?: () => void): () => void {
     if (this.#closed) throw new Error('transport is closed')
-    const off = this.#relay.subscribe(filters, onEvent)
+    // As the real client does: the same event again is not delivered twice.
+    const seen = new Set<string>()
+    const off = this.#relay.subscribe(filters, event => { if (!seen.has(event.id)) { seen.add(event.id); onEvent(event) } })
     onEose?.()
     return off
   }

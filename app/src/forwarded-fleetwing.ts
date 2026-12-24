@@ -61,6 +61,8 @@ export class ForwardedFleetwing implements SignedMediaGroup {
   #context: string
   #epoch: bigint
   #tracks = new Map<string, { binding: string; held: Held<FrameSender | FrameReceiver>; taken: boolean }>()
+  /** What the others were given, for one of them who asks again. */
+  #given?: Partial<Record<TrackRole, string>>
 
   constructor(audience: ForwardedAudience, private readonly local: string, readonly transport: 'krf2' | 'rtp' = 'krf2',
       private readonly keys: FrameKeys = localFrameKeys) {
@@ -105,7 +107,7 @@ export class ForwardedFleetwing implements SignedMediaGroup {
   }
 
   /** Issue once for this snapshot. Return a separately encrypted event
-   * per other admitted device. Retries reuse these events. */
+   * per other admitted device. */
   wrapGrants(tracks: PublishedTracks, senderSk: Uint8Array, expiresAt?: WrapOptions['expiresAt']): Map<string, Event> {
     if (this.signal.aborted || this.#bundled.has(this.local) || getPublicKey(senderSk) !== this.local) throw Error('Wrong publisher device')
     const grants: Partial<Record<TrackRole, string>> = {}
@@ -122,12 +124,22 @@ export class ForwardedFleetwing implements SignedMediaGroup {
           events.set(recipientPubkey, wrapForwardedSignal(this.#room, grants, { senderSk, recipientPubkey, expiresAt }))
       }
       this.#bundled.add(this.local)
+      this.#given = grants
       return events
     } catch (error) {
       // A partially issued set must never be used or resumed.
       this.close()
       throw error
     }
+  }
+
+  /** The same keys once more for one device, sealed afresh. A client drops an
+   * event that it has already seen, and refuses one that has grown old, so
+   * the first event cannot help somebody who could not use it when it came. */
+  wrapAgain(recipientPubkey: string, senderSk: Uint8Array, expiresAt?: WrapOptions['expiresAt']): Event {
+    if (this.signal.aborted || !this.#given || recipientPubkey === this.local || !this.#devices.has(recipientPubkey) || getPublicKey(senderSk) !== this.local)
+      throw Error('No grants for this device')
+    return wrapForwardedSignal(this.#room, this.#given, { senderSk, recipientPubkey, expiresAt })
   }
 
   /** Compare the whole batch with the independently approved publications.
@@ -192,6 +204,7 @@ export class ForwardedFleetwing implements SignedMediaGroup {
   close(): void {
     if (this.signal.aborted) return
     this.#controller.abort()
+    this.#given = undefined
     for (const { held } of this.#tracks.values()) {
       try { held.free() } catch { /* Release every other track as well. */ }
     }

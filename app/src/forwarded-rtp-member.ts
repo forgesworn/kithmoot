@@ -34,10 +34,9 @@ export interface RtpMemberOptions {
 }
 const seconds = () => Math.floor(Date.now() / 1000)
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
-const GRANTS_PER_PERSON = 4
+const GRANTS_PER_PERSON = 4, EARLY_PEOPLE = 31
 /** When to say again that something has not arrived. The relay keeps none of
- * these messages, so one sent while a device reconnects is lost. A key can be
- * sent again only while it is fresh. */
+ * these messages, so one sent while a device reconnects is lost. */
 const CHASE_MS = [2000, 5000, 12_000], UNHEARD_MS = 17_000
 /** The keeper renews well before this much is left. */
 const UNRENEWED_MS = 80_000
@@ -80,14 +79,16 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
   let offered: Round & { roles: readonly TrackRole[] } | undefined
   let current: RtpAudience | undefined, waiting: Decision | undefined, ahead: Event | undefined
   const early = new Map<string, Event[]>()
-  let sent: ReadonlyMap<string, Event> = new Map(), chasing: ReturnType<typeof setInterval> | undefined
+  /** For the call's diagnostics: media keys that came before the room showed
+   * their sender, and those that had to be asked for. */
+  const keys = { ahead: 0, asked: 0 }
+  let chasing: ReturnType<typeof setInterval> | undefined
   const repeated = new Map<string, number>()
   let unsubscribe: (() => void) | undefined, off: (() => void) | undefined
   function close(): void {
     if (lifetime.signal.aborted) return
     lifetime.abort()
     clearInterval(chasing)
-    sent = new Map()
     admission.close()
     asked = waiting = ahead = offered = undefined
     early.clear()
@@ -149,25 +150,25 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
       if (step < CHASE_MS.length && now - from >= CHASE_MS[step]) {
         step++
         const heard = new Set(audience.heard())
-        for (const { device } of audience.members) if (!heard.has(device)) state({ ...round, tracks }, allowed, device)
+        for (const { device } of audience.members) if (!heard.has(device)) { keys.asked++; state({ ...round, tracks }, allowed, device) }
       }
       // Nothing else will bring it. Start again with everybody's new keys.
       if (!gaveUp && now - from >= UNHEARD_MS) { gaveUp = true; if (!audience.grantsReady()) ask(round, SLOT_ORDER) }
       if (audience.remaining() < UNRENEWED_MS && now - renewal >= 20_000) { renewal = now; state({ ...round, tracks }, allowed) }
     }, 500)
-    audience.signal.addEventListener('abort', () => { if (current === audience) { clearInterval(chasing); sent = new Map() } }, { once: true })
+    audience.signal.addEventListener('abort', () => { if (current === audience) clearInterval(chasing) }, { once: true })
   }
   /** Somebody in this audience has not had this device's key. */
   function repeat(event: Event): boolean {
     if (!current || current.signal.aborted || !last) return false
     const inner = unwrapRtpReady(event, { recipientSk: secret, roomId: room.roomId })
     if (!inner) return false
-    const { nonce, serial, endpoint } = inner.body, member = current.members.find(m => m.device === inner.from), grant = sent.get(inner.from), now = performance.now()
-    if (!member || !grant || nonce !== last.nonce || serial !== last.serial || endpoint.device !== inner.from || endpoint.join !== member.join ||
+    const { nonce, serial, endpoint } = inner.body, member = current.members.find(m => m.device === inner.from), now = performance.now()
+    if (!member || nonce !== last.nonce || serial !== last.serial || endpoint.device !== inner.from || endpoint.join !== member.join ||
         SLOT_ORDER.some(role => member.tracks[role] !== endpoint.tracks[role]) || now - (repeated.get(inner.from) ?? -Infinity) < 1500) return true
     repeated.set(inner.from, now)
     const audience = current
-    void sendRtpSignal(relay, grant, () => live() && current === audience && !audience.signal.aborted).catch(() => {})
+    void sendRtpSignal(relay, audience.publishAgain(inner.from, secret), () => live() && current === audience && !audience.signal.aborted).catch(() => {})
     return true
   }
   function invited(event: Event): boolean {
@@ -217,7 +218,7 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
       for (const list of early.values()) for (const event of list) audience.receive(event, secret)
       early.clear()
       const allowed = () => live() && current === audience && !audience.signal.aborted
-      const grants = sent = audience.publish(secret)
+      const grants = audience.publish(secret)
       repeated.clear()
       // One person who cannot be reached must not keep the rest waiting.
       void publishRtpBatch(grants, event => sendRtpSignal(relay, event, allowed).catch(() => {})).catch(() => {})
@@ -229,11 +230,21 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
     if (event.kind !== KINDS.SIGNAL_WRAP || !live()) return
     if (current && !current.signal.aborted && current.receive(event, secret)) return
     if (decided(event) || invited(event) || repeat(event) || !(asked || waiting)) return
-    // A media key for the audience that is being approved, ahead of its approval.
+    // A media key for the audience that is being approved, ahead of its
+    // approval and perhaps of the room showing who sent it. Only the approval
+    // says whose is of any use.
     const opened = unwrapForwardedSignal(event, { recipientSk: secret, roomId: room.roomId })
-    if (!opened || opened.from === room.device || !room.participants().some(v => !v.agent && v.call?.id === call && v.call!.devices.includes(opened.from))) return
+    if (!opened || opened.from === room.device) return
     const list = early.get(opened.from) ?? []
-    if (list.some(e => e.id === event.id) || !early.has(opened.from) && early.size >= 31) return
+    if (list.some(e => e.id === event.id)) return
+    const shown = new Set(room.participants().flatMap(v => !v.agent && v.call?.id === call ? v.call!.devices : []))
+    if (!early.has(opened.from) && early.size >= EARLY_PEOPLE) {
+      // Anybody in the room can send one. People on the call come first.
+      const stranger = [...early.keys()].find(device => !shown.has(device))
+      if (!stranger || !shown.has(opened.from)) return
+      early.delete(stranger)
+    }
+    if (!shown.has(opened.from)) keys.ahead++
     early.set(opened.from, [...list, structuredClone(event)].slice(-GRANTS_PER_PERSON))
   }
 
@@ -260,6 +271,6 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
       const round = asked ?? last
       return !!round && ask(round, SLOT_ORDER)
     },
-    status: () => ({ serial, asked: asked?.serial, waiting: waiting?.plan.serial, buffered: [...early.values()].reduce((n, l) => n + l.length, 0) }),
+    status: () => ({ serial, asked: asked?.serial, waiting: waiting?.plan.serial, buffered: [...early.values()].reduce((n, l) => n + l.length, 0), keys: { ...keys } }),
   }
 }
