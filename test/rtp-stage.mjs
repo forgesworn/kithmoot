@@ -59,7 +59,7 @@ const initialHold = Number(process.env.RTP_PAGE_HOLD_MS ?? 0)
 assert(!pinPage || size >= 4)
 assert(Number.isSafeInteger(initialHold) && initialHold >= 0 && initialHold <= 2000)
 let beforeFirstPage
-assert([3, 4, 6, 8, 12].includes(size))
+assert([3, 4, 6, 8, 12, 16].includes(size))
 assert(remoteEndpoints.length <= Math.floor(size / 2))
 const localCount = size - remoteEndpoints.length
 const separate = process.env.RTP_SEPARATE_BROWSERS === '1'
@@ -70,7 +70,11 @@ const prepareRelay = process.env.RTP_PREPARE_RELAY === '1'
 if (prepareRelay) assert(forced && paired && events)
 if (forced) assert(events && !rejoin && !split, 'Keeper removal needs the paired room and no guest return')
 if (rejoin) assert(size === 3, 'Only the three-client trial re-admits a guest')
-if (forced) assert([3, 6, 8, 12].includes(size), 'Measure two, five, seven or eleven continuing devices')
+if (forced) assert([3, 6, 8, 12, 16].includes(size), 'Unsupported removal trial size')
+// The paired fixture has 64 relay ports. Sixteen clients and their
+// forwarder need 32 pairs of allocations across two overlapping rounds
+// at most. Keep this step on the authenticated private route.
+if (size === 16) assert(forced && separate && pinPage && galleryLimit === 4)
 const continuingCount = forced ? size - 1 : 2
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 const extended = seconds === 2700
@@ -87,7 +91,7 @@ if (after) assert(retain && !rotate && seconds <= 10)
 const renewalTrial = rotate || after
 if (paired) {
   assert(isAbsolute(process.env.E2E_NODE_SHELTER_BINARY ?? ''), 'Set the local Shelter executable')
-  assert(!split && !renewalTrial && !soak && size <= 12, 'Paired trial uses local clients and regular short-lived logins')
+  assert(!split && !renewalTrial && !soak && size <= 16, 'Paired trial uses local clients and regular short-lived logins')
 }
 const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
 // Compress the time between real login changes. Never change the
@@ -122,7 +126,7 @@ const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
 const impair = process.env.RTP_IMPAIR_VIEWER === '1'
 const impairUpload = process.env.RTP_IMPAIR_PUBLISHER === '1'
-if (impairUpload) assert([3, 6, 8, 12].includes(size) && paired && events && !split)
+if (impairUpload) assert([3, 6, 8, 12, 16].includes(size) && paired && events && !split)
 const automatic = process.env.RTP_AUTOMATIC === '1'
 if (automatic) assert(impair, 'Autonomous feedback needs a loss and recovery phase')
 const selections = []
