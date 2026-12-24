@@ -178,6 +178,16 @@ try {
   http.listen(split?.web ?? 0, host)
   await once(http, 'listening')
   const launch = () => chromium.launch({ args: ['--disable-audio-output', '--autoplay-policy=no-user-gesture-required'] })
+  async function connectBrowser(index) {
+    try {
+      return await chromium.connect(remoteEndpoints[index], { timeout: 8000 })
+    } catch (error) {
+      // Playwright embeds the control endpoint in both its message and
+      // call log. Keep only the stage and remote position on failure.
+      const reason = error.name === 'TimeoutError' ? 'timed out' : 'failed'
+      throw Error('Remote browser ' + index + ' connection ' + reason)
+    }
+  }
   browser = await launch()
   let allocated = false
   const origin = 'http://' + host + ':' + http.address().port
@@ -195,7 +205,7 @@ try {
     } else {
       if (i >= localCount || (separate && allocated)) {
         const processBrowser = i >= localCount
-          ? await chromium.connect(remoteEndpoints[i - localCount], { timeout: 8000 }) : await launch()
+          ? await connectBrowser(i - localCount) : await launch()
         children.push(() => processBrowser.close())
         assert.equal(processBrowser.version(), browser.version())
         page = await processBrowser.newPage()
