@@ -323,6 +323,7 @@ export async function mixedPresenterPair(children) {
         // Native has an existing addressed inbox. The fresh challenge can
         // wait there while the phone closes the old peer and renews access.
         // No replacement decision is possible without its signed response.
+        checkAdmissions(1, 'after-removal')
         const projection = mark('decision', execute(pages[0], 'recover', Array.from(authoritySk)))
         projection.catch(() => {}) // Awaited below after the native request.
         return { epoch, cleared, projection }
@@ -344,10 +345,12 @@ export async function mixedPresenterPair(children) {
         request.response <= nativeMs.access)
       assert(nativeMs.retired <= nativeMs.release && nativeMs.release <= nativeMs.roster &&
         nativeMs.roster <= nativeMs.access && nativeMs.access <= nativeMs.login)
-      checkAdmissions(1, 'after-removal')
       progress('Android survivor approval')
       send({ challenged: true })
       assert.equal(JSON.parse(await read()).requested, true)
+      // The keeper authenticates its writer for the new challenge.
+      // Android confirming its request proves delivery of that challenge.
+      checkAdmissions(2, 'replacement-challenge')
       const replacement = await projection
       assert.deepEqual(Object.keys(replacement).sort(), ['digest', 'lease', 'sources'])
       assert(replacement.digest !== first.digest && replacement.lease.expires <= first.lease.expires)
