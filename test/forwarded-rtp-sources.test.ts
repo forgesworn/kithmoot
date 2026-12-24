@@ -102,6 +102,33 @@ it('retires an unconfirmed capture on a changed route, sender, owner, timeout or
   } finally { vi.useRealTimers() }
 })
 
+it('keeps senders off during a prolonged consent check and refuses a late change of relay', async () => {
+  vi.useFakeTimers()
+  try {
+    for (const changed of [false, true]) {
+      const { open, stats, peer, life, links } = fixture()
+      const pair = stats.get('pair')!
+      Object.assign(pair, { state: 'in-progress' })
+      const read = vi.spyOn(peer, 'getStats')
+      const start = open()
+      await vi.advanceTimersByTimeAsync(600)
+      expect(read).toHaveBeenCalledTimes(7)
+      expect(links.every(link => !link.sender.track && !link.sender.getParameters().encodings[0].active)).toBe(true)
+      Object.assign(pair, { state: 'succeeded' })
+      if (changed) {
+        stats.set('new', { ...pair })
+        Object.assign(stats.get('transport')!, { selectedCandidatePairId: 'new' })
+      }
+      const result = changed ? expect(start).rejects.toThrow('Changed selected RTP route') : expect(start).resolves.toBeTruthy()
+      await vi.advanceTimersByTimeAsync(250)
+      await result
+      expect(read).toHaveBeenCalledTimes(8)
+      expect(life.signal.aborted).toBe(changed)
+      life.abort()
+    }
+  } finally { vi.useRealTimers() }
+})
+
 it('requires success again at capture even if the selected relay was still checking at setup', async () => {
   const { open, stats, life, links } = fixture()
   Object.assign(stats.get('pair')!, { state: 'in-progress' })

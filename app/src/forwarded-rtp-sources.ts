@@ -158,7 +158,7 @@ export async function openRtpSources(
         link.sender.track || direction !== link.direction || direction !== link.currentDirection)) throw Error('Changed RTP capture binding')
       return ms
     }
-    await confirmRtpRelayPair(peer, signal, remaining)
+    await confirmRtpRelayPair(peer, signal, remaining, 'capture')
     remaining()
     signal.addEventListener('abort', close, { once: true })
   } catch (error) { fail(); throw error }

@@ -25,9 +25,11 @@ function waitForSample(signal: AbortSignal, delay: number) {
  * Never return the raw report or carry an observation between operations.
  * Only a complete, unambiguous relay pair still checking can be retried. */
 export async function confirmRtpRelayPair(peer: RTCPeerConnection, signal: AbortSignal,
-    remaining: () => number) {
+    remaining: () => number, phase: 'capture' | 'offer') {
   let selection: string | undefined
-  const delays = [20, 40, 80, 100]
+  // During a staggered startup another device can already be sending.
+  // Recheck that exact pair within the one-second capture deadline.
+  const delays = phase === 'capture' ? [20, 40, 80, 100, 150, 200, 250] : [20, 40, 80, 100]
   for (let sample = 0; ; sample++) {
     const timeout = remaining()
     const stats = await boundedRtpSetup(peer.getStats(), signal, timeout)
@@ -36,7 +38,7 @@ export async function confirmRtpRelayPair(peer: RTCPeerConnection, signal: Abort
     if (selection !== undefined && selection !== route.selection) throw Error('Changed selected RTP route')
     if (route.confirmed) return sample
     selection = route.selection
-    if (sample >= delays.length) throw Error('Unverified selected RTP route (pair state) after five checks')
+    if (sample >= delays.length) throw Error('Unverified selected RTP route (pair state) after ' + (sample + 1) + ' checks')
     await waitForSample(signal, Math.min(delays[sample], remaining()))
   }
 }

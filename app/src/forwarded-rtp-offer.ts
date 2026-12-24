@@ -175,7 +175,7 @@ export async function prepareRtpOffer(peer: RTCPeerConnection, approved: readonl
             if (peer.connectionState !== 'connected' || peer.signalingState !== 'stable' ||
                 links.some(link => link.direction !== link.currentDirection)) throw Error('Inactive relay slots')
             return ms
-          })
+          }, 'offer')
           remaining()
           attached()
           handoff?.finish()
