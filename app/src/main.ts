@@ -261,6 +261,7 @@ import {
   type OfflineSpeechSettings,
 } from './offline-speech-ui.js'
 import { describeDelegatedKeeperStatus } from '../../src/delegated-storage-grants.js'
+import { RemovalRequests, type RemovalRequestState } from './removal-requests.js'
 import { RoomWatch, type WatchedRekey } from './room-watch.js'
 import { RoomMessageTimers, signRoomMessageTimer, type MessageTimerSeconds } from '../../src/room-message-timer.js'
 import { DISAPPEARING_LIMITS_NOTE, runExpiryPurge, type ExpiryPurgeReport } from '../../src/expiry-purge.js'
@@ -14550,6 +14551,7 @@ function sessionEpochWaiting(s: RoomSession, waiting: boolean, why: EpochWaitRea
 function onEpochChange(notice: RekeyNotice): void {
   renderRoomLockState()
   renderHost()
+  if (session) reportRemovals(session, !notice.catchUp)
   // The name rides into the new epoch, carried by whichever member gets
   // there first; and a rename read under the epoch left may no longer count.
   const s = session
@@ -14708,6 +14710,61 @@ function sendHostControl(message: ControlMessage, said: string): void {
     .send(encodeControl(message))
     .then(() => setStatus(said))
     .catch((err) => setStatus(describeError(err)))
+}
+
+/** Removals asked of each open room's keeper and not yet seen to happen. */
+const removalRequests = new WeakMap<RoomSession, RemovalRequests>()
+
+/** Ask the keeper to remove somebody, and say so if the room never shows it. */
+async function askKeeperToRemove(s: RoomSession, participant: string, label: string): Promise<void> {
+  const keeper = keeperParticipant
+  const here = () => keeper !== undefined && s.participants().some((v) => v.participant === keeper)
+  try {
+    // The keeper acts on a Remove up to a day after it was sent, so one
+    // pressed while it is away (a restart, a deploy) waits for it.
+    const said = here() ? `Asked the keeper to remove ${label}.`
+      : `Asked the keeper to remove ${label}. It is not in the room just now; it will act when it is back, if that is within a day.`
+    await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'remove', participant }))
+    let requests = removalRequests.get(s)
+    if (!requests) {
+      requests = new RemovalRequests({
+        removed: (p) => s.removed.has(p),
+        keeperHere: here,
+        open: () => session === s || dockedCall?.session === s,
+        onUnconfirmed: () => reportRemovals(s),
+      })
+      removalRequests.set(s, requests)
+    }
+    requests.asked(participant, label)
+    if (session !== s) return
+    if (!s.removed.has(participant)) setStatus(said, 'progress')
+    renderHost()
+  } catch (err) {
+    if (session === s) setStatus(describeError(err))
+  }
+}
+
+/**
+ * Say which removals the room has now confirmed and which it has not. Called
+ * as either happens and again once the room is back on screen. The line goes
+ * in this device's own view of the chat, so it outlasts the status; nothing
+ * is sent to the room, where the person being removed could read it.
+ * `announced` is whether the chat is about to say who was removed anyway.
+ */
+function reportRemovals(s: RoomSession, announced = false): void {
+  const requests = removalRequests.get(s)
+  if (!requests || session !== s || $('roomArea').hidden) return
+  for (const { label, told } of requests.settle()) {
+    setStatus(`${label} was removed.`, 'done')
+    // The chat says it was not confirmed, so the chat says that it now is.
+    if (told && !announced) addSystemLine(`${label} was removed.`)
+  }
+  for (const label of requests.untold()) {
+    const words = `Removing ${label} was not confirmed. They may still be able to read this room. Press Remove again in Room info.`
+    setStatus(words)
+    addSystemLine(words)
+  }
+  renderHost()
 }
 
 // ---------------------------------------------------------------------------
@@ -17165,7 +17222,10 @@ function renderHost(): void {
   if (!isAdmin) return
   const list = $('hostList')
   list.innerHTML = ''
-  for (const view of session!.participants()) {
+  const s = session!
+  const requests = removalRequests.get(s)
+  const views = s.participants()
+  for (const view of views) {
     if (view.participant === meParticipant) continue
     const row = document.createElement('div')
     row.className = 'hostRow'
@@ -17224,15 +17284,40 @@ function renderHost(): void {
         return
       }
       if (!await confirmRoomAction({ title: `Remove ${label}?`, message: 'The room will move to a new key that this person is not given. What they already read stays theirs. If they still have the invite link they can come back under a new name; replace the link as well when that matters.', confirmLabel: 'Remove from room', danger: true })) return
-      // The keeper acts on a Remove up to a day after it was sent, so one
-      // pressed while it is away (a restart, a deploy) waits for it.
-      sendHostControl({ op: 'remove', participant: view.participant }, keeperHere()
-        ? `Asked the keeper to remove ${label}.`
-        : `Asked the keeper to remove ${label}. It is not in the room just now; it will act when it is back, if that is within a day.`)
+      await askKeeperToRemove(s, view.participant, label)
     })
     row.append(mute, remove)
+    const asked = requests?.state(view.participant)
+    if (asked) row.append(removalNote(asked))
     list.append(row)
   }
+  // Somebody who has gone offline since is still not removed.
+  for (const { participant, label, state } of requests?.pending() ?? []) {
+    if (views.some((v) => v.participant === participant)) continue
+    const row = document.createElement('div')
+    row.className = 'hostRow'
+    const who = document.createElement('span')
+    who.className = 'who'
+    who.textContent = label
+    const again = document.createElement('button')
+    again.type = 'button'
+    again.className = 'danger'
+    again.textContent = 'Remove'
+    again.addEventListener('click', () => { void askKeeperToRemove(s, participant, label) })
+    row.append(who, again, removalNote(state))
+    list.append(row)
+  }
+}
+
+function removalNote(state: RemovalRequestState): HTMLElement {
+  const note = document.createElement('p')
+  note.className = 'note removalNote'
+  note.dataset.state = state
+  note.textContent = state === 'unconfirmed' ? 'Not confirmed. They may still be able to read this room. Press Remove again.'
+    : keeperHere() ? 'Waiting for the keeper to confirm.'
+      : 'Waiting for the keeper to come back. They can still read this room.'
+  if (state === 'unconfirmed') note.prepend(icon('warn'))
+  return note
 }
 
 $('closeRoom').addEventListener('click', async () => {
@@ -25004,6 +25089,7 @@ function resumeDockedCall(): void {
   // What happened to the room's epochs while the call was docked.
   reportEpochTrouble(s)
   setStatus('')
+  reportRemovals(s)
   showRoomTools()
   renderNudgeChoice()
   setCallOpen(true)

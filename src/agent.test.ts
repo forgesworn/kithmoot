@@ -715,6 +715,55 @@ describe('a removal no relay confirmed', () => {
     await leave()
   }, 20_000)
 
+  it('is finished when the admin asks again, and not signed twice when they ask twice at once', async () => {
+    const relay = new SimRelay({ replay: true })
+    const wire = new Line()
+    let sending: Promise<void> | undefined
+    class SlowTransport extends LossyTransport {
+      override async publish(event: Event): Promise<void> {
+        if (event.kind === KINDS.ROOM_REKEY) await sending
+        return super.publish(event)
+      }
+    }
+    const admin = localIdentity(generateSecretKey())
+    const keeper = await RoomAgent.create({ base: BASE, name: 'Keeper', relays: ['wss://sim'], transport: () => new SlowTransport(relay, wire), announceJitterMs: 0, admins: [admin.pubkey] })
+    const join = (name: string, identity?: ParticipantIdentity) => RoomAgent.join({ link: keeper.url, name, identity, transport: transportFor(relay), announceJitterMs: 0 })
+    const [ada, bob, carol] = [await join('Ada', admin), await join('Bob'), await join('Carol')]
+    await settleUntil(() => keeper.roster().length === 4)
+    const rekeys = () => new Set(relay.published.filter((e) => e.kind === KINDS.ROOM_REKEY).map((e) => e.id)).size
+    const ask = (participant: string) => ada.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'remove', participant }))
+
+    // The keeper cannot get it out, and has no way to say so.
+    wire.losing = wire.lost = true
+    await ask(bob.participant)
+    await settleUntil(() => keeper.session.unconfirmedRekey !== undefined)
+    expect(keeper.session.unconfirmedRekey?.removed).toEqual([bob.participant])
+    await settle()
+    expect(ada.session.removed.has(bob.participant)).toBe(false)
+    expect(ada.session.epoch).toBe(0)
+
+    // Asked again once a relay answers.
+    wire.losing = wire.lost = false
+    await ask(bob.participant)
+    await settleUntil(() => ada.session.epoch === 1)
+    expect(ada.session.removed.has(bob.participant)).toBe(true)
+    expect(rekeys()).toBe(1)
+
+    // Asked twice while the first is still on its way.
+    let send = () => {}
+    sending = new Promise((resolve) => { send = resolve })
+    await ask(carol.participant)
+    await ask(carol.participant)
+    await settle()
+    expect(rekeys()).toBe(1)
+    send()
+    await settleUntil(() => ada.session.epoch === 2)
+    await settle()
+    expect([keeper.session.epoch, ada.session.epoch, rekeys()]).toEqual([2, 2, 2])
+    expect(ada.session.epochKeys().key).toEqual(keeper.session.epochKeys().key)
+    for (const agent of [ada, bob, carol, keeper]) await agent.leave()
+  }, 20_000)
+
   it('is kept across a restart once a relay hands it back, though nobody asks again', async () => {
     const states: KeeperState[] = []
     const { wire, keeper, ada, bob, rekeys, leave } = await unconfirmed((state) => { states.push(state) })
