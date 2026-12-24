@@ -214,7 +214,9 @@ try {
     'Use the bounded worker trial with delayed approval and full sound checks for 32 clients')
   const publishSpacingMs = Number(process.env.RTP_PUBLISH_SPACING_MS ?? 0)
   assert(publishSpacingMs === 0 || (workers && [23, 43, 83].includes(publishSpacingMs)))
-  const operator = startOperator(workers)
+  const micPacketMs = Number(process.env.RTP_MIC_PACKET_MS ?? 20)
+  assert(micPacketMs === 20 || (micPacketMs === 40 && workers && soundProbe))
+  const operator = startOperator(workers, micPacketMs)
   heartbeat = () => operator('heartbeat')
   const restarts = pages.map(() => 0)
   if (renewalTrial) await Promise.all(pages.map(async (page, index) => {
@@ -562,6 +564,13 @@ try {
     assert(operatorStats.workers.every(w => w.writes > 0 && w.skipped === 0))
     assert.equal(operatorStats.workers.reduce((n, w) => n + w.writes, 0),
       states.flatMap(s => s.copies).reduce((a, b) => a + b, 0), 'Inconsistent worker delivery counts')
+  }
+  const micPacketRates = states.flatMap((s, i) => slots[i].video || slots[i].screen ? [] :
+    [Math.round(s.input * 10000 / operatorStats.elapsedMs) / 10])
+  if (micPacketMs === 40) {
+    console.error('Microphone packets per second ' + JSON.stringify(micPacketRates))
+    assert(micPacketRates.length === size && micPacketRates.every(rate => rate >= 23.75 && rate <= 26.25),
+      'Requested microphone packet interval was not observed')
   }
   const audioClockSkewMs = states.flatMap((s, i) => slots[i].video ? [] : [s.clockSkewMs])
   assert(audioClockSkewMs.every(Number.isFinite))
@@ -1329,7 +1338,7 @@ try {
       'Exceeded the room signalling budget')
   }
   receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: finalTraffic, beforeDeparture, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    separate, publishSpacingMs, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    separate, micPacketMs, micPacketRates, publishSpacingMs, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
