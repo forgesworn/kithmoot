@@ -94,6 +94,19 @@ async function heardSince() {
   state.__heard = now
   return rows
 }
+/** All the sound a page has had from each person: how much of it was made up,
+ * how long it waits before it is played, and what was done about losses. */
+async function soundTotals() {
+  const rows: Record<string, number>[] = []
+  for (const pc of (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs) {
+    if (pc.connectionState !== 'connected') continue
+    for (const value of (await pc.getStats()).values()) if (value.type === 'inbound-rtp' && value.kind === 'audio' && value.packetsReceived) rows.push({
+      packets: value.packetsReceived, lost: value.packetsLost ?? 0, late: value.packetsDiscarded ?? 0, asked: value.nackCount ?? 0, again: value.retransmittedPacketsReceived ?? 0, repaired: value.fecPacketsReceived ?? 0,
+      made: (value.concealedSamples ?? 0) - (value.silentConcealedSamples ?? 0), samples: value.totalSamplesReceived ?? 0, waited: value.jitterBufferDelay ?? 0, played: value.jitterBufferEmittedCount ?? 0,
+    })
+  }
+  return rows
+}
 /** Everybody's worst since the last call: fewest packets a second from one
  * person, and the largest part of anybody's sound that was made up. */
 async function listening(pages: Page[]) {
@@ -561,6 +574,7 @@ test('somebody on a bad network costs the others nothing of anybody else', async
     let looks = 0, theirs = 0, rate = Infinity, concealed = 0
     const missed: unknown[] = []
     await listening(pages)
+    const totals = () => Promise.all(pages.map(page => page.evaluate(soundTotals))), first = await totals()
     while (Date.now() < until) {
       const seen = await Promise.all(pages.map(moving)), sound = await listening(pages)
       sizes.push(seen[2]!.length)
@@ -569,6 +583,13 @@ test('somebody on a bad network costs the others nothing of anybody else', async
       // What everybody else sends, and all speech.
       if (seen.slice(0, lossIn ? 2 : 3).map(names => names.filter(name => name !== 'Bad network').length).join() !== (lossIn ? '1,1' : '1,1,2') || sound.people !== 2 || sound.rate < least) missed.push({ at: trial.at(), seen, sound })
     }
+    const last = await totals(), names = ['owner', 'one', 'bad']
+    trial.log('sound over the whole time', last.flatMap((rows, i) => rows.map((row, n) => {
+      const was = first[i]![n]!, over = (key: string) => row[key]! - was[key]!
+      return { at: names[i], madeUp: Math.round(1000 * over('made') / over('samples')) / 1000, waitsMs: Math.round(1000 * over('waited') / over('played')), ...Object.fromEntries(['packets', 'lost', 'late', 'asked', 'again', 'repaired'].map(key => [key, over(key)])) }
+    })))
+    trial.log('what sound was agreed', await bad.evaluate(() => (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.filter(pc => pc.connectionState === 'connected').map(pc =>
+      [pc.localDescription, pc.remoteDescription].map(d => [...new Set(d!.sdp.split(/(?=^m=)/m).filter(part => part.startsWith('m=audio')).flatMap(part => part.match(/^a=(?:rtcp-fb|fmtp):.+$/gm) ?? []).map(line => line.trim()))]))))
     trial.log('beside a bad network', { from, looks, missed, badPictures: `${theirs} of ${looks * 2}`, picturesThere: sizes.join(''), worst: { packetsPerSecond: rate, madeUp: concealed } })
     expect(missed).toEqual([])
     expect(trial.errors).toEqual([])
@@ -1044,6 +1065,84 @@ test('the Android app itself takes part, through its own screens', async ({ base
     native.finish()
     expect(await native.result()).toBe('passed')
     expect([silent, unseen], 'Everybody must hear and see everybody for as long as nobody comes or goes').toEqual([0, 0])
+    expect(trial.errors).toEqual([])
+  } finally {
+    if (phone) { trial.log('phone', { stages: phone.stages(), last: phone.row(), labels: phone.labels() }); console.log(phone.log()); if (phone.running()) phone.stop(); console.log(await phone.result()) }
+    await trial.close()
+  }
+})
+
+test('the Android app records a call, with everybody who speaks and nobody who is muted', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.ANDROID_SERIAL, 'needs the disposable emulator that check-rtp-emulator.py starts')
+  test.setTimeout((HOLD_S + 480) * 1000)
+  const trial = await room(baseURL!, info, 'duration')
+  let phone: ReturnType<typeof androidPhone> | undefined
+  try {
+    const owner = await trial.open(), link = owner.url()
+    const native = phone = androidPhone(link, { port: trial.fixture.frontPort!, certificate: trial.fixture.native.certificate }, 'app')
+    const { together, did } = withPhone(trial, native), { look, shows, press } = appScreen(trial, native, info)
+    await did('open')
+    await press('Ask to join')
+    const card = owner.locator('.approvalCard.knock')
+    await expect(card).toHaveCount(1, { timeout: 60_000 })
+    await card.getByRole('button', { name: 'Let in', exact: true }).click()
+    await turnOnMedia(owner)
+    await shows('the app opens the room', labels => labels.some(word => word === 'Answer' || word === 'Join'))
+    await native.order('plain camera')
+    await press(native.labels().includes('Answer') ? 'Answer' : 'Join')
+    await press('Camera')
+    const one = await trial.guest('Guest one', owner, link)
+    await expect(one.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+    await turnOnMedia(one)
+    await together('three people talk', [owner, one])
+
+    await press('More call options')
+    await press('Record call…')
+    await press('Start recording')
+    await shows('it records', labels => labels.includes('Stop recording'))
+    // Everybody is told.
+    for (const page of [owner, one]) await expect(page.locator('#recordingBanner')).toBeVisible({ timeout: 20_000 })
+    const from = Date.now(), stages: { what: string; from: number; to: number }[] = []
+    /** Leave a second at each end: the two clocks agree only roughly. */
+    const during = async (what: string, change: () => Promise<unknown>) => {
+      await change()
+      await owner.waitForTimeout(3000)
+      const begun = Date.now()
+      await owner.waitForTimeout(6000)
+      stages.push({ what, from: begun - from, to: Date.now() - from })
+    }
+    const microphone = async (page: Page, on: boolean) => {
+      await page.locator('#toggleMic').click()
+      await expect(page.locator('#toggleMic')).toHaveAttribute('data-on', String(on))
+    }
+    await during('everybody', async () => {})
+    await during('only the phone', async () => { await microphone(owner, false); await microphone(one, false) })
+    await during('nobody', () => press('Microphone'))
+    await during('only the owner', () => microphone(owner, true))
+    await during('only the guest', async () => { await microphone(one, true); await microphone(owner, false) })
+    await look('it is still recording')
+    // The key changes, and with it who may be recorded.
+    await openRoomDetails(owner)
+    if (!await owner.locator('#hostList').isVisible()) await owner.locator('#hostPanel > summary').click()
+    await owner.locator('#hostList .hostRow').filter({ hasText: 'Guest one' }).getByRole('button', { name: 'Remove', exact: true }).click()
+    await microphone(owner, true)
+    trial.log('the guest is removed', await cutOff(one, () => owner.locator('#actionConfirm').click()))
+    await owner.waitForTimeout(6000)
+    const after = await look('recording, after the removal')
+    if (after.includes('Stop recording')) await press('Stop recording')
+    await shows('it offers the recording', labels => labels.includes('Save') && labels.includes('Discard'))
+    await native.order('recording')
+    const loud = native.recording()
+    trial.log('the recording, twice a second', loud)
+    const heard = stages.map(({ what, from, to }) => {
+      const part = loud.slice(Math.ceil(from / 500), Math.floor(to / 500))
+      return { what, loudest: Math.max(...part), mean: Math.round(part.reduce((a, b) => a + b, 0) / part.length) }
+    })
+    trial.log('who is in it', heard)
+    for (const { what, loudest } of heard) if (what === 'nobody') expect(loudest, what).toBeLessThan(40); else expect(loudest, what).toBeGreaterThan(200)
+    await press('Discard')
+    native.finish()
+    expect(await native.result()).toBe('passed')
     expect(trial.errors).toEqual([])
   } finally {
     if (phone) { trial.log('phone', { stages: phone.stages(), last: phone.row(), labels: phone.labels() }); console.log(phone.log()); if (phone.running()) phone.stop(); console.log(await phone.result()) }

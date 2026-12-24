@@ -79,7 +79,7 @@ export function androidPhone(link: string, node: { port: number; certificate: st
   } finally { rmSync(directory, { recursive: true, force: true }); try { adb('shell', 'rm', '-f', shared) } catch { /* The emulator is disposable. */ } }
   const child = spawn('adb', ['-s', serial, 'shell', 'am', 'instrument', '-w', '-r', '-e', 'class', `dev.forgesworn.kithmoot.node.${whole === 'app' ? 'ForwardedRoomAppTest' : 'ForwardedNodeCallTest'}`,
     '-e', 'nodeConfig', files + '/forwarded-phone.json', PACKAGE + '.test/androidx.test.runner.AndroidJUnitRunner'], { stdio: ['ignore', 'pipe', 'pipe'] })
-  let text = '', rest = '', row: PhoneRow | undefined, cost: Record<string, number> | undefined, labels: string[] = [], capturing: string[] = [], invitation = ''
+  let text = '', rest = '', row: PhoneRow | undefined, cost: Record<string, number> | undefined, labels: string[] = [], capturing: string[] = [], invitation = '', recording: number[] = []
   const stages: string[] = []
   child.stdout.on('data', chunk => {
     const lines = (rest + String(chunk)).split('\n')
@@ -88,7 +88,7 @@ export function androidPhone(link: string, node: { port: number; certificate: st
       const found = /^INSTRUMENTATION_STATUS: phone=(\{.*\})\s*$/.exec(line)
       if (!found) { if (!line.startsWith('INSTRUMENTATION_STATUS') && text.length < 200_000) text += line + '\n'; continue }
       const value = JSON.parse(found[1]!)
-      if (value.stage) stages.push(value.stage); else if (value.cost) cost = value.cost; else if (value.labels) { labels = value.labels; capturing = value.capturing ?? [] } else if (value.invitation) invitation = value.invitation; else row = value
+      if (value.stage) stages.push(value.stage); else if (value.recording) recording = value.recording; else if (value.cost) cost = value.cost; else if (value.labels) { labels = value.labels; capturing = value.capturing ?? [] } else if (value.invitation) invitation = value.invitation; else row = value
     }
   })
   const exit = new Promise<void>(resolve => child.once('close', () => resolve()))
@@ -101,6 +101,8 @@ export function androidPhone(link: string, node: { port: number; certificate: st
     invitation: () => invitation,
     /** The words on the app's screen when it was last asked to look. */
     labels: () => labels,
+    /** How loud the call was that the app last recorded, twice a second, as its file plays. */
+    recording: () => recording,
     /** The microphone, camera and screen that the app had open then. */
     capturing: () => capturing,
     picture(path: string) { writeFileSync(path, execFileSync('adb', ['-s', serial, 'exec-out', 'screencap', '-p'], { maxBuffer: 32 << 20, timeout: 30_000 })) },
