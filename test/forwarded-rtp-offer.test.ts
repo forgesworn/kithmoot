@@ -28,7 +28,14 @@ function fixture() {
     'a=candidate:1 1 udp 10 192.0.2.1 10000 typ relay',
     'm=video 9 UDP/TLS/RTP/SAVPF 96', 'a=mid:1', answer ? 'a=sendonly' : 'a=recvonly', ''].join('\r\n')
   const links: RTCRtpTransceiver[] = []
+  const stats = new Map<string, Record<string, string | boolean>>([
+    ['transport', { type: 'transport', selectedCandidatePairId: 'chosen' }],
+    ['chosen', { type: 'candidate-pair', state: 'succeeded', localCandidateId: 'mine', remoteCandidateId: 'theirs' }],
+    ['mine', { type: 'local-candidate', candidateType: 'relay' }],
+    ['theirs', { type: 'remote-candidate', candidateType: 'relay' }],
+  ])
   const pc = Object.assign(new EventTarget(), {
+    getStats: vi.fn(async () => stats),
     getConfiguration: () => ({ bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay' }),
     iceGatheringState: 'complete', signalingState: 'stable', connectionState: 'new', close: vi.fn(),
     getTransceivers: () => links,
@@ -44,7 +51,10 @@ function fixture() {
       pc.localDescription = d
       pc.signalingState = 'have-local-offer'
     },
-    setRemoteDescription: vi.fn(async (_d: RTCSessionDescriptionInit) => { pc.signalingState = 'stable' }),
+    setRemoteDescription: vi.fn(async (_d: RTCSessionDescriptionInit) => {
+      pc.signalingState = 'stable'
+      pc.connectionState = 'connected'
+    }),
   })
   const lifetime = new AbortController()
   const digest = '34'.repeat(32)
@@ -54,7 +64,7 @@ function fixture() {
     current: () => true, retire: vi.fn(), authenticate: vi.fn(async () => true),
   }
   const prepare = () => prepareRtpOffer(pc as unknown as RTCPeerConnection, slots, setup)
-  return { pc, setup, slots, lifetime, prepare, sdp, answer: { type: 'answer' as const, sdp: sdp(true) } }
+  return { pc, stats, setup, slots, lifetime, prepare, sdp, answer: { type: 'answer' as const, sdp: sdp(true) } }
 }
 
 it('reserves inactive local encoders, checks the worker and applies only the signed answer bytes', async () => {
@@ -103,5 +113,76 @@ it('rejects a changed route, layout, transform or current owner even as a proof 
     await expect(trial.apply(answer, 'proof')).rejects.toThrow()
     expect(pc.setRemoteDescription).not.toHaveBeenCalled()
     expect(pc.close).toHaveBeenCalledOnce()
+  }
+})
+
+it('waits for the connection event and a selected relay pair before admitting the answer', async () => {
+  vi.useFakeTimers()
+  const { pc, prepare, answer } = fixture()
+  const trial = await prepare()
+  pc.setRemoteDescription.mockImplementation(async () => {
+    pc.signalingState = 'stable'
+    pc.connectionState = 'connecting'
+  })
+  const admitted = vi.fn()
+  const applying = trial.apply(answer, 'proof').then(admitted)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(admitted).not.toHaveBeenCalled()
+  expect(pc.getStats).not.toHaveBeenCalled()
+  pc.connectionState = 'connected'
+  pc.dispatchEvent(new Event('connectionstatechange'))
+  await applying
+  expect(pc.getStats).toHaveBeenCalledOnce()
+  expect(admitted).toHaveBeenCalledOnce()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('rejects a signed answer when the selected route is unverified', async () => {
+  for (const mode of ['missing', 'unsettled', 'local', 'remote', 'extra', 'conflict']) {
+    const { pc, stats, setup, prepare, answer } = fixture()
+    const trial = await prepare()
+    if (mode === 'missing') stats.delete('chosen')
+    if (mode === 'unsettled') stats.get('chosen')!.state = 'in-progress'
+    if (mode === 'local') stats.get('mine')!.candidateType = 'host'
+    if (mode === 'remote') stats.get('theirs')!.candidateType = 'prflx'
+    if (mode === 'extra') stats.set('second', stats.get('transport')!)
+    if (mode === 'conflict') stats.set('other', { type: 'candidate-pair', selected: true })
+    await expect(trial.apply(answer, 'proof')).rejects.toThrow('Unverified selected RTP route')
+    expect(pc.close).toHaveBeenCalledOnce()
+    expect(setup.retire).toHaveBeenCalledOnce()
+  }
+})
+
+it('retires an interrupted connection or stats read and rejects evidence from a replaced owner', async () => {
+  vi.useFakeTimers()
+  for (const mode of ['withdraw', 'failed', 'timeout', 'owner', 'transform', 'disconnected', 'hung', 'applying', 'late']) {
+    const { pc, stats, setup, lifetime, prepare, answer } = fixture()
+    const trial = await prepare()
+    if (mode === 'applying') pc.setRemoteDescription.mockImplementation(() => new Promise<void>(() => {}))
+    else if (['withdraw', 'failed', 'timeout'].includes(mode)) {
+      pc.setRemoteDescription.mockImplementation(async () => {
+        pc.signalingState = 'stable'
+        pc.connectionState = 'connecting'
+      })
+    } else pc.getStats.mockImplementation(async () => {
+      if (mode === 'owner') setup.current = () => false
+      if (mode === 'late') lifetime.abort()
+      if (mode === 'transform') trial.links[0].sender.transform = null
+      if (mode === 'disconnected') pc.connectionState = 'disconnected'
+      if (mode === 'hung') return new Promise<typeof stats>(() => {})
+      return stats
+    })
+    const result = expect(trial.apply(answer, 'proof')).rejects.toThrow()
+    await vi.advanceTimersByTimeAsync(0)
+    if (mode === 'withdraw') lifetime.abort()
+    if (mode === 'failed') {
+      pc.connectionState = 'failed'
+      pc.dispatchEvent(new Event('connectionstatechange'))
+    }
+    if (['timeout', 'hung', 'applying'].includes(mode)) await vi.advanceTimersByTimeAsync(10_001)
+    await result
+    expect(pc.close).toHaveBeenCalledOnce()
+    expect(setup.retire).toHaveBeenCalledOnce()
+    expect(vi.getTimerCount()).toBe(0)
   }
 })

@@ -1,4 +1,5 @@
 import { relayOnly, matchesRtpLayout } from '../../src/realtime/rtp-layout.js'
+import { requireRtpRelayPair } from './forwarded-rtp-route.js'
 import { rtpSenderEncoding } from './forwarded-rtp-sources.js'
 import type { RtpEndpointBinding, RtpRelayHandoff } from './forwarded-rtp-handoff.js'
 import type { RtpTransformBinding } from './forwarded-rtp-transforms.js'
@@ -44,20 +45,24 @@ function bounded<T>(result: Promise<T>, signal: AbortSignal, ms: number) {
   })
 }
 
-function gather(peer: RTCPeerConnection, signal: AbortSignal) {
+function waitForPeer(peer: RTCPeerConnection, signal: AbortSignal, stage: 'gather' | 'connect', ms: number) {
   return new Promise<void>((resolve, reject) => {
-    const timer = setTimeout(failed, 8000)
+    const event = stage === 'gather' ? 'icegatheringstatechange' : 'connectionstatechange'
+    const timer = setTimeout(failed, ms)
     function clear() {
       clearTimeout(timer)
-      peer.removeEventListener('icegatheringstatechange', check)
+      peer.removeEventListener(event, check)
       signal.removeEventListener('abort', failed)
     }
-    function failed() { clear(); reject(Error('Relay gathering interrupted')) }
+    function failed() { clear(); reject(Error('Relay setup interrupted')) }
     function check() {
-      if (signal.aborted) failed()
-      else if (peer.iceGatheringState === 'complete') { clear(); resolve() }
+      if (signal.aborted || ['closed', 'failed', 'disconnected'].includes(peer.connectionState)) return failed()
+      if (stage === 'gather' ? peer.iceGatheringState === 'complete' : peer.connectionState === 'connected') {
+        clear()
+        resolve()
+      }
     }
-    peer.addEventListener('icegatheringstatechange', check)
+    peer.addEventListener(event, check)
     signal.addEventListener('abort', failed, { once: true })
     check()
   })
@@ -65,8 +70,8 @@ function gather(peer: RTCPeerConnection, signal: AbortSignal) {
 
 /** The room owns the peer, worker and lifetime. This operation creates
  * no sources or sinks. The returned offer may travel only over the
- * approved private control route. A completed answer still requires a
- * selected relay pair before capture or playout. */
+ * approved private control route. Applying an answer completes only
+ * after the current transport proves its selected relay pair. */
 export async function prepareRtpOffer(peer: RTCPeerConnection, approved: readonly RtpViewSlot[], setup: Setup) {
   const { binding, signal, handoff, worker } = setup
   const digest = binding.digest
@@ -141,7 +146,7 @@ export async function prepareRtpOffer(peer: RTCPeerConnection, approved: readonl
     check()
     if (!sdp) throw Error('No relay offer')
     await peer.setLocalDescription({ type: 'offer', sdp: setup.localChart ? chartOffer(sdp, slots) : sdp })
-    await gather(peer, signal)
+    await waitForPeer(peer, signal, 'gather', 8000)
     check()
     attached()
     const local = peer.localDescription
@@ -166,11 +171,25 @@ export async function prepareRtpOffer(peer: RTCPeerConnection, approved: readonl
           if (peer.localDescription?.sdp !== offer || peer.signalingState !== 'have-local-offer')
             throw Error('Superseded relay offer')
           handoff?.check(offer, sdp, links)
-          await peer.setRemoteDescription({ type: 'answer', sdp })
-          check()
+          // Bound the whole connection check, including a stalled stats callback.
+          // A retained peer can already be connected before the listener is added.
+          const until = performance.now() + 10_000
+          const remaining = () => {
+            check()
+            const ms = until - performance.now()
+            if (ms <= 0) throw Error('Relay setup timed out')
+            return ms
+          }
+          await bounded(peer.setRemoteDescription({ type: 'answer', sdp }), signal, 10_000)
           attached()
-          if ((peer.signalingState as RTCSignalingState) !== 'stable' ||
+          await waitForPeer(peer, signal, 'connect', remaining())
+          const timeout = remaining()
+          const stats = await bounded(peer.getStats(), signal, timeout)
+          remaining()
+          attached()
+          if (peer.connectionState !== 'connected' || (peer.signalingState as RTCSignalingState) !== 'stable' ||
               links.some(link => link.direction !== link.currentDirection)) throw Error('Inactive relay slots')
+          requireRtpRelayPair(stats)
           handoff?.finish()
         } catch (error) { cancel(); throw error }
       },

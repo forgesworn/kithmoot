@@ -177,10 +177,17 @@ export async function mixedPresenterPair(children) {
         }))
       }
       async function connectBrowsers(batch) {
+        if (staged) recovery.offersReadyMs = elapsed()
         const answers = await exchange('open', { lease, offers: batch, sources })
-        if (!staged) send(answers[2])
+        if (staged) recovery.answersReadyMs = elapsed()
+        else send(answers[2])
         await Promise.all(group.map((page, i) => page && execute(page, 'answer', answers[i])))
-        await wait('sample', row => row.relay && row.state === 'connected', clients)
+        if (staged) recovery.presentersVerifiedMs = elapsed()
+        // The browser now requires a selected relay pair before completing
+        // its answer. Independently sample once before opening the ports.
+        const reports = await each('sample')
+        assert(reports.every(row => row.relay && row.state === 'connected'))
+        if (staged) recovery.pairsCheckedMs = elapsed()
       }
       if (staged) {
         // Full replacement audience and fresh grants are mandatory. Only
@@ -188,6 +195,7 @@ export async function mixedPresenterPair(children) {
         assert(guest && group.length === 3 && clients.length === 2)
         await connectBrowsers(offers.slice(0, 2))
         await activate(2)
+        recovery.activatedMs = elapsed()
         await startBrowsers()
         recovery.presentersStartedMs = elapsed()
         progress('replacement presenters started')
