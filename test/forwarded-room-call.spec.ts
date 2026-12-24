@@ -10,6 +10,7 @@ import { decrypt, encrypt, getConversationKey } from 'nostr-tools/nip44'
 import { HOME, ORIGIN } from '../desktop/policy.mjs'
 // @ts-expect-error - plain ESM.
 import { stopIsolatedApp } from '../desktop/test/isolated-app.mjs'
+import { packagedDesktop } from './packaged-desktop.js'
 import { INSTRUMENT, chooseCallLayout, newDeviceContext, openCallSettings, closeSettings, openNewRoomForm, openRoomDetails, turnOnMedia, SYNTHETIC_MIC, SYNTHETIC_SCREEN_WITH_AUDIO } from './browser.js'
 import { signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
@@ -23,6 +24,7 @@ import { androidPhone, type PhoneRow } from './forwarded-phone.js'
 const HOLD_S = Number(process.env.E2E_FORWARDED_CALLS_SECONDS ?? 60)
 const PEOPLE = Number(process.env.E2E_FORWARDED_CALLS_PEOPLE ?? 0)
 
+const TURN = { udpTcp: 34820, tls: 53529 }, DESKTOP = !!(process.env.E2E_FORWARDED_DESKTOP || process.env.E2E_FORWARDED_PACKAGE)
 const LAUNCH = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output',
   '--autoplay-policy=no-user-gesture-required', '--allow-loopback-in-peer-connection']
 
@@ -166,7 +168,7 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
   const written = info.outputPath('forwarder.jsonl')
   writeFileSync(written, '')
   const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], forwarderModules: [new URL('./forwarder-consent-lost.mjs', import.meta.url).href, `${new URL('./forwarder-lateness.mjs', import.meta.url).href}?file=${encodeURIComponent(written)}`], relayPortFirst: 51400, relayPortCount: 128,
-    turnPorts: { udpTcp: 34820, tls: 53529 }, aggregateBytesPerSecond: 16_000_000 })
+    turnPorts: TURN, aggregateBytesPerSecond: 16_000_000 })
   const browser = await chromium.launch({ args: [...LAUNCH,
     `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`,
   ] }).catch(async error => { await fixture.close(); throw error })
@@ -195,13 +197,24 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
     watch(page, who)
     return page
   }
-  /** The desktop app, unpackaged so that it accepts a disposable profile. */
+  /** The desktop app: the packaged one in a container, or else an unpackaged
+   * one, which accepts a disposable profile. */
   const desktops: (() => Promise<void>)[] = [], natives: BrowserContext[] = []
   async function desktop(who: string) {
+    const args = ['--ignore-certificate-errors', ...LAUNCH, `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`]
+    if (process.env.E2E_FORWARDED_PACKAGE) {
+      const boxed = await packagedDesktop(process.env.E2E_FORWARDED_PACKAGE,
+        { tcp: [Number(new URL(baseURL).port), fixture.frontPort!, TURN.udpTcp, TURN.tls], udp: process.env.E2E_FORWARDED_NO_UDP ? [] : [TURN.udpTcp] }, args)
+      desktops.push(boxed.stop); natives.push(boxed.context)
+      await boxed.context.addInitScript(INSTRUMENT)
+      await prepare(boxed.context, who)
+      watch(boxed.page, who)
+      await boxed.page.goto(HOME)
+      return boxed.page
+    }
     const profile = mkdtempSync(join(tmpdir(), 'kithmoot-forwarded-'))
     const native = await electron.launch({ executablePath: process.env.E2E_FORWARDED_DESKTOP!,
-      args: ['--ignore-certificate-errors', ...LAUNCH, `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`, `--user-data-dir=${profile}`,
-        fileURLToPath(new URL('../desktop/', import.meta.url))],
+      args: [...args, `--user-data-dir=${profile}`, fileURLToPath(new URL('../desktop/', import.meta.url))],
       env: { ...process.env as Record<string, string>, KITHMOOT_DESKTOP_TEST_PROFILE: profile } })
     desktops.push(async () => { await stopIsolatedApp(native, profile); rmSync(profile, { recursive: true, force: true }) })
     const context = native.context()
@@ -477,7 +490,7 @@ test('an open-ended room on the same node keeps its own connections', async ({ b
 })
 
 test('the desktop app takes part in the same calls', async ({ baseURL }, info) => {
-  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.E2E_FORWARDED_DESKTOP, 'needs an Electron executable and a desktop build')
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !DESKTOP, 'needs an Electron executable and a desktop build, or a package')
   test.setTimeout((HOLD_S + 300) * 1000)
   const trial = await room(baseURL!, info, 'duration')
   try {
@@ -495,6 +508,60 @@ test('the desktop app takes part in the same calls', async ({ baseURL }, info) =
     await trial.relayUse('relay use')
     await one.getByRole('button', { name: 'Leave call', exact: true }).click()
     await trial.settled('a browser leaves', [owner, mac])
+    await turnOnMedia(one)
+    await trial.settled('and returns', [owner, one, mac])
+    await openRoomDetails(owner)
+    await owner.locator('#hostPanel > summary').click()
+    await owner.locator('#hostList .hostRow').filter({ hasText: 'Desktop guest' }).getByRole('button', { name: 'Remove', exact: true }).click()
+    trial.log('the desktop app is removed', await cutOff(mac, () => owner.locator('#actionConfirm').click()))
+    await trial.settled('the others go on', [owner, one])
+    expect((await mac.evaluate(sample)).open).toBe(0)
+    expect(trial.errors).toEqual([])
+  } finally { await trial.close() }
+})
+
+test('somebody on a bad network costs the others nothing of anybody else', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.E2E_FORWARDED_PACKAGE || !(process.env.E2E_FORWARDED_NETEM || process.env.E2E_FORWARDED_LOSS_IN), 'needs the packaged desktop app on a worse network')
+  test.setTimeout((HOLD_S + 300) * 1000)
+  const trial = await room(baseURL!, info, 'duration')
+  /** Whose pictures move at a page over a second and a half. */
+  const moving = async (page: Page) => {
+    const frames = () => page.evaluate(() => Object.fromEntries([...document.querySelectorAll<HTMLElement>('#room .participant')].flatMap(box => {
+      const count = Math.max(0, ...[...box.querySelectorAll('video')].map(video => video.getVideoPlaybackQuality().totalVideoFrames))
+      return box.dataset.self === 'true' ? [] : [[box.dataset.name ?? box.querySelector('.name')?.textContent ?? '', count]]
+    })) as Record<string, number>)
+    const before = await frames()
+    await page.waitForTimeout(1500)
+    return Object.entries(await frames()).filter(([name, count]) => count > (before[name] ?? Infinity)).map(([name]) => name).sort()
+  }
+  try {
+    const owner = await trial.open(), link = owner.url()
+    const one = await trial.guest('Guest one', owner, link), bad = await trial.guest('Bad network', owner, link, true)
+    await turnOnMedia(owner)
+    for (const page of [one, bad]) {
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+      await turnOnMedia(page)
+    }
+    const pages = [owner, one, bad]
+    await expect.poll(async () => (await reaching(pages)).map(row => row.heard), { message: 'everybody is heard', timeout: 60_000, intervals: [250] }).toEqual([2, 2, 2])
+    await expect.poll(async () => (await Promise.all(pages.map(moving))).map(names => names.filter(name => name !== 'Bad network').length), { message: 'the two good cameras arrive', timeout: 60_000 }).toEqual([1, 1, 2])
+    const from = trial.at(), until = Date.now() + HOLD_S * 1000
+    // Speech comes first for somebody who loses much of what comes to them.
+    const lossIn = Number(process.env.E2E_FORWARDED_LOSS_IN ?? 0), gone = process.env.E2E_FORWARDED_NETEM?.match(/loss,(\d+)%/)?.[1]
+    const least = 50 * (1 - 2 * Math.max(lossIn, Number(gone ?? 0) / 100)) - 5, sizes: number[] = []
+    let looks = 0, theirs = 0, rate = Infinity, concealed = 0
+    const missed: unknown[] = []
+    await listening(pages)
+    while (Date.now() < until) {
+      const seen = await Promise.all(pages.map(moving)), sound = await listening(pages)
+      sizes.push(seen[2]!.length)
+      looks++; theirs += seen.slice(0, 2).filter(names => names.includes('Bad network')).length
+      rate = Math.min(rate, sound.rate); concealed = Math.max(concealed, sound.concealed)
+      // What everybody else sends, and all speech.
+      if (seen.slice(0, lossIn ? 2 : 3).map(names => names.filter(name => name !== 'Bad network').length).join() !== (lossIn ? '1,1' : '1,1,2') || sound.people !== 2 || sound.rate < least) missed.push({ at: trial.at(), seen, sound })
+    }
+    trial.log('beside a bad network', { from, looks, missed, badPictures: `${theirs} of ${looks * 2}`, picturesThere: sizes.join(''), worst: { packetsPerSecond: rate, madeUp: concealed } })
+    expect(missed).toEqual([])
     expect(trial.errors).toEqual([])
   } finally { await trial.close() }
 })
@@ -564,7 +631,7 @@ test('a group joins at once, holds, loses somebody and gets them back', async ({
   try {
     const owner = await trial.open(), link = owner.url(), guests: Page[] = []
     // Admission is one at a time, as the owner approves each. The call is not.
-    for (let i = 1; i < PEOPLE; i++) guests.push(await trial.guest(`Guest ${i}`, owner, link, i === 1 && !!process.env.E2E_FORWARDED_DESKTOP))
+    for (let i = 1; i < PEOPLE; i++) guests.push(await trial.guest(`Guest ${i}`, owner, link, i === 1 && DESKTOP))
     trial.log('everybody is in the room', { at: trial.at(), people: PEOPLE })
     stop = trial.trace([owner, ...guests])
     await turnOnMedia(owner)
@@ -859,7 +926,8 @@ test('the Android app itself takes part, through its own screens', async ({ base
     await expect.poll(heard, { message: 'the app is muted', timeout: 15_000 }).toBe(0)
     await press('Microphone')
     await expect.poll(heard, { message: 'the app is heard again', timeout: 15_000 }).toBe(1)
-    const one = await trial.guest('Guest one', owner, link)
+    // The desktop app, if there is one to use, so that all three kinds are on the call.
+    const one = await trial.guest('Guest one', owner, link, DESKTOP)
     await expect(one.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
     await turnOnMedia(one)
     await together('a browser joins', [owner, one])
