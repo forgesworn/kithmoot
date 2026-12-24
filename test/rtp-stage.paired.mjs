@@ -24,6 +24,15 @@ async function nodeEvents(fixture, devices, node, members, port = 0) {
   // Only aggregate client writes after authentication. The room service
   // also counts WebSocket pong frames in its per-connection budget.
   const samples = []
+  // Aggregate arrival times of synthetic presence updates on the
+  // authenticated loopback socket. Never retain the messages or IDs.
+  let presenceStart, overflow = false
+  const writes = [], accepted = []
+  function record(times) {
+    if (presenceStart === undefined) return
+    if (times.length < 2048) times.push(Math.round(performance.now() - presenceStart))
+    else overflow = true
+  }
   let logins = 0, interrupted = 0, refused = 0, removedRejoinsDenied = 0
   // Retain counts only. Never print a relay's arbitrary response text.
   const refusals = new Map()
@@ -74,6 +83,7 @@ async function nodeEvents(fixture, devices, node, members, port = 0) {
       }
       if (sample && method === 'EVENT') {
         if (pending.size >= 120) pending.delete(pending.keys().next().value)
+        if (event.kind === 20461) record(writes)
         pending.set(event.id, event.kind === 21059 ? 'signal' : event.kind === 20461 ? 'presence' : 'room')
       }
       if (sample && method === 'EVENT' && event?.kind === 21059) {
@@ -104,6 +114,7 @@ async function nodeEvents(fixture, devices, node, members, port = 0) {
           const category = [role, kind, reason].join(' / ')
           refusals.set(category, (refusals.get(category) ?? 0) + 1)
         }
+        if (ok === true && pending.get(id) === 'presence') record(accepted)
         pending.delete(id)
       }
       if (proof && method === 'OK' && id === proof.id && ok === true) {
@@ -121,6 +132,11 @@ async function nodeEvents(fixture, devices, node, members, port = 0) {
   })
   await once(server, 'listening')
   return { url: 'ws://127.0.0.1:' + server.address().port, count: () => admitted.size,
+    observePresence(start) {
+      assert.equal(presenceStart, undefined)
+      presenceStart = start
+      return () => ({ ms: Math.round(performance.now() - start), writes, accepted, overflow })
+    },
     roomTraffic: () => ({
       keeper: { ...samples.find(row => row.keeper) },
       interrupted, refused, removedRejoinsDenied, refusals: Object.fromEntries(refusals),

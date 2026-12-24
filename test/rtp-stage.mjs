@@ -127,7 +127,7 @@ const sampler = setInterval(() => {
   pressure.longestTimerMs = Math.max(pressure.longestTimerMs, Math.round(now - measured))
   measured = now
 }, 1000).unref()
-let heartbeat, roomTraffic, sampleRelay
+let heartbeat, roomTraffic, sampleRelay, presenceTrace
 const desktop = process.env.RTP_ELECTRON_BINARY
 const soundProbe = process.env.RTP_PROBE_SOUND === '1'
 const pairedTone = process.env.RTP_DUAL_TONE === '1'
@@ -593,6 +593,7 @@ try {
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
   const steadyAt = performance.now()
+  if (audioWindowMs) presenceTrace = signalling.observePresence(steadyAt)
   const endPauses = loopPauses(steadyAt)
   const renewals = soak ? Math.floor(seconds / 120) : 1
   let previous = permit
@@ -1488,6 +1489,7 @@ try {
   console.error('Trial stopped:', error.message)
   throw error
 } finally {
+  if (presenceTrace) console.error('Presence trace ' + JSON.stringify(presenceTrace()))
   authoritySk.fill(0)
   clearInterval(sampler)
   http.close()
