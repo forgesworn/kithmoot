@@ -33,6 +33,7 @@ interface Heard {
   audio: Record<string, number>
   frames: Record<string, number>
   widths: Record<string, number>
+  heights: Record<string, number>
   pictures: Record<string, number>
   meshWrites: number
   notice: string
@@ -40,7 +41,7 @@ interface Heard {
 async function sample(): Promise<Heard> {
   const state = window as unknown as { __pcs: RTCPeerConnection[] }
   const live = state.__pcs.filter(pc => pc.signalingState !== 'closed')
-  const row: Heard = { open: live.length, connected: 0, routes: [], audio: {}, frames: {}, widths: {}, pictures: {}, meshWrites: 0, notice: document.getElementById('fleetwingCall')?.textContent ?? '' }
+  const row: Heard = { open: live.length, connected: 0, routes: [], audio: {}, frames: {}, widths: {}, heights: {}, pictures: {}, meshWrites: 0, notice: document.getElementById('fleetwingCall')?.textContent ?? '' }
   for (const pc of live) {
     if (pc.connectionState !== 'connected') continue
     row.connected++
@@ -50,6 +51,7 @@ async function sample(): Promise<Heard> {
       if (value.type === 'inbound-rtp' && value.kind === 'video') {
         row.frames[value.trackIdentifier] = value.framesDecoded ?? 0
         row.widths[value.trackIdentifier] = value.frameWidth ?? 0
+        row.heights[value.trackIdentifier] = value.frameHeight ?? 0
       }
       if (value.type === 'transport' && value.selectedCandidatePairId) {
         const pair = report.get(value.selectedCandidatePairId)
@@ -136,9 +138,10 @@ async function arriving(page: Page) {
   const before = await page.evaluate(sample)
   await page.waitForTimeout(3000)
   const after = await page.evaluate(sample)
-  const moving = Object.entries(after.frames).filter(([id, frames]) => frames > (before.frames[id] ?? Infinity)).map(([id]) => after.widths[id]!)
+  const moving = Object.entries(after.frames).filter(([id, frames]) => frames > (before.frames[id] ?? Infinity)).map(([id]) => ({ width: after.widths[id]!, height: after.heights[id]! })), tall = moving.filter(at => at.height > at.width && at.height >= 1000)
   return { sounds: Object.entries(after.audio).filter(([id, energy]) => energy > (before.audio[id] ?? Infinity)).length,
-    shares: moving.filter(width => width >= 1280).length, cameras: moving.filter(width => width < 1280).length, widths: moving, open: after.open, notice: after.notice }
+    // A phone's own screen is a tall picture.
+    shares: moving.filter(at => at.width >= 1280).length, tall: tall.length, cameras: moving.filter(at => at.width < 1280 && !tall.includes(at)).length, sizes: moving.map(at => `${at.width}x${at.height}`), open: after.open, notice: after.notice }
 }
 
 /** Packets at one page so far, as the browser counts them. */
@@ -905,6 +908,73 @@ test('the Android app itself takes part, through its own screens', async ({ base
     native.finish()
     expect(await native.result()).toBe('passed')
     expect([silent, unseen], 'Everybody must hear and see everybody for as long as nobody comes or goes').toEqual([0, 0])
+    expect(trial.errors).toEqual([])
+  } finally {
+    if (phone) { trial.log('phone', { stages: phone.stages(), last: phone.row(), labels: phone.labels() }); console.log(phone.log()); if (phone.running()) phone.stop(); console.log(await phone.result()) }
+    await trial.close()
+  }
+})
+
+test('the Android app shares its screen beside a browser that shares, and everybody reads both', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.ANDROID_SERIAL, 'needs the disposable emulator that check-rtp-emulator.py starts')
+  test.setTimeout(480_000)
+  const trial = await room(baseURL!, info, 'duration')
+  let phone: ReturnType<typeof androidPhone> | undefined
+  try {
+    const owner = await trial.open(), link = owner.url()
+    const native = phone = androidPhone(link, { port: trial.fixture.frontPort!, certificate: trial.fixture.native.certificate }, 'app')
+    const { together, did } = withPhone(trial, native), { look, press } = appScreen(trial, native, info)
+    /** Both shares, by what arrives at each browser over three seconds. */
+    const shared = async (label: string, page: Page, wanted: { browsers: number; phones: number }) => {
+      let row: Awaited<ReturnType<typeof arriving>> | undefined
+      try { await expect.poll(async () => { row = await arriving(page); return { browsers: row.shares, phones: row.tall } }, { message: label, timeout: 60_000, intervals: [100] }).toEqual(wanted) }
+      finally { trial.log(label, { at: trial.at(), row }) }
+    }
+    await did('open')
+    await press('Ask to join')
+    const card = owner.locator('.approvalCard.knock')
+    await expect(card).toHaveCount(1, { timeout: 60_000 })
+    await card.getByRole('button', { name: 'Let in', exact: true }).click()
+    await turnOnMedia(owner)
+    await expect.poll(async () => (await look('the app opens the room')).some(word => word === 'Answer' || word === 'Join'), { timeout: 60_000, intervals: [2000] }).toBe(true)
+    await native.order('plain camera')
+    await press(native.labels().includes('Answer') ? 'Answer' : 'Join')
+    await press('Camera')
+    const one = await trial.guest('Guest one', owner, link)
+    await expect(one.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+    await turnOnMedia(one)
+    await together('three people talk', [owner, one])
+
+    await press('More call options'); await press('Share screen'); await press('Choose screen or app')
+    // Android's own question, which no app can answer for the person.
+    for (let i = 0; i < 6 && !native.capturing().some(role => role.startsWith('screen')); i++) {
+      const asked = await look('Android asks about the screen')
+      // It offers a single app first. Its list, once open, holds both.
+      const answer = asked.includes('A single app') ? asked.includes('Entire screen') ? 'Entire screen' : 'A single app' : asked.find(word => /^start( now)?$/i.test(word))
+      if (answer) await press(answer)
+      await owner.waitForTimeout(1000)
+    }
+    await look('the phone shares')
+    expect(native.capturing()).toContain('screen')
+    await shared('one person reads the phone', one, { browsers: 0, phones: 1 })
+    await owner.locator('#toggleScreen').click()
+    await shared('and both shares at once', one, { browsers: 1, phones: 1 })
+    await shared('a presenter reads the phone', owner, { browsers: 0, phones: 1 })
+    const before = native.row()!
+    await owner.waitForTimeout(3000)
+    const frames = (row: typeof before) => Object.entries(row.received).filter(([key]) => key.endsWith(' screen')).map(([, count]) => count)
+    trial.log('the phone reads the browser', { before: before.received, after: native.row()!.received })
+    expect(frames(native.row()!)[0] ?? 0).toBeGreaterThan(frames(before)[0] ?? 0)
+    await look('a share on the phone')
+    // The guest hears the sound of the owner's share as well.
+    expect((await reaching([owner, one])).map(row => row.heard), 'Sharing may not cost anybody their speech').toEqual([2, 3])
+
+    await press('Stop sharing')
+    await shared('the phone stops, the browser goes on', one, { browsers: 1, phones: 0 })
+    await look('after sharing')
+    expect(native.capturing().filter(role => role.startsWith('screen'))).toEqual([])
+    native.finish()
+    expect(await native.result()).toBe('passed')
     expect(trial.errors).toEqual([])
   } finally {
     if (phone) { trial.log('phone', { stages: phone.stages(), last: phone.row(), labels: phone.labels() }); console.log(phone.log()); if (phone.running()) phone.stop(); console.log(await phone.result()) }
