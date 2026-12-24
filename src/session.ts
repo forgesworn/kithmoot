@@ -2833,8 +2833,9 @@ export class RoomSession {
    * for the same thing again sends the same event again, naming whoever asked
    * first. A held turn that removes nobody is finished before anything else
    * is done. A held removal or close is never completed for a different
-   * request; that request is refused until the first is asked for again. See
-   * `unconfirmedRekey`.
+   * request; that request is refused until the first is asked for again,
+   * except that a close that destroys the room may take the place of one
+   * that only ends it. See `unconfirmedRekey`.
    */
   async rekey(opts: { authoritySk: Uint8Array; removed?: string[]; by?: string; closed?: boolean; destruct?: boolean; scheduled?: boolean }): Promise<RekeyNotice> {
     if (this.#left || this.#rekeying) throw new Error('room authority is unavailable or changing epoch')
@@ -2865,16 +2866,20 @@ export class RoomSession {
     if (opts.destruct && !opts.closed) throw new Error('only a closing rekey can self-destruct the room')
     const destruct = opts.closed === true && opts.destruct === true
     const held = this.#held
+    let replaced: SignedRekey | undefined
     if (held) {
       const was = held.notice
       const same = was.closed === (opts.closed === true) && (was.destruct === true) === destruct && (was.scheduled === true) === scheduled &&
         was.removed.length === removed.length && was.removed.every((p, i) => p === removed[i])
       // Finishing somebody's removal, or the room's end, on the strength of
       // some other request could carry out what is no longer wanted.
-      if (!same && (was.closed || was.removed.length > 0)) {
+      // A close that destroys the room, in place of one that only ends it, is
+      // neither: the room ends whichever is heard, and no key is handed out.
+      if (was.closed && !was.destruct && destruct) replaced = held
+      else if (!same && (was.closed || was.removed.length > 0)) {
         throw new Error(`an earlier ${was.closed ? 'close' : 'removal'} is not confirmed and may still take effect; ask for it again first`)
       }
-      await this.#sendRekey(held)
+      if (!replaced) await this.#sendRekey(held)
       if (same) return was
     }
     const next: RoomEpoch = { epoch: this.#epoch.epoch + 1, secret: generateEpochSecret() }
@@ -2934,7 +2939,19 @@ export class RoomSession {
       secret: next.secret,
       at: now,
     }
-    await this.#sendRekey({ event, shards, next, notice })
+    try {
+      await this.#sendRekey({ event, shards, next, notice })
+    } catch (err) {
+      // Turned away outright, this one is forgotten, but the close it was to
+      // replace may still be out.
+      if (replaced && !this.#held && !this.#left && !this.#closed) {
+        this.#held = replaced
+        replaced = undefined
+      }
+      throw err
+    } finally {
+      replaced?.next.secret.fill(0)
+    }
     return notice
   }
 
