@@ -188,6 +188,14 @@ try {
       throw Error('Remote browser ' + index + ' connection ' + reason)
     }
   }
+  // Check every remote control connection before launching any local
+  // fixture. Wait for all attempts so cleanup owns each opened browser.
+  const controls = await Promise.allSettled(remoteEndpoints.map((_, index) => connectBrowser(index)))
+  for (const item of controls) if (item.status === 'fulfilled') children.push(() => item.value.close())
+  const remoteBrowsers = controls.map(item => {
+    if (item.status === 'rejected') throw item.reason
+    return item.value
+  })
   browser = await launch()
   let allocated = false
   const origin = 'http://' + host + ':' + http.address().port
@@ -204,9 +212,8 @@ try {
       await page.waitForURL(origin + '/')
     } else {
       if (i >= localCount || (separate && allocated)) {
-        const processBrowser = i >= localCount
-          ? await connectBrowser(i - localCount) : await launch()
-        children.push(() => processBrowser.close())
+        const processBrowser = i >= localCount ? remoteBrowsers[i - localCount] : await launch()
+        if (i < localCount) children.push(() => processBrowser.close())
         assert.equal(processBrowser.version(), browser.version())
         page = await processBrowser.newPage()
       } else {
