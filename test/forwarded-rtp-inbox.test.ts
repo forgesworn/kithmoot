@@ -805,6 +805,17 @@ it.each(['missing', 'stale join', 'different signer', 'role withdrawn', 'epoch c
     for (const sub of f.subs) expect(sub.grantedDigest()).toBeUndefined()
   })
 
+it('rechecks permission at the keeper writer before a queued envelope can leave', async () => {
+  const f = await meetingFixture()
+  const confirm = await f.invite()
+  const dispatch = f.writer.spy.mock.calls[0][3]!.allowed!
+  expect(dispatch()).toBe(true)
+  f.policy.mockReturnValue(false)
+  expect(dispatch()).toBe(false)
+  await expect(confirm(f.authoritySk)).rejects.toThrow()
+  expect(f.keeper.signal.aborted).toBe(true)
+})
+
 it('times out an unfinished keeper invitation and cannot reuse it', async () => {
   const f = await meetingFixture()
   vi.useFakeTimers()

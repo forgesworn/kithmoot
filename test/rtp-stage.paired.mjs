@@ -34,6 +34,9 @@ async function nodeEvents(fixture, devices, node, members, port = 0) {
     else overflow = true
   }
   let logins = 0, interrupted = 0, refused = 0, removedRejoinsDenied = 0
+  // Delay one encrypted approval after Shelter has acknowledged it.
+  // Observe only the addressed outer event on this test device's socket.
+  let delayed
   // Retain counts only. Never print a relay's arbitrary response text.
   const refusals = new Map()
   const known = new Set(['access removed', 'access expired', 'room closed', 'invalid request',
@@ -127,11 +130,28 @@ async function nodeEvents(fixture, devices, node, members, port = 0) {
         logins++
         proof = undefined
       }
+      if (sample && delayed?.index === index && !delayed.resume && method === 'EVENT' &&
+          ok?.kind === 21059 && ok.tags.some(t => t[0] === 'p' && t[1] === devices[index])) {
+        delayed.resume = () => {
+          assert.equal(socket.readyState, WebSocket.OPEN)
+          socket.send(bytes, { binary: false })
+        }
+        return
+      }
       socket.send(bytes, { binary: false })
     })
   })
   await once(server, 'listening')
   return { url: 'ws://127.0.0.1:' + server.address().port, count: () => admitted.size,
+    holdNextWrap(index) {
+      assert(!delayed && index > 0 && admitted.has(devices[index]))
+      const hold = delayed = { index }
+      return () => {
+        assert(delayed === hold && hold.resume, 'Missing deferred approval')
+        delayed = undefined
+        hold.resume()
+      }
+    },
     observePresence(start) {
       assert.equal(presenceStart, undefined)
       presenceStart = start
@@ -145,6 +165,7 @@ async function nodeEvents(fixture, devices, node, members, port = 0) {
       otherClosed: samples.filter(row => !row.keeper && !row.secondary && row.closed).length,
     }),
     logins: device => device ? admitted.get(device) ?? 0 : logins, async close() {
+    delayed = undefined
     for (const socket of server.clients) socket.terminate()
     await new Promise(resolve => server.close(resolve))
   } }

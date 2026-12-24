@@ -325,7 +325,7 @@ try {
       throw error
     }
     const recovery = forced && serial === 2
-    let audience, permit, decisions, projected
+    let audience, permit, decisions, projected, releaseDecision
     if (recovery) {
       // No private roster, applications or signed decision returned to the
       // harness. The in-room keeper issues and delivers the replacement.
@@ -338,7 +338,8 @@ try {
       assert.equal(serial, 1)
       await call(clients[0], 'inviteMeeting', { key: Array.from(authoritySk), devices })
       await wait('status', rows => rows.every(v => v.invited === serial), 'signed room invitations')
-      await Promise.all(clients.map((page, i) => call(page, 'request', { presenter: i < 2, holdDecision: i === count - 1 })))
+      await Promise.all(clients.map((page, i) => call(page, 'request', { presenter: i < 2 })))
+      releaseDecision = signalling.holdNextWrap(count - 1)
       projected = await call(clients[0], 'approveMeeting', Array.from(authoritySk))
       assert.deepEqual(Object.keys(projected).sort(), ['digest', 'lease', 'sources'])
       const projection = JSON.stringify(projected)
@@ -388,7 +389,7 @@ try {
         const last = rows.at(-1)
         return last.serial < serial && !last.accepted && !last.rejected && last.buffered === count - 1
       }, 'early sealed grants')
-      if (roomKeeper) await call(clients.at(-1), 'resumeDecision')
+      if (roomKeeper) releaseDecision()
       else await call(clients[0], 'distribute', decisions.slice(-1))
     } else await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
     let stopped = false

@@ -116,22 +116,39 @@ export async function mixedPresenterPair(children) {
     if (localPresenceTiming) assert.equal(ready.presenceWindowMs, 8000)
     await wait('present', n => n === ids.length, web)
     assert.equal(signalling.count(), ids.length)
-    const round = { room: node.room, call, epoch: 0, serial: 1, nonce: hex(16), operator: operatorKey }
-    const keeper = trialAudience(node, round, ids, await execute(pages[0], 'roster'), joined, authoritySk)
-    await execute(pages[0], 'distribute', keeper.challenges)
+    const roomKeeper = process.env.RTP_ROOM_KEEPER === '1'
+    const delayed = process.env.RTP_DELAY_APPROVAL === '1'
+    let keeper, first, members, decisions, releaseDecision
+    if (roomKeeper) {
+      assert(guest && desk && delayed)
+      await execute(pages[0], 'inviteMeeting', { key: Array.from(authoritySk), devices: ids })
+    } else {
+      const round = { room: node.room, call, epoch: 0, serial: 1, nonce: hex(16), operator: operatorKey }
+      keeper = trialAudience(node, round, ids, await execute(pages[0], 'roster'), joined, authoritySk)
+      await execute(pages[0], 'distribute', keeper.challenges)
+    }
     send({ challenged: true })
     await wait('status', row => row.invited === 1, web)
     await Promise.all(web.map((page, i) => execute(page, 'request', { presenter: i < 2 })))
     assert.equal(JSON.parse(await read()).requested, true)
-    const plan = keeper.collect(await execute(pages[0], 'declarations'))
-    const { members } = plan
-    const now = Math.floor(Date.now() / 1000)
-    const permit = signRtpPlan(node, plan, authoritySk, now, now + 180)
-    const first = projectRtpRoutes(node, plan, permit, now)
+    if (roomKeeper) {
+      releaseDecision = signalling.holdNextWrap(2)
+      first = await execute(pages[0], 'approveMeeting', Array.from(authoritySk))
+      assert.deepEqual(Object.keys(first).sort(), ['digest', 'lease', 'sources'])
+      // The keeper checks every join in its projection. The fixture
+      // knows only the native device key and the browser identities.
+      members = ids.map((device, i) => joined[i] ?? { device })
+      desk.proof.keeperApproval = true
+    } else {
+      const plan = keeper.collect(await execute(pages[0], 'declarations'))
+      members = plan.members
+      const now = Math.floor(Date.now() / 1000)
+      const permit = signRtpPlan(node, plan, authoritySk, now, now + 180)
+      first = projectRtpRoutes(node, plan, permit, now)
+      decisions = sealRtpDecisions(node, plan, permit, authoritySk)
+      await execute(pages[0], 'distribute', delayed ? decisions.filter((_, i) => i !== 2) : decisions)
+    }
     progress('mixed approval')
-    const decisions = sealRtpDecisions(node, plan, permit, authoritySk)
-    const delayed = process.env.RTP_DELAY_APPROVAL === '1'
-    await execute(pages[0], 'distribute', delayed ? decisions.filter((_, i) => i !== 2) : decisions)
     async function connect({ digest, lease, sources }, group, serial, delayNative, removedAt) {
       const clients = group.filter(Boolean)
       const each = method => Promise.all(clients.map(page => execute(page, method)))
@@ -141,7 +158,8 @@ export async function mixedPresenterPair(children) {
       if (delayNative) {
         // Android must authenticate early grants again on installation.
         await each('publish')
-        await execute(pages[0], 'distribute', decisions.slice(2, 3))
+        if (roomKeeper) releaseDecision()
+        else await execute(pages[0], 'distribute', decisions.slice(2, 3))
       }
       const staged = serial === 2
       const recovery = {}
@@ -182,7 +200,7 @@ export async function mixedPresenterPair(children) {
       function exchange(method, data) {
         const wire = JSON.stringify(data)
         for (const { device, participant, join } of members)
-          assert(![device, participant, join].some(id => wire.includes(id)))
+          assert(![device, participant, join].some(id => id && wire.includes(id)))
         return operator(method, data)
       }
       async function activate(count) {

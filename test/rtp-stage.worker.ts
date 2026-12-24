@@ -46,13 +46,6 @@ async function join({ url, invitation, call, node, operatorKey, token, heartbeat
   }
   websocketImplementation = Socket
   relay = rtpRoomTransport(node, localIdentity(secret), { websocketImplementation })
-  const subscribe = relay.subscribeMonitored.bind(relay)
-  relay.subscribeMonitored = (filters, deliver, ...args) => subscribe(filters, (event, via) => {
-    if (holdDecision && filters[0]['#p']?.[0] === local && readRtpDecision(node, event, secret)) {
-      holdDecision = false
-      resumeDecision = () => deliver(event, via)
-    } else deliver(event, via)
-  }, ...args)
   room = new RoomSession({
     identity: localIdentity(generateSecretKey()), deviceSk: secret, secret: hexToBytes(invitation),
     // Keep the normal room reply jitter. Simultaneous arrivals can
@@ -70,10 +63,7 @@ async function join({ url, invitation, call, node, operatorKey, token, heartbeat
   return identity()
 }
 
-// Test-only delay at the recipient, after the real writer's receipt.
-// No keeper decision or addressed request has to leave a room worker.
-let holdDecision = false
-let resumeDecision: (() => void) | undefined
+// The synthetic controller never receives a private keeper decision.
 let confirmMeeting: Awaited<ReturnType<typeof inviteRtpMeeting>> | undefined
 let initialDecision: NostrEvent | undefined
 let permissions: RtpPermission[] | undefined
@@ -110,7 +100,11 @@ async function meeting(action: string, data: { key: number[]; devices?: string[]
       if (!confirmMeeting) throw Error('No keeper invitation')
       const approve = confirmMeeting
       confirmMeeting = undefined
-      return await approve(key)
+      const projection = await approve(key)
+      const wire = JSON.stringify(projection)
+      for (const m of permissions!) for (const field of [m.device, m.participant, m.join])
+        if (wire.includes(field)) throw Error('Private membership in operator projection')
+      return projection
     }
     if (action === 'renewMeeting') return await inbox.renewMeeting(key, permitted)
     // Resend the original, still unexpired permit in fresh envelopes.
@@ -284,14 +278,7 @@ self.onmessage = async ({ data }) => {
       }
       case 'inviteMeeting': case 'approveMeeting': case 'renewMeeting': case 'staleMeeting':
         return self.postMessage(await meeting(data.method, data.arg))
-      case 'resumeDecision': {
-        if (!resumeDecision || group) throw Error('No withheld decision')
-        resumeDecision()
-        resumeDecision = undefined
-        return self.postMessage(true)
-      }
       case 'request': {
-        holdDecision = data.arg.holdDecision === true
         const id = () => newPublication(local).id
         const { presenter } = data.arg
         // Synthetic adverts use independent track IDs, as in an ordinary

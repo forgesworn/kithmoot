@@ -50,8 +50,9 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
   let subscription: MonitoredSubscription | undefined, off: (() => void) | undefined
   let current: Active | undefined, counters = empty()
   let publisher: ReturnType<typeof keeperRtpPublisher> | undefined
+  let initialPermission: (() => boolean) | undefined
   const writer = () => keeperRtpPublisher(room, node!, secret, lifetime.signal,
-    { websocketImplementation: options.websocketImplementation })
+    { websocketImplementation: options.websocketImplementation, allowed: initialPermission })
   let queued: { serial: number; expires: number; event: Event } | undefined
   let invitation: ReturnType<typeof readRtpChallenge> = null
   let requested: { serial: number; nonce: string; epoch: number; tracks: RtpEndpoint['tracks']; until: number } | undefined
@@ -78,7 +79,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     admission.close()
     publication = delivered = undefined
     clearTimeout(recoveryTimer)
-    approved = recovery = undefined
+    approved = recovery = initialPermission = undefined
     clearTimeout(timer)
     early.clear()
     // A newer decision that interrupted an older owner must not be
@@ -331,12 +332,15 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       signal: lifetime.signal, close, sendKeeperEnvelope,
       // The first round belongs to this exact room subscription. A failed
       // round cannot be reissued against a different join on the same socket.
-      keeperStart(session: RoomSession, target: NodeRoomRecord, carrier: RelayPoolClient) {
+      keeperStart(session: RoomSession, target: NodeRoomRecord, carrier: RelayPoolClient, allowed: () => boolean) {
         if (session !== room || carrier !== relay || target.event.id !== node.event.id ||
             !live() || !connected || starting || current || requested || invitation || queued ||
             approved || publisher || recovery || state.serial !== 0)
           throw Error('Unavailable initial approval')
         starting = true
+        // The generation writer uses the same live role check at final
+        // socket dispatch, including a queued send after authentication.
+        initialPermission = allowed
         return { operator, serial: 1, call, epoch: room.epoch, join,
           accepted: (digest: string) => live() && current?.digest === digest && current.verify() &&
             approved?.digest === digest && state.serial === 1 }
@@ -392,7 +396,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
             state.serial !== approved.plan.serial || requested || queued || recovery)
           throw Error('Unavailable removal recovery')
         publisher?.stop()
-        publisher = undefined
+        publisher = initialPermission = undefined
         const round = removalRound(room, node, relay, lifetime.signal, approved, consent, sendKeeperEnvelope)
         current = approved = undefined
         counters = empty()
@@ -416,7 +420,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       next() {
         if (!live() || !current?.signal.aborted) throw Error('Previous generation has not retired')
         publisher?.stop()
-        publisher = undefined
+        publisher = initialPermission = undefined
         current = approved = undefined
         counters = empty()
         publication = delivered = undefined

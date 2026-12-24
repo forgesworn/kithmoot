@@ -23,8 +23,10 @@ export async function inviteRtpMeeting(room: RoomSession, record: NodeRoomRecord
   const pinned = readNodeRoom(structuredClone(record.event), now(), record.authority)
   if (!pinned) throw Error('Missing signed room')
   const node = pinned
-  const { operator, serial, call, epoch, join, accepted } = inbox.keeperStart(room, node, relay)
   const roster = structuredClone(permissions)
+  const allowed = () => roster.every(m => !room.removed.has(m.participant) &&
+    m.roles.every(role => policy(m.device, m.participant, role) === true))
+  const { operator, serial, call, epoch, join, accepted } = inbox.keeperStart(room, node, relay, allowed)
   const deadline = performance.now() + 20_000
   const round = { room: room.roomId, call, epoch, serial, operator,
     nonce: bytesToHex(crypto.getRandomValues(new Uint8Array(16))) }
@@ -35,9 +37,8 @@ export async function inviteRtpMeeting(room: RoomSession, record: NodeRoomRecord
         performance.now() >= deadline || (node.endsAt !== undefined && now() >= node.endsAt))
       throw Error('Inactive meeting invitation')
     const present = rtpRoster(room, call, join)
-    if (present.length !== roster.length || roster.some(m => room.removed.has(m.participant) ||
-        !present.some(v => v.device === m.device && v.participant === m.participant && v.sid === m.sid && v.join === m.join) ||
-        m.roles.some(role => policy(m.device, m.participant, role) !== true)))
+    if (!allowed() || present.length !== roster.length || roster.some(m =>
+        !present.some(v => v.device === m.device && v.participant === m.participant && v.sid === m.sid && v.join === m.join)))
       throw Error('Meeting permission changed')
   }
   let pending: Awaited<ReturnType<typeof watchRtpRequests>> | undefined
