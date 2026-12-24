@@ -257,7 +257,7 @@ export async function mixedPresenterPair(children) {
         baseline = JSON.parse(await read())
       }
       const { signed, decoded, sounds, pairStatus, counterCount, audioComplete } = baseline
-      assert(['CONFIRMED', 'NO_SELECTION', 'CONFLICT', 'NO_PAIR', 'UNSETTLED', 'MISSING_LOCAL', 'MISSING_REMOTE',
+      assert(['CONFIRMED', 'STATS_TIMEOUT', 'EMPTY_REPORT', 'NO_SELECTION', 'CONFLICT', 'NO_PAIR', 'UNSETTLED', 'MISSING_LOCAL', 'MISSING_REMOTE',
         'UNVERIFIED_LOCAL', 'UNVERIFIED_REMOTE'].includes(pairStatus))
       assert(Number.isSafeInteger(counterCount) && counterCount >= 0 && typeof audioComplete === 'boolean')
       if (pairStatus !== 'CONFIRMED' || !audioComplete || counterCount !== 5) {
