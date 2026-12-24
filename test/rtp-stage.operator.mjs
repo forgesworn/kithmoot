@@ -126,6 +126,15 @@ function route(slots, subscriptions) {
   })
 }
 
+let stopping
+async function audioTrace() {
+  return { router: routes.flatMap((r, i) => r.routed ? [[i, r.routed.rows()]] : []), egress: await pool.trace() }
+}
+function stopTraced(message) {
+  stopping ??= audioTrace().then(rows => new Promise(done => process.send({ stopped: message, trace: rows }, done)))
+    .finally(() => { console.error(message); process.exit(1) })
+}
+
 // There is no default camera subscription. Even the first page must
 // come from a confirmed listener in this generation.
 async function open({ offers, sources, lease }) {
@@ -139,7 +148,7 @@ async function open({ offers, sources, lease }) {
   if (workers) {
     assert(offers.length === size && size >= 5 && !pool)
     pool = relayPool(size, slots, lease, workers,
-      (slot, packet) => routes[slot]?.receive(packet), slot => routes[slot]?.keyframe(), trace)
+      (slot, packet) => routes[slot]?.receive(packet), slot => routes[slot]?.keyframe(), trace && stopTraced)
   }
   bindings = sources.map(list => ({ digest: lease.digest, label: list[0].sender }))
   const answers = await Promise.all(offers.map(({ offer, ice }, i) => answer(offer, ice, i, slots)))
@@ -470,7 +479,7 @@ async function run(method, arg) {
       return { loopMs: Math.round(loop.max / 1e6), workers: await pool?.samples(), consent, recent: transmit.map(rows => rows.slice(-6)) }
     case 'snapshot': return !trace ? snapshot()
       : snapshot().map(state => ({ ...state, openMs: state.last ? Math.round(performance.now() - state.last) : undefined }))
-    case 'audioTrace': return { router: routes.flatMap((r, i) => r.routed ? [[i, r.routed.rows()]] : []), egress: await pool.trace() }
+    case 'audioTrace': return audioTrace()
     case 'reset':
       // Keep the counter reset and worker markers on the same turn.
       reset(arg === 'steady')

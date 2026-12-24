@@ -43,7 +43,9 @@ export function rtpLab({ binary, children, maxWait, split }) {
     const closed = once(proc, 'exit')
     let sequence = 0
     const pending = new Map()
-    proc.on('message', ({ id, result, error }) => {
+    let final
+    proc.on('message', ({ id, result, error, trace }) => {
+      if (trace) { final = trace; return }
       const done = pending.get(id)
       if (done) done(result, error)
     })
@@ -76,7 +78,8 @@ export function rtpLab({ binary, children, maxWait, split }) {
         assert.equal(code, 0)
       }
     })
-    return command
+    // A stopped forwarder can no longer answer. Keep its last report.
+    return Object.assign(command, { finalTrace: () => final })
   }
 
   return { spry, startOperator }

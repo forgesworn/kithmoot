@@ -79,7 +79,7 @@ export function checkTransport(pc, index, renewed) {
 
 // One generation per pool. Set the stop bit synchronously before awaiting
 // any close. The two deadlines match the lease's wall and monotonic limits.
-export function relayPool(count, slots, lease, concurrency, input, request, trace = false) {
+export function relayPool(count, slots, lease, concurrency, input, request, trace) {
   const depth = 3 + count * slots.length
   const shared = new Int32Array(new SharedArrayBuffer(4 * (depth + concurrency * 2)))
   function renew({ expires }) {
@@ -91,10 +91,11 @@ export function relayPool(count, slots, lease, concurrency, input, request, trac
   renew(lease)
   const workers = Array.from({ length: concurrency }, (_, group) => {
     const worker = new Worker(new URL(import.meta.url), { env: {}, execArgv: [],
-      workerData: { slots, group, count, depth, concurrency, shared, trace } })
+      workerData: { slots, group, count, depth, concurrency, shared, trace: !!trace } })
     let serial = 0, ending = false
     const pending = new Map()
     worker.on('message', msg => {
+      if (msg.backlog) return trace(msg.backlog)
       if (msg.packet) Atomics.sub(shared, depth + group, 1)
       if (msg.id) {
         const finish = pending.get(msg.id)
@@ -269,6 +270,14 @@ if (!isMainThread && workerData?.shared && parentPort) {
     batches++
     for (const entry of batch) write(entry)
   })
+  // Fail the trial at the same deadline. With tracing on, let the parent
+  // collect every worker's packet times before it reports the failure.
+  let stopped = false
+  function stop(message) {
+    if (!trace) assert.fail(message)
+    if (!stopped) parentPort.postMessage({ backlog: message })
+    stopped = true
+  }
   function write({ slot, packet, targets, routedAt }) {
     Atomics.sub(shared, depth + concurrency + group, 1)
     const now = performance.now()
@@ -277,7 +286,7 @@ if (!isMainThread && workerData?.shared && parentPort) {
     toRouter = Math.max(toRouter, routedAt - packet.at)
     toWorker = Math.max(toWorker, now - routedAt)
     maxAgeMs = Math.max(maxAgeMs, age)
-    if (age > 150) assert.fail('Transport worker backlog exceeded 150 ms ' +
+    if (age > 150) stop('Transport worker backlog exceeded 150 ms ' +
       JSON.stringify({ group, ageMs: Math.round(age), inputMs: Math.round(routedAt - packet.at),
         outputMs: Math.round(now - routedAt), writes, ...usage(), loopMs: Math.round(loop.max / 1e6),
         incoming: Atomics.load(shared, depth + group), outgoing: Atomics.load(shared, depth + concurrency + group) }))

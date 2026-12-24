@@ -156,7 +156,7 @@ async function saveTrace(reason) {
   if (!tracePath || !context.operator || context.saved) return
   context.saved = true
   const settle = async work => { try { return await work } catch (error) { return { failed: error.message } } }
-  const [operator, clients] = await Promise.all([settle(context.operator('audioTrace')),
+  const [operator, clients] = await Promise.all([context.operator.finalTrace() ?? settle(context.operator('audioTrace')),
     Promise.all(pages.map(page => settle(call(page, 'audioTrace'))))])
   await writeFile(tracePath, JSON.stringify({ reason, savedAt: performance.timeOrigin + performance.now(),
     slots: context.slots?.map(({ owner, video, screen }) => ({ owner, video: !!video, screen: !!screen })),
@@ -894,8 +894,7 @@ try {
   // A tone can survive while its receiver conceals part of the speech.
   const concealment = []
   function observeSound(before, after, label) {
-    if (!tracePath) return
-    context.samples = { before: before.map(r => r.at), after: after.map(r => r.at) }
+    if (tracePath) context.samples = { before: before.map(r => r.at), after: after.map(r => r.at) }
     const paths = after.flatMap((row, client) => row.media.flatMap((m, i) => {
       const { owner, video } = slots[i], prior = before[client].media[i]
       if (video || owner === client || !(m.total > prior.total)) return []
@@ -1628,7 +1627,7 @@ try {
   }
   receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: finalTraffic, beforeDeparture, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, micPacketMs, micPacketRates, publishSpacingMs, micFirst, concurrentLogins, prepareRelay, earlyWithdrawal, publishOnApproval, presenceSpreadMs: spread, localTiming, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
-    galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
+    galleryLimit, visitedCameras, groupPageMs, concealment, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }
 } catch (error) {
