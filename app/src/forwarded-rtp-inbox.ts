@@ -170,6 +170,24 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       onOpen(group)
     } catch { close() }
   }
+  // The keeper can also participate on this very device. Its own sealed
+  // invitation or decision can go straight to the same verified reader.
+  // No other device (even another join on the same account) is local.
+  // Requests and encrypted media grants always use their normal routes.
+  async function sendKeeperEnvelope(event: Event) {
+    if (!live() || !connected) throw Error('Inactive keeper subscription')
+    const recipients = event.tags.filter(t => t[0] === 'p')
+    if (event.kind !== KINDS.SIGNAL_WRAP || recipients.length !== 1 || !recipients[0][1])
+      throw Error('Expected one addressed keeper envelope')
+    if (recipients[0][1] !== room.device) return relay.publish(event)
+    const copy = structuredClone(event)
+    if (!readRtpDecision(node!, copy, secret) && !readRtpChallenge(node!, copy, secret, {
+      call: call!, operator, epoch: room.epoch, device: room.device, participant: room.participant,
+      sid: room.sid, join: join!,
+    }, Math.max(state.serial, invitation?.serial ?? 0))) throw Error('Invalid local keeper envelope')
+    receive(copy)
+    if (!live()) throw Error('Keeper subscription retired')
+  }
   function receive(event: Event) {
     if (!live()) return
     // There are N*(N-1) addressed grants and only N decisions. After
@@ -257,7 +275,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     refuse = undefined
     if (!live()) throw Error('Inactive node subscription')
     return {
-      signal: lifetime.signal, close,
+      signal: lifetime.signal, close, sendKeeperEnvelope,
       status: () => ({ ...counters, serial: state.serial, invited: invitation?.serial, buffered: early.size }),
       request,
       // Called only after the old media has been torn down. Recheck the
@@ -266,7 +284,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
         if (!live() || !current?.signal.aborted || !approved || approved.digest !== current.digest ||
             state.serial !== approved.plan.serial || requested || queued || recovery)
           throw Error('Unavailable removal recovery')
-        const round = removalRound(room, node, relay, lifetime.signal, approved, consent)
+        const round = removalRound(room, node, relay, lifetime.signal, approved, consent, sendKeeperEnvelope)
         current = approved = undefined
         counters = empty()
         recovery = round

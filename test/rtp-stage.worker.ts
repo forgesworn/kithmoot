@@ -239,7 +239,7 @@ self.onmessage = async ({ data }) => {
       }
       case 'distribute':
         room.assertNodeRtpTrial(pinnedNode)
-        await Promise.all(data.arg.map((event: import('nostr-tools/pure').Event) => relay.publish(event)))
+        await Promise.all(data.arg.map((event: import('nostr-tools/pure').Event) => inbox.sendKeeperEnvelope(event)))
         return self.postMessage(true)
       case 'layout':
         if (!group?.verify()) throw Error('Missing signed layout')

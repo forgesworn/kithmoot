@@ -97,6 +97,34 @@ async function fixture(agent = false, count = 2) {
     request, invite, collect, proposal, send: (event: Event) => push(event), phase: (name: SubscriptionRelayPhase) => phase(name) }
 }
 
+it('only keeps authentic invitations and decisions for this live device on the local path', async () => {
+  const f = await fixture()
+  const starting = f.start()
+  f.complete()
+  const sub = await starting
+  const p = f.plan(1)
+  const [own, other] = sealRtpChallenges(f.node, p, p.members.map(m => ({ ...m, roles: ['mic', 'camera'] })), f.authoritySk)
+  const writes = vi.spyOn(f.relay, 'publish')
+  await expect(sub.sendKeeperEnvelope({ ...own, content: 'damaged' })).rejects.toThrow()
+  await expect(sub.sendKeeperEnvelope({ ...own, tags: [...own.tags, ['p', f.remote.device]] })).rejects.toThrow()
+  expect(sub.status().invited).toBeUndefined()
+  await sub.sendKeeperEnvelope(own)
+  expect(sub.status().invited).toBe(1)
+  await expect(sub.sendKeeperEnvelope(own)).rejects.toThrow()
+  expect(writes).not.toHaveBeenCalled()
+  await sub.sendKeeperEnvelope(other)
+  expect(writes).toHaveBeenCalledWith(other)
+  await sub.request(p.members[0].tracks)
+  expect(writes).toHaveBeenCalledTimes(2)
+  await sub.sendKeeperEnvelope(f.decide(p))
+  expect(f.opened[0].verify()).toBe(true)
+  f.phase('disconnected')
+  expect(f.opened[0].signal.aborted).toBe(true)
+  await expect(sub.sendKeeperEnvelope(f.decide(p))).rejects.toThrow()
+  await expect(sub.sendKeeperEnvelope(other)).rejects.toThrow()
+  expect(writes).toHaveBeenCalledTimes(2)
+})
+
 it('holds early sealed grants until the keeper and monitored node both confirm the join', async () => {
   const f = await fixture()
   const plan = f.plan(1)
@@ -440,7 +468,12 @@ it('recovers only consenting sources on unchanged joins without extending the gu
     expect(groups[1].digest).not.toBe(groups[0].digest)
   }
   const sent = f.sim.published.slice(events).filter(e => e.kind === KINDS.SIGNAL_WRAP)
-  expect(sent).toHaveLength(6)
+  // Two replies still go to the keeper through the authenticated relay.
+  // Its own sealed challenge and decision stay inside the local reader.
+  expect(sent).toHaveLength(4)
+  expect(sent.filter(e => e.tags.some(t => t[1] === f.node.authority))).toHaveLength(2)
+  expect(sent.some(e => e.tags.some(t => t[1] === f.keeper.device))).toBe(false)
+  expect(sent.filter(e => e.tags.some(t => t[1] === f.peer.device))).toHaveLength(2)
   expect(sent.some(e => e.tags.some(t => t[1] === f.guest.device))).toBe(false)
   await expect(approve(f.authoritySk, () => true)).rejects.toThrow()
 })
@@ -482,7 +515,7 @@ it.each(['policy', 'consent'])('checks %s again after both continuing devices ha
   const off = f.sim.subscribe([{ kinds: [KINDS.SIGNAL_WRAP], '#p': [f.node.authority] }], () => { allowed = false })
   await expect(approve(f.authoritySk, () => reason !== 'policy' || allowed)).rejects.toThrow(/withdrawn/)
   off()
-  expect(f.sim.published.slice(start).filter(e => e.kind === KINDS.SIGNAL_WRAP)).toHaveLength(4)
+  expect(f.sim.published.slice(start).filter(e => e.kind === KINDS.SIGNAL_WRAP)).toHaveLength(3)
   for (const groups of f.opened) expect(groups).toHaveLength(1)
 })
 

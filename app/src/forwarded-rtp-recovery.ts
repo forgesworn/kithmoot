@@ -1,3 +1,4 @@
+import type { Event } from 'nostr-tools/pure'
 import { bytesToHex } from '@noble/hashes/utils'
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import type { RoomSession } from '../../src/session.js'
@@ -18,7 +19,8 @@ export type RtpRecoveryPolicy = (device: string, participant: string, role: Trac
  * extra join, replacement device or expired approval requires a new call
  * decision. Neither a keeper invitation nor a prior grant is local consent. */
 export function removalRound(room: RoomSession, node: NodeRoomRecord, relay: RelayPoolClient, signal: AbortSignal,
-    previous: { plan: RtpPlan; permit: RtpPermit; deadline: number }, consent: () => readonly TrackRole[]) {
+    previous: { plan: RtpPlan; permit: RtpPermit; deadline: number }, consent: () => readonly TrackRole[],
+    sendKeeperEnvelope: (event: Event) => Promise<void>) {
   const old = readRtpPlan(node, previous.plan, previous.permit, now())
   const serial = old.serial + 1, epoch = old.epoch + 1
   const survivors = old.ordered.filter(m => !room.removed.has(m.participant))
@@ -74,9 +76,9 @@ export function removalRound(room: RoomSession, node: NodeRoomRecord, relay: Rel
         const round = { room: old.room, operator: old.operator, call: old.call, serial, epoch,
           nonce: bytesToHex(crypto.getRandomValues(new Uint8Array(16))) }
         const invites = sealRtpChallenges(node, round, roster, authority)
-        await Promise.all(invites.map(event => {
+        await Promise.all(invites.map(async event => {
           signal.throwIfAborted()
-          return relay.publish(event)
+          return sendKeeperEnvelope(event)
         }))
         const requests = await pending.take()
         check(policy)
@@ -85,9 +87,9 @@ export function removalRound(room: RoomSession, node: NodeRoomRecord, relay: Rel
         validate(plan, expires)
         const permit = signRtpPlan(node, plan, authority, issued, expires)
         const decisions = sealRtpDecisions(node, plan, permit, authority)
-        await Promise.all(decisions.map(event => {
+        await Promise.all(decisions.map(async event => {
           check(policy)
-          return relay.publish(event)
+          return sendKeeperEnvelope(event)
         }))
         check(policy)
         return projectRtpRoutes(node, plan, permit, now())

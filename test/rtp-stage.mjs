@@ -1120,6 +1120,7 @@ try {
   const keyframeRequests = (await operator('snapshot')).map(r => r.requests)
   let afterRenewal
   const transitions = []
+  let beforeDeparture
   if (rejoin || forced) {
     const ongoing = survivors
     const digests = new Set([digest])
@@ -1242,6 +1243,11 @@ try {
       assert(reports.length === 10 && renderMs >= elapsedMs * .95 && quietMs <= 150 &&
         scores.length === 4 && minChartScore >= .9, JSON.stringify(afterRenewal))
     }
+    if (forced && roomTraffic) {
+      beforeDeparture = roomTraffic()
+      assert.equal(beforeDeparture.keeper.closed, false)
+      assert.equal(signalling.logins(), size * 3 - 1, 'Unexpected signalling login before departure')
+    }
     await call(pages[forced ? 0 : 2], 'depart')
     await until('retired', rows => rows.every(Boolean), 'retirement after recovery', forced ? survivors : all)
   }
@@ -1253,7 +1259,14 @@ try {
     assert.equal(desk.proof.memberLogins, expectedLogins)
     assert.equal(desk.proof.operatorLogins, expectedLogins)
   }
-  receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: roomTraffic?.(), routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
+  const finalTraffic = roomTraffic?.()
+  if (forced && finalTraffic) {
+    assert.equal(signalling.logins(), size * 3 - 1, 'Unexpected signalling login during teardown')
+    // These counters are an estimate on the authenticated loopback
+    // adapter. Include the farewell and subscription close messages.
+    assert(finalTraffic.keeper.peak <= 120, 'Keeper exceeded the room signalling budget')
+  }
+  receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: finalTraffic, beforeDeparture, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
