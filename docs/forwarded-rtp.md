@@ -2836,3 +2836,62 @@ removal can interrupt a conversation. The tests still rebuild every
 connection. This is short, generated playback on one host, with a
 controller and a local private node. It does not establish performance
 for separate machines, VPNs, phones, long calls or normal app rooms.
+
+### Stopping a withdrawn audience before the clients reply
+
+[Trials 154–161](evidence/rtp-recovery-timing-20261224.json) used
+the independent presence timing and microphone-first recovery above
+on one M4. Keep the same worker counts, 60 ms microphone packets,
+publisher spacing and relay allowances. Set `RTP_PREPARE_RELAY=1`
+and `RTP_CONCURRENT_LOGINS=1`. For the second run at each size
+also set `RTP_EARLY_WITHDRAWAL=1`.
+
+At a change of membership, the replacement forwarder can request
+its own TURN logins while the members exchange new grants. Both
+operations follow the verified keeper decision. Each browser checks
+the approved sender set locally before adding media directions.
+Completing both operations is required before connecting. No old
+grant, media key or transport carries over.
+
+With early withdrawal the controller first checks that the node
+has revoked the guest's grant. It then orders the old forwarder to
+stop alongside delivery of the signed room change. The command uses
+the private controller connection. The digest identifies which
+approval to stop. It grants no authority on its own. The operator
+closes the routing gates and cancels queued transport work before
+waiting for worker shutdown. The controller still requires all
+survivors to retire the old call before starting the replacement.
+Replaying the old command after the replacement connected had no
+effect. Each removed guest's pending renewal returned 403.
+
+| Clients | Trial | Node confirmed (ms) | Forwarder cleared (ms) | Old group retired (ms) | Longest microphone gap (ms) | All microphones confirmed (ms) | All media confirmed (ms) |
+| ---: | ---: | ---: | ---: | ---: | ---: | ---: | ---: |
+| 6 | 154 | — | — | 65 | 656 | 738 | 1291 |
+| 6 | 158 | 29 | 35 | 62 | 656 | 740 | 1217 |
+| 16 | 157 | — | — | 163 | 1045 | 1153 | 1680 |
+| 16 | 161 | 29 | 42 | 139 | 1179 | 1330 | 1917 |
+| 24 | 156 | — | — | 286 | 1691 | 1916 | 3253 |
+| 24 | 160 | 76 | 97 | 294 | 1693 | 1931 | 3252 |
+| 32 | 155 | — | — | 511 | 2784 | 3295 | 6688 |
+| 32 | 159 | 64 | 112 | 431 | 2821 | 3193 | 6552 |
+
+Times run from the removal request except for the microphone gap.
+That gap measures one continuously monitored microphone per remaining
+listener. All microphones must be detected by all other survivors
+before pictures start. Dashes mean no separate measurement. In the
+first four runs the retirement timer covered clients only. The
+operator cleared its directions afterwards. In the last four the
+timer includes both. Operator clearance means completed teardown,
+including queued work. It cannot time the last packet already in
+flight to a listener.
+
+All eight short trials passed the existing checks. At 32 this
+included 1,054 audio paths before gallery selection, 992 remote
+camera views across the pages and two concurrent 720p presentations.
+In trial 159 all 2,176 old media directions were cleared by 112 ms.
+The paired runs show earlier independent clearance, with no consistent
+reduction in speech interruption. Budget for fresh approval, grants,
+transport setup and playout remains substantial. These observations
+cover generated media, local private control and short test sessions.
+They do not qualify ordinary client builds, a physical phone, a
+second forwarding site or an independent six-person call.
