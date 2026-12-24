@@ -59,6 +59,8 @@ export class ForwardedRoomCalls {
   #kept?: Kept
   #state?: RtpCallState
   #hidden: ReadonlySet<string> = new Set()
+  /** The latest round that this device has had a place in, on any call here. */
+  #taken = 0
   #closed = false
 
   constructor(private readonly room: RoomSession, private readonly on: ForwardingNode, private readonly options: RoomCallOptions) {
@@ -116,7 +118,7 @@ export class ForwardedRoomCalls {
           media.signal.addEventListener('abort', () => { if (this.#media.get(media.track) === media) this.#media.delete(media.track) }, { once: true })
           options.onMedia(media)
         },
-        onState: state => { if (this.#joined === own) { this.#state = state; options.changed() } },
+        onState: state => { this.#taken = Math.max(this.#taken, own.engine?.serial() ?? 0); if (this.#joined === own) { this.#state = state; options.changed() } },
       })
       engine.show({ hidden: this.#hidden })
       // It ended by itself. The next look starts it again.
@@ -146,12 +148,13 @@ export class ForwardedRoomCalls {
     this.#kept = own
     own.turns = takeTurnsKeeping(on.node, line, {
       call, authority, device: room.device, signal: control.signal,
-      // Somebody who is on the call goes first, then in order of device.
+      // Somebody who is on the call goes first, then in order of device. Whoever
+      // keeps the call already has a second to say so.
       patience: () => {
         const mine = room.participants().find(v => v.participant === room.participant)?.devices ?? []
-        return 400 + (room.call ? 0 : 1500) + 700 * Math.max(0, [...mine].sort().indexOf(room.device))
+        return 1000 + (room.call ? 0 : 1500) + 700 * Math.max(0, [...mine].sort().indexOf(room.device))
       },
-      present: device => room.participants().some(v => v.participant === room.participant && v.devices.includes(device)),
+      present: device => room.participants().some(v => v.devices.includes(device)),
       onChange: () => options.changed(),
       keep: signal => { void this.#convene(own, authority, signal) },
     })
@@ -181,6 +184,7 @@ export class ForwardedRoomCalls {
             return until
           },
           local: { device: room.device, deliver: event => this.#joined?.engine?.deliver(event) },
+          taken: () => Math.max(this.#taken, this.#joined?.engine?.serial() ?? 0),
           onState: state => {
             own.state = state
             if (state.trouble === 'call-access-changed') void ask()

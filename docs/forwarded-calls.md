@@ -33,7 +33,7 @@ rooms work as before.
 | --- | --- |
 | A device on the call | Finds a way to the relay, asks for a place, opens each audience it is approved for and recovers. `app/src/forwarded-rtp-engine.ts` |
 | The keeper | A device that holds the room's key. It invites whoever is on the call, approves an audience, renews the approval and replaces the audience when somebody comes, goes or is removed. `app/src/forwarded-rtp-rounds.ts` |
-| The owner's other devices | Agree which one of them keeps the call. `app/src/forwarded-rtp-turns.ts` |
+| The owner's other devices | Agree which one of them keeps the call. One that slept, or could not reach the relay, does not take the call back. `app/src/forwarded-rtp-turns.ts` |
 | The room | Follows what the room shows about this device and starts or stops the parts above. `app/src/forwarded-room-call.ts` |
 
 An audience is a fixed list of devices with fresh keys and fresh connections.
@@ -76,8 +76,8 @@ Call messages are not stored. A device that misses one asks for it again.
 - Rooms without an end cannot use this.
 - Drawing on a shared screen is not offered.
 - Every arrival interrupts everybody briefly.
-- An Android device cannot be the keeper yet. It takes part when one of the
-  owner's browsers or desktop apps has the room open.
+- An Android device keeps a call only while it is on it, or while the app is on
+  the screen. Android may stop the app at any other time.
 
 ## Checking it
 
@@ -115,4 +115,7 @@ python3 scripts/check-rtp-emulator.py /path/to/this/repository \
   npx playwright test --config playwright.forwarded-calls.config.ts -g "Android phone"
 ```
 
-That is the app's own call code without its screens, with generated sound.
+One test has the phone as a guest. In the other it is the only device with the
+room's key, so it keeps the call, and is then stopped for 45 seconds while a
+browser of the owner's takes over. Both use the app's own call code without its
+screens, with generated sound.

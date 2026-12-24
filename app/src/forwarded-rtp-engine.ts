@@ -357,6 +357,8 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
     status: () => ({ phase, trouble, epoch: room.epoch, asking: member?.status().asked !== undefined, audiences, failures, sending: [...sending], heard: current?.audience.heard().length ?? 0, last,
       frames: current && frames ? frames.counts(current.audience.digest) : [] }),
     peer: () => current?.peer,
+    /** The latest round that this device has a place in. */
+    serial: () => member?.status().serial ?? 0,
     /** Milliseconds until the approval ends, unless the keeper renews it. */
     remaining: () => current?.audience.remaining(),
   }

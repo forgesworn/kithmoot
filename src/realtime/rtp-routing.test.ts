@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, it } from 'vitest'
 import { readNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { signRtpPlan, type RtpPlan } from './rtp-admission.js'
-import { projectRtpRoutes, rtpReceiverLayout } from './rtp-routing.js'
+import { projectRtpRoutes, rtpReceiverLayout, rtpRouteDevices } from './rtp-routing.js'
 
 const vector = JSON.parse(readFileSync('test/fixtures/forwarded-rtp-admission.json', 'utf8'))
 const id = (n: number, length = 32) => n.toString(16).padStart(length, 'f')
@@ -35,6 +35,12 @@ it('projects only opaque routes in keeper order and never accepts an expired or 
   plan.members[0].tracks.mic = id(909)
   expect(() => projectRtpRoutes(node, plan, permit, issued)).toThrow()
   expect(sources[0][0].audio?.id).toBe(id(431))
+})
+
+it('tells the node what the fixture that the native keeper is checked against says', () => {
+  const native = JSON.parse(readFileSync('test/fixtures/forwarded-rtp-keeper.json', 'utf8')), at = vector.permit.issued, node = readNodeRoom(vector.event, at)!
+  expect(projectRtpRoutes(node, vector.plan, vector.permit, at)).toEqual(native.routes)
+  expect(rtpRouteDevices(node, vector.plan, vector.permit, at)).toEqual(native.devices)
 })
 
 it('routes 992 microphones, both presentations and only the selected pages with 32 publishers', () => {

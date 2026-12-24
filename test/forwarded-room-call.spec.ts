@@ -670,6 +670,37 @@ test('a shared screen that does not change, with everybody quiet, is left alone'
   } finally { await trial.close() }
 })
 
+/** How many others' sound and pictures came between two of the phone's rows. */
+function phoneReached(before: PhoneRow | undefined, after: PhoneRow | undefined) {
+  const grew = Object.entries(after?.received ?? {}).filter(([key, count]) => count > (before?.received[key] ?? Infinity)).map(([key]) => key.split(' ')[1])
+  return { heard: grew.filter(role => role === 'mic').length, seen: grew.filter(role => role === 'camera').length }
+}
+
+/** Follow the phone's orders, and wait until it and the pages all hear and see each other. */
+function withPhone(trial: Awaited<ReturnType<typeof room>>, native: ReturnType<typeof androidPhone>) {
+  async function together(label: string, pages: Page[], timeout = 45_000) {
+    const from = Date.now(), steps: { ms: number; pages: string; phone: string }[] = []
+    let last: unknown
+    try {
+      await expect.poll(async () => {
+        expect(native.running(), 'The phone stopped').toBe(true)
+        const before = native.row(), rows = await reaching(pages), after = native.row(), reached = phoneReached(before, after)
+        last = { rows, phone: after }
+        // Each time somebody reaches more or fewer of the others.
+        const step = { ms: Date.now() - from, pages: rows.map(row => `${row.heard}/${row.seen}`).join(' '), phone: `${reached.heard}/${reached.seen}` }, old = steps.at(-1)
+        if (old?.pages !== step.pages || old.phone !== step.phone) steps.push(step)
+        return rows.every(row => row.heard === pages.length && row.seen === pages.length) && reached.heard === pages.length && reached.seen === pages.length
+      }, { message: label, timeout, intervals: [100] }).toBe(true)
+    } finally { trial.log(label, { at: trial.at(), ms: Date.now() - from, steps, last }) }
+  }
+  const did = (what: string) => expect.poll(() => {
+    const last = native.stages().at(-1)
+    if (last !== what && !native.running()) throw Error('The phone stopped')
+    return last
+  }, { message: `the phone did ${what}`, timeout: 60_000, intervals: [100] }).toBe(what)
+  return { together, did }
+}
+
 test('an Android phone takes part, through people coming and going, until it is removed', async ({ baseURL }, info) => {
   test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.ANDROID_SERIAL, 'needs the disposable emulator that check-rtp-emulator.py starts')
   test.setTimeout((HOLD_S + 420) * 1000)
@@ -679,20 +710,7 @@ test('an Android phone takes part, through people coming and going, until it is 
     const owner = await trial.open(), link = owner.url()
     const native = phone = androidPhone(link, { port: trial.fixture.frontPort!, certificate: trial.fixture.native.certificate })
     /** The phone hears and sees this many others, and each of these pages hears and sees everybody. */
-    const together = async (label: string, pages: Page[], timeout = 45_000) => {
-      const from = Date.now()
-      let last: unknown
-      try {
-        await expect.poll(async () => {
-          expect(native.running(), 'The phone stopped').toBe(true)
-          const before = native.row(), rows = await reaching(pages), after = native.row()
-          const reached = phoneReached(before, after)
-          last = { rows, phone: after, reached }
-          return rows.every(row => row.heard === pages.length && row.seen === pages.length) && reached.heard === pages.length && reached.seen === pages.length
-        }, { message: label, timeout, intervals: [100] }).toBe(true)
-      } finally { trial.log(label, { at: trial.at(), ms: Date.now() - from, last }) }
-    }
-    const did = (what: string) => expect.poll(() => { if (!native.running()) throw Error('The phone stopped'); return native.stages().at(-1) }, { message: `the phone did ${what}`, timeout: 60_000, intervals: [100] }).toBe(what)
+    const { together, did } = withPhone(trial, native)
 
     const card = owner.locator('.approvalCard.knock')
     await expect(card).toHaveCount(1, { timeout: 90_000 })
@@ -748,8 +766,121 @@ test('an Android phone takes part, through people coming and going, until it is 
   }
 })
 
-/** How many others' sound and pictures came between two of the phone's rows. */
-function phoneReached(before: PhoneRow | undefined, after: PhoneRow | undefined) {
-  const grew = Object.entries(after?.received ?? {}).filter(([key, count]) => count > (before?.received[key] ?? Infinity)).map(([key]) => key.split(' ')[1])
-  return { heard: grew.filter(role => role === 'mic').length, seen: grew.filter(role => role === 'camera').length }
-}
+test('the Android app itself takes part, through its own screens', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.ANDROID_SERIAL, 'needs the disposable emulator that check-rtp-emulator.py starts')
+  test.setTimeout((HOLD_S + 480) * 1000)
+  const trial = await room(baseURL!, info, 'duration')
+  let phone: ReturnType<typeof androidPhone> | undefined
+  try {
+    const owner = await trial.open(), link = owner.url()
+    const native = phone = androidPhone(link, { port: trial.fixture.frontPort!, certificate: trial.fixture.native.certificate }, 'app')
+    const { together, did } = withPhone(trial, native)
+    let pictures = 0
+    /** What the app shows now, kept as a picture too. */
+    const look = async (what: string) => {
+      native.order('look'); await did('did look')
+      native.picture(info.outputPath(`app-${++pictures}.png`))
+      trial.log(what, native.labels())
+      return native.labels()
+    }
+    const press = async (label: string) => { native.order(`press ${label}`); await did(`did press ${label}`) }
+    await did('open')
+    await press('Ask to join')
+    const card = owner.locator('.approvalCard.knock')
+    await expect(card).toHaveCount(1, { timeout: 60_000 })
+    await look('the app asks to come in')
+    await card.getByRole('button', { name: 'Let in', exact: true }).click()
+    await expect.poll(async () => (await look('the app opens the room')).some(word => /call|Message/i.test(word)), { timeout: 60_000, intervals: [2000] }).toBe(true)
+    await turnOnMedia(owner)
+    native.order('plain camera'); await did('did plain camera')
+    await press('Join call')
+    await look('the app joins')
+    await press('Microphone'); await press('Camera')
+    await together('the app and the owner talk', [owner])
+    await look('two people in the app')
+    const one = await trial.guest('Guest one', owner, link)
+    await expect(one.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+    await turnOnMedia(one)
+    await together('a browser joins', [owner, one])
+    await look('three people in the app')
+    await press('Leave call')
+    await trial.settled('the app leaves', [owner, one], 2)
+    await look('after leaving')
+    native.order('finish')
+    expect(await native.result()).toBe('passed')
+    expect(trial.errors).toEqual([])
+  } finally {
+    if (phone) { trial.log('phone', { stages: phone.stages(), last: phone.row(), labels: phone.labels() }); console.log(phone.log()); if (phone.running()) phone.stop(); console.log(await phone.result()) }
+    await trial.close()
+  }
+})
+
+test('an Android phone keeps the call when no other device of the owner is there, and gives it up for good after it slept', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.ANDROID_SERIAL, 'needs the disposable emulator that check-rtp-emulator.py starts')
+  test.setTimeout((HOLD_S + 480) * 1000)
+  const trial = await room(baseURL!, info, 'duration')
+  let phone: ReturnType<typeof androidPhone> | undefined
+  try {
+    const owner = await trial.open(), link = owner.url(), ownerContext = owner.context()
+    const authority = await owner.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('kithmoot.node-room.')).map(key => JSON.parse(localStorage.getItem(key)!).authoritySk as string)[0]!)
+    expect(/^[0-9a-f]{64}$/.test(authority), 'The owner holds the room key').toBe(true)
+    const native = phone = androidPhone(link, { port: trial.fixture.frontPort!, certificate: trial.fixture.native.certificate, authority })
+    const { together, did } = withPhone(trial, native)
+    const card = owner.locator('.approvalCard.knock')
+    await expect(card).toHaveCount(1, { timeout: 90_000 })
+    await card.getByRole('button', { name: 'Let in', exact: true }).click()
+    await did('in the room')
+    trial.log('what a round for 32 costs the phone', native.cost())
+    const one = await trial.guest('Guest one', owner, link), two = await trial.guest('Guest two', owner, link)
+    // From here on the phone is the only device with the room's key.
+    await owner.close()
+    await turnOnMedia(one)
+    native.order('join'); await did('did join')
+    await together('the phone opens the call', [one])
+    expect(native.row()!.keeper).toMatchObject({ phase: 'OPEN', people: 2, trouble: '' })
+    await expect(two.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+    await turnOnMedia(two)
+    await together('and lets somebody in', [one, two])
+    const until = Date.now() + HOLD_S * 1000
+    let looks = 0, silent = 0, unseen = 0
+    while (Date.now() < until) {
+      const before = native.row(), rows = await reaching([one, two])
+      await one.waitForTimeout(1000)
+      const reached = phoneReached(before, native.row())
+      looks++
+      if (reached.heard !== 2 || rows.some(row => row.heard !== 2)) silent++
+      if (reached.seen !== 2 || rows.some(row => row.seen !== 2)) unseen++
+    }
+    trial.log('held', { seconds: HOLD_S, looks, silent, unseen, load: loadavg().map(Math.round), phone: native.row() })
+    await two.getByRole('button', { name: 'Leave call', exact: true }).click()
+    await together('somebody leaves', [one])
+
+    const back = await ownerContext.newPage(); trial.watch(back, 'Owner back')
+    await trial.enter(back, link)
+    await expect(back.locator('#chatInput')).toBeVisible({ timeout: 30_000 })
+    await turnOnMedia(back)
+    await together('the owner comes back', [one, back])
+    const keeps = () => back.evaluate(() => (window as unknown as { __kithmootForwardedCall?(): { keeping: boolean } }).__kithmootForwardedCall?.().keeping)
+    expect([native.row()!.keeper?.phase, await keeps()]).toEqual(['OPEN', false])
+
+    const from = Date.now()
+    native.freeze(true)
+    await expect.poll(keeps, { message: 'the owner\'s browser takes over', timeout: 45_000 }).toBe(true)
+    await trial.settled('the others go on without the phone', [one, back], 2, 60_000)
+    await one.waitForTimeout(Math.max(0, 45_000 - (Date.now() - from)))
+    native.freeze(false)
+    await together('the phone wakes', [one, back], 90_000)
+    const digests = new Set<string>()
+    for (let i = 0; i < 20; i++) { digests.add(JSON.stringify([native.row()!.keeper?.phase ?? 'none', await keeps()])); await one.waitForTimeout(1000) }
+    expect([...digests], 'The phone must not take the call back').toEqual([JSON.stringify(['none', true])])
+    native.order('finish')
+    expect(await native.result()).toBe('passed')
+    await trial.settled('the phone goes', [one, back], 2)
+    expect(silent, 'Everybody must hear everybody for as long as nobody comes or goes').toBe(0)
+    expect(trial.errors).toEqual([])
+  } finally {
+    if (phone) { trial.log('phone', { stages: phone.stages(), last: phone.row() }); console.log(phone.log()); if (phone.running()) phone.stop(); console.log(await phone.result()) }
+    await trial.close()
+  }
+})
+

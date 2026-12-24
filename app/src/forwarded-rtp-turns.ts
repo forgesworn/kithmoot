@@ -36,38 +36,60 @@ export function takeTurnsKeeping(node: NodeRoomRecord, relay: RelayPoolClient, o
   const { authority, call, device, signal } = options, lifetime = new AbortController()
   if (getPublicKey(authority) !== node.authority) throw Error('Only the room keeper can approve a call')
   const others = new Map<string, Claim & { heard: number }>()
-  let turn: { claim: Claim; control: AbortController; said: number } | undefined, free: number | undefined
+  let turn: { claim: Claim; control: AbortController; said: number; confirmed: number } | undefined, free: number | undefined
+  /** Two clocks, because one of them may stop while the computer sleeps. */
+  let looked = { wall: Date.now(), steady: performance.now() }
+  /** This device has asked who keeps the call, and may take a turn if nobody
+   * answers. Until the relay has taken the question, nobody can. */
+  let asked: 'no' | 'asking' | 'yes' = 'no'
 
-  function say(claim: Claim, done: boolean): void {
-    let event: Event
+  async function say(claim: Claim, done: boolean): Promise<boolean> {
+    const began = performance.now()
     try {
-      event = wrapRtpKeeping({ roomId: node.room, nodeId: node.event.id, call, ...claim, done }, { senderSk: authority, recipientPubkey: node.authority, expiresAt: node.endsAt })
-    } catch { return }
-    void sendRtpSignal(relay, event, () => done || turn?.claim === claim).catch(() => { /* It is said again. */ })
+      const event = wrapRtpKeeping({ roomId: node.room, nodeId: node.event.id, call, ...claim, done }, { senderSk: authority, recipientPubkey: node.authority, expiresAt: node.endsAt })
+      await sendRtpSignal(relay, event, () => done || turn?.claim === claim)
+    } catch { return false /* It is said again. */ }
+    if (turn?.claim === claim) turn.confirmed = began
+    return true
+  }
+  /** Whoever keeps the call answers a device that says it does not. */
+  function ask(): void {
+    asked = 'asking'
+    void say({ device, since: Date.now() }, true).then(taken => { if (asked === 'asking') asked = taken ? 'yes' : 'no' })
   }
   function stop(done: boolean): void {
     const old = turn
     if (!old) return
     turn = undefined
     old.control.abort()
-    if (done) say(old.claim, true)
+    if (done) void say(old.claim, true)
     options.onChange?.(false)
   }
   function look(): void {
     if (lifetime.signal.aborted) return
-    const now = performance.now()
+    const now = performance.now(), wall = Date.now()
+    // Whoever slept, or could not be heard, may have been replaced since. It
+    // must not take the call back only because it began earlier.
+    const slept = Math.max(now - looked.steady, wall - looked.wall) > SILENT_MS
+    looked = { wall, steady: now }
+    if (slept || turn && now - turn.confirmed > SILENT_MS) {
+      stop(false)
+      others.clear()
+      asked = 'no'
+    }
     for (const [id, other] of others) if (now - other.heard > (options.present?.(id) === false ? UNSEEN_MS : SILENT_MS)) others.delete(id)
     if (turn) {
       if ([...others.values()].some(other => before(other, turn!.claim))) stop(false)
-      else if (now - turn.said >= REPEAT_MS) { turn.said = now; say(turn.claim, false) }
+      else if (now - turn.said >= REPEAT_MS) { turn.said = now; void say(turn.claim, false) }
       return
     }
-    if (others.size) { free = undefined; return }
+    if (asked === 'no') ask()
+    if (others.size || asked !== 'yes') { free = undefined; return }
     free ??= now
     if (now - free < options.patience()) return
-    const own = turn = { claim: { device, since: Date.now() }, control: new AbortController(), said: now }
+    const own = turn = { claim: { device, since: Date.now() }, control: new AbortController(), said: now, confirmed: now }
     free = undefined
-    say(own.claim, false)
+    void say(own.claim, false)
     options.onChange?.(true)
     try { options.keep(own.control.signal) } catch { if (turn === own) stop(true) }
   }
@@ -76,11 +98,9 @@ export function takeTurnsKeeping(node: NodeRoomRecord, relay: RelayPoolClient, o
     const said = unwrapRtpKeeping(event, { recipientSk: authority, roomId: node.room })?.body
     if (!said || said.nodeId !== node.event.id || said.call !== call || said.device === device) return
     if (said.done) others.delete(said.device)
-    else {
-      others.set(said.device, { device: said.device, since: said.since, heard: performance.now() })
-      // It began before it could hear this one.
-      if (turn && before(turn.claim, said)) { turn.said = performance.now(); say(turn.claim, false) }
-    }
+    else others.set(said.device, { device: said.device, since: said.since, heard: performance.now() })
+    // It began before it could hear this one, or wants to know who does.
+    if (turn && (said.done || before(turn.claim, said))) { turn.said = performance.now(); void say(turn.claim, false) }
     look()
   }
   function close(): void {

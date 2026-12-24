@@ -42,6 +42,15 @@ it('has one of the owner\'s devices keep the call, and another take over when it
   expect(devices.most).toBe(1)
 })
 
+it('asks who keeps the call before it takes a turn', async () => {
+  const { device, devices } = owner(), a = device(0)
+  await vi.waitFor(() => expect(a.turns.keeping()).toBe(true))
+  // It hears nothing by itself for eight seconds, and would not wait at all.
+  const b = device(0)
+  await new Promise(resolve => setTimeout(resolve, 1200))
+  expect([b.keep.mock.calls.length, b.turns.kept(), devices.most]).toEqual([0, true, 1])
+})
+
 it('settles on whoever kept it first if two begin at once', async () => {
   let cut = true
   const { device, devices } = owner(), a = device(0, () => cut), b = device(300)
@@ -69,6 +78,29 @@ it('takes over from a device that falls silent', async () => {
   cut = false
   await vi.advanceTimersByTimeAsync(10_000)
   expect([a.turns.keeping(), b.turns.keeping()]).toEqual([true, false])
+})
+
+it('does not take the call back after sleeping, or after the relay stopped taking its word', async () => {
+  vi.useFakeTimers()
+  for (const asleep of [true, false]) {
+    let cut = false
+    const { device } = owner(), a = device(0, () => cut), b = device(500)
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(a.turns.keeping()).toBe(true)
+    const publish = a.relay.publish.bind(a.relay)
+    cut = true
+    if (!asleep) a.relay.publish = async () => { throw Error('Not confirmed') }
+    await vi.advanceTimersByTimeAsync(35_000)
+    expect(b.turns.keeping()).toBe(true)
+    // Both clocks here jump, and only the first device was away for it.
+    if (asleep) { vi.setSystemTime(Date.now() + 60_000); await vi.advanceTimersByTimeAsync(250) }
+    a.relay.publish = publish
+    cut = false
+    await vi.advanceTimersByTimeAsync(30_000)
+    expect([a.turns.keeping(), b.turns.keeping()].filter(Boolean)).toHaveLength(1)
+    if (!asleep) expect(b.turns.keeping()).toBe(true)
+    a.leave(); b.leave()
+  }
 })
 
 it('does not wait for a device that has left the room', async () => {

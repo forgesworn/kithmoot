@@ -41,6 +41,9 @@ export interface RtpKeeperOptions {
   signal: AbortSignal
   /** For a member on this same device. */
   local?: { device: string; deliver(event: Event): void }
+  /** The highest round that this device has taken part in. Whoever kept the
+   * call until now may have a faster clock. */
+  taken?(): number
   onState?(state: RtpKeeperState): void
   /** The keeper's own connection to the room's relay, which its owner closes.
    * The relay allows each connection so many subscriptions and messages, and
@@ -239,7 +242,7 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
   async function convene(rows: readonly Row[], urgent: boolean): Promise<void> {
     const at: Round = round = { nonce: bytesToHex(crypto.getRandomValues(new Uint8Array(16))), epoch: room.epoch, rows, replies: new Map(), answered: () => {},
       // Above anything a previous page or device could have used.
-      serial: serial = Math.max(serial + 1, seconds()) }
+      serial: serial = Math.max(serial + 1, (options.taken?.() ?? 0) + 1, seconds()) }
     recent.unshift(at.nonce)
     recent.length = Math.min(recent.length, 4)
     phase = 'convening'
