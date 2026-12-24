@@ -23,7 +23,7 @@ const carry = process.argv[5] === 'carry'
 assert(!carry || !workers)
 let pool
 const peers = [], stops = []
-const negotiated = new WeakMap()
+const negotiated = new WeakMap(), carriers = new WeakMap()
 const control = new AbortController()
 let audience
 const loop = monitorEventLoopDelay({ resolution: 10 })
@@ -226,7 +226,10 @@ async function rotate({ index, offer, ice }) {
   const bound = bindings[index]
   if (bound.renewed) assert(transport.connection.nominated?.localCandidate === bound.renewed,
     'Prior operator allocation was not selected')
-  if (carry) bound.carried ??= carryDuringRestart(transport.connection)
+  // A kept transport serves several audiences. Wrap each connection once.
+  if (carry && !carriers.has(transport.connection)) carriers.set(transport.connection, carryDuringRestart(transport.connection))
+  bound.carried = carriers.get(transport.connection)
+  const earlier = transport.connection.localUsername
   const fresh = ice && await replaceOperatorLogin(transport, ice, bound.carried)
   if (!fresh && pc.getTransceivers().some(t => t.direction === 'inactive')) transport.restart()
   await pc.setRemoteDescription(remote)
@@ -236,6 +239,11 @@ async function rotate({ index, offer, ice }) {
     bound.replacements = (bound.replacements ?? 0) + 1
   }
   const answer = bundledAnswer(pc, { sdp: offer }).sdp
+  // The member refuses an answer with an unchanged ICE name, or with more
+  // than one. Say which without printing any name.
+  const names = new Set([...answer.matchAll(/^a=ice-ufrag:(\S+)/gm)].map(m => m[1]))
+  if (names.size !== 1 || names.has(earlier)) console.error('Relay restart answer ' + JSON.stringify({
+    index, names: names.size, unchanged: names.has(earlier), current: transport.connection.localUsername !== earlier }))
   finish(answer)
   const proof = signRtpAnswer(secret, digest, label, offer, answer)
   // Werift skips connect() for a live DTLS session. A new ICE

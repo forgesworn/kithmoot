@@ -112,7 +112,7 @@ assert(restartDelayMs === 0 || (rotate && [150, 300].includes(restartDelayMs)))
 // Compare the forwarder's normal restart with one that keeps sending on
 // the verified pair until its replacement is ready.
 const carryRestart = process.env.RTP_CARRY_RESTART === '1'
-assert(!carryRestart || rotate)
+assert(!carryRestart || renewalTrial)
 const nextTtl = issued => issued >= rotate ? 300 : rapid ? 108 : soak ? 300 : 106
 if (extended) assert(operatorRotation)
 // Compare simultaneous renewals with distinct initial expiry times.
