@@ -35,7 +35,10 @@ function fixtureRequests(fixture: Awaited<ReturnType<typeof nodeBrowserFixture>>
 }
 
 // Two genuine TURN allocations per room. Only the fixture address is substituted.
-// Send a fresh marker for each check, so a buffered reply cannot count as live.
+// Exercise each direction independently. A stopped guest upload alone
+// cannot prove that the host has stopped reaching the guest.
+const connected = { toHost: true, toGuest: true }
+const stopped = { toHost: false, toGuest: false }
 async function channel(page: Page, guest: SpryCredential, host: SpryCredential, guestRoute: 'udp' | 'tcp' = 'udp') {
   return page.evaluateHandle(async ({ logins, guestRoute }) => {
     const protocols = [guestRoute, 'udp']
@@ -69,15 +72,21 @@ async function channel(page: Page, guest: SpryCredential, host: SpryCredential, 
         throw Error('Unexpected selected relay protocol')
     }
     let serial = 0
+    // Each observation uses a new marker. A delayed packet cannot count
+    // as fresh traffic on the continuing connection in another room.
+    async function direction(from: RTCDataChannel, to: RTCDataChannel) {
+      if (from.readyState !== 'open') return false
+      const id = String(++serial)
+      return new Promise<boolean>(resolve => {
+        const timer = setTimeout(() => resolve(false), 350)
+        to.onmessage = e => { if (e.data === id) { clearTimeout(timer); resolve(true) } }
+        from.send(id)
+      })
+    }
     return {
       marker: async () => {
-        if (send.readyState !== 'open') return false
-        const id = String(++serial)
-        return new Promise<boolean>(resolve => {
-          const timer = setTimeout(() => resolve(false), 350)
-          receive.onmessage = e => { if (e.data === id) { clearTimeout(timer); resolve(true) } }
-          send.send(id)
-        })
+        const [toHost, toGuest] = await Promise.all([direction(send, receive), direction(receive, send)])
+        return { toHost, toGuest }
       },
       close: () => { a.close(); b.close() },
     }
@@ -132,14 +141,14 @@ test('one private node serves the same guest independently in two rooms', async 
     const first = await channel(page, guestA.login, hostA.login)
     const second = await channel(page, guestB.login, hostB.login)
     const check = (path: typeof first) => path.evaluate(p => p.marker())
-    await expect.poll(() => check(first)).toBe(true)
-    await expect.poll(() => check(second)).toBe(true)
+    await expect.poll(() => check(first)).toEqual(connected)
+    await expect.poll(() => check(second)).toEqual(connected)
     await postNodeGrant(a.node, buildRevocation(guestA.access.grant, key, Math.max(now(), start + 1)), owner, options)
     expect((await queryNodeAccess(a.node, guestA.grantId, a.guest, options)).state).toBe('removed')
     await expect(guestA.renew()).rejects.toMatchObject({ reason: 'refused' })
     for (let i = 0; i < 3; i++) {
-      expect(await check(first)).toBe(false)
-      expect(await check(second)).toBe(true)
+      expect(await check(first)).toEqual(stopped)
+      expect(await check(second)).toEqual(connected)
     }
     await first.evaluate(p => p.close())
     // Returning to A requires another grant. Closing A must retire this
@@ -147,24 +156,24 @@ test('one private node serves the same guest independently in two rooms', async 
     const returned = await admit(a.node, guest(a.node.room), 6, now())
     expect((await queryNodeAccess(a.node, guestA.grantId, a.guest, options)).state).toBe('removed')
     const replacement = await channel(page, returned.login, await hostA.renew())
-    await expect.poll(() => check(replacement)).toBe(true)
+    await expect.poll(() => check(replacement)).toEqual(connected)
     await guestB.renew()
     const close = prepareNodeRoomClose({ node: a.node, authoritySk: key, roomSecret: a.secret, current: { epoch: 0, secret: a.secret },
       now: now(), drainSeconds: 2 })
     await closeNodeRoom(a.node, close, owner, options)
     await expect.poll(async () => (await queryNodeCloseOperation(pair, close.operation, owner, options)).phase, { timeout: 10000 }).toBe('done')
-    expect(await check(replacement)).toBe(false)
+    expect(await check(replacement)).toEqual(stopped)
     await replacement.evaluate(p => p.close())
     await expect(returned.renew()).rejects.toMatchObject({ reason: 'refused' })
     await expect(hostA.renew()).rejects.toMatchObject({ reason: 'refused' })
     expect((await queryNodeAccess(b.node, guestB.grantId, guest(b.node.room), options)).state).toBe('active')
     await guestB.renew()
-    expect(await check(second)).toBe(true)
+    expect(await check(second)).toEqual(connected)
     // No removal or close command for B. The login and existing path
     // must end on the room deadline, even with the page still open.
     await expect.poll(now, { timeout: 22000 }).toBeGreaterThanOrEqual(b.node.endsAt!)
     expect((await queryNodeAccess(b.node, guestB.grantId, b.guest, options)).state).toBe('ended')
-    for (let i = 0; i < 3; i++) expect(await check(second)).toBe(false)
+    for (let i = 0; i < 3; i++) expect(await check(second)).toEqual(stopped)
     await second.evaluate(p => p.close())
   } finally { await fixture.close() }
 })
@@ -224,7 +233,7 @@ test('the keeper admits the same guest account separately in two browser rooms',
         const visitor = await login(deviceSk, answer.grant), host = await login(state.deviceSk, state.grant!)
         const path = await channel(page, visitor.login, host.login, route)
         const check = () => path.evaluate(p => p.marker())
-        await expect.poll(check).toBe(true)
+        await expect.poll(check).toEqual(connected)
         return { ...visitor, check, close: () => path.evaluate(p => p.close()) }
       }
       return { node, ask, keeper, enter }
@@ -239,10 +248,10 @@ test('the keeper admits the same guest account separately in two browser rooms',
     await a.keeper.remove(guest.pubkey)
     expect((await one.access()).state).toBe('removed')
     await expect(one.renew()).rejects.toMatchObject({ reason: 'refused' })
-    expect(await one.check()).toBe(false)
+    expect(await one.check()).toEqual(stopped)
     expect((await two.access()).state).toBe('active')
     await two.renew()
-    expect(await two.check()).toBe(true)
+    expect(await two.check()).toEqual(connected)
     await one.close()
 
     // A separately approved, time-limited meeting can end on its own
@@ -252,15 +261,15 @@ test('the keeper admits the same guest account separately in two browser rooms',
     const three = await c.enter('tcp')
     expect(three.login.accessExpiresAt).toBe(c.node.endsAt)
     expect(three.login.expiresAt).toBeLessThanOrEqual(c.node.endsAt!)
-    expect(await two.check()).toBe(true)
-    expect(await three.check()).toBe(true)
+    expect(await two.check()).toEqual(connected)
+    expect(await three.check()).toEqual(connected)
     await expect.poll(now, { timeout: 22000 }).toBeGreaterThanOrEqual(c.node.endsAt!)
     expect((await three.access()).state).toBe('ended')
     await privateOnly()
     await expect(three.renew()).rejects.toMatchObject({ reason: 'invalid' })
     for (let i = 0; i < 3; i++) {
-      expect(await three.check()).toBe(false)
-      expect(await two.check()).toBe(true)
+      expect(await three.check()).toEqual(stopped)
+      expect(await two.check()).toEqual(connected)
     }
     expect((await two.access()).state).toBe('active')
     await two.renew()

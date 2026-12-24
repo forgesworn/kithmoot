@@ -658,9 +658,12 @@ to checked local spry-node and wok-roomd executables and run
 The fixture uses disposable identities, loopback addresses and a local
 certificate. It checks refusal of standalone address lookups over UDP,
 TCP, TLS and the TLS front on an ephemeral port. It sends WebRTC data
-markers through four allocations on the same node, withdraws a guest,
-admits the guest again, closes one room and lets the other expire.
-It does not exercise the public Internet, physical devices or media.
+markers in both directions through four allocations on the same node,
+withdraws a guest, admits the guest again, closes one room and lets
+the other expire. Each direction has its own fresh marker and a
+350 ms observation window. A working connection must deliver both.
+For a withdrawn connection, delivery in either direction fails the test.
+This does not exercise the public Internet, physical devices or media.
 
 A second test creates a timed room and an open-ended room using the
 browser room code, one host account and one guest account. It delivers
@@ -674,8 +677,9 @@ the selected relay protocol on each end before traffic is measured.
 Removing the participant in the timed room leaves the other connection
 and its renewal working. The same guest then joins a new 18-second
 meeting on that node after another keeper approval. At the deadline the
-guest cannot renew that login or send a fresh marker through the old
-allocation. The persistent room carries three more markers and renews.
+guest cannot renew that login. No new marker crosses the old connection
+in either direction in three checks. In the persistent room both sides
+receive all three markers and the guest renews access.
 
 An open-ended room has no automatic meeting deadline. Close it or remove
 the guest to end continuing access. If visitors should have access for a
