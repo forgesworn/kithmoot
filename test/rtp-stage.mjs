@@ -3,7 +3,7 @@
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { trialAudience } from './rtp-stage.keeper.mjs'
-import { verifyExclusion } from './rtp-stage.exclusion.mjs'
+import { assertExclusion, verifyExclusion } from './rtp-stage.exclusion.mjs'
 import { localNodeRelay } from './rtp-stage.relay.mjs'
 import { buildGrant } from '../dist/src/group-grants.js'
 import { deriveRoom } from '../dist/src/room.js'
@@ -1327,11 +1327,9 @@ try {
     // adapter. Include the farewell and subscription close messages.
     assert.equal(finalTraffic.interrupted + finalTraffic.refused, 0, 'Interrupted or refused room signalling')
     assert.equal(finalTraffic.removedRejoinsDenied, finalTraffic.refusals['removed / login / access removed'] ?? 0)
-    if (finalTraffic.removedRejoinsDenied) {
-      assert.equal(desk.proof.removals, 1)
-      assert.equal(desk.proof.lateLoginStatus, 403)
-      assert.equal(desk.proof.removedPacketsDuringSample, 0)
-    }
+    assert.equal(desk.proof.removals, 1)
+    assert.equal(desk.proof.lateLoginStatus, 403)
+    assertExclusion(desk.proof)
     assert.equal(finalTraffic.writers.length, 2)
     assert.deepEqual(finalTraffic.writers.map(row => row.wraps), [3 * (size - 1), 3 * (size - 2)])
     assert(Math.max(finalTraffic.keeper.peak, finalTraffic.otherMax, ...finalTraffic.writers.map(w => w.peak)) <= 120,

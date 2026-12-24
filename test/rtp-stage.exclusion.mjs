@@ -12,8 +12,8 @@ export async function verifyExclusion(guest, prior, excluded, epoch, proof) {
   // a missing receiver as a zero count, or delay actual teardown.
   for (;;) {
     assert.equal(last.transports, 1)
+    assert.equal(last.closed, last.state === 'closed', 'Inconsistent guest closure')
     if (last.closed) {
-      assert.equal(last.state, 'closed')
       if (!closed && polls) {
         proof.lastOpenSampleMs = lastOpenMs
         proof.firstClosedSampleMs = Math.round(performance.now() - start)
@@ -38,4 +38,19 @@ export async function verifyExclusion(guest, prior, excluded, epoch, proof) {
   proof.replacementEpoch = epoch
   proof.guestTracksBefore = prior.received.length
   proof.guestTransportAfter = last.state
+  proof.exclusionEvidence = closed ? 'closed' : 'counters-flat'
+}
+
+// A verified closure loses its WebRTC counters. A login refusal by
+// itself is never proof of what happened to the original media path.
+export function assertExclusion(proof) {
+  assert(proof.exclusionMs >= 1100 && proof.guestSamples >= 2 && proof.guestTracksBefore > 0)
+  if (proof.exclusionEvidence === 'closed') {
+    assert.equal(proof.guestTransportAfter, 'closed')
+    assert(!Object.hasOwn(proof, 'removedPacketsDuringSample'))
+  } else {
+    assert.equal(proof.exclusionEvidence, 'counters-flat')
+    assert.notEqual(proof.guestTransportAfter, 'closed')
+    assert.equal(proof.removedPacketsDuringSample, 0)
+  }
 }
