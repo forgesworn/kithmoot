@@ -1801,3 +1801,52 @@ the queued renewal with HTTP 403. The guest still showed a connection
 while all 14 incoming packet counters stayed flat for 1,134 ms.
 These generated streams test one host. The results leave independent
 device capacity and human speech continuity open.
+
+### Protecting a microphone on the way to the operator
+
+The trial publisher samples the microphone's WebRTC sender and receiver
+reports every two seconds. One local SpeechPriority instance follows
+that microphone and camera for the current audience. Presentation sound
+cannot substitute for microphone feedback. The encoder settings below
+are trial ceilings. The camera stays under local capture control while
+paused, leaves room presence and sends no new pictures. Consent loss
+stops capture even if an encoder update is in flight.
+
+| Stage | Camera kbit/s | Camera fps | Presentation kbit/s | Presentation fps |
+| --- | --- | --- | --- | --- |
+| Normal | 200 | 12 | 2,500 | 12 |
+| Low | 120 | 6 | 800 | 4 |
+| Camera paused | 0 | 0 | 400 | 2 |
+| Intermediate recovery | 160 | 9 | 1,600 | 8 |
+
+The first loss interval reduces the video ceilings. A second consecutive
+bad interval pauses the camera. Recovery after loss needs fresh feedback
+for each step through low, intermediate and normal. The two audio encoders
+and the shared screen resolution stay unchanged.
+
+On 24 December, three clients on one M4 used a paired room and real
+browser feedback. Set RTP_IMPAIR_PUBLISHER=1 with the three-client paired
+node event fixture. It omits every fifth generated microphone packet
+before the operator's WebRTC receiver counts packets. The sender receives
+ordinary RTCP reports. No client statistics are injected.
+
+| Trial and sender | Omitted / seen | First reduction | Camera paused | Screen chart overlap during pause | Full recovery after loss stopped |
+| --- | --- | --- | --- | --- | --- |
+| [41, packaged Electron](evidence/rtp-room-guests-20261223.json) | 63 / 316 | 2,055 ms | 3,895 ms | 98.2% | 35,711 ms |
+| [42, Chromium](evidence/rtp-room-removal-20261223.json) | 53 / 265 | 830 ms | 2,879 ms | 98.5% | 35,698 ms |
+
+In each 1.8 second pause sample the operator received 72 microphone
+packets, no camera packets, 90 presentation audio packets and continuing
+screen video from the affected client. Both viewers saw the 1,280 pixel
+wide presentation advance. The other publishers kept their camera
+ceilings. The ten remote audio probes detected no quiet through the loss
+and pause sample. The test uses generated tones. It cannot establish
+speech intelligibility or compare against a constrained physical uplink.
+
+In trial 41 the later departure and readmission led to at most 253 ms
+and 216 ms of quiet. Trial 42 tested a struggling viewer before testing
+the sender. After recovery the keeper withdrew one guest, who received
+HTTP 403 on renewal and no further packets across eight tracks for
+1,139 ms. The remaining clients measured up to 440 ms of quiet. Both
+trials still use test control channels. The Android sender and a physical
+multi-device call need separate checks.

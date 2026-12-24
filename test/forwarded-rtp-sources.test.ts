@@ -284,3 +284,49 @@ it('cannot restart a withdrawn camera or share from a delayed pressure update', 
     life.abort()
   } finally { vi.useRealTimers() }
 })
+
+it('keeps a replacement camera paused and never reopens capture after the generation ends', async () => {
+  vi.useFakeTimers()
+  try {
+    const { life, tick, sources, encoding, authority, links } = await publishing()
+    await tick(0)
+    await tick(6)
+    await tick(12)
+    const camera = track(true)
+    await sources.stop('camera')
+    await sources.start('camera', camera)
+    expect(encoding(1).active).toBe(false)
+    expect(authority.presence.mock.calls.at(-1)?.[0]).not.toContain('camera')
+    const apply = vi.spyOn(links[1].sender, 'setParameters')
+    life.abort()
+    await vi.advanceTimersByTimeAsync(60_000)
+    expect(apply).not.toHaveBeenCalled()
+    expect(camera.readyState).toBe('ended')
+    expect(vi.getTimerCount()).toBe(0)
+  } finally { vi.useRealTimers() }
+})
+
+it('discards microphone statistics collected while the device gives up its mic', async () => {
+  vi.useFakeTimers()
+  try {
+    const { life, tick, peer, stats, sources, encoding, authority } = await publishing()
+    await tick(0)
+    const pending = Promise.withResolvers<typeof stats>()
+    const read = vi.spyOn(peer, 'getStats').mockReturnValueOnce(pending.promise)
+    await tick(6)
+    await vi.advanceTimersByTimeAsync(4000)
+    expect(read).toHaveBeenCalledTimes(1)
+    await sources.stop('mic')
+    const replacement = track()
+    await sources.start('mic', replacement)
+    pending.resolve(stats)
+    await vi.advanceTimersByTimeAsync(0)
+    expect(encoding(1).maxBitrate).toBe(200_000)
+    await tick(12, replacement)
+    expect(encoding(1).maxBitrate).toBe(200_000)
+    expect(authority.retire).not.toHaveBeenCalled()
+    await tick(18, replacement)
+    expect(encoding(1).maxBitrate).toBe(120_000)
+    life.abort()
+  } finally { vi.useRealTimers() }
+})
