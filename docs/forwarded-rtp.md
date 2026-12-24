@@ -1850,3 +1850,28 @@ HTTP 403 on renewal and no further packets across eight tracks for
 1,139 ms. The remaining clients measured up to 440 ms of quiet. Both
 trials still use test control channels. The Android sender and a physical
 multi-device call need separate checks.
+
+### Six clients with separate viewer and publisher loss
+
+[Trial 43](evidence/rtp-room-removal-20261223.json) on b774e26b used the
+same publisher test with one packaged Electron fixture, five separate
+Chromium processes and one private node on the M4. The initial page held
+back camera packets for one second. The six viewers visited all 30
+remote cameras. During listener loss one viewer reduced its page from
+four cameras to one and then zero before restoring them one at a time.
+
+In the subsequent upload test the operator omitted 65 of 326 generated
+microphone packets. The affected publisher reduced its camera ceiling
+after 2,050 ms and paused it after 4,097 ms. During a 1.8 second sample
+the operator received 72 microphone packets, no camera packets, 91
+presentation sound packets and four screen packets from this publisher.
+All 40 remote sound paths and ten screen deliveries carried fresh signed
+frames. All ten screen views advanced at 1,280 pixels wide. The lowest
+chart overlap was 98.2%. The probes detected no quiet through the pause
+sample. Full recovery was observed 33,609 ms after loss stopped.
+
+Removal then retired 96 directions. The former guest was refused renewal
+with HTTP 403 and received no more packets on any of 14 tracks during
+1,134 ms. Continuing listeners measured up to 637 ms of quiet. All
+replacement media was observed by 1,145 ms. One host cannot establish
+independent six-device capacity or physical phone performance.

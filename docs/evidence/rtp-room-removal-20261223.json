@@ -8,7 +8,8 @@
     "Measured times are milliseconds. During the change each listener monitors one continuing microphone. After recovery every listener checks each remote microphone and both presentations except their own. Quiet during recovery is separate from subsequent steady quiet.",
     "Passing these checks cannot establish independent device capacity, human speech quality or ordinary app acceptance.",
     "From attempt 28 a selected relay pair and successful client answer verification must both be confirmed before the operator can forward in either direction. A pending endpoint may prepare its camera page.",
-    "Trial 42 uses three separate Chromium processes on M4 with listener loss and then upload loss. The operator drops every fifth generated microphone packet before receiver accounting. Upload stages record elapsed ms, active camera ceiling in bit/s (zero while paused), screen fps ceiling and reported microphone loss. Paused input counts cover 1.8 seconds in microphone, camera, share sound and screen order. The quiet measurement covers the impairment through the paused sample."
+    "Trial 42 uses three separate Chromium processes on M4 with listener loss and then upload loss. The operator drops every fifth generated microphone packet before receiver accounting. Upload stages record elapsed ms, active camera ceiling in bit/s (zero while paused), screen fps ceiling and reported microphone loss. Paused input counts cover 1.8 seconds in microphone, camera, share sound and screen order. The quiet measurement covers the impairment through the paused sample.",
+    "Trial 43 uses one packaged Electron presenter and five separate Chromium processes on M4, with listener loss followed by upload loss. During the affected camera pause every inbound sound and screen path must carry fresh signed frames."
   ],
   "trials": [
     {
@@ -2929,6 +2930,290 @@
         "clearedMs": 5304,
         "recovered": 41002
       }
+    },
+    {
+      "attempt": 43,
+      "host": "M4",
+      "pairedSpry": true,
+      "realRoomEvents": true,
+      "clients": 6,
+      "revision": "b774e26b",
+      "outcome": "passed",
+      "chromium": "151.0.7922.34",
+      "pairedNode": {
+        "nodeEvents": true,
+        "privateBinding": true,
+        "turnOnlyOperator": true,
+        "memberLogins": 11,
+        "operatorLogins": 11,
+        "removals": 1,
+        "readmissions": 0,
+        "lateLoginStatus": 403,
+        "removedDuringCall": true,
+        "keeperRecovery": true,
+        "removedPacketsDuringSample": 0,
+        "exclusionMs": 1134,
+        "guestSamples": 12,
+        "replacementEpoch": 1,
+        "guestTracksBefore": 14,
+        "guestTransportAfter": "connected"
+      },
+      "separate": true,
+      "pressure": {
+        "initialLoad": 3.40576171875,
+        "peakLoad": 4.15234375,
+        "longestTimerMs": 1003
+      },
+      "authenticatedDevices": 6,
+      "roomLogins": 17,
+      "signedAnswers": 6,
+      "relayPairs": 6,
+      "relayProtocols": [
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp",
+        "udp"
+      ],
+      "publications": 16,
+      "seconds": 20,
+      "minRenderMs": 20117,
+      "gaps": {
+        "source": 28,
+        "operator": 34,
+        "listener": 38,
+        "operatorLoop": 15,
+        "controllerLoop": 41
+      },
+      "longestQuietMs": 0,
+      "maxPictureGapMs": 268,
+      "minChartScore": 0.982,
+      "galleryLimit": 4,
+      "visitedCameras": 30,
+      "pageQuietMs": 0,
+      "impairment": {
+        "packetsOmitted": 46,
+        "reportedLost": 46,
+        "concealedSamples": 44163,
+        "updates": [
+          1,
+          0,
+          1,
+          2,
+          3,
+          4
+        ],
+        "automatic": true,
+        "observations": [
+          50,
+          50,
+          50,
+          50,
+          50,
+          50
+        ],
+        "changes": [
+          {
+            "viewer": 5,
+            "seq": 7,
+            "count": 1,
+            "ms": 27011
+          },
+          {
+            "viewer": 5,
+            "seq": 8,
+            "count": 0,
+            "ms": 29004
+          },
+          {
+            "viewer": 5,
+            "seq": 9,
+            "count": 1,
+            "ms": 35012
+          },
+          {
+            "viewer": 5,
+            "seq": 10,
+            "count": 2,
+            "ms": 40012
+          },
+          {
+            "viewer": 5,
+            "seq": 11,
+            "count": 3,
+            "ms": 45014
+          },
+          {
+            "viewer": 5,
+            "seq": 12,
+            "count": 4,
+            "ms": 50010
+          }
+        ]
+      },
+      "retirementMs": 67,
+      "transitions": [
+        {
+          "count": 5,
+          "cleared": 96,
+          "transports": [
+            2,
+            2,
+            2,
+            2,
+            2
+          ],
+          "phaseMs": {
+            "setup": 74,
+            "approved": 126,
+            "delivered": 139,
+            "grants": 172,
+            "offers": 327,
+            "answers": 406
+          },
+          "listeners": [
+            {
+              "renderMs": 2315,
+              "wallMs": 2314,
+              "signalMs": 1677,
+              "quietMs": 637
+            },
+            {
+              "renderMs": 2309,
+              "wallMs": 2308,
+              "signalMs": 1677,
+              "quietMs": 632
+            },
+            {
+              "renderMs": 2315,
+              "wallMs": 2313,
+              "signalMs": 1683,
+              "quietMs": 632
+            },
+            {
+              "renderMs": 2315,
+              "wallMs": 2314,
+              "signalMs": 1683,
+              "quietMs": 632
+            },
+            {
+              "renderMs": 2315,
+              "wallMs": 2309,
+              "signalMs": 1677,
+              "quietMs": 637
+            }
+          ],
+          "stoppedMs": 67,
+          "signedAnswers": 5,
+          "relayPairs": 5,
+          "connectedMs": 640,
+          "continuingMicsMs": 721,
+          "mediaMs": 1145,
+          "renderMs": 1136,
+          "quietMs": 0,
+          "minChartScore": 0.947
+        }
+      ],
+      "soundDirections": 40,
+      "detachMs": [
+        114,
+        109
+      ],
+      "payload": {
+        "elapsedMs": 20112,
+        "cpuMs": 4798,
+        "bytesIn": 3531282,
+        "bytesOut": 16423931
+      },
+      "beforeFirstPage": {
+        "holdMs": 1000,
+        "sound": 40,
+        "shares": 10,
+        "cameraPackets": 0
+      },
+      "pinPage": true,
+      "pagesSeen": [
+        4,
+        2,
+        4,
+        1,
+        0,
+        1,
+        2,
+        3,
+        4
+      ],
+      "groupPageMs": [
+        398,
+        403
+      ],
+      "cameraReceiversChecked": true,
+      "staleFirstPageRefused": true,
+      "removedViewerPageRefused": true,
+      "stalePageRefused": true,
+      "date": "2026-12-24",
+      "selectedPairBeforeAnswerCompletion": true,
+      "retain": false,
+      "upload": {
+        "loss": {
+          "seen": 326,
+          "omitted": 65
+        },
+        "stages": [
+          {
+            "ms": 2,
+            "bitrate": 200000,
+            "fps": 12,
+            "lost": 0
+          },
+          {
+            "ms": 2050,
+            "bitrate": 120000,
+            "fps": 4,
+            "lost": 19
+          },
+          {
+            "ms": 4097,
+            "bitrate": 0,
+            "fps": 2,
+            "lost": 32
+          },
+          {
+            "ms": 20026,
+            "bitrate": 120000,
+            "fps": 4,
+            "lost": 65
+          },
+          {
+            "ms": 30022,
+            "bitrate": 160000,
+            "fps": 8,
+            "lost": 65
+          },
+          {
+            "ms": 40024,
+            "bitrate": 200000,
+            "fps": 12,
+            "lost": 65
+          }
+        ],
+        "paused": {
+          "soundPaths": 40,
+          "screens": 10,
+          "input": [
+            72,
+            0,
+            91,
+            4
+          ],
+          "quietMs": 0,
+          "minChartScore": 0.982
+        },
+        "clearedMs": 6534,
+        "recovered": 40143
+      },
+      "electron": "44.9.3"
     }
   ]
 }
