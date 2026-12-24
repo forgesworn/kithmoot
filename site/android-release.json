@@ -30,6 +30,6 @@
     "Rate-limit public-relay chat floods before crypto checks and block profile and attachment fetches for blocked contacts.",
     "Resume interrupted update downloads with full SHA-256 verification, reset relay backoff on network changes and clarify timer limits."
   ],
-  "applyWhenIdle": false,
+  "applyWhenIdle": true,
   "published": "2026-12-24T12:40:37Z"
 }
