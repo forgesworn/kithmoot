@@ -180,7 +180,8 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
   const app = new URL(baseURL).origin, ownerKey = generateSecretKey()
   const written = info.outputPath('forwarder.jsonl')
   writeFileSync(written, '')
-  const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], forwarderModules: [new URL('./forwarder-consent-lost.mjs', import.meta.url).href, `${new URL('./forwarder-lateness.mjs', import.meta.url).href}?file=${encodeURIComponent(written)}`], relayPortFirst: 51400, relayPortCount: 128,
+  const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], forwarderModules: [new URL('./forwarder-consent-lost.mjs', import.meta.url).href, `${new URL('./forwarder-lateness.mjs', import.meta.url).href}?file=${encodeURIComponent(written)}`,
+    `${new URL('./forwarder-renewals.mjs', import.meta.url).href}?file=${encodeURIComponent(info.outputPath('renewals.jsonl'))}`], relayPortFirst: 51400, relayPortCount: 128,
     turnPorts: TURN, aggregateBytesPerSecond: 16_000_000 })
   const browser = await chromium.launch({ args: [...LAUNCH,
     `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`,
@@ -698,6 +699,47 @@ function quietBetween(owner: Page, one: Page) {
   const done = Promise.all([watch(owner), watch(one)])
   return async () => { going = false; await done; return worst }
 }
+
+test('a renewed login that somebody hears of late costs nobody anything', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || HOLD_S < 270, 'explicit disposable local node check, held past a renewal')
+  test.setTimeout((HOLD_S + 240) * 1000)
+  const trial = await room(baseURL!, info, 'duration')
+  let stop: (() => Promise<void>) | undefined
+  try {
+    const owner = await trial.open(), link = owner.url()
+    const second = await trial.guest('A second late', owner, link), third = await trial.guest('Three seconds late', owner, link), everybody = [owner, second, third]
+    await turnOnMedia(owner)
+    for (const page of [second, third]) {
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+      await turnOnMedia(page)
+    }
+    await trial.settled('three people talk', everybody)
+    // The node has answered and its forwarder is asking about the new route,
+    // but this device does not know yet. It waits four seconds for an answer.
+    for (const [page, late] of [[second, 1000], [third, 3000]] as const) await page.evaluate(late => {
+      const state = window as unknown as { __late: number }, fetch = window.fetch.bind(window)
+      state.__late = 0
+      window.fetch = async (...request) => {
+        const reply = await fetch(...request), asked = request[0]
+        if (!String(asked instanceof Request ? asked.url : asked).endsWith('/node/v1/call/offer')) return reply
+        state.__late++
+        await new Promise(done => setTimeout(done, late))
+        return reply
+      }
+    }, late)
+    const audiences = () => Promise.all(everybody.map(page => page.evaluate(() => (window as unknown as { __kithmootForwardedCall?(): { audiences: number } }).__kithmootForwardedCall?.().audiences)))
+    const before = await audiences()
+    stop = trial.trace(everybody)
+    const quiet = quietBetween(second, third)
+    let quietMs = Infinity
+    try { await trial.hold(everybody) }
+    finally { quietMs = await quiet(); trial.log('late answers', { quietMs, answers: await Promise.all([second, third].map(page => page.evaluate(() => (window as unknown as { __late: number }).__late))), before, after: await audiences() }) }
+    expect(quietMs, 'The longest silence').toBeLessThan(1000)
+    expect(await audiences()).toEqual(before)
+    for (const page of [second, third]) expect(await page.evaluate(() => (window as unknown as { __late: number }).__late)).toBeGreaterThan(0)
+    expect(trial.errors).toEqual([])
+  } finally { await stop?.(); await trial.close() }
+})
 
 test('short outages cost the others nothing, and nobody who is removed during one gets back in', async ({ baseURL }, info) => {
   test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.E2E_FORWARDED_PACKAGE, 'needs the packaged desktop app')
