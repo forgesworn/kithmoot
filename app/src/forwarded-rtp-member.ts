@@ -4,7 +4,7 @@ import { KINDS } from '../../src/kinds.js'
 import { SLOT_ORDER } from '../../src/peer-slots.js'
 import type { RelayPoolClient } from '../../src/relay-pool.js'
 import type { RoomSession } from '../../src/session.js'
-import { unwrapForwardedSignal } from '../../src/signal.js'
+import { unwrapForwardedSignal, unwrapRtpReady } from '../../src/signal.js'
 import type { RtpEndpoint } from '../../src/realtime/rtp-admission.js'
 import { readRtpDecision } from '../../src/realtime/rtp-decision.js'
 import { readRtpChallenge, requestRtpSlots } from '../../src/realtime/rtp-readiness.js'
@@ -17,14 +17,15 @@ import { showsRtpMembers } from './forwarded-rtp-room.js'
 
 export type RtpAudience = ReturnType<SignedRtpCall['open']>
 type Decision = NonNullable<ReturnType<typeof readRtpDecision>>
-interface Asked { serial: number; nonce: string; epoch: number; tracks: RtpEndpoint['tracks']; until: number }
+interface Round { serial: number; nonce: string; epoch: number }
+interface Asked extends Round { tracks: RtpEndpoint['tracks']; until: number }
 
 export interface RtpMemberOptions {
   /** The forwarder's answer key, from the node's own signed statement. */
   operator: string
   signal: AbortSignal
   /** What this person would publish now. The keeper may allow less. A place
-   * for a source turns nothing on. */
+   * for a source turns nothing on. Nothing yet means not ready for a call. */
   wants(): readonly TrackRole[]
   /** The keeper approved a new audience. The previous one has already ended,
    * with its media torn down in the listener on its signal. */
@@ -34,6 +35,12 @@ export interface RtpMemberOptions {
 const seconds = () => Math.floor(Date.now() / 1000)
 const pause = (ms: number) => new Promise(resolve => setTimeout(resolve, ms))
 const GRANTS_PER_PERSON = 4
+/** When to say again that something has not arrived. The relay keeps none of
+ * these messages, so one sent while a device reconnects is lost. A key can be
+ * sent again only while it is fresh. */
+const CHASE_MS = [2000, 5000, 12_000], UNHEARD_MS = 17_000
+/** The keeper renews well before this much is left. */
+const UNRENEWED_MS = 80_000
 const taken = new WeakSet<RoomSession>(), joined = new WeakMap<RoomSession, string>()
 
 /** Send the same signal again if the relay did not confirm it. The reader
@@ -68,15 +75,21 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
   joined.set(room, join)
 
   const lifetime = new AbortController()
-  let epoch = room.epoch, serial = 0, asked: Asked | undefined, last: Pick<Asked, 'serial' | 'nonce' | 'epoch'> | undefined
+  let epoch = room.epoch, serial = 0, asked: Asked | undefined, last: Round | undefined
+  /** An invitation that came before this device was ready to answer. */
+  let offered: Round & { roles: readonly TrackRole[] } | undefined
   let current: RtpAudience | undefined, waiting: Decision | undefined, ahead: Event | undefined
   const early = new Map<string, Event[]>()
+  let sent: ReadonlyMap<string, Event> = new Map(), chasing: ReturnType<typeof setInterval> | undefined
+  const repeated = new Map<string, number>()
   let unsubscribe: (() => void) | undefined, off: (() => void) | undefined
   function close(): void {
     if (lifetime.signal.aborted) return
     lifetime.abort()
+    clearInterval(chasing)
+    sent = new Map()
     admission.close()
-    asked = waiting = ahead = undefined
+    asked = waiting = ahead = offered = undefined
     early.clear()
     taken.delete(room)
     signal.removeEventListener('abort', close)
@@ -91,7 +104,7 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
       // Somebody was removed or the room's key moved on. Nothing asked for or
       // approved before that applies now.
       epoch = room.epoch
-      asked = waiting = last = undefined
+      asked = waiting = last = offered = undefined
       early.clear()
       current?.close()
       const held = ahead
@@ -103,17 +116,58 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
   }
   const me = () => ({ call: call!, operator, device: room.device, participant: room.participant, sid: room.sid, join: join! })
 
-  function ask(round: Pick<Asked, 'serial' | 'nonce' | 'epoch'>, roles: readonly TrackRole[]): boolean {
+  function ask({ serial, nonce, epoch }: Round, roles: readonly TrackRole[]): boolean {
     const tracks: Partial<Record<TrackRole, string>> = {}
     for (const role of options.wants()) if (roles.includes(role) && (role !== 'screen-audio' || roles.includes('screen'))) tracks[role] = newPublication(room.device).id
     if (tracks['screen-audio'] && !tracks.screen) delete tracks['screen-audio']
     if (!Object.keys(tracks).length) return false
-    const request = asked = { ...round, tracks, until: performance.now() + 20_000 }
+    offered = undefined
+    const request = asked = { serial, nonce, epoch, tracks, until: performance.now() + 20_000 }
+    const pending = () => live() && asked === request
+    state(request, pending)
+    for (const ms of CHASE_MS.slice(0, 2)) setTimeout(() => { if (pending()) state(request, pending) }, ms)
+    return true
+  }
+  /** Tell the keeper, or one other member, what this device is to publish.
+   * They may have it even if the relay's receipt was lost. */
+  function state({ serial, nonce, epoch, tracks }: Pick<Asked, 'serial' | 'nonce' | 'epoch' | 'tracks'>, allowed: () => boolean, to?: string): void {
     const { device, participant, sid } = me()
-    const event = requestRtpSlots(node!, { room: room.roomId, call: call!, operator, serial: round.serial, nonce: round.nonce, epoch: round.epoch },
-      { device, participant, sid, join: join!, profile: 'signed-rtp-v1', tracks }, secret)
-    // The keeper may have it even if the relay's receipt was lost.
-    void sendRtpSignal(relay, event, () => live() && asked === request).catch(() => {})
+    const event = requestRtpSlots(node!, { room: room.roomId, call: call!, operator, serial, nonce, epoch },
+      { device, participant, sid, join: join!, profile: 'signed-rtp-v1', tracks }, secret, to)
+    void sendRtpSignal(relay, event, allowed).catch(() => {})
+  }
+  /** Ask each person whose media key has not come for it, and the keeper for
+   * a renewal that should be here by now. */
+  function chase(audience: RtpAudience): void {
+    const from = performance.now(), allowed = () => live() && current === audience && !audience.signal.aborted
+    const round = last!, tracks = audience.members.find(m => m.device === room.device)!.tracks
+    let step = 0, renewal = 0, gaveUp = false
+    clearInterval(chasing)
+    chasing = setInterval(() => {
+      if (!allowed()) return
+      const now = performance.now()
+      if (step < CHASE_MS.length && now - from >= CHASE_MS[step]) {
+        step++
+        const heard = new Set(audience.heard())
+        for (const { device } of audience.members) if (!heard.has(device)) state({ ...round, tracks }, allowed, device)
+      }
+      // Nothing else will bring it. Start again with everybody's new keys.
+      if (!gaveUp && now - from >= UNHEARD_MS) { gaveUp = true; if (!audience.grantsReady()) ask(round, SLOT_ORDER) }
+      if (audience.remaining() < UNRENEWED_MS && now - renewal >= 20_000) { renewal = now; state({ ...round, tracks }, allowed) }
+    }, 500)
+    audience.signal.addEventListener('abort', () => { if (current === audience) { clearInterval(chasing); sent = new Map() } }, { once: true })
+  }
+  /** Somebody in this audience has not had this device's key. */
+  function repeat(event: Event): boolean {
+    if (!current || current.signal.aborted || !last) return false
+    const inner = unwrapRtpReady(event, { recipientSk: secret, roomId: room.roomId })
+    if (!inner) return false
+    const { nonce, serial, endpoint } = inner.body, member = current.members.find(m => m.device === inner.from), grant = sent.get(inner.from), now = performance.now()
+    if (!member || !grant || nonce !== last.nonce || serial !== last.serial || endpoint.device !== inner.from || endpoint.join !== member.join ||
+        SLOT_ORDER.some(role => member.tracks[role] !== endpoint.tracks[role]) || now - (repeated.get(inner.from) ?? -Infinity) < 1500) return true
+    repeated.set(inner.from, now)
+    const audience = current
+    void sendRtpSignal(relay, grant, () => live() && current === audience && !audience.signal.aborted).catch(() => {})
     return true
   }
   function invited(event: Event): boolean {
@@ -125,7 +179,7 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
       ahead = structuredClone(event)
       return true
     }
-    if (Math.abs(seconds() - next.createdAt) <= 20) ask(next, next.roles)
+    if (Math.abs(seconds() - next.createdAt) <= 20 && !ask(next, next.roles)) offered = { serial: next.serial, nonce: next.nonce, epoch, roles: next.roles }
     return true
   }
   function decided(event: Event): boolean {
@@ -163,16 +217,18 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
       for (const list of early.values()) for (const event of list) audience.receive(event, secret)
       early.clear()
       const allowed = () => live() && current === audience && !audience.signal.aborted
-      const grants = audience.publish(secret)
+      const grants = sent = audience.publish(secret)
+      repeated.clear()
       // One person who cannot be reached must not keep the rest waiting.
       void publishRtpBatch(grants, event => sendRtpSignal(relay, event, allowed).catch(() => {})).catch(() => {})
+      chase(audience)
     } catch { current?.close(); return }
     options.onAudience(audience)
   }
   function receive(event: Event): void {
     if (event.kind !== KINDS.SIGNAL_WRAP || !live()) return
     if (current && !current.signal.aborted && current.receive(event, secret)) return
-    if (decided(event) || invited(event) || !(asked || waiting)) return
+    if (decided(event) || invited(event) || repeat(event) || !(asked || waiting)) return
     // A media key for the audience that is being approved, ahead of its approval.
     const opened = unwrapForwardedSignal(event, { recipientSk: secret, roomId: room.roomId })
     if (!opened || opened.from === room.device || !room.participants().some(v => !v.agent && v.call?.id === call && v.call!.devices.includes(opened.from))) return
@@ -192,13 +248,15 @@ export function takePartInRtpCall(room: RoomSession, record: NodeRoomRecord, rel
     /** From a keeper on this same device, instead of through the relay. */
     deliver(event: Event): void { receive(structuredClone(event)) },
     audience: () => current && !current.signal.aborted ? current : undefined,
-    /** This device's connection cannot be used any more. Ask the keeper for a
-     * new place, by asking for new publications in the round it last heard of.
-     * False if there is nothing to refer to: wait to be invited. */
+    /** This device is ready now, or its connection cannot be used any more.
+     * Ask the keeper for a new place, by asking for new publications in the
+     * round it last heard of. False if there is nothing to refer to: wait to
+     * be invited. */
     again(): boolean {
       if (!live()) return false
       // An answer is still due.
       if (waiting || asked && performance.now() < asked.until - 10_000) return true
+      if (offered) return ask(offered, offered.roles)
       const round = asked ?? last
       return !!round && ask(round, SLOT_ORDER)
     },

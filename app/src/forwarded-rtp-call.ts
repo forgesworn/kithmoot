@@ -129,7 +129,7 @@ export class SignedRtpCall {
       } catch (error) { stop(); throw error }
     }
     return {
-      signal: group.signal, close: stop, generation: next.generation, members: next.members, slots,
+      signal: group.signal, close: stop, generation: next.generation, serial: next.serial, members: next.members, slots,
       nodeId: this.#node.event.id, digest: next.digest, label,
       mediaRoles,
       /** Deliver the initial snapshot and changed decisions only. Retire
@@ -185,7 +185,9 @@ export class SignedRtpCall {
           check()
         })
       },
-      heard: group.heard,
+      heard: group.heard, grantsReady: group.grantsReady,
+      /** Milliseconds until the approval ends, unless it is renewed. */
+      remaining: () => Math.max(0, deadline - time.monotonic()),
       renew: (update: RtpPermit) => {
         if (!valid() || !group.verify()) return false
         const renewed = readRtpPlan(this.#node, snapshot, update, now())

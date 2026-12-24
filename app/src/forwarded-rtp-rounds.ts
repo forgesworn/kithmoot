@@ -6,7 +6,7 @@ import { KithmootNodeError } from '../../src/kithmoot-node.js'
 import { KINDS } from '../../src/kinds.js'
 import type { nodeCallKeeper } from '../../src/node-calls.js'
 import { SLOT_ORDER } from '../../src/peer-slots.js'
-import { signRtpPlan, type RtpPlan } from '../../src/realtime/rtp-admission.js'
+import { signRtpPlan, type RtpPermit, type RtpPlan } from '../../src/realtime/rtp-admission.js'
 import { sealRtpDecisions } from '../../src/realtime/rtp-decision.js'
 import { collectRtpRequests, sealRtpChallenges, type RtpPermission } from '../../src/realtime/rtp-readiness.js'
 import { projectRtpRoutes, rtpRouteDevices } from '../../src/realtime/rtp-routing.js'
@@ -46,7 +46,7 @@ export interface RtpKeeperOptions {
   connect?: () => RelayPoolClient
 }
 type Row = RtpPermission
-interface Live { digest: string; plan: RtpPlan; rows: readonly Row[]; expires: number; lost: boolean }
+interface Live { digest: string; plan: RtpPlan; rows: readonly Row[]; expires: number; lost: boolean; permit: RtpPermit }
 interface Round { nonce: string; serial: number; epoch: number; rows: readonly Row[]; replies: Map<string, Event>; answered: () => void }
 
 const seconds = () => Math.floor(Date.now() / 1000)
@@ -59,6 +59,9 @@ const ACCESS_S = 45
 const REPLY_MS = 2500, REMIND_MS = 800, SETTLE_MS = 250
 /** The node's relay takes 120 frames a minute from each connection. */
 const FRAMES = 100
+/** A new place for one person interrupts everybody. Give it at once the first
+ * time, then keep somebody waiting longer each time it did not last. */
+const AGAIN_MS = [0, 15_000, 60_000, 240_000, 600_000], STEADY_MS = 60_000
 const same = (a: Row, b: Row) => a.device === b.device && a.participant === b.participant && a.sid === b.sid && a.join === b.join
 
 /** Invitations and approvals, on a connection of their own that is ready when
@@ -100,10 +103,12 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
   const lifetime = new AbortController(), writer = new KeeperWriter(options.connect ?? (() => rtpRoomTransport(node, localIdentity(secret))))
   let live: Live | undefined, round: Round | undefined, serial = 0, phase: RtpKeeperState['phase'] = 'waiting', trouble: string | undefined
   let convened = -Infinity, noticed: number | undefined, hurry = false, renewAfter = 0, failures = 0, blockedUntil = 0, stated = ''
-  /** Admitted devices that asked for a new place, and when they last did. */
-  const again = new Set<string>(), asked = new Map<string, number>()
+  /** Admitted devices that asked for a new place, and when each may have it. */
+  const again = new Map<string, number>(), strikes = new Map<string, { times: number; due: number }>(), repeated = new Map<string, number>()
   /** Devices that did not answer. Try each again later, less and less often. */
   const silent = new Map<string, { join: string; until: number; times: number }>()
+  /** The latest invitations, so that a late answer still counts for something. */
+  const recent: string[] = []
   const outside = new Map<string, RtpOutside>()
 
   let version = 0, notify = () => {}
@@ -156,16 +161,19 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
   function reason(rows: readonly Row[]): 'now' | 'soon' | undefined {
     if (!live) return rows.length >= 2 ? 'now' : undefined
     if (live.lost || live.plan.epoch !== room.epoch || live.expires <= seconds()) return 'now'
+    let why: 'soon' | undefined
     for (const row of live.rows) {
       const at = rows.find(r => same(r, row)), had = live.plan.members.find(m => m.device === row.device)!.tracks
       if (!at || SLOT_ORDER.some(role => had[role] && !options.permits(row.device, row.participant, role))) return 'now'
-      if (at.roles.includes('screen') && !had.screen || again.has(row.device)) return 'soon'
+      if (at.roles.includes('screen') && !had.screen || (again.get(row.device) ?? Infinity) <= performance.now()) why = 'soon'
     }
-    return rows.length > live.rows.length ? 'soon' : undefined
+    // Not one person's network, then, but what they share.
+    if (again.size * 2 > live.rows.length) return 'now'
+    return why ?? (rows.length > live.rows.length ? 'soon' : undefined)
   }
 
   function received(event: Event): void {
-    if (event.kind !== KINDS.SIGNAL_WRAP || event.content.length > 8192 || !(round || live)) return
+    if (event.kind !== KINDS.SIGNAL_WRAP || event.content.length > 8192 || !recent.length) return
     const inner = unwrapRtpReady(event, { recipientSk: authority, roomId: node.room })
     if (!inner || inner.body.endpoint.device !== inner.from) return
     const { nonce, endpoint } = inner.body
@@ -177,10 +185,25 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
       round.answered()
     } else if (live && nonce === live.plan.nonce) {
       const had = live.plan.members.find(m => m.device === inner.from)
-      if (!had || had.join !== endpoint.join || SLOT_ORDER.every(role => had.tracks[role] === endpoint.tracks[role])) return
-      if (performance.now() - (asked.get(inner.from) ?? -Infinity) < 5000) return
-      asked.set(inner.from, performance.now())
-      again.add(inner.from)
+      if (!had || had.join !== endpoint.join || again.has(inner.from)) return
+      const now = performance.now()
+      if (SLOT_ORDER.every(role => had.tracks[role] === endpoint.tracks[role])) {
+        // It has not had the approval, or the renewal, that it was sent.
+        if (now - (repeated.get(inner.from) ?? -Infinity) < 1500) return
+        repeated.set(inner.from, now)
+        // Sealed afresh, because an old message would be refused.
+        void send(writer.ready(1), inner.from, sealRtpDecisions(node, live.plan, live.permit, authority)[live.plan.members.indexOf(had)]!, still(live))
+        return
+      }
+      const before = strikes.get(inner.from)
+      const times = live.rows.length > 2 && before && now - before.due < STEADY_MS ? before.times + 1 : 0
+      const due = now + AGAIN_MS[Math.min(times, AGAIN_MS.length - 1)]!
+      strikes.set(inner.from, { times, due })
+      again.set(inner.from, due)
+      wake()
+    } else if (recent.includes(nonce) && silent.get(inner.from)?.join === endpoint.join) {
+      // Too late for its own round, but ready for the next.
+      silent.delete(inner.from)
       wake()
     }
   }
@@ -194,6 +217,7 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
       tracks.every(([role, id]) => row.roles.includes(role as TrackRole) && typeof id === 'string' && /^[0-9a-f]{32}$/.test(id))
   }
 
+  const still = (at: Live) => () => live === at && !at.lost && usable() && room.epoch === at.plan.epoch
   async function send(relay: RelayPoolClient, device: string, event: Event, current: () => boolean): Promise<boolean> {
     if (device === options.local?.device) { options.local.deliver(event); return true }
     try { await sendRtpSignal(relay, event, current); return true } catch { return false }
@@ -208,6 +232,8 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
     const at: Round = round = { nonce: bytesToHex(crypto.getRandomValues(new Uint8Array(16))), epoch: room.epoch, rows, replies: new Map(), answered: () => {},
       // Above anything a previous page or device could have used.
       serial: serial = Math.max(serial + 1, seconds()) }
+    recent.unshift(at.nonce)
+    recent.length = Math.min(recent.length, 4)
     phase = 'convening'
     state()
     // Give up as soon as somebody in it leaves or is removed.
@@ -262,7 +288,8 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
           // Refused before anything changed. The node knows of somebody's
           // access ending that this device does not, most likely a newcomer's.
           const fresh = here.filter(r => !before?.rows.some(o => same(o, r)))
-          for (const row of fresh.length ? fresh : here) missed(row, fresh.length ? 10_000 : 2000)
+          for (const row of fresh) missed(row, 10_000)
+          if (!fresh.length) pauseAfterFailure()
         } else {
           // The node ends the old audience before it starts the next, so there
           // may be neither.
@@ -272,13 +299,13 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
         }
         return
       }
-      live = { digest: routes.digest, plan, rows: here, expires, lost: false }
+      live = { digest: routes.digest, plan, rows: here, expires, lost: false, permit }
       again.clear()
       renewAfter = 0
       trouble = undefined
-      const current = () => live?.digest === routes.digest && valid(here)
-      await Promise.all(decisions.map((event, i) => send(carrier, plan.members[i]!.device, event, current)))
-      if (!valid(here)) hurry = true
+      // Do not wait. Somebody may have to be removed while these are sent.
+      const current = still(live)
+      for (const [i, event] of decisions.entries()) void send(carrier, plan.members[i]!.device, event, current)
     } finally {
       if (round === at) round = undefined
       phase = live && !live.lost ? 'open' : 'waiting'
@@ -307,7 +334,7 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
     const issued = seconds(), expires = Math.min(issued + RENEWED_S, node.endsAt ?? Infinity, ...at.rows.map(r => options.access(r.device) ?? 0))
     renewAfter = performance.now() + 5000
     if (expires - at.expires < 5) { renewAfter = performance.now() + 15_000; return }
-    const current = () => live === at && usable()
+    const current = still(at)
     try {
       const permit = signRtpPlan(node, at.plan, authority, issued, expires)
       const decisions = sealRtpDecisions(node, at.plan, permit, authority), carrier = writer.ready(decisions.length)
@@ -315,7 +342,8 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
       if (!current()) return
       trouble = undefined
       at.expires = expires
-      await Promise.all(decisions.map((event, i) => send(carrier, at.plan.members[i]!.device, event, current)))
+      at.permit = permit
+      for (const [i, event] of decisions.entries()) void send(carrier, at.plan.members[i]!.device, event, current)
     } catch (error) {
       // The present approval still runs. Keep trying until it does not.
       trouble = error instanceof KithmootNodeError ? error.code ?? error.reason : 'node'
@@ -351,6 +379,7 @@ export function keepRtpCall(room: RoomSession, record: NodeRoomRecord, relay: Re
           wait = Math.max(due, renewAfter - now, 100)
         }
         for (const { until } of silent.values()) if (until > now) wait = Math.min(wait, until - now)
+        for (const due of again.values()) if (due > now) wait = Math.min(wait, due - now)
         for (const r of live?.rows ?? []) wait = Math.min(wait, Math.max(100, ((options.access(r.device) ?? 0) - ACCESS_S - seconds()) * 1000))
         phase = live && !live.lost ? 'open' : why ? 'convening' : 'waiting'
         state()

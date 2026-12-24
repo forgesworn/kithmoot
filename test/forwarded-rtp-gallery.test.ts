@@ -22,7 +22,7 @@ function gallery() {
   const stats = vi.fn(async () => report())
   const select = vi.fn(async (_update: ReturnType<typeof view.page>) => {})
   const retire = vi.fn(() => life.abort())
-  const control = followRtpGallery(view, { signal: life.signal, stats, select, retire })
+  const control = followRtpGallery(view, { signal: life.signal, stats, select, retire, selectMs: 2000 })
   return { control, select, stats, retire, life, view, cameras, report, clean: () => { bad = false } }
 }
 

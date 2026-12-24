@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { afterEach, expect, it, vi } from 'vitest'
-import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { initSync } from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
 import { takePartInRtpCall, type RtpAudience } from '../app/src/forwarded-rtp-member.js'
@@ -9,6 +9,8 @@ import { keepRtpCall, type RtpKeeperState } from '../app/src/forwarded-rtp-round
 import { localIdentity } from '../src/identity.js'
 import { KithmootNodeError } from '../src/kithmoot-node.js'
 import { KINDS } from '../src/kinds.js'
+import { readRtpDecision } from '../src/realtime/rtp-decision.js'
+import { unwrapForwardedSignal } from '../src/signal.js'
 import { deriveRoom } from '../src/room.js'
 import { RoomSession } from '../src/session.js'
 import type { TrackRole } from '../src/types.js'
@@ -53,12 +55,16 @@ async function room(size: number, joined = size) {
   const access = new Map(people.map(p => [p.session.device, seconds() + 3600])), states: RtpKeeperState[] = []
   const at = { open: vi.fn(async (_routes: { digest: string; lease: { expires: number } }, _devices: readonly string[]) => {}),
     renew: vi.fn(async (_digest: string, _expires: number) => {}), withdraw: vi.fn(async (_digest: string) => {}) }
-  const refused = new Set<string>()
+  const refused = new Set<string>(), wire = { lost: 0, lose: (_event: Event): boolean => false }
   const [own] = people
   const keep = () => {
     const keeper = keepRtpCall(own.session, node, own.relay, own.key, { call: call.id, operator, authority, node: at as never, signal: stopped.signal,
       permits: (device, _person, role) => !refused.has(device + role), access: device => access.get(device), onState: s => { states.push(s) },
-      local: { device: own.session.device, deliver: e => own.member.deliver(e) }, connect: () => connect(own.key) })
+      local: { device: own.session.device, deliver: e => own.member.deliver(e) }, connect() {
+        const relay = connect(own.key)
+        losing(relay, event => wire.lose(event))
+        return relay
+      } })
     return keeper
   }
   /** Everyone given here is in one audience with keys from all the others. */
@@ -69,7 +75,7 @@ async function room(size: number, joined = size) {
     for (const p of who) expect(p.member.audience()!.heard().sort()).toEqual(who.map(q => q.session.device).sort())
     return digests[0]!
   }, { timeout: ms, interval: 10 })
-  return { people, node, call, authority, at, access, states, refused, keep, together, sim, connect, operator }
+  return Object.assign(wire, { people, node, call, authority, at, access, states, refused, keep, together, sim, connect, operator })
 }
 const refusal = (code?: string) => new KithmootNodeError(code ? 409 : 0, code ? 'refused' : 'unavailable', code)
 
@@ -150,6 +156,7 @@ it('takes a refusal before the change as no change, and an uncertain one as the 
   await vi.waitFor(() => expect(r.states.at(-1)!.outside.get(c.session.device)).toBe('no-answer'), { timeout: 6000 })
   expect(a.member.audience()!.digest).toBe(first)
   expect(r.at.open).toHaveBeenCalledTimes(2)
+  r.access.delete(c.session.device)
   r.at.open.mockRejectedValueOnce(refusal())
   await d.join()
   const started = performance.now()
@@ -248,3 +255,93 @@ it('withdraws a source that is no longer permitted, and stops when the room move
   expect(c.member.signal.aborted).toBe(true)
   expect(b.member.signal.aborted).toBe(false)
 }, 20000)
+
+it('lets somebody in as soon as they are ready, if they were not when invited', async () => {
+  const r = await room(3, 2), [a, b, c] = r.people
+  r.keep()
+  await r.together([a, b])
+  const ready = c.wants.splice(0)
+  await c.join()
+  await vi.waitFor(() => expect(r.states.at(-1)!.outside.get(c.session.device)).toBe('no-answer'), { timeout: 8000 })
+  c.wants.push(...ready)
+  const from = performance.now()
+  expect(c.member.again()).toBe(true)
+  await r.together([a, b, c])
+  expect(performance.now() - from).toBeLessThan(5000)
+}, 20000)
+
+it('starts again at once if most of the call has lost its connection', async () => {
+  const r = await room(5)
+  r.keep()
+  const first = await r.together(r.people)
+  const from = performance.now()
+  for (const p of r.people.slice(0, 3)) p.member.again()
+  await vi.waitFor(() => expect(r.people[4].member.audience()?.digest).not.toBe(first), { timeout: 4000 })
+  await r.together(r.people)
+  // One person alone would wait five seconds from the last round.
+  expect(performance.now() - from).toBeLessThan(3500)
+}, 15000)
+
+/** Lose messages of one kind on their way to or from a relay connection. */
+function losing(relay: ReturnType<typeof rtpRoomTransport>, lose: (event: Event) => boolean) {
+  const publish = relay.publish.bind(relay)
+  relay.publish = vi.fn(async event => { if (event.kind !== KINDS.SIGNAL_WRAP || !lose(event)) await publish(event) })
+}
+
+it('asks again for a media key that was lost on its way', async () => {
+  const r = await room(3), [a, b, c] = r.people
+  let lost = 0
+  // Its key for one person only, once, though the relay said it was sent.
+  losing(b.relay, event => {
+    if (lost || !unwrapForwardedSignal(event, { recipientSk: c.key, roomId: r.node.room })) return false
+    lost++
+    return true
+  })
+  r.keep()
+  await vi.waitFor(() => expect(lost).toBe(1), { timeout: 5000 })
+  expect(c.member.audience()!.heard()).not.toContain(b.session.device)
+  await r.together([a, b, c], 5000)
+  expect(r.at.open).toHaveBeenCalledOnce()
+}, 15000)
+
+it('asks again for an approval that was lost on its way', async () => {
+  const r = await room(3), [a, b, c] = r.people
+  r.lose = event => event.tags.some(t => t[1] === b.session.device) && !!readRtpDecision(r.node, event, b.key) && r.lost++ === 0
+  r.keep()
+  await vi.waitFor(() => expect(r.lost).toBe(1), { timeout: 5000 })
+  expect(b.member.audience()).toBeUndefined()
+  await r.together([a, b, c], 5000)
+  expect(r.at.open).toHaveBeenCalledOnce()
+}, 15000)
+
+it('keeps one bad connection from interrupting everybody over and over', async () => {
+  const r = await room(4), [a, , , d] = r.people
+  r.keep()
+  await r.together(r.people)
+  const from = performance.now()
+  let last = d.member.audience()!.digest
+  // A place never lasts for this person, and they always ask for another.
+  const asking = setInterval(() => { const at = d.member.audience(); if (at && at.digest !== last) { last = at.digest; at.close(); d.member.again() } }, 50)
+  release.push(() => clearInterval(asking))
+  d.member.audience()!.close()
+  d.member.again()
+  await vi.waitFor(() => expect(r.at.open).toHaveBeenCalledTimes(2), { timeout: 8000 })
+  await vi.waitFor(() => expect(a.member.audience()?.digest).toBeTruthy())
+  await new Promise(resolve => setTimeout(resolve, Math.max(0, 14_000 - (performance.now() - from))))
+  expect(r.at.open).toHaveBeenCalledTimes(2)
+}, 30000)
+
+it('answers a device whose renewal was lost with the approval as it stands', async () => {
+  const r = await room(2), [a, b] = r.people
+  r.access.set(b.session.device, seconds() + 78)
+  const keeper = r.keep()
+  // So little time is left that this device already thinks a renewal is late.
+  const first = await r.together([a, b])
+  r.lose = event => event.tags.some(t => t[1] === b.session.device) && r.lost++ === 0
+  r.access.set(b.session.device, seconds() + 3600)
+  keeper.refresh()
+  await vi.waitFor(() => expect(r.lost).toBeGreaterThan(0), { timeout: 5000 })
+  expect(b.member.audience()!.remaining()).toBeLessThan(80_000)
+  await vi.waitFor(() => expect(b.member.audience()!.remaining()).toBeGreaterThan(200_000), { timeout: 25000 })
+  expect(b.member.audience()!.digest).toBe(first)
+}, 35000)

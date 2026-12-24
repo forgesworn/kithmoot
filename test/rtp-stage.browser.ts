@@ -829,7 +829,7 @@ Object.assign(window, { trial: {
     following = followRtpGallery(viewer, {
       signal: capture.signal,
       stats() { observations++; return current.getStats() },
-      select: window.trialSelection,
+      select: window.trialSelection, selectMs: 2000,
       retire: fail,
     })
   },

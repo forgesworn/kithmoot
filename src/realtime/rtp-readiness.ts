@@ -81,14 +81,18 @@ export function readRtpChallenge(node: NodeRoomRecord, event: Event, secret: Uin
 }
 
 /** No capture rights are implied. Only a keeper-issued decision may
- * authorise a later negotiation. Send on the room's pinned socket only. */
-export function requestRtpSlots(node: NodeRoomRecord, round: RtpRound, endpoint: RtpEndpoint, secret: Uint8Array) {
+ * authorise a later negotiation. Send on the room's pinned socket only.
+ *
+ * Repeating an approved request says that something was lost. The keeper
+ * answers with its decision, and `recipient`, another member of that approval,
+ * with its media keys. Neither changes what was approved. */
+export function requestRtpSlots(node: NodeRoomRecord, round: RtpRound, endpoint: RtpEndpoint, secret: Uint8Array, recipient = node.authority) {
   checkRound(node, round, Math.floor(Date.now() / 1000))
   const { call, epoch, operator, serial, nonce } = round
   if (getPublicKey(secret) !== endpoint.device) throw Error('Wrong requesting device')
   return wrapRtpReady({ type: 'fleetwing-ready-v1', roomId: node.room, nodeId: node.event.id,
     call, epoch, operator, serial, nonce, endpoint: clean(endpoint, operator) }, {
-    senderSk: secret, recipientPubkey: node.authority, expiresAt: node.endsAt,
+    senderSk: secret, recipientPubkey: recipient, expiresAt: node.endsAt,
   })
 }
 

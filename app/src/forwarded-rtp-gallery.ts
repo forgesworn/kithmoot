@@ -7,6 +7,9 @@ interface GalleryOwner {
   signal: AbortSignal
   stats(): Promise<RTCStatsReport>
   select(update: Selection): Promise<void>
+  /** Give up on the whole call if one choice takes longer. Leave it out if
+   * `select` has a limit of its own. */
+  selectMs?: number
   retire(): void
 }
 
@@ -41,7 +44,7 @@ export function followRtpGallery(viewer: RtpViewer, owner: GalleryOwner) {
     const update = pending
     pending = undefined
     sending = true
-    deadline = setTimeout(failed, 2000)
+    if (owner.selectMs !== undefined) deadline = setTimeout(failed, owner.selectMs)
     try { await owner.select(update) }
     catch { failed() }
     finally {

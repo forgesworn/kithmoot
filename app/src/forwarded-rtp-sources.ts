@@ -76,6 +76,10 @@ interface RtpSourceAuthority {
   /** Reflect attached sources in room presence, scoped to this generation. */
   presence(live: readonly TrackRole[]): Promise<void>
   retire(): void
+  /** The caller keeps its captures, to use again in the next audience, and
+   * closes the peer in the same step as it aborts `signal`. Otherwise every
+   * capture ends with its generation. */
+  loaned?: boolean
 }
 
 type Owned = { track: MediaStreamTrack; ended(): void }
@@ -120,8 +124,10 @@ export async function openRtpSources(
     owned.delete(role)
     live.delete(role)
     source.track.removeEventListener('ended', source.ended)
-    source.track.enabled = false
-    source.track.stop()
+    if (!authority.loaned) {
+      source.track.enabled = false
+      source.track.stop()
+    }
     if (role === 'mic') {
       clearInterval(polling)
       if (!closed) speech.update('publisher', undefined, [])
@@ -282,7 +288,7 @@ export async function openRtpSources(
           track.kind !== (entry.slot.video ? 'video' : 'audio') || !allowed(role, track))
         throw Error('Unapproved RTP source')
     } catch (error) {
-      if (![...owned.values()].some(s => s.track === track)) track.stop()
+      if (!authority.loaned && ![...owned.values()].some(s => s.track === track)) track.stop()
       throw error
     }
     const source = { track, ended: () => { void stop(role).catch(fail) } }
