@@ -8,6 +8,7 @@ function fixture(sending: boolean) {
   const convert = vi.fn((data: ArrayBuffer) => {
     const first = new Uint8Array(data)[0]
     if (first === 0) throw Error('Rejected frame')
+    if (first === 11) lifetime.abort()
     return new Uint8Array([first + 1]).buffer as ArrayBuffer
   })
   const transform = vi.fn(() => convert)
@@ -66,8 +67,8 @@ it('drops rejected input, continues receiving and stops on withdrawal', async ()
   send(0)
   send(6)
   await vi.waitFor(() => expect(output).toEqual([7]))
+  // The approval ends while this one is being converted.
   send(11)
-  lifetime.abort()
   await active
   expect(received).toEqual([false, true])
   expect(output).toEqual([7])

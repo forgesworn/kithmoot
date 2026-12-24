@@ -70,7 +70,7 @@ it('renews active media and replaces the audience on departure, rejoin and an au
   const relay = new SimRelay(), authoritySk = generateSecretKey()
   const keys = Array.from({ length: 3 }, () => generateSecretKey())
   const rooms = keys.map(deviceSk => new RoomSession({
-    transport: new SimTransport(relay), deviceSk, secret: new Uint8Array(32).fill(72),
+    transport: new SimTransport(relay, { once: true }), deviceSk, secret: new Uint8Array(32).fill(72),
     identity: localIdentity(generateSecretKey()), announceJitterMs: 0,
     fleetwing: () => { throw Error('Unexpected mesh connection') },
   }))

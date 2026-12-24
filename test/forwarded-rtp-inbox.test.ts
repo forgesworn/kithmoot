@@ -41,7 +41,7 @@ async function fixture(agent = false, count = 2, lifetime?: number) {
   const rooms = keys.map((deviceSk, i) => {
     // Test the actual session pin and roster. Drive only the transport
     // callbacks here. The packaged trial uses authenticated sockets.
-    const carrier = new SimTransport(sim), transport = relays[i]
+    const carrier = new SimTransport(sim, { once: true }), transport = relays[i]
     transport.publish = carrier.publish.bind(carrier)
     transport.subscribe = carrier.subscribe.bind(carrier)
     transport.subscribeMonitored = (filters, deliver) => ({

@@ -14,7 +14,7 @@ it('retires live grants on departure, same-device return, a new participant and 
   const operator = getPublicKey(generateSecretKey())
   const keys = Array.from({ length: 4 }, () => generateSecretKey())
   const sessions = keys.map(deviceSk => new RoomSession({
-    transport: new SimTransport(relay), deviceSk, secret: new Uint8Array(32).fill(40),
+    transport: new SimTransport(relay, { once: true }), deviceSk, secret: new Uint8Array(32).fill(40),
     identity: localIdentity(generateSecretKey()), announceJitterMs: 0,
     fleetwing: () => { throw Error('The ordinary mesh must stay idle') },
   }))

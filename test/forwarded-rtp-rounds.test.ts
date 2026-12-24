@@ -33,7 +33,7 @@ async function room(size: number, joined = size) {
     /** What the relay brings the person with this key. */
     carry: (_to: Uint8Array, _event: Event, deliver: () => void) => deliver() }
   const connect = (key: Uint8Array) => {
-    const carrier = new SimTransport(sim), relay = rtpRoomTransport(node, localIdentity(key))
+    const carrier = new SimTransport(sim, { once: true }), relay = rtpRoomTransport(node, localIdentity(key))
     relay.publish = vi.fn(carrier.publish.bind(carrier))
     relay.subscribe = (filters, onEvent, onEose) => carrier.subscribe(filters, event => wire.carry(key, event, () => onEvent(event)), onEose)
     release.push(() => relay.close())

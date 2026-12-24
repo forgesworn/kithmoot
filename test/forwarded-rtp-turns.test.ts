@@ -17,7 +17,7 @@ function owner() {
     origin: 'https://trial.example', now: at, endsAt: at + 3600 }), at)!
   const devices: { keeping: number; most: number } = { keeping: 0, most: 0 }
   function device(patience: number, lose: (event: Event) => boolean = () => false, present?: () => boolean) {
-    const key = generateSecretKey(), carrier = new SimTransport(sim), relay = rtpRoomTransport(node, localIdentity(key)), control = new AbortController()
+    const key = generateSecretKey(), carrier = new SimTransport(sim, { once: true }), relay = rtpRoomTransport(node, localIdentity(key)), control = new AbortController()
     relay.publish = async event => { if (!lose(event)) await carrier.publish(event) }
     relay.subscribe = carrier.subscribe.bind(carrier)
     const keep = vi.fn((signal: AbortSignal) => {
