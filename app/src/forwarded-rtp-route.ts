@@ -1,13 +1,50 @@
-/** A signed answer alone does not tell us which route WebRTC is using.
- * Check again before enabling sources. Never return the raw report. */
-export function requireRtpRelayPair(stats: RTCStatsReport) {
-  if (!observeRtpRelayPair(stats).confirmed) throw Error('Unverified selected RTP route (pair state)')
+export function boundedRtpSetup<T>(result: Promise<T>, signal: AbortSignal, ms: number) {
+  return new Promise<T>((resolve, reject) => {
+    const timer = setTimeout(failed, ms)
+    function clear() {
+      clearTimeout(timer)
+      signal.removeEventListener('abort', failed)
+    }
+    function failed() { clear(); reject(Error('Private call setup interrupted')) }
+    signal.addEventListener('abort', failed, { once: true })
+    if (signal.aborted) failed()
+    result.then(value => { clear(); resolve(value) }, error => { clear(); reject(error) })
+  })
+}
+
+function waitForSample(signal: AbortSignal, delay: number) {
+  return new Promise<void>((resolve, reject) => {
+    const timer = setTimeout(() => { signal.removeEventListener('abort', cancel); resolve() }, delay)
+    function cancel() { clearTimeout(timer); reject(Error('Relay observation interrupted')) }
+    if (signal.aborted) cancel()
+    else signal.addEventListener('abort', cancel, { once: true })
+  })
+}
+
+/** Gather fresh proof on each setup and again before enabling sources.
+ * Never return the raw report or carry an observation between operations.
+ * Only a complete, unambiguous relay pair still checking can be retried. */
+export async function confirmRtpRelayPair(peer: RTCPeerConnection, signal: AbortSignal,
+    remaining: () => number) {
+  let selection: string | undefined
+  const delays = [20, 40, 80, 100]
+  for (let sample = 0; ; sample++) {
+    const timeout = remaining()
+    const stats = await boundedRtpSetup(peer.getStats(), signal, timeout)
+    remaining()
+    const route = observeRtpRelayPair(stats)
+    if (selection !== undefined && selection !== route.selection) throw Error('Changed selected RTP route')
+    if (route.confirmed) return sample
+    selection = route.selection
+    if (sample >= delays.length) throw Error('Unverified selected RTP route (pair state)')
+    await waitForSample(signal, Math.min(delays[sample], remaining()))
+  }
 }
 
 /** During setup a connected peer may still report an in-progress
  * check. No other incomplete report is eligible for another sample.
  * The opaque comparison value is local to this setup and never logged. */
-export function observeRtpRelayPair(stats: RTCStatsReport) {
+function observeRtpRelayPair(stats: RTCStatsReport) {
   const rows = [...stats.values()]
   const transports = rows.filter(v => v.type === 'transport')
   // Log only the failing check. Stats can contain addresses, identifiers

@@ -54,6 +54,54 @@ it('keeps route failures redacted and does not select another transport', async 
   }
 })
 
+it('waits for confirmation of the same two relays with every source still off', async () => {
+  const { open, stats, links, peer, life } = fixture()
+  const pair = stats.get('pair')!
+  Object.assign(pair, { state: 'in-progress' })
+  const read = vi.spyOn(peer, 'getStats').mockImplementationOnce(async () => stats).mockImplementationOnce(async () => {
+    expect(links.every(link => !link.sender.track && !link.sender.getParameters().encodings[0].active)).toBe(true)
+    Object.assign(pair, { state: 'succeeded' })
+    return stats
+  })
+  const sources = await open()
+  expect(read).toHaveBeenCalledTimes(2)
+  expect(life.signal.aborted).toBe(false)
+  await sources.start('mic', track())
+  expect(links[0].sender.track).toBeTruthy()
+  life.abort()
+})
+
+it('retires an unconfirmed capture on a changed route, sender, owner, timeout or cancellation', async () => {
+  vi.useFakeTimers()
+  try {
+    for (const mode of ['pair', 'host', 'mid', 'transform', 'direction', 'link', 'owner', 'abort', 'hung']) {
+      const { open, stats, links, peer, life, authority, candidates } = fixture()
+      const pair = stats.get('pair')!
+      Object.assign(pair, { state: 'in-progress' })
+      if (mode === 'hung') vi.spyOn(peer, 'getStats').mockImplementation(() => new Promise(() => {}))
+      const failed = expect(open()).rejects.toThrow()
+      await vi.advanceTimersByTimeAsync(10)
+      Object.assign(pair, { state: 'succeeded' })
+      if (mode === 'pair') {
+        stats.set('new', { ...pair })
+        Object.assign(stats.get('transport')!, { selectedCandidatePairId: 'new' })
+      }
+      if (mode === 'host') candidates[1].candidateType = 'host'
+      if (mode === 'mid') links[1].mid = 'changed'
+      if (mode === 'transform') links[0].sender.transform = {}
+      if (mode === 'direction') links[0].currentDirection = links[0].direction = 'recvonly'
+      if (mode === 'link') links[1] = { ...links[1] }
+      if (mode === 'owner') authority.current = () => false
+      if (mode === 'abort') life.abort()
+      await vi.advanceTimersByTimeAsync(1001)
+      await failed
+      expect(life.signal.aborted).toBe(true)
+      expect(authority.retire).toHaveBeenCalledTimes(1)
+      expect(links.every(link => !link.sender.track)).toBe(true)
+    }
+  } finally { vi.useRealTimers() }
+})
+
 it('requires success again at capture even if the selected relay was still checking at setup', async () => {
   const { open, stats, life, links } = fixture()
   Object.assign(stats.get('pair')!, { state: 'in-progress' })

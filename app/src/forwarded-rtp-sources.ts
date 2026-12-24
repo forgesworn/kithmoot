@@ -1,6 +1,6 @@
 import type { SpeechLimit } from '../../src/camera-budget.js'
 import { SpeechPriority } from './speech-priority.js'
-import { requireRtpRelayPair } from './forwarded-rtp-route.js'
+import { confirmRtpRelayPair } from './forwarded-rtp-route.js'
 import { shareBitrate } from '../../src/share-encoding.js'
 import type { TrackAdvert, TrackRole } from '../../src/types.js'
 import type { RtpEndpointSlot } from './forwarded-rtp-layout.js'
@@ -143,9 +143,23 @@ export async function openRtpSources(
       local.set(role, { link, slot: Object.freeze({ ...slot }) })
     }
     if (!local.size || (local.has('screen-audio') && !local.has('screen'))) throw Error('Missing RTP publisher')
-    const stats = await peer.getStats()
-    check()
-    requireRtpRelayPair(stats)
+    // Browsers can briefly recheck the same relay after admission. Do
+    // not enable capture, change peers or relax any sender binding while
+    // waiting. Bound a hung stats callback as well as the resamples.
+    const frozen = links.map(link => ({ link, mid: link.mid, direction: link.direction, transform: link.sender.transform }))
+    const until = performance.now() + 1000
+    function remaining() {
+      check()
+      const ms = until - performance.now()
+      if (ms <= 0) throw Error('Relay capture check timed out')
+      const current = peer.getTransceivers().filter(t => t.direction !== 'inactive')
+      if (current.length !== frozen.length || frozen.some(({ link, mid, direction, transform }, i) =>
+        link !== current[i] || link !== links[i] || mid !== link.mid || transform !== link.sender.transform ||
+        link.sender.track || direction !== link.direction || direction !== link.currentDirection)) throw Error('Changed RTP capture binding')
+      return ms
+    }
+    await confirmRtpRelayPair(peer, signal, remaining)
+    remaining()
     signal.addEventListener('abort', close, { once: true })
   } catch (error) { fail(); throw error }
 
