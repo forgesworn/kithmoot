@@ -6,6 +6,11 @@ Android clients against it. It extends P1–P4 with cross-client acceptance
 and keeps each platform’s release and physical checks. Prioritise G19–G23,
 from two clear voices and a readable share to 16 on stage with 2,000 watching.
 
+**18 December 2026 · Game streaming.** Start [G22d](experience-and-level-11.md#g22d--stream-a-game-at-60-fps)
+with one desktop host and a small web audience. Check watching and chatting
+on web, desktop and Android before [G23d](experience-and-level-11.md#g23d--prove-game-streaming-with-2000-viewers)
+tests 2,000 viewers at 60 fps. Keep conference acceptance separate.
+
 Recorded 14 September 2026; delivery state refreshed 15 September 2026. This roadmap sequences the clients; it does not
 declare any milestone complete. The immediate product is the PWA. Desktop and
 native clients follow only after the PWA has met the exit gate below.
@@ -218,6 +223,36 @@ Acceptance:
   credentials and a service-worker update during unfinished work;
 - verify IndexedDB, local storage, caches and logs contain only the state the
   product claims they contain.
+
+### Switch personas with My Signet
+
+Show the active persona in the account menu. Let people switch to a saved
+persona from that menu and choose **Add from My Signet** to approve another.
+Keep approved connections in protected storage on this device, with local
+labels where needed. Migrate any existing connection under its approved public
+key. Request a separate Signet grant for each persona’s
+[contact directory](signet-contact-messaging.md).
+
+- Use the installed My Signet app via NIP-55 on Android and the existing
+  Signet Access and NIP-46 flow on web and desktop. Pin each connection to
+  the chosen public key. An explicit Add request must show Signet’s chooser
+  even when the app has a remembered approval. Scope Android’s remembered
+  approvals and revocation controls to the app and persona.
+- Show **Join as** before requesting room admission. Suggest the persona
+  previously used in a saved room and let the person confirm it. Ask before
+  leaving an active call to switch.
+- Close the outgoing persona’s listeners and relay authentication before
+  activating the next one. Check the active persona again when signer replies
+  arrive. Keep rooms, contacts, drafts, unsent messages and unread counts
+  scoped to their persona. Offer **Reconnect** if Signet withdraws a connection.
+- Prove a switch to a second persona and back with a draft, a pending send and
+  an incoming message. Exercise restart, cancellation, a locked signer,
+  withdrawal of either grant and a late response. Check the flow with My
+  Signet on a physical Android phone and with the web and packaged desktop
+  clients.
+
+Deliver the switcher before replacement-device recovery so restored rooms
+and history can return to the right persona.
 
 ## Phase P3 — make the PWA the daily workspace
 
