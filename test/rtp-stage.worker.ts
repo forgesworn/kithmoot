@@ -212,7 +212,8 @@ self.onmessage = async ({ data }) => {
           references = references.map(({ role }) => ({ role, trackId: newPublication(local).id }))
           adverts = rtpSourceAdverts(references, [])
           await room.advertise(adverts, claims)
-          approveRemoval = inbox.afterRemoval(() => references.map(t => t.role))
+          approveRemoval = inbox.afterRemoval(() => references.map(t => t.role),
+            { publishOnApproval: data.arg.publishOnApproval === true })
         } else inbox.next()
         return self.postMessage(identity())
       }
@@ -268,7 +269,7 @@ self.onmessage = async ({ data }) => {
         plannedChange = true
         return self.postMessage(true)
       case 'grantedDigest':
-        return self.postMessage(group?.grantedDigest())
+        return self.postMessage(inbox.grantedDigest())
       case 'binding':
         if (!group?.verify()) throw Error('Missing active group')
         return self.postMessage({ operator, label: group.label, digest: group.digest, nodeId: group.nodeId,

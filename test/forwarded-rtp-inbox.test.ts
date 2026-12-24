@@ -601,6 +601,48 @@ it('recovers only consenting sources on unchanged joins without extending the gu
   await expect(approve(f.authoritySk, () => true)).rejects.toThrow()
 })
 
+it.each(['delivered', 'refused', 'withdrawn', 'closed'])(
+  'starts one replacement batch per approved device and requires its receipt (%s)', async result => {
+    const f = await threeJoins()
+    const [keeper, peer] = f.subs
+    await f.remove()
+    let consenting = true, writes = 0
+    let finish!: () => void
+    const held = new Promise<void>(resolve => { finish = resolve })
+    const send = f.relays[1].publish
+    f.relays[1].publish = async event => {
+      await send(event)
+      if (event.kind !== KINDS.SIGNAL_WRAP || !event.tags.some(t => t[0] === 'p' && t[1] === f.keeper.device)) return
+      writes++
+      await held
+      if (result === 'refused') throw Error('Refused')
+    }
+    const options = { publishOnApproval: true }
+    const approve = keeper.afterRemoval(() => ['mic'], options)
+    peer.afterRemoval(() => consenting ? ['mic'] : [], options)
+    expect(f.subs.some(sub => sub.status().automatic)).toBe(false)
+    const routes = await approve(f.authoritySk, () => true)
+    await vi.waitFor(() => expect(writes).toBe(1))
+    await keeper.publish()
+    expect(keeper.grantedDigest()).toBe(routes.digest)
+    expect(peer.status()).toMatchObject({ automatic: true, accepted: 1, rejected: 0 })
+    expect(peer.grantedDigest()).toBeUndefined()
+    const receipt = peer.publish()
+    if (result === 'withdrawn') consenting = false
+    if (result === 'closed') peer.close()
+    finish()
+    if (result === 'delivered') {
+      await receipt
+      expect(peer.grantedDigest()).toBe(routes.digest)
+      await peer.publish()
+      expect(f.subs.every(sub => sub.status().automatic)).toBe(true)
+      peer.close()
+    } else await expect(receipt).rejects.toThrow()
+    expect(f.opened[1][1].signal.aborted).toBe(true)
+    expect(peer.grantedDigest()).toBeUndefined()
+    expect(writes).toBe(1)
+  })
+
 it('does not turn a scheduled rekey into automatic publication permission', async () => {
   const f = await threeJoins()
   await f.rekey()

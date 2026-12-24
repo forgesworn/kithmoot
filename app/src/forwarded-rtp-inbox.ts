@@ -57,6 +57,9 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
   let requested: { serial: number; nonce: string; epoch: number; tracks: RtpEndpoint['tracks']; until: number } | undefined
   let approved: (NonNullable<ReturnType<typeof readRtpDecision>> & { deadline: number }) | undefined
   let recovery: ReturnType<typeof removalRound> | undefined, recoveryTimer: ReturnType<typeof setTimeout> | undefined
+  let publishRecovery = false
+  let publication: { group: Active; sent: Promise<void>; automatic: boolean } | undefined
+  let delivered: Active | undefined
   const remember = (decision: NonNullable<ReturnType<typeof readRtpDecision>>) => ({
     ...decision, deadline: performance.now() + Math.min(300_000, decision.permit.expires * 1000 - Date.now()),
   })
@@ -72,6 +75,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     if (lifetime.signal.aborted) return
     lifetime.abort()
     admission.close()
+    publication = delivered = undefined
     clearTimeout(recoveryTimer)
     approved = recovery = undefined
     clearTimeout(timer)
@@ -150,6 +154,31 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     if (group.receive(event, secret)) counters.accepted++
     else counters.rejected++
   }
+  // Start at most one grant batch for a decision. A caller waiting on an
+  // automatic publication must observe its original receipt or refusal.
+  // Receiving all other grants does not prove our own writes completed.
+  function publish(group: Active, round?: ReturnType<typeof removalRound>) {
+    if (publication?.group === group) return publication.sent
+    const allowed = () => live() && current === group && group.verify()
+    const sent = Promise.resolve().then(async () => {
+      if (!allowed()) throw Error('Inactive RTP publication')
+      round?.check()
+      if (publisher) await publisher.publish(group)
+      else {
+        // Ordinary participants reuse the monitored device login.
+        const grants = group.publish(secret)
+        await publishRtpBatch(grants, event => publishRoomSignal(relay, event, allowed))
+      }
+      if (!allowed()) throw Error('Retired RTP publication')
+      round?.check()
+      delivered = group
+    }).catch(error => {
+      group.close()
+      throw error
+    })
+    publication = { group, sent, automatic: !!round }
+    return sent
+  }
   function activate() {
     if (!queued || !connected || current || !live()) return
     const pending = queued
@@ -166,7 +195,8 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
         performance.now() >= wanted.until || !me || SLOT_ORDER.some(role => wanted.tracks[role] !== me.tracks[role]))
       return close()
     try {
-      recovery?.validate(plan, permit.expires)
+      const round = recovery
+      round?.validate(plan, permit.expires)
       clearTimeout(recoveryTimer)
       recovery = undefined
       const group = current = admission.open(plan, permit, { operator, policy: 'relay', signal: lifetime.signal })
@@ -175,6 +205,9 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       early.clear()
       if (!group.verify()) throw Error('Room admission withdrawn')
       approved = remember(decision)
+      // Arm only a locally requested replacement. The new generation
+      // still needs every distinct sender and a completed local batch.
+      if (round && publishRecovery) void publish(group, round).catch(() => { /* Awaited by publish(). */ })
       onOpen(group)
     } catch { close() }
   }
@@ -297,21 +330,15 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       signal: lifetime.signal, close, sendKeeperEnvelope,
       async publish() {
         if (!live() || !current?.verify()) throw Error('Missing RTP approval')
-        const group = current
-        try {
-          if (publisher) return await publisher.publish(group)
-          // Ordinary participants already have their own monitored
-          // device login. Retain that socket across generation changes.
-          const grants = group.publish(secret)
-          const allowed = () => live() && current === group && group.verify()
-          await publishRtpBatch(grants, event => publishRoomSignal(relay, event, allowed))
-        } catch (e) { group.close(); throw e }
+        await publish(current)
       },
-      status: () => ({ ...counters, serial: state.serial, invited: invitation?.serial, buffered: early.size }),
+      grantedDigest: () => current && delivered === current && live() ? current.grantedDigest() : undefined,
+      status: () => ({ ...counters, serial: state.serial, invited: invitation?.serial, buffered: early.size,
+        automatic: !!publication?.automatic && publication.group === current }),
       request,
       // Called only after the old media has been torn down. Recheck the
       // user's live track choices when invited and again at authorisation.
-      afterRemoval(consent: () => readonly TrackRole[]) {
+      afterRemoval(consent: () => readonly TrackRole[], options?: { publishOnApproval: boolean }) {
         if (!live() || !current?.signal.aborted || !approved || approved.digest !== current.digest ||
             state.serial !== approved.plan.serial || requested || queued || recovery)
           throw Error('Unavailable removal recovery')
@@ -321,6 +348,8 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
         current = approved = undefined
         counters = empty()
         recovery = round
+        publication = delivered = undefined
+        publishRecovery = options?.publishOnApproval === true
         recoveryTimer = setTimeout(close, 20_000)
         if (invitation) respond()
         return async (authority: Uint8Array, policy: RtpRecoveryPolicy) => {
@@ -341,6 +370,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
         publisher = undefined
         current = approved = undefined
         counters = empty()
+        publication = delivered = undefined
         activate()
         lifetime.signal.throwIfAborted()
       },

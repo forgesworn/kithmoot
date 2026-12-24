@@ -273,6 +273,8 @@ try {
   const micFirst = process.env.RTP_MIC_FIRST === '1'
   const earlyWithdrawal = process.env.RTP_EARLY_WITHDRAWAL === '1'
   if (earlyWithdrawal) assert(forced && forwarderGrant && !retain)
+  const publishOnApproval = process.env.RTP_PUBLISH_ON_APPROVAL === '1'
+  if (publishOnApproval) assert(earlyWithdrawal && prepareRelay)
   const concurrentLogins = process.env.RTP_CONCURRENT_LOGINS === '1'
   if (concurrentLogins) assert(forwarderGrant && paired && forced && events && !retain && !rejoin)
   if (micFirst) assert(audioWindowMs && forced && !retain && !rejoin)
@@ -379,6 +381,7 @@ try {
     async function deliver() {
       await wait('status', values => values.every(v => v.serial === serial), 'private keeper decisions')
       current()
+      if (recovery) phaseMs.decisions = elapsed()
       assert((await all('layout')).every(n => n === slots.length))
       current()
       phaseMs.delivered = elapsed()
@@ -391,7 +394,9 @@ try {
       current()
       if (delayed && !recovery) await call(clients.at(-1), 'publish')
       else await all('publish')
-      await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
+      if (recovery) phaseMs.published = elapsed()
+      await wait('status', values => values.every(v => v.automatic === (recovery && publishOnApproval) &&
+        v.accepted === count - 1 && !v.rejected), 'addressed grants')
       phaseMs.grants = elapsed()
     }
     try {
@@ -1394,7 +1399,7 @@ try {
         if (retain) await ongoing('prepare')
       }
       const since = serial === 2 ? atDeparture : performance.now()
-      const options = { call: callId, serial, removed: forced, readmitted: events && serial === 3 }
+      const options = { call: callId, serial, removed: forced, publishOnApproval, readmitted: events && serial === 3 }
       const returning = serial === 3 ? await call(pages[2], 'next', options) : undefined
       if (returning) {
         assert.equal(returning.device, joined[2].device)
@@ -1545,7 +1550,7 @@ try {
       'Exceeded the room signalling budget')
   }
   receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: finalTraffic, beforeDeparture, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    separate, micPacketMs, micPacketRates, publishSpacingMs, micFirst, concurrentLogins, prepareRelay, earlyWithdrawal, presenceSpreadMs: spread, localTiming, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    separate, micPacketMs, micPacketRates, publishSpacingMs, micFirst, concurrentLogins, prepareRelay, earlyWithdrawal, publishOnApproval, presenceSpreadMs: spread, localTiming, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }

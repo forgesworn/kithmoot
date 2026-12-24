@@ -883,7 +883,9 @@ Object.assign(window, { trial: {
         pc.signalingState !== 'closed' || context.state !== 'closed') throw Error('Previous generation still active')
     const decision = await rpc('binding') as RtpEndpointBinding
     if (!ice.grant || decision.serial < 2 || !decision.epoch || decision.device !== device ||
-        decision.nodeId !== settings.node.event.id || await rpc('grantedDigest')) throw Error('Unexpected preparation')
+        decision.nodeId !== settings.node.event.id) throw Error('Unexpected preparation')
+    if (await rpc('grantedDigest') && !(await rpc('status') as { automatic: boolean }).automatic)
+      throw Error('Unexpected completed manual publication')
     binding = decision
     prepared = pinnedPeer(ice, decision, true)
     return true
