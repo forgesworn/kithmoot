@@ -9,15 +9,17 @@ function fixture() {
   const helpers = []
   const messages = []
   const frame = {}
-  const controller = new WaylandWindowCapture('/test/window-helper', () => {
+  const controller = new WaylandWindowCapture('/test/window-helper', (_executable, args) => {
     const helper = Object.assign(new EventEmitter(), {
+      args,
       stdout: new PassThrough(),
       kill() { this.stopped = true },
     })
     helpers.push(helper)
     return helper
   })
-  const arm = lease => controller.arm(lease, frame, () => true, message => { messages.push(message); return true })
+  const arm = (lease, pointer = 'shown') =>
+    controller.arm(lease, frame, () => true, message => { messages.push(message); return true }, pointer)
   return { frame, controller, helpers, messages, arm }
 }
 
@@ -86,4 +88,42 @@ test('keeps each window independent and rejects a frame exceeding the bound', as
   assert.equal(arm('fifth'), true)
   controller.stopAll()
   assert.ok(helpers.every(helper => helper.stopped))
+})
+
+test('passes the pointer choice to the helper as its one argument', () => {
+  const { controller, frame, helpers, arm } = fixture()
+  for (const pointer of ['shown', 'larger', 'hidden']) {
+    assert.equal(arm(pointer, pointer), true)
+    assert.equal(controller.consume(frame), true)
+  }
+  assert.deepEqual(helpers.map(helper => helper.args), [['--pointer=shown'], ['--pointer=larger'], ['--pointer=hidden']])
+  controller.stopAll()
+})
+
+test('refuses a share without a known pointer choice and starts nothing', () => {
+  const { controller, frame, helpers, arm } = fixture()
+  for (const pointer of [undefined, '', 'Hidden', 'none', '--pointer=hidden', ['hidden'], { toString: () => 'hidden' }])
+    assert.equal(controller.arm('bad', frame, () => true, () => true, pointer), false)
+  assert.equal(controller.consume(frame), false)
+  assert.equal(helpers.length, 0)
+  assert.equal(arm('good', 'hidden'), true)
+  controller.stopAll()
+})
+
+test('explains a pointer the desktop cannot leave out, only before any picture', async () => {
+  const { controller, frame, helpers, messages, arm } = fixture()
+  assert.equal(arm('first', 'hidden'), true)
+  assert.equal(controller.consume(frame), true)
+  helpers[0].emit('exit', 3)
+  assert.match(messages[0].error, /can’t leave the pointer out.*To share a window.*Settings › Calls/)
+  assert.equal(arm('second', 'hidden'), true)
+  assert.equal(controller.consume(frame), true)
+  helpers[1].stdout.write(picture(1, 1, [1, 2, 3, 255]))
+  await setImmediate()
+  helpers[1].emit('exit', 3)
+  assert.deepEqual(messages.at(-1), { error: null })
+  assert.equal(arm('third', 'shown'), true)
+  assert.equal(controller.consume(frame), true)
+  helpers[2].emit('exit', 1)
+  assert.match(messages.at(-1).error, /could not start sharing/)
 })

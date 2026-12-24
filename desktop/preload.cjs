@@ -68,7 +68,7 @@ contextBridge.exposeInMainWorld('kithmootDesktop', Object.freeze({
     },
   } } : {}),
   ...(process.argv.includes('--kithmoot-wayland-window-capture') ? { waylandWindow: {
-    arm(lease) { return ipcRenderer.invoke('desktop:wayland-window:arm', lease) },
+    arm(lease, pointer) { return ipcRenderer.invoke('desktop:wayland-window:arm', lease, pointer) },
     disarmIfUnused(lease) { ipcRenderer.send('desktop:wayland-window:disarm-unused', lease) },
     stop(lease) { ipcRenderer.send('desktop:wayland-window:stop', lease) },
     subscribe(lease, receive) {

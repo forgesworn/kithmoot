@@ -61,7 +61,7 @@ typedef struct {
   guint send_watch;
   gint status;
   // The pointer, drawn here from the compositor's cursor metadata when
-  // draw_pointer is set (see pointer_wanted), so it moves for viewers even
+  // draw_pointer is set (see pointer_plan), so it moves for viewers even
   // while the window is still. Its position and hotspot are in the source
   // picture's pixels; pixels holds a private, premultiplied RGBA copy.
   gboolean draw_pointer;
@@ -75,6 +75,8 @@ typedef struct {
   guint8 *pointer_pixels;
   gboolean pointer_dirty;
   gboolean pointer_meta_missing;
+  // 2 when the person asked for a larger pointer.
+  guint pointer_scale;
   // The picture in output and what is needed to move the pointer on it:
   // its source size, whether the pointer can be placed on it, and the
   // output pixels under the pointer as drawn, restored before it moves.
@@ -313,10 +315,23 @@ static gboolean pointer_area(const Capture *capture, PointerArea *area) {
     return FALSE;
   const gint64 out_width = capture->output_width;
   const gint64 out_height = capture->output_height;
-  area->left = ((gint64)capture->pointer_x - capture->hotspot_x) * out_width / capture->source_width;
-  area->top = ((gint64)capture->pointer_y - capture->hotspot_y) * out_height / capture->source_height;
-  area->width = MAX(1, (gint64)capture->pointer_width * out_width / capture->source_width);
-  area->height = MAX(1, (gint64)capture->pointer_height * out_height / capture->source_height);
+  // The pointer's size in the source, scaled up if asked, never past
+  // pointer_max a side (the saved patch's size), its hotspot with it.
+  gint64 width = (gint64)capture->pointer_width * MAX(1, capture->pointer_scale);
+  gint64 height = (gint64)capture->pointer_height * MAX(1, capture->pointer_scale);
+  const gint64 longest = MAX(width, height);
+  if (longest > pointer_max) {
+    width = MAX(1, width * pointer_max / longest);
+    height = MAX(1, height * pointer_max / longest);
+  }
+  const gint64 hotspot_x = (gint64)capture->hotspot_x * width / capture->pointer_width;
+  const gint64 hotspot_y = (gint64)capture->hotspot_y * height / capture->pointer_height;
+  area->left = ((gint64)capture->pointer_x - hotspot_x) * out_width / capture->source_width;
+  area->top = ((gint64)capture->pointer_y - hotspot_y) * out_height / capture->source_height;
+  // The output is never larger than the source, so this is at most the
+  // patch's size already; the clamp keeps that true whatever changes.
+  area->width = CLAMP(width * out_width / capture->source_width, 1, pointer_max);
+  area->height = CLAMP(height * out_height / capture->source_height, 1, pointer_max);
   area->x0 = MAX(area->left, 0);
   area->x1 = MIN(area->left + area->width, out_width);
   area->y0 = MAX(area->top, 0);
@@ -759,11 +774,53 @@ static void session_created(GObject *object, GAsyncResult *result, gpointer data
   xdp_session_start(capture->session, NULL, capture->request, session_started, capture);
 }
 
-// GNOME draws the pointer into a window share only when the window itself
-// repaints, so a still window shows it frozen. There the helper asks for it
-// as metadata and draws it. Other desktops keep it drawn in by the desktop
-// until their metadata can be checked.
-static gboolean pointer_wanted(void) {
+// How the person wants the pointer shown in a shared window, from the one
+// argument the app always passes.
+typedef enum { pointer_shown, pointer_larger, pointer_hidden } PointerChoice;
+
+static gboolean parse_pointer_choice(int argc, char **argv, PointerChoice *choice) {
+  *choice = pointer_shown;
+  if (argc != 2)
+    return FALSE;
+  if (!strcmp(argv[1], "--pointer=shown"))
+    *choice = pointer_shown;
+  else if (!strcmp(argv[1], "--pointer=larger"))
+    *choice = pointer_larger;
+  else if (!strcmp(argv[1], "--pointer=hidden"))
+    *choice = pointer_hidden;
+  else
+    return FALSE;
+  return TRUE;
+}
+
+typedef struct {
+  XdpCursorMode mode;
+  gboolean draw;
+  guint scale;
+} PointerPlan;
+
+// What the portal is asked for and what the helper draws. GNOME draws the
+// pointer into a window share only when the window repaints or the pointer
+// moves quickly, so there the helper asks for it as metadata and draws it.
+// Other desktops keep the pointer they draw in until their metadata can be
+// checked, at its usual size. Left out uses hidden mode, on GNOME only,
+// the one desktop seen to honour it; elsewhere, or where the portal does
+// not offer it (or its modes cannot be read, modes < 0), there is no plan:
+// the window is not shared rather than shared with the pointer.
+static gboolean pointer_plan(PointerChoice choice, gboolean gnome, gint64 modes, PointerPlan *plan) {
+  if (choice == pointer_hidden) {
+    if (!gnome || modes < 0 || !(modes & XDP_CURSOR_MODE_HIDDEN))
+      return FALSE;
+    *plan = (PointerPlan){ .mode = XDP_CURSOR_MODE_HIDDEN, .draw = FALSE, .scale = 1 };
+    return TRUE;
+  }
+  const gboolean draw = gnome && modes >= 0 && (modes & XDP_CURSOR_MODE_METADATA);
+  *plan = (PointerPlan){ .mode = draw ? XDP_CURSOR_MODE_METADATA : XDP_CURSOR_MODE_EMBEDDED,
+                         .draw = draw, .scale = draw && choice == pointer_larger ? 2 : 1 };
+  return TRUE;
+}
+
+static gboolean desktop_is_gnome(void) {
   const gchar *desktop = g_getenv("ORIGINAL_XDG_CURRENT_DESKTOP");
   if (!desktop || !*desktop)
     desktop = g_getenv("XDG_CURRENT_DESKTOP");
@@ -773,24 +830,31 @@ static gboolean pointer_wanted(void) {
   gboolean gnome = FALSE;
   for (guint i = 0; names[i]; i++)
     gnome |= !g_ascii_strcasecmp(names[i], "GNOME");
-  if (!gnome)
-    return FALSE;
+  return gnome;
+}
+
+// The portal's AvailableCursorModes, or -1 if it cannot be read.
+static gint64 available_cursor_modes(void) {
   g_autoptr(GDBusConnection) bus = g_bus_get_sync(G_BUS_TYPE_SESSION, NULL, NULL);
   if (!bus)
-    return FALSE;
+    return -1;
   g_autoptr(GVariant) reply = g_dbus_connection_call_sync(bus, "org.freedesktop.portal.Desktop",
     "/org/freedesktop/portal/desktop", "org.freedesktop.DBus.Properties", "Get",
     g_variant_new("(ss)", "org.freedesktop.portal.ScreenCast", "AvailableCursorModes"),
     G_VARIANT_TYPE("(v)"), G_DBUS_CALL_FLAGS_NONE, 5000, NULL, NULL);
   if (!reply)
-    return FALSE;
+    return -1;
   g_autoptr(GVariant) modes = NULL;
   g_variant_get(reply, "(v)", &modes);
-  return g_variant_is_of_type(modes, G_VARIANT_TYPE_UINT32)
-         && g_variant_get_uint32(modes) & XDP_CURSOR_MODE_METADATA;
+  return g_variant_is_of_type(modes, G_VARIANT_TYPE_UINT32) ? (gint64)g_variant_get_uint32(modes) : -1;
 }
 
-int main(void) {
+int main(int argc, char **argv) {
+  // Exit 2: no choice, or one the helper does not know. Exit 3: the pointer
+  // was to be left out and this desktop cannot; both before any dialog.
+  PointerChoice choice;
+  if (!parse_pointer_choice(argc, argv, &choice))
+    return 2;
   struct stat output;
   const gint flags = fcntl(STDOUT_FILENO, F_GETFL);
   if (flags < 0 || fstat(STDOUT_FILENO, &output) < 0
@@ -805,16 +869,19 @@ int main(void) {
   if (!portal)
     return 1;
 
+  const gboolean gnome = desktop_is_gnome();
+  const gint64 modes = gnome ? available_cursor_modes() : -1;
+  PointerPlan plan;
+  if (!pointer_plan(choice, gnome, modes, &plan))
+    return 3;
   g_autofree guint8 *frame = g_malloc(header_bytes + max_width * max_height * bytes_per_pixel);
-  const gboolean draw = pointer_wanted();
-  g_autofree guint8 *pointer = draw ? g_malloc(pointer_max * pointer_max * 4) : NULL;
-  g_autofree guint8 *under = draw ? g_malloc(pointer_max * pointer_max * bytes_per_pixel) : NULL;
-  Capture capture = { .loop = loop, .request = request, .output = frame, .draw_pointer = draw,
-                      .pointer_pixels = pointer, .under = under };
+  g_autofree guint8 *pointer = plan.draw ? g_malloc(pointer_max * pointer_max * 4) : NULL;
+  g_autofree guint8 *under = plan.draw ? g_malloc(pointer_max * pointer_max * bytes_per_pixel) : NULL;
+  Capture capture = { .loop = loop, .request = request, .output = frame, .draw_pointer = plan.draw,
+                      .pointer_scale = plan.scale, .pointer_pixels = pointer, .under = under };
   g_unix_signal_add(SIGTERM, stop_capture, &capture);
   xdp_portal_create_screencast_session(portal, XDP_OUTPUT_WINDOW, XDP_SCREENCAST_FLAG_NONE,
-    draw ? XDP_CURSOR_MODE_METADATA : XDP_CURSOR_MODE_EMBEDDED, XDP_PERSIST_MODE_NONE, NULL, request,
-    session_created, &capture);
+    plan.mode, XDP_PERSIST_MODE_NONE, NULL, request, session_created, &capture);
   g_main_loop_run(loop);
 
   g_cancellable_cancel(request);

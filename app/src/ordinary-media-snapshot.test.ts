@@ -14,7 +14,7 @@ it.each(MEDIA_MODES)('retains actual %s writer bytes without media, clock or aut
     expect(Object.values(result).every(v => Number.isSafeInteger(v) && v >= 0)).toBe(true)
     expect(validate(f.records, true, { kind: f.kind })).toEqual(result)
     expect([...f.records]).toEqual(before); expect(clock).not.toHaveBeenCalled(); expect(fetcher).not.toHaveBeenCalled()
-    if (mode === 'all') expect(Object.values(result)).toEqual([1, 1, 1, 1, 1, 1, 1, 0, 0])
+    if (mode === 'all') expect(Object.values(result)).toEqual([1, 1, 1, 1, 1, 1, 1, 0, 0, 0])
     else expect(Object.values(result).reduce((a, b) => a + b)).toBe(1)
   } finally { clock.mockRestore(); fetcher.mockRestore() }
 })
@@ -38,6 +38,15 @@ it.each(['on', 'off'])('retains %s speech priority and holds anything else', val
   expect(validate(records, false, { kind: 'browser' }).speechPriorities).toBe(1)
   expect(() => validate(records, false, { kind: 'tab' })).toThrow(OrdinaryStateHold)
   expect(() => validate(new Map([['kithmoot.call.speechPriority', 'maybe']]), false, { kind: 'browser' })).toThrow(OrdinaryStateHold)
+})
+it.each(['shown', 'larger', 'hidden'])('retains the %s shared-window pointer choice across protected startup', choice => {
+  const records = new Map([['kithmoot.call.sharePointer', choice]])
+  expect(validate(records, false, { kind: 'browser' }).sharePointers).toBe(1)
+  expect(() => validate(records, false, { kind: 'tab' })).toThrow(OrdinaryStateHold)
+  expect(records.get('kithmoot.call.sharePointer')).toBe(choice)
+})
+it('holds an unknown shared-window pointer choice for recovery', () => {
+  expect(() => validate(new Map([['kithmoot.call.sharePointer', 'none']]), false, { kind: 'browser' })).toThrow(OrdinaryStateHold)
 })
 it('holds unknown face privacy values for recovery', () => {
   expect(() => validate(new Map([['kithmoot.call.facePrivacy', 'unknown']]), false, { kind: 'browser' })).toThrow(OrdinaryStateHold)

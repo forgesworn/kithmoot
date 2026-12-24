@@ -3,6 +3,11 @@ import { spawn } from 'node:child_process'
 const maximumWindows = 4
 const maximumWidth = 1920
 const maximumHeight = 1080
+// How the pointer shows in a shared window (Settings › Calls). The helper
+// exits 3, before any system dialog, when the pointer is to be left out and
+// the desktop cannot leave it out.
+const pointerChoices = new Set(['shown', 'larger', 'hidden'])
+const pointerCannotBeHidden = 3
 
 /** Starts only when Electron receives a display request with a user gesture.
  * Each helper owns one consent session and produces one framed RGBA picture
@@ -16,9 +21,9 @@ export class WaylandWindowCapture {
     this.start = start
   }
 
-  arm(lease, frame, current, send) {
-    if (this.#armed || this.#requests.has(lease) || this.#requests.size >= maximumWindows) return false
-    const request = { lease, frame, current, send }
+  arm(lease, frame, current, send, pointer) {
+    if (!pointerChoices.has(pointer) || this.#armed || this.#requests.has(lease) || this.#requests.size >= maximumWindows) return false
+    const request = { lease, frame, current, send, pointer }
     this.#requests.set(lease, request)
     this.#armed = request
     return true
@@ -29,11 +34,13 @@ export class WaylandWindowCapture {
     if (!request || frame !== request.frame || !request.current()) return false
     this.#armed = undefined
     try {
-      const helper = this.start(this.executable, [], { stdio: ['ignore', 'pipe', 'ignore'] })
+      const helper = this.start(this.executable, [`--pointer=${request.pointer}`], { stdio: ['ignore', 'pipe', 'ignore'] })
       request.helper = helper
       helper.once('error', () => this.#finish(request, 'The window capture helper could not start.'))
-      helper.once('exit', code => this.#finish(request, code === 0 || request.delivered
-        ? null : 'Linux could not start sharing the selected window.'))
+      helper.once('exit', code => this.#finish(request, code === 0 || request.delivered ? null
+        : code === pointerCannotBeHidden
+          ? 'Your desktop can’t leave the pointer out of a shared window. To share a window, choose to show the pointer in Settings › Calls.'
+          : 'Linux could not start sharing the selected window.'))
       const pump = () => this.#pump(request)
       request.pump = pump
       helper.stdout.on('readable', pump)
