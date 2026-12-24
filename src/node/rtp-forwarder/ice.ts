@@ -7,16 +7,23 @@
  * It also lets a check that still uses the previous credentials nominate a
  * pair in the new generation. That pair stops working 30 seconds later.
  *
- * Both are corrected here on one connection, without changing the library.
+ * And it stops asking about a pair after a second and a half. If the other
+ * side picks that pair just before then, werift notes it, gives up, and asks
+ * again only at the other side's next keepalive, seconds later.
+ *
+ * All three are corrected here on one connection, without changing the library.
  * [assertWerift] refuses any other version. */
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
 import { dirname, join } from 'node:path'
 
 const VERSION = '0.24.4'
-/** A restart completes in a round trip or two. Well inside the 30 seconds of
- * consent that the pair in use still has. */
-const HOLD_MS = 5000
+/** A restart completes in a round trip or two, but the member may get its
+ * answer late and sends on the pair in use until then. Inside the 30 seconds
+ * of consent that the pair still has: its last check was up to 6 before. */
+const HOLD_MS = 20_000
+/** Werift's own numbers for a pair being asked about, and one that failed. */
+const ASKING = 2, FAILED = 4
 
 export interface IceCandidate { type: string; port: number; ufrag?: string }
 export interface IceProtocol {
@@ -25,7 +32,11 @@ export interface IceProtocol {
   sendData(data: Buffer, address: unknown): Promise<void>
   close(): Promise<void>
 }
-interface IcePair { protocol: IceProtocol; localCandidate: IceCandidate; remoteCandidate: IceCandidate; remoteAddr: unknown }
+interface IcePair {
+  protocol: IceProtocol; localCandidate: IceCandidate; remoteCandidate: IceCandidate; remoteAddr: unknown
+  state?: number
+  handle?: { awaitable: Promise<unknown> }
+}
 /** The parts of werift's agent that this file replaces or reads. */
 export interface IceConnection {
   nominated?: IcePair
@@ -34,12 +45,14 @@ export interface IceConnection {
   remoteUsername: string
   localCandidates: IceCandidate[]
   protocols: IceProtocol[]
+  checkList: IcePair[]
   options: { forceTurn?: boolean; turnTransport?: string; turnUsername?: string; turnPassword?: string }
   turnServer?: readonly [string, number]
   restart(): Promise<void>
   resetNominatedPair(): void
   send(data: Buffer): Promise<void>
   checkIncoming(message: { getAttributeValue(name: string): unknown }, address: unknown, protocol: unknown): void
+  checkStart(pair: IcePair): NonNullable<IcePair['handle']>
   canSendApplicationData(): boolean
   onData: { subscribe(run: () => void): unknown }
 }
@@ -61,8 +74,8 @@ export interface KeptRoute {
   closeAfter(protocol: IceProtocol): boolean
   release(): void
   readonly holding: boolean
-  /** Packets sent on a held pair, and old-credential checks ignored. */
-  readonly counts: Readonly<{ held: number; stale: number }>
+  /** Packets sent on a held pair, old-credential checks ignored, and pairs asked about again. */
+  readonly counts: Readonly<{ held: number; stale: number; again: number }>
 }
 
 /** Call once, before the connection has a selected pair. Nothing is sent on
@@ -70,11 +83,11 @@ export interface KeptRoute {
 export function keepRoute(connection: IceConnection, refuse: () => void): KeptRoute {
   assertWerift()
   const { restart, resetNominatedPair, send, checkIncoming, canSendApplicationData } = connection
-  if (![restart, resetNominatedPair, send, checkIncoming, canSendApplicationData].every(f => typeof f === 'function') || connection.nominated)
+  if (![restart, resetNominatedPair, send, checkIncoming, canSendApplicationData, connection.checkStart].every(f => typeof f === 'function') || connection.nominated)
     throw Error('Unexpected ICE connection')
   let held: { pair: IcePair; timer: ReturnType<typeof setTimeout>; close?: () => Promise<void> } | undefined
   let proven: IcePair | undefined, refused = false
-  const counts = { held: 0, stale: 0 }
+  const counts = { held: 0, stale: 0, again: 0 }, waiting = new Set<IcePair>()
   function release(): void {
     if (!held) return
     clearTimeout(held.timer)
@@ -96,6 +109,18 @@ export function keepRoute(connection: IceConnection, refuse: () => void): KeptRo
   connection.checkIncoming = function (message, address, protocol) {
     if (String(message.getAttributeValue('USERNAME')).split(':')[0] !== this.localUsername) { counts.stale++; return }
     checkIncoming.call(this, message, address, protocol)
+    // The other side can use this pair. If our own question about it is about
+    // to run out, ask once more then instead of at its next keepalive.
+    const name = this.localUsername, [host, port] = address as [string, number]
+    const pair = this.checkList.find(p => p.protocol === protocol && String(p.remoteAddr) === `${host},${port}`)
+    if (pair?.state !== ASKING || !pair.handle || waiting.has(pair)) return
+    waiting.add(pair)
+    void pair.handle.awaitable.catch(() => {}).then(() => {
+      waiting.delete(pair)
+      if (pair.state !== FAILED || this.nominated || this.localUsername !== name || this.state === 'closed' || !this.checkList.includes(pair)) return
+      counts.again++
+      pair.handle = this.checkStart(pair)
+    })
   }
   connection.send = async data => {
     if (refused) return
