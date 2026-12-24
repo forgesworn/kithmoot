@@ -139,7 +139,7 @@ function route(slots, subscriptions) {
 // come from a confirmed listener in this generation.
 async function open({ offers, sources, lease }) {
   const size = sources.length
-  assert([2, 3, 4, 5, 6, 7, 8, 11, 12, 15, 16].includes(size) && !routes.length && peers.length <= size && !audience)
+  assert([2, 3, 4, 5, 6, 7, 8, 11, 12, 15, 16, 23, 24].includes(size) && !routes.length && peers.length <= size && !audience)
   assert(offers.length === size || (size === 3 && (peers.length === 0 || peers.length === 2) && offers.length === 2))
   assert(offers.every(o => o.digest === lease.digest))
   const generation = audience = new RtpOperatorCall(getPublicKey(secret), lease, sources, control.signal,
@@ -434,7 +434,7 @@ function run(method, arg) {
       // counts them, so its normal receiver reports reach the publisher.
       const native = method === 'nativeUploadFault'
       const index = native ? 8 : 0, owner = native ? 2 : 0
-      assert(native ? peers.length === 3 && slots.length === 10 : [3, 6, 8, 12, 16].includes(peers.length))
+      assert(native ? peers.length === 3 && slots.length === 10 : [3, 6, 8, 12, 16, 24].includes(peers.length))
       assert(slots[index].owner === owner && !slots[index].video && !slots[index].screen)
       const receiver = media[owner][index].receiver
       if (arg === true) {

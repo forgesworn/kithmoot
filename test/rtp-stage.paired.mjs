@@ -124,8 +124,12 @@ async function nodeEvents(fixture, devices, node, members) {
 
 export async function pairedRoom({ room, authoritySk, children, pages, events }) {
   const turnPorts = { udpTcp: 34893, tls: 53597 }
+  // Allow both generations to hold an allocation at each end during
+  // removal. This is the local test range, independent of deployed nodes.
+  assert(pages.length <= 24)
+  const relayPortCount = Math.max(64, 4 * pages.length)
   const fixture = await nodeBrowserFixture('https://app.example', { turnPorts, pairedFront: events, relayPortFirst: 49920,
-    relayPortCount: 64, aggregateBytesPerSecond: 12000000 })
+    relayPortCount, aggregateBytesPerSecond: 12000000 })
   children.push(fixture.close)
   assert(await probeNodeUdp('127.0.0.1', turnPorts.udpTcp, 2000, 'declined'), 'Expected paired Spry without standalone STUN')
   const fetcher = (url, init) => {
@@ -142,7 +146,7 @@ export async function pairedRoom({ room, authoritySk, children, pages, events })
   await enrolNodeRoom(pair, node, owner, { fetcher })
   const relay = node.turnUrls.find(u => u.startsWith('turn:') && u.endsWith('transport=udp'))
   const urls = relay.replace('node.example', '127.0.0.1')
-  const proof = { nodeEvents: events, privateBinding: true, turnOnlyOperator: false, memberLogins: 0, operatorLogins: 0, removals: 0, readmissions: 0 }
+  const proof = { nodeEvents: events, relayPortCount, privateBinding: true, turnOnlyOperator: false, memberLogins: 0, operatorLogins: 0, removals: 0, readmissions: 0 }
   const members = new Map()
   async function register(device, scopes) {
     const grant = buildGrant({ authoritySk, roomId: room, device, server: new URL(node.origin).hostname,
