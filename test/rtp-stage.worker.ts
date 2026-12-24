@@ -2,12 +2,11 @@
 // The controller supplies a test invitation, operator pin and approval.
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { hexToBytes } from '@noble/hashes/utils'
-import { nodeRoomTransport } from '../src/kithmoot-node.js'
+import { rtpRoomTransport } from '../app/src/forwarded-rtp-node.js'
 import { spryHash } from '../src/spry.js'
 import { RoomSession } from '../src/session.js'
 import { localIdentity } from '../src/identity.js'
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
-import { publishNodeRtpGrants } from '../app/src/forwarded-rtp-node.js'
 import { watchRtpRequests } from '../app/src/forwarded-rtp-keeper.js'
 import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
 import { RtpFramePipes, type RtpFrameTransformer } from '../app/src/forwarded-rtp-transforms.js'
@@ -23,7 +22,7 @@ let inbox: Awaited<ReturnType<typeof watchNodeRtp>>, operator: string, pinnedNod
 let approveRemoval: ReturnType<typeof inbox.afterRemoval> | undefined
 let collecting: Awaited<ReturnType<typeof watchRtpRequests>> | undefined
 const route = new AbortController()
-let room: RoomSession, relay: ReturnType<typeof nodeRoomTransport>
+let room: RoomSession, relay: ReturnType<typeof rtpRoomTransport>
 let loginPayload: string, websocketImplementation: typeof WebSocket
 let plannedChange = false
 let references: TrackAdvert[] = [], adverts: TrackAdvert[] = []
@@ -41,7 +40,7 @@ async function join({ url, invitation, call, node, operatorKey, token }: {
     }
   }
   websocketImplementation = Socket
-  relay = nodeRoomTransport(node, localIdentity(secret), 'room', { websocketImplementation })
+  relay = rtpRoomTransport(node, localIdentity(secret), { websocketImplementation })
   room = new RoomSession({
     identity: localIdentity(generateSecretKey()), deviceSk: secret, secret: hexToBytes(invitation),
     // Keep the normal room reply jitter. Simultaneous arrivals can
@@ -62,7 +61,7 @@ function identity() {
 }
 
 async function watch() {
-  inbox = await watchNodeRtp(room, pinnedNode, relay, secret, { operator, signal: route.signal, onOpen: listen })
+  inbox = await watchNodeRtp(room, pinnedNode, relay, secret, { operator, signal: route.signal, websocketImplementation, onOpen: listen })
 }
 
 function listen(current: ReturnType<SignedRtpCall['open']>) {
@@ -306,7 +305,7 @@ self.onmessage = async ({ data }) => {
       case 'authenticate':
         return self.postMessage(group!.authenticate(data.arg.offer, data.arg.answer, data.arg.proof, data.arg.retired))
       case 'publish': {
-        await publishNodeRtpGrants(room, pinnedNode, group!, secret, { websocketImplementation })
+        await inbox.publish()
         return self.postMessage(true)
       }
       case 'status': return self.postMessage(inbox.status())

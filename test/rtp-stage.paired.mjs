@@ -23,7 +23,7 @@ async function nodeEvents(fixture, devices, node) {
   // Only aggregate client writes after authentication. The room service
   // also counts WebSocket pong frames in its per-connection budget.
   const samples = []
-  let logins = 0
+  let logins = 0, interrupted = 0, refused = 0
   function frame(bytes) {
     try {
       const value = JSON.parse(bytes.toString())
@@ -61,6 +61,10 @@ async function nodeEvents(fixture, devices, node) {
           !event.tags.some(([tag, value]) => tag === 'room' && value === node.room)) return socket.terminate()
         proof = { id: event.id, device: event.pubkey }
       }
+      if (sample && method === 'EVENT' && event?.kind === 21059) {
+        sample.wraps++
+        sample.wrapBytes += bytes.length
+      }
       count(method === 'EVENT' ? 'events' : method === 'REQ' ? 'requests' : 'other')
       upstream.send(bytes, { binary: false })
     })
@@ -69,13 +73,13 @@ async function nodeEvents(fixture, devices, node) {
       const message = frame(bytes)
       if (!message) return upstream.terminate()
       const [method, id, ok] = message
+      if (method === 'NOTICE' && id === 'live stream interrupted; reconnect') interrupted++
+      if (method === 'OK' && ok === false) refused++
       if (proof && method === 'OK' && id === proof.id && ok === true) {
-        if (!admitted.has(proof.device)) {
-          started = performance.now()
-          sample = { keeper: devices[0] === proof.device, events: 0, requests: 0, other: 0, pongs: 0,
-            frames: 0, peak: 0, closed: false }
-          samples.push(sample)
-        }
+        started = performance.now()
+        sample = { keeper: devices[0] === proof.device, secondary: admitted.has(proof.device),
+          events: 0, requests: 0, other: 0, pongs: 0, frames: 0, peak: 0, closed: false, wraps: 0, wrapBytes: 0 }
+        samples.push(sample)
         admitted.set(proof.device, (admitted.get(proof.device) ?? 0) + 1)
         logins++
         proof = undefined
@@ -87,8 +91,10 @@ async function nodeEvents(fixture, devices, node) {
   return { url: 'ws://127.0.0.1:' + server.address().port, count: () => admitted.size,
     roomTraffic: () => ({
       keeper: { ...samples.find(row => row.keeper) },
+      interrupted, refused,
+      writers: samples.filter(row => row.keeper && row.secondary).map(row => ({ ...row })),
       otherMax: Math.max(0, ...samples.filter(row => !row.keeper).map(row => row.peak)),
-      otherClosed: samples.filter(row => !row.keeper && row.closed).length,
+      otherClosed: samples.filter(row => !row.keeper && !row.secondary && row.closed).length,
     }),
     logins: device => device ? admitted.get(device) ?? 0 : logins, async close() {
     for (const socket of server.clients) socket.terminate()

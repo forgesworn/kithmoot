@@ -89,7 +89,7 @@ export async function mixedPresenterPair(children) {
       if (!desk) return
       const counts = ids.map(id => signalling.logins(id))
       admissions.push({ phase, counts })
-      const expected = ids.map((_, i) => i === 2 ? 1 : i === 3 ? 2 : serial + 1)
+      const expected = ids.map((_, i) => i === 0 ? serial + 1 : 1)
       assert.deepEqual(counts, expected, 'Unexpected room authentications ' + JSON.stringify(admissions))
     }
     send({ signalPort: Number(new URL(signalling.url).port), ...desk && await desk.native(2, devices[0]) })
@@ -156,7 +156,7 @@ export async function mixedPresenterPair(children) {
       if (!delayNative) await each('publish')
       await wait('status', row => row.accepted === group.length - 1 && row.rejected === 0, clients)
       checkAdmissions(serial, 'grants-' + serial)
-      assert.equal(signalling.logins(), ids.length + web.length + (serial - 1) * pages.length)
+      assert.equal(signalling.logins(), ids.length + serial)
       send({ published: true })
       progress('mixed offers')
       const offers = await Promise.all(group.map(async (page, i) => {

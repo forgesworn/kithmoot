@@ -316,13 +316,13 @@ try {
     if (delayed && !recovery) await call(clients.at(-1), 'publish')
     else await all('publish')
     await wait('status', values => values.every(v => v.accepted === count - 1 && !v.rejected), 'addressed grants')
-    // After a real removal, the returning member must authenticate a
-    // fresh signalling connection in addition to the grant publisher.
-    const expectedLogins = size * 2 + (serial === 1 ? 0 : serial === 2 ? continuingCount : 5)
+    // Only the keeper adds one writer for each generation. A returning
+    // guest whose node access was revoked must authenticate afresh.
+    const expectedLogins = size + serial
     assert.equal(signalling.logins(), expectedLogins + Number(events && serial === 3),
-      'Expected one authenticated grant connection per publisher')
+      'Expected one room login per device and one keeper writer per generation')
     if (events) for (const [index, device] of devices.entries()) {
-      const total = index === size - 1 && serial === 2 ? 2 : serial + 1
+      const total = index === 0 ? serial + 1 : 1 + Number(serial === 3 && index === size - 1)
       assert.equal(signalling.logins(device), total, 'Expected each participant to authenticate independently')
     }
     phaseMs.grants = elapsed()
@@ -1246,7 +1246,7 @@ try {
     if (forced && roomTraffic) {
       beforeDeparture = roomTraffic()
       assert.equal(beforeDeparture.keeper.closed, false)
-      assert.equal(signalling.logins(), size * 3 - 1, 'Unexpected signalling login before departure')
+      assert.equal(signalling.logins(), size + 2, 'Unexpected signalling login before departure')
     }
     await call(pages[forced ? 0 : 2], 'depart')
     await until('retired', rows => rows.every(Boolean), 'retirement after recovery', forced ? survivors : all)
@@ -1261,10 +1261,14 @@ try {
   }
   const finalTraffic = roomTraffic?.()
   if (forced && finalTraffic) {
-    assert.equal(signalling.logins(), size * 3 - 1, 'Unexpected signalling login during teardown')
+    assert.equal(signalling.logins(), size + 2, 'Unexpected signalling login during teardown')
     // These counters are an estimate on the authenticated loopback
     // adapter. Include the farewell and subscription close messages.
-    assert(finalTraffic.keeper.peak <= 120, 'Keeper exceeded the room signalling budget')
+    assert.equal(finalTraffic.interrupted + finalTraffic.refused, 0, 'Interrupted or refused room signalling')
+    assert.equal(finalTraffic.writers.length, 2)
+    assert.deepEqual(finalTraffic.writers.map(row => row.wraps), [3 * (size - 1), 3 * (size - 2)])
+    assert(Math.max(finalTraffic.keeper.peak, finalTraffic.otherMax, ...finalTraffic.writers.map(w => w.peak)) <= 120,
+      'Exceeded the room signalling budget')
   }
   receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: finalTraffic, beforeDeparture, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
     separate, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,

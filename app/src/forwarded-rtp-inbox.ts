@@ -10,6 +10,7 @@ import type { RtpEndpoint } from '../../src/realtime/rtp-admission.js'
 import { readRtpChallenge, requestRtpSlots } from '../../src/realtime/rtp-readiness.js'
 import type { TrackRole } from '../../src/types.js'
 import { removalRound, type RtpRecoveryPolicy } from './forwarded-rtp-recovery.js'
+import { keeperRtpPublisher, publishRoomSignal, publishRtpBatch } from './forwarded-rtp-node.js'
 import { SignedRtpCall } from './forwarded-rtp-call.js'
 
 type Active = ReturnType<SignedRtpCall['open']>
@@ -27,6 +28,7 @@ const joins = new WeakMap<RoomSession, { join: string; serial: number; active: b
 export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, relay: RelayPoolClient,
   secret: Uint8Array, options: {
     operator: string
+    websocketImplementation?: typeof WebSocket
     signal: AbortSignal
     onOpen: (group: Active) => void
   }) {
@@ -47,6 +49,9 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
   const lifetime = new AbortController()
   let subscription: MonitoredSubscription | undefined, off: (() => void) | undefined
   let current: Active | undefined, counters = empty()
+  let publisher: ReturnType<typeof keeperRtpPublisher> | undefined
+  const writer = () => keeperRtpPublisher(room, node!, secret, lifetime.signal,
+    { websocketImplementation: options.websocketImplementation })
   let queued: { serial: number; expires: number; event: Event } | undefined
   let invitation: ReturnType<typeof readRtpChallenge> = null
   let requested: { serial: number; nonce: string; epoch: number; tracks: RtpEndpoint['tracks']; until: number } | undefined
@@ -92,6 +97,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
           // Removal can overtake any stage of admission. A previous approval
           // cannot become active, block the next request or lower its serial.
           if (room.epoch < requestEpoch) throw Error('Stale room epoch')
+          publisher?.stop()
           requestEpoch = room.epoch
           state.serial = Math.max(state.serial, invitation?.serial ?? 0, requested?.serial ?? 0, queued?.serial ?? 0)
           clearTimeout(recoveryTimer)
@@ -121,12 +127,13 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     invitation = null
     requested = { serial, nonce, epoch, tracks: snapshot, until: performance.now() + 20_000 }
     try {
-      await relay.publish(event)
+      await publishRoomSignal(relay, event, () => live() && room.epoch === epoch)
       if (!live() || room.epoch !== epoch) throw Error('RTP request interrupted')
     } catch (error) {
       // A late acknowledgement for a retired request cannot close a
       // new generation that has already started on this same socket.
-      if (requestEpoch === epoch) close()
+      if (requestEpoch !== epoch) throw Error('RTP request interrupted')
+      close()
       throw error
     }
   }
@@ -163,6 +170,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       clearTimeout(recoveryTimer)
       recovery = undefined
       const group = current = admission.open(plan, permit, { operator, policy: 'relay', signal: lifetime.signal })
+      publisher?.bind(group)
       for (const row of early.values()) grant(group, row.event)
       early.clear()
       if (!group.verify()) throw Error('Room admission withdrawn')
@@ -179,7 +187,18 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     const recipients = event.tags.filter(t => t[0] === 'p')
     if (event.kind !== KINDS.SIGNAL_WRAP || recipients.length !== 1 || !recipients[0][1])
       throw Error('Expected one addressed keeper envelope')
-    if (recipients[0][1] !== room.device) return relay.publish(event)
+    if (recipients[0][1] !== room.device) {
+      // Only existing, fully delivered generations use the regular room
+      // path for lease renewals. Never retry a failed writer elsewhere.
+      if (publisher?.complete && current?.verify()) {
+        const group = current
+        if (!group.members.some(m => m.device === recipients[0][1])) throw Error('Unknown lease recipient')
+        return publishRoomSignal(relay, event, () => live() && group.verify())
+      }
+      if (!publisher && !current) publisher = writer()
+      if (!publisher) throw Error('Unavailable keeper writer')
+      return publisher.send(event)
+    }
     const copy = structuredClone(event)
     if (!readRtpDecision(node!, copy, secret) && !readRtpChallenge(node!, copy, secret, {
       call: call!, operator, epoch: room.epoch, device: room.device, participant: room.participant,
@@ -276,6 +295,18 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     if (!live()) throw Error('Inactive node subscription')
     return {
       signal: lifetime.signal, close, sendKeeperEnvelope,
+      async publish() {
+        if (!live() || !current?.verify()) throw Error('Missing RTP approval')
+        const group = current
+        try {
+          if (publisher) return await publisher.publish(group)
+          // Ordinary participants already have their own monitored
+          // device login. Retain that socket across generation changes.
+          const grants = group.publish(secret)
+          const allowed = () => live() && current === group && group.verify()
+          await publishRtpBatch(grants, event => publishRoomSignal(relay, event, allowed))
+        } catch (e) { group.close(); throw e }
+      },
       status: () => ({ ...counters, serial: state.serial, invited: invitation?.serial, buffered: early.size }),
       request,
       // Called only after the old media has been torn down. Recheck the
@@ -284,6 +315,8 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
         if (!live() || !current?.signal.aborted || !approved || approved.digest !== current.digest ||
             state.serial !== approved.plan.serial || requested || queued || recovery)
           throw Error('Unavailable removal recovery')
+        publisher?.stop()
+        publisher = undefined
         const round = removalRound(room, node, relay, lifetime.signal, approved, consent, sendKeeperEnvelope)
         current = approved = undefined
         counters = empty()
@@ -304,6 +337,8 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
       },
       next() {
         if (!live() || !current?.signal.aborted) throw Error('Previous generation has not retired')
+        publisher?.stop()
+        publisher = undefined
         current = approved = undefined
         counters = empty()
         activate()

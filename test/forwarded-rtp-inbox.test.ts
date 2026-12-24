@@ -5,6 +5,7 @@ import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { initSync } from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
 import { watchRtpRequests } from '../app/src/forwarded-rtp-keeper.js'
 import { sealRtpChallenges, requestRtpSlots } from '../src/realtime/rtp-readiness.js'
+import { publishRoomSignal, publishRtpBatch, rtpRoomTransport } from '../app/src/forwarded-rtp-node.js'
 import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
 import { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
 import { signRtpPlan, type RtpPlan } from '../src/realtime/rtp-admission.js'
@@ -14,6 +15,7 @@ import { sealRtpDecisions } from '../src/realtime/rtp-decision.js'
 import { localIdentity } from '../src/identity.js'
 import { RoomSession } from '../src/session.js'
 import { KINDS } from '../src/kinds.js'
+import * as nodeApi from '../src/kithmoot-node.js'
 import { nodeRoomTransport } from '../src/kithmoot-node.js'
 import type { SubscriptionRelayPhase } from '../src/relay-pool.js'
 import { deriveRoom } from '../src/room.js'
@@ -33,7 +35,7 @@ async function fixture(agent = false, count = 2) {
   const node = readNodeRoom(signNodeRoom({ authoritySk, room: deriveRoom(secret).roomId,
     serviceKey: getPublicKey(generateSecretKey()), origin: 'https://trial.example', now }), now)!
   const keys = Array.from({ length: count }, () => generateSecretKey())
-  const relays = keys.map(key => nodeRoomTransport(node, localIdentity(key), 'room'))
+  const relays = keys.map(key => rtpRoomTransport(node, localIdentity(key)))
   const rooms = keys.map((deviceSk, i) => {
     // Test the actual session pin and roster. Drive only the transport
     // callbacks here. The packaged trial uses authenticated sockets.
@@ -97,6 +99,83 @@ async function fixture(agent = false, count = 2) {
     request, invite, collect, proposal, send: (event: Event) => push(event), phase: (name: SubscriptionRelayPhase) => phase(name) }
 }
 
+// Keep the room transport distinct from each generation's writer. Test
+// the real node pin and guard without opening a network socket.
+function generationWriters(f: Awaited<ReturnType<typeof fixture>>) {
+  const open = nodeApi.nodeRoomTransport
+  const writes = vi.fn(async (event: Event) => f.sim.publish(event))
+  const stopped = vi.fn()
+  const spy = vi.spyOn(nodeApi, 'nodeRoomTransport').mockImplementation((node, identity, mode, options) => {
+    expect(node.event.id).toBe(f.node.event.id)
+    expect(identity.pubkey).toBe(f.rooms[0].device)
+    expect(mode).toBe('room')
+    const carrier = open(node, identity, mode, options)
+    carrier.publish = async event => {
+      if (!options?.allowed?.() || carrier.closed) throw Error('Inactive test writer')
+      await writes(event)
+    }
+    const close = carrier.close
+    carrier.close = () => { stopped(); close() }
+    return carrier
+  })
+  release.push(() => spy.mockRestore())
+  return { writes, stopped, spy }
+}
+
+it('limits concurrent writes at 32 senders and stops scheduling after a refusal', async () => {
+  const grants = new Map(Array.from({ length: 31 }, (_, i) => [id(i), { id: id(i) } as Event]))
+  const releases: { accept: () => void; refuse: () => void }[] = []
+  const write = vi.fn(() => new Promise<void>((accept, reject) => releases.push({ accept, refuse: () => reject(Error('Refused')) })))
+  const done = publishRtpBatch(grants, write)
+  expect(write).toHaveBeenCalledTimes(3)
+  releases[1].accept()
+  await Promise.resolve()
+  expect(write).toHaveBeenCalledTimes(4)
+  releases[2].refuse()
+  await expect(done).rejects.toThrow('Refused')
+  for (const row of releases) row.accept()
+  await Promise.resolve()
+  expect(write).toHaveBeenCalledTimes(4)
+})
+
+it('checks the exact pending signal at the last write and leaves other room traffic alone', async () => {
+  const f = await fixture()
+  const sent = vi.fn()
+  class Socket { send(data: string) { sent(data) } }
+  const open = nodeApi.nodeRoomTransport
+  let raw!: WebSocket
+  const spy = vi.spyOn(nodeApi, 'nodeRoomTransport').mockImplementation((node, identity, mode, options) => {
+    const Guarded = options!.websocketImplementation!
+    raw = new Guarded(node.relay)
+    return open(node, identity, mode, options)
+  })
+  const relay = rtpRoomTransport(f.node, localIdentity(f.keys[0]), { websocketImplementation: Socket as unknown as typeof WebSocket })
+  spy.mockRestore()
+  release.push(() => relay.close())
+  const event = f.proposal(0)
+  const wire = (e: Event) => JSON.stringify(['EVENT', e])
+  let allowed = true, finish!: () => void
+  relay.publish = () => new Promise<void>(resolve => { finish = resolve })
+  raw.send(wire(event))
+  expect(sent).not.toHaveBeenCalled()
+  const ack = publishRoomSignal(relay, event, () => allowed)
+  await expect(publishRoomSignal(relay, event, () => true)).rejects.toThrow()
+  raw.send(wire({ ...event, content: 'changed' }))
+  raw.send(wire(event))
+  expect(sent).toHaveBeenCalledOnce()
+  expect(sent).toHaveBeenCalledWith(wire(event))
+  allowed = false
+  raw.send(wire(event))
+  finish()
+  await expect(ack).rejects.toThrow('Withdrawn')
+  allowed = true
+  raw.send(wire(event))
+  expect(sent).toHaveBeenCalledOnce()
+  raw.send('["REQ","room",{}]')
+  expect(sent).toHaveBeenCalledTimes(2)
+  await expect(publishRoomSignal(f.relay, { ...event, kind: KINDS.ROSTER }, () => true)).rejects.toThrow()
+})
+
 it('only keeps authentic invitations and decisions for this live device on the local path', async () => {
   const f = await fixture()
   const starting = f.start()
@@ -104,6 +183,7 @@ it('only keeps authentic invitations and decisions for this live device on the l
   const sub = await starting
   const p = f.plan(1)
   const [own, other] = sealRtpChallenges(f.node, p, p.members.map(m => ({ ...m, roles: ['mic', 'camera'] })), f.authoritySk)
+  const writer = generationWriters(f)
   const writes = vi.spyOn(f.relay, 'publish')
   await expect(sub.sendKeeperEnvelope({ ...own, content: 'damaged' })).rejects.toThrow()
   await expect(sub.sendKeeperEnvelope({ ...own, tags: [...own.tags, ['p', f.remote.device]] })).rejects.toThrow()
@@ -113,17 +193,59 @@ it('only keeps authentic invitations and decisions for this live device on the l
   await expect(sub.sendKeeperEnvelope(own)).rejects.toThrow()
   expect(writes).not.toHaveBeenCalled()
   await sub.sendKeeperEnvelope(other)
-  expect(writes).toHaveBeenCalledWith(other)
+  expect(writer.writes).toHaveBeenCalledWith(structuredClone(other))
+  expect(writes).not.toHaveBeenCalled()
   await sub.request(p.members[0].tracks)
-  expect(writes).toHaveBeenCalledTimes(2)
-  await sub.sendKeeperEnvelope(f.decide(p))
+  expect(writes).toHaveBeenCalledOnce()
+  const [approval, delayed] = sealRtpDecisions(f.node, p, f.sign(p), f.authoritySk)
+  await sub.sendKeeperEnvelope(approval)
+  await sub.publish()
+  expect(writer.stopped).not.toHaveBeenCalled()
+  await sub.sendKeeperEnvelope(delayed)
+  expect(writer.spy).toHaveBeenCalledOnce()
+  expect(writer.writes).toHaveBeenCalledTimes(3)
+  expect(writer.stopped).toHaveBeenCalledOnce()
   expect(f.opened[0].verify()).toBe(true)
+  const renewal = sealRtpDecisions(f.node, p, f.sign(p, 90), f.authoritySk)
+  await Promise.all(renewal.map(sub.sendKeeperEnvelope))
+  expect(sub.status().renewals).toBe(1)
+  expect(writes).toHaveBeenLastCalledWith(structuredClone(renewal[1]))
   f.phase('disconnected')
   expect(f.opened[0].signal.aborted).toBe(true)
   await expect(sub.sendKeeperEnvelope(f.decide(p))).rejects.toThrow()
   await expect(sub.sendKeeperEnvelope(other)).rejects.toThrow()
   expect(writes).toHaveBeenCalledTimes(2)
 })
+
+it.each(['recipient', 'failure', 'epoch', 'timeout', 'excess'])(
+  'stops the generation writer without resending on the main room socket (%s)', async reason => {
+    const f = await fixture()
+    const writer = generationWriters(f)
+    const waiting = f.start()
+    f.complete()
+    const sub = await waiting
+    const p = f.plan(1)
+    const invite = () => sealRtpChallenges(f.node, p, p.members.map(m => ({ ...m, roles: ['mic'] })), f.authoritySk)[1]
+    const other = invite()
+    if (reason === 'timeout') vi.useFakeTimers()
+    if (reason === 'failure') writer.writes.mockRejectedValueOnce(Error('Refused'))
+    if (reason === 'recipient') {
+      p.members[1].device = getPublicKey(generateSecretKey())
+      await expect(sub.sendKeeperEnvelope(invite())).rejects.toThrow()
+      expect(writer.writes).not.toHaveBeenCalled()
+    } else if (reason !== 'failure') {
+      await sub.sendKeeperEnvelope(other)
+      if (reason === 'timeout') await vi.advanceTimersByTimeAsync(20_001)
+      if (reason === 'excess') await sub.sendKeeperEnvelope(invite())
+      if (reason === 'epoch') await f.rekey()
+    }
+    const main = vi.spyOn(f.relay, 'publish')
+    await expect(sub.sendKeeperEnvelope(other)).rejects.toThrow()
+    await expect(sub.sendKeeperEnvelope(other)).rejects.toThrow()
+    expect(main).not.toHaveBeenCalled()
+    expect(writer.spy).toHaveBeenCalledOnce()
+    expect(writer.stopped).toHaveBeenCalledOnce()
+  })
 
 it('holds early sealed grants until the keeper and monitored node both confirm the join', async () => {
   const f = await fixture()
@@ -413,6 +535,7 @@ it('validates each live grant once and still handles permit renewals and duplica
 // subscription on the simulator using the same addressed delivery as a node.
 async function threeJoins() {
   const f = await fixture(false, 3)
+  generationWriters(f)
   const [keeper, peer, guest] = f.rooms
   const initial = f.plan(1)
   initial.members[0].tracks.screen = id(80)

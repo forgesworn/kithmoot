@@ -4,37 +4,146 @@ import { verifyRtpAnswer } from '../../src/realtime/rtp-admission.js'
 import { relayOnly, type SignedRtpCall } from './forwarded-rtp-call.js'
 import { assertNodeCallFactory, nodeCallFactory, nodeRoomTransport, type NodeDeviceAccess, type NodeRelayOptions } from '../../src/kithmoot-node.js'
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
+import type { Event as NostrEvent } from 'nostr-tools/pure'
+import { KINDS } from '../../src/kinds.js'
+import { guardedWebSocket } from '../../src/guarded-websocket.js'
+import type { RelayPoolClient } from '../../src/relay-pool.js'
+import { rtpRoster } from './forwarded-rtp-keeper.js'
 
-/** One authenticated connection per publisher and generation. The node
- * transport checks the guard at each write. Every envelope is addressed
- * separately, including when several go out on the same connection. */
-export async function publishNodeRtpGrants(
-  room: RoomSession, node: NodeRoomRecord, group: ReturnType<SignedRtpCall['open']>,
-  deviceSecret: Uint8Array, options: NodeRelayOptions = {},
-) {
-  const allowed = () => {
+type Active = ReturnType<SignedRtpCall['open']>
+
+type PendingSignal = { wire: string; current: () => boolean }
+const signals = new WeakMap<RelayPoolClient, Map<string, PendingSignal>>()
+
+/** Reserve call wraps on this trial's room socket for live, scoped
+ * publications. Check again at the underlying send, after NIP-42 and
+ * any retries. A queued frame cannot outlive its authorising generation.
+ * Other room traffic and ordinary room transports are unchanged. */
+export function rtpRoomTransport(node: NodeRoomRecord, identity: ParticipantIdentity, options: NodeRelayOptions = {}) {
+  const pending = new Map<string, PendingSignal>()
+  const Base = options.websocketImplementation ?? globalThis.WebSocket
+  const socket = guardedWebSocket(Base, data => {
+    if (typeof data !== 'string') return false
+    const frame = JSON.parse(data)
+    if (!Array.isArray(frame)) return false
+    if (frame[0] !== 'EVENT' || frame[1]?.kind !== KINDS.SIGNAL_WRAP) return true
+    const permit = pending.get(frame[1].id)
+    return !!permit && frame.length === 2 && permit.wire === JSON.stringify(frame[1]) && permit.current()
+  })
+  const relay = nodeRoomTransport(node, identity, 'room', { ...options, websocketImplementation: socket })
+  signals.set(relay, pending)
+  return relay
+}
+
+export async function publishRoomSignal(relay: RelayPoolClient, event: NostrEvent, current: () => boolean) {
+  const pending = signals.get(relay)
+  const copy = structuredClone(event)
+  if (!pending || copy.kind !== KINDS.SIGNAL_WRAP || pending.size >= 64 || pending.has(copy.id) ||
+      relay.closed || !current()) throw Error('Unavailable room signal')
+  pending.set(copy.id, { wire: JSON.stringify(copy), current })
+  try {
+    await relay.publish(copy)
+    if (relay.closed || !current()) throw Error('Withdrawn room signal')
+  } finally { pending.delete(copy.id) }
+}
+
+// Keep the initial burst below the node's 128-event live queue even if
+// every sender starts together. The remaining headroom is for room traffic.
+// Acknowledgements release individual slots without waiting for a whole row.
+export async function publishRtpBatch(grants: ReadonlyMap<string, NostrEvent>, write: (event: NostrEvent) => Promise<void>) {
+  if (grants.size < 1 || grants.size > 31) throw Error('Unexpected grant count')
+  const entries = grants.values()
+  const width = Math.min(grants.size, Math.floor(96 / (grants.size + 1)))
+  let failed = false
+  async function send() {
+    while (!failed) {
+      const next = entries.next()
+      if (next.done) return
+      try { await write(next.value) } catch (e) { failed = true; throw e }
+    }
+  }
+  await Promise.all(Array.from({ length: width }, send))
+}
+
+/** One device-authenticated keeper writer per call generation, starting
+ * at invitation time. At most one invitation, one decision and
+ * one grant per other join, even when a decision follows early grants.
+ * The main room socket continues to monitor membership and collect replies. */
+export function keeperRtpPublisher(room: RoomSession, node: NodeRoomRecord, secret: Uint8Array,
+  signal: AbortSignal, options: NodeRelayOptions = {}) {
+  const device = localIdentity(secret)
+  const call = room.call?.id, join = room.callJoin, epoch = room.epoch
+  signal.throwIfAborted()
+  room.assertNodeRtpTrial(node)
+  if (!call || !join || device.pubkey !== room.device) throw Error('Inactive RTP publisher')
+  const roster = rtpRoster(room, call, join)
+  const snapshot = JSON.stringify(roster)
+  const remaining = new Map(roster.filter(m => m.device !== room.device).map(m => [m.device, 2]))
+  const deadline = performance.now() + 20_000
+  let group: Active | undefined, started = false, stopped = false, complete = false
+  let pending = remaining.size * 3
+  function allowed() {
+    if (stopped || signal.aborted || performance.now() >= deadline) return false
     try {
       room.assertNodeRtpTrial(node)
-      return group.verify() && (options.allowed?.() ?? true)
+      return room.call?.id === call && room.callJoin === join && room.epoch === epoch &&
+        (options.allowed?.() ?? true) && (group ? group.verify() : JSON.stringify(rtpRoster(room, call!, join!)) === snapshot)
     } catch { return false }
   }
-  let carrier: ReturnType<typeof nodeRoomTransport> | undefined
-  const stop = () => carrier?.close()
-  try {
-    const device = localIdentity(deviceSecret)
-    if (device.pubkey !== room.device || group.nodeId !== node.event.id || !allowed()) throw Error('Inactive RTP session')
-    const grants = group.publish(deviceSecret)
-    carrier = nodeRoomTransport(node, device, 'room', { ...options, allowed })
-    group.signal.addEventListener('abort', stop, { once: true })
-    const active = carrier
-    await Promise.all([...grants.values()].map(event => active.publish(event)))
-    if (!allowed()) throw Error('RTP session withdrawn')
-  } catch (error) {
-    group.close()
-    throw error
-  } finally {
-    group.signal.removeEventListener('abort', stop)
-    stop()
+  const carrier = nodeRoomTransport(node, device, 'room', { ...options, allowed })
+  const timer = setTimeout(stop, 20_000)
+  const off = room.onChange(() => { if (!allowed()) stop() })
+  signal.addEventListener('abort', stop, { once: true })
+  function stop() {
+    if (stopped) return
+    stopped = true
+    clearTimeout(timer)
+    off()
+    signal.removeEventListener('abort', stop)
+    group?.signal.removeEventListener('abort', stop)
+    carrier.close()
+    if (!complete) group?.close()
+  }
+  function check(ok: boolean) {
+    if (!ok || !allowed()) {
+      stop()
+      throw Error('Unavailable RTP publication')
+    }
+  }
+  async function write(event: NostrEvent) {
+    try {
+      check(true)
+      await carrier.publish(event)
+      check(true)
+      if (--pending === 0) { complete = true; stop() }
+    } catch (e) { stop(); throw e }
+  }
+  return {
+    stop,
+    get complete() { return complete },
+    bind(active: Active) {
+      check(!group && active.nodeId === node.event.id && active.verify())
+      group = active
+      group.signal.addEventListener('abort', stop, { once: true })
+    },
+    async send(event: NostrEvent) {
+      const copy = structuredClone(event)
+      const recipients = copy.tags.filter(t => t[0] === 'p')
+      const to = recipients[0]?.[1] ?? ''
+      const left = remaining.get(to) ?? 0
+      check(copy.kind === KINDS.SIGNAL_WRAP && recipients.length === 1 && left > 0)
+      remaining.set(to, left - 1)
+      await write(copy)
+    },
+    async publish(active: Active) {
+      try {
+        check(!started && active === group)
+        started = true
+        const grants = active.publish(secret)
+        check(grants.size === remaining.size && [...grants.keys()].every(key => remaining.has(key)))
+        await publishRtpBatch(grants, write)
+      } catch (e) { stop(); active.close(); throw e }
+    },
   }
 }
 
