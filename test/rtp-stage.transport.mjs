@@ -55,8 +55,8 @@ export async function negotiate(peers, media, offer, ice, index, slots) {
 // already in use. Hold that one verified pair, for at most five seconds,
 // and only until the new pair has consent. Never choose another route.
 export function carryDuringRestart(connection) {
-  const { restart, resetNominatedPair, send } = connection
-  let held, packets = 0
+  const { restart, resetNominatedPair, send, checkIncoming } = connection
+  let held, packets = 0, stale = 0
   function release() {
     if (!held) return
     clearTimeout(held.timer)
@@ -71,6 +71,14 @@ export function carryDuringRestart(connection) {
   }
   connection.restart = function () { hold(); return restart.call(this) }
   connection.resetNominatedPair = function () { hold(); return resetNominatedPair.call(this) }
+  // Werift answers a check that still uses the earlier credentials and then
+  // lets it nominate a pair in the new generation. That pair loses consent
+  // 30 seconds later. Answer it, but never select a route from it.
+  connection.checkIncoming = function (message, addr, protocol) {
+    const [name] = String(message.getAttributeValue('USERNAME')).split(':')
+    if (name !== this.localUsername) { stale++; return }
+    return checkIncoming.call(this, message, addr, protocol)
+  }
   connection.send = async data => {
     if (connection.canSendApplicationData()) {
       release()
@@ -82,7 +90,7 @@ export function carryDuringRestart(connection) {
     await held.pair.protocol.sendData(data, held.pair.remoteAddr)
   }
   return {
-    release, get active() { return !!held }, get packets() { return packets },
+    release, get active() { return !!held }, get packets() { return packets }, get stale() { return stale },
     // The forwarder's old allocation must outlive the change of login.
     closeAfter(protocol) {
       if (!held || held.pair.protocol !== protocol) return false

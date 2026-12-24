@@ -317,7 +317,7 @@ function measure() {
   const elapsedMs = Math.round(performance.now() - started)
   const { user, system } = process.cpuUsage(cpu)
   return {
-    transmit, consent, ...(carry && { carriedPackets: bindings.map(b => b.carried?.packets ?? 0) }), operatorPauses: stopPauses(), elapsedMs, cpuMs: Math.round((user + system) / 1000), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
+    transmit, consent, ...(carry && { carriedPackets: bindings.map(b => b.carried?.packets ?? 0), staleChecks: bindings.map(b => b.carried?.stale ?? 0) }), operatorPauses: stopPauses(), elapsedMs, cpuMs: Math.round((user + system) / 1000), rssMiB: Math.round(process.memoryUsage.rss() / 1048576),
     operatorLoopMs: Math.round(loop.max / 1e6), states: snapshot(),
   }
 }
