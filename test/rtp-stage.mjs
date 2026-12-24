@@ -68,7 +68,7 @@ const rejoin = process.env.RTP_REJOIN === '1'
 const forced = process.env.RTP_REMOVE_MEMBER === '1'
 if (forced) assert(events && !rejoin && !split, 'Keeper removal needs the paired room and no guest return')
 if (rejoin) assert(size === 3, 'Only the three-client trial re-admits a guest')
-if (forced) assert(size === 3 || size === 6, 'Measure either two or five continuing devices')
+if (forced) assert([3, 6, 8].includes(size), 'Measure two, five or seven continuing devices')
 const continuingCount = forced ? size - 1 : 2
 const seconds = Number(process.env.RTP_SECONDS ?? 8)
 const extended = seconds === 2700
@@ -1150,20 +1150,39 @@ try {
       const quietMs = Math.max(...audio.map(r => r.longestMs))
       const renderMs = Math.round(Math.min(...audio.map(r => r.samples)) / 48)
       const sample = await each('sample')
+      const sent = await operator('snapshot')
+      const coverage = { sounds: 0, screens: 0, cameras: 0, hiddenCameras: 0 }
       for (const [client, row] of sample.entries()) {
         assert(row.relay && row.state === 'connected')
+        const page = initialPage(group.slots, client)
         for (const [i, m] of row.media.entries()) {
           assert.equal(m.rejected, 0)
           const before = group.start[client].media[i], slot = group.slots[i]
+          if (client !== slot.owner && slot.video && !slot.screen && !page.includes(i)) {
+            // A new epoch must start from an empty subscription, including
+            // cameras which the old audience pinned or visited.
+            assert(!m.frames && !m.attached && !m.visible && sent[i].copies[client] === 0,
+              'Hidden camera leaked across audience change')
+            coverage.hiddenCameras++
+            continue
+          }
           assert(m.frames > before.frames)
           if (client === slot.owner) continue
-          if (!slot.video) assert(m.audible)
-          else {
+          assert(sent[i].copies[client] > 0)
+          if (!slot.video) {
+            assert(m.audible)
+            coverage.sounds++
+          } else {
             assert(m.visible > before.visible)
-            if (slot.screen) assert.equal(m.width, 1280)
+            if (slot.screen) {
+              assert.equal(m.width, 1280)
+              coverage.screens++
+            } else coverage.cameras++
           }
         }
       }
+      assert.deepEqual(coverage, { sounds: (count + 2) * (count - 1), screens: 2 * (count - 1),
+        cameras: count * Math.min(count - 1, galleryLimit), hiddenCameras: count * Math.max(0, count - 1 - galleryLimit) })
       const scores = (await each('charts', Object.assign({}, ...await each('references')))).flat()
       assert.equal(scores.length, 2 * (count - 1))
       const minChartScore = Math.floor(Math.min(...scores) * 1000) / 1000
@@ -1176,7 +1195,7 @@ try {
       const transports = await each('transports')
       assert.deepEqual(transports, serial === 2 ? Array(continuingCount).fill(retain ? 1 : 2) :
         [retain ? 1 : 3, retain ? 1 : 3, 2])
-      const observed = { count, cleared, transports, phaseMs: group.phaseMs, listeners, stoppedMs, signedAnswers, relayPairs, connectedMs, continuingMicsMs,
+      const observed = { count, cleared, coverage, transports, phaseMs: group.phaseMs, listeners, stoppedMs, signedAnswers, relayPairs, connectedMs, continuingMicsMs,
         mediaMs, renderMs, quietMs, minChartScore }
       assert(quietMs <= 150 && renderMs >= 1045 && minChartScore >= .9, JSON.stringify(observed))
       transitions.push(observed)
