@@ -2672,6 +2672,16 @@ label.note {
   flex: 1 1 12rem;
   min-width: 0;
 }
+.hostRow .note.removalNote {
+  flex: 1 0 100%;
+  margin: 0;
+}
+.hostRow .removalNote[data-state='unconfirmed'] {
+  color: var(--text);
+}
+.hostRow .removalNote svg {
+  margin-inline-end: 0.35rem;
+}
 .hostRow button.danger {
   border-color: var(--danger);
   color: var(--danger);

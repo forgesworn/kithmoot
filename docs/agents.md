@@ -249,6 +249,20 @@ set, so a restart reopens the room in the same epoch, still refusing the
 same people; a file written before epochs reads as epoch 0 with nobody
 removed. A closed room is not reopened: delete the state to make a new one.
 
+A keeper that cannot get the rekey out to any relay has no way to say so, so
+the web app watches for the rekey instead. If the keeper was in the room when
+it was asked and a minute later nothing has named the person as removed, the
+admin who asked is told that the removal was not confirmed and that the
+person may still be able to read the room, and can press Remove again. If the
+keeper was away, the minute starts once it is seen back. Only that admin's
+own device says this: the notice is not sent to the room. The app forgets the
+request when the room is left, but the keeper may still act on it.
+
+Asked again, a keeper that has not restarted since sends the rekey it already
+signed. One that has restarted, or that is older than that behaviour, may
+sign another, which can leave devices on different keys (see the rekey
+section of `protocol.md`). A Close room that fails is not reported.
+
 **Scheduled rekeys.** `--rekey-every <days>` (or `KITHMOOT_REKEY_EVERY`;
 `RoomAgent.create({ rekeyEverySeconds })` from code) turns the room's key
 over on a schedule. It is 0, off, by default in this release: apps older

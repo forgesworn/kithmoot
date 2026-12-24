@@ -6,7 +6,7 @@ import { RoomAgent } from '../src/agent.js'
 import { CONTROL_CHANNEL } from '../src/control.js'
 import { KINDS } from '../src/kinds.js'
 import { parseRoomLink } from '../src/link.js'
-import { join, leaveRoom, leaveToChats, newDeviceContext, open, openBoardsDestination, openRoomInfoPage, requestAdmission, switchToRoom } from './browser.js'
+import { join, leaveRoom, leaveToChats, newDeviceContext, open, openBoardsDestination, openRoomDetails, openRoomInfoPage, requestAdmission, switchToRoom } from './browser.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { agentRelaysFor } from './relays.js'
 import type { SessionTiming } from '../src/session.js'
@@ -692,6 +692,73 @@ test.describe('a keeper room that asks before letting people in', () => {
     } finally {
       await first.context.close()
       await second?.context.close()
+      await k.leave().catch(() => {})
+    }
+  })
+})
+
+test.describe('a removal the keeper cannot get out', () => {
+  test.beforeEach(({}, info) => { test.skip(info.project.name !== 'chromium' && info.project.name !== 'chromium-desktop', 'one engine drives the keeper') })
+
+  test('the admin is told it was not confirmed, and can ask again', async ({ browser, baseURL }, info) => {
+    test.setTimeout(240_000)
+    const adminSk = generateSecretKey()
+    const k = await keeper(baseURL!, { admins: [getPublicKey(adminSk)], roomName: 'Removal room' })
+    const relays = relaysOf(k.url)
+    const ada = await person(browser, baseURL!, 'Ada', relays, adminSk)
+    const bob = await person(browser, baseURL!, 'Bob', relays)
+    try {
+      await walkIn(ada.page, k.url, 'Ada')
+      await walkIn(bob.page, k.url, 'Bob')
+      const { page } = ada
+      const row = page.locator('#hostList .hostRow').filter({ hasText: 'Bob' })
+      await openRoomDetails(page)
+      await expect(page.locator('#hostPanel')).toBeVisible({ timeout: 60_000 })
+      await page.locator('#hostPanel > summary').click()
+      const remove = async (): Promise<void> => {
+        await row.getByRole('button', { name: 'Remove', exact: true }).click()
+        await page.locator('#actionConfirm').click()
+      }
+
+      // No relay takes the keeper's key change.
+      let tried = 0
+      k.session.rekey = async () => { tried++; throw new Error('no relay answered in time') }
+      await page.clock.install()
+      await remove()
+      await expect(row.locator('.removalNote')).toHaveText('Waiting for the keeper to confirm.')
+      await expect.poll(() => tried).toBe(1)
+      await page.clock.fastForward(61_000)
+      await expect(row.locator('.removalNote')).toHaveText('Not confirmed. They may still be able to read this room. Press Remove again.')
+      const line = page.locator('#chatLog .system').filter({ hasText: 'Removing Bob was not confirmed. They may still be able to read this room. Press Remove again in Room info.' })
+      await expect(line).toHaveCount(1)
+      await row.scrollIntoViewIfNeeded()
+      await shot(page, info, 'removal-not-confirmed', 'page')
+      await page.setViewportSize({ width: 390, height: 844 })
+      await row.scrollIntoViewIfNeeded()
+      await shot(page, info, 'removal-not-confirmed-phone', 'page')
+      await page.setViewportSize({ width: 1280, height: 860 })
+      // Bob was told nothing, and can indeed still read the room.
+      await expect(bob.page.locator('#chatLog')).not.toContainText('not confirmed')
+      await k.session.chat.send('Still here')
+      await expect(bob.page.locator('#chatLog')).toContainText('Still here', { timeout: 30_000 })
+
+      // He goes offline. He is still not removed, so he can still be.
+      await leaveRoom(bob.page)
+      await expect.poll(() => k.roster().some((v) => v.name === 'Bob'), { timeout: 60_000 }).toBe(false)
+      await expect(row.locator('.removalNote')).toContainText('Not confirmed.')
+      await expect(row.getByRole('button', { name: 'Mute' })).toHaveCount(0)
+
+      // The relays are back.
+      delete (k.session as { rekey?: unknown }).rekey
+      await row.getByRole('button', { name: 'Remove', exact: true }).click()
+      await expect(page.locator('#chatLog .system').filter({ hasText: 'Bob was removed' })).toHaveCount(1, { timeout: 30_000 })
+      await expect(row).toHaveCount(0)
+      expect(k.session.epoch).toBe(1)
+      await page.clock.fastForward(61_000)
+      await expect(line).toHaveCount(1)
+    } finally {
+      await ada.context.close()
+      await bob.context.close()
       await k.leave().catch(() => {})
     }
   })

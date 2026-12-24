@@ -924,6 +924,15 @@ Remove and Mute per person, and Close room. Remove and Close are enforced
 by the key; Mute is a request the other person's client honours. With no
 admins, only the box's operator can act on the room, from code.
 
+If the keeper is in the room and a Remove has not taken effect after a
+minute, the app tells the admin who asked that it was not confirmed, and they
+can press Remove again. Before that, make sure the keeper can reach its
+relays, without restarting it if you can: it holds the key change it signed
+in memory, and one that has lost it may sign a second, which can leave
+devices on different keys. An older keeper always signs a second, so update
+the keeper before, or together with, a web app that says this. Close room
+says nothing if it fails.
+
 The state file gains the epoch, its secret and the removed set, and a
 keeper restarted by systemd reopens the room in the same epoch, still
 refusing the same people. A file written before this reads as epoch 0. A
