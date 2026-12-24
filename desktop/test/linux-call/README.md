@@ -14,7 +14,7 @@ E2E_FORWARDED_PACKAGE="$PWD/desktop/out/KithMoot-linux-arm64" npx playwright tes
 Use the package that matches the machine. Build its web files with the same
 `VITE_` settings as the trial's.
 
-`E2E_FORWARDED_NO_UDP=1` leaves the app only TCP. `E2E_FORWARDED_NETEM` makes
+`E2E_FORWARDED_ONLY=tcp` leaves the app no UDP, and `tls` only TLS. `E2E_FORWARDED_NETEM` makes
 what the app sends worse, in the words of `tc netem` with commas for spaces:
 `delay,80ms,20ms,loss,2%`. `E2E_FORWARDED_LOSS_IN=0.08` loses that part of what
 comes to it.

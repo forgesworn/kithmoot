@@ -10,7 +10,7 @@ import { decrypt, encrypt, getConversationKey } from 'nostr-tools/nip44'
 import { HOME, ORIGIN } from '../desktop/policy.mjs'
 // @ts-expect-error - plain ESM.
 import { stopIsolatedApp } from '../desktop/test/isolated-app.mjs'
-import { packagedDesktop } from './packaged-desktop.js'
+import { packagedDesktop, type PackagedDesktop } from './packaged-desktop.js'
 import { INSTRUMENT, chooseCallLayout, newDeviceContext, openCallSettings, closeSettings, openNewRoomForm, openRoomDetails, turnOnMedia, SYNTHETIC_MIC, SYNTHETIC_SCREEN_WITH_AUDIO } from './browser.js'
 import { signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
@@ -199,13 +199,13 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
   }
   /** The desktop app: the packaged one in a container, or else an unpackaged
    * one, which accepts a disposable profile. */
-  const desktops: (() => Promise<void>)[] = [], natives: BrowserContext[] = []
+  const desktops: (() => Promise<void>)[] = [], natives: BrowserContext[] = [], boxes: PackagedDesktop[] = []
   async function desktop(who: string) {
     const args = ['--ignore-certificate-errors', ...LAUNCH, `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`]
     if (process.env.E2E_FORWARDED_PACKAGE) {
       const boxed = await packagedDesktop(process.env.E2E_FORWARDED_PACKAGE,
-        { tcp: [Number(new URL(baseURL).port), fixture.frontPort!, TURN.udpTcp, TURN.tls], udp: process.env.E2E_FORWARDED_NO_UDP ? [] : [TURN.udpTcp] }, args)
-      desktops.push(boxed.stop); natives.push(boxed.context)
+        { tcp: [Number(new URL(baseURL).port), fixture.frontPort!, TURN.tls, ...process.env.E2E_FORWARDED_ONLY === 'tls' ? [] : [TURN.udpTcp]], udp: process.env.E2E_FORWARDED_ONLY ? [] : [TURN.udpTcp] }, args)
+      desktops.push(boxed.stop); natives.push(boxed.context); boxes.push(boxed)
       await boxed.context.addInitScript(INSTRUMENT)
       await prepare(boxed.context, who)
       watch(boxed.page, who)
@@ -410,7 +410,7 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
     log('held', { seconds: HOLD_S, looks, missed, worst: { packetsPerSecond: rate, madeUp: concealed }, loads, forwarder: measured(HOLD_S) })
     expect(missed, 'Everybody must hear and see everybody for as long as nobody comes or goes').toBe(0)
   }
-  return { fixture, hold, relayUse, trace, loseConsent, forwarder, measured, device, watch, contexts, errors, refused, log, close, open, enter, guest, settled, at }
+  return { fixture, boxes, hold, relayUse, trace, loseConsent, forwarder, measured, device, watch, contexts, errors, refused, log, close, open, enter, guest, settled, at }
 }
 
 const saved = (page: Page) => page.evaluate(() => Object.keys(localStorage).filter(key => key.startsWith('kithmoot.node-room.'))
@@ -503,6 +503,14 @@ test('the desktop app takes part in the same calls', async ({ baseURL }, info) =
       await turnOnMedia(page)
     }
     const rows = await trial.settled('two browsers and the desktop app', [owner, one, mac])
+    // How the app reaches the relay, as its connection has it.
+    const by = await mac.evaluate(async () => {
+      const report = await (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.find(pc => pc.connectionState === 'connected')!.getStats()
+      const transport = [...report.values()].find(row => row.type === 'transport'), pair = report.get(transport.selectedCandidatePairId)
+      return report.get(pair.localCandidateId).relayProtocol
+    })
+    trial.log('the desktop app reaches the relay by', by)
+    expect(by).toBe(process.env.E2E_FORWARDED_ONLY ?? 'udp')
     for (const row of rows) { expect(row.open).toBe(1); expect(row.routes).toEqual(['relay,relay,relay']) }
     await trial.hold([owner, one, mac])
     await trial.relayUse('relay use')
@@ -650,6 +658,65 @@ test('a group joins at once, holds, loses somebody and gets them back', async ({
     await trial.settled('and returns', everybody, PEOPLE)
     expect(trial.errors).toEqual([])
   } finally { await stop?.(); await trial.close() }
+})
+
+test('the desktop app comes back by itself from sleep, from an outage and to a network without UDP', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.E2E_FORWARDED_PACKAGE, 'needs the packaged desktop app')
+  test.setTimeout(600_000)
+  const trial = await room(baseURL!, info, 'duration')
+  try {
+    const owner = await trial.open(), link = owner.url()
+    const one = await trial.guest('Guest one', owner, link), away = await trial.guest('Desktop guest', owner, link, true), box = trial.boxes[0]!
+    await turnOnMedia(owner)
+    for (const page of [one, away]) {
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 30_000 })
+      await turnOnMedia(page)
+    }
+    await trial.settled('three people talk', [owner, one, away])
+    /** How long the other two are without each other's sound, looked at every 200 ms. */
+    const others = () => {
+      let going = true, quietMs = 0, worst = 0
+      const last = Date.now(), heard = async (page: Page) => Object.values((await page.evaluate(sample)).audio).reduce((n, energy) => Math.max(n, energy), 0)
+      const watch = async (page: Page) => {
+        let at = last, energy = await heard(page)
+        while (going) {
+          await page.waitForTimeout(200)
+          const now = await heard(page)
+          if (now !== energy) { quietMs = Date.now() - at; worst = Math.max(worst, quietMs); at = Date.now(); energy = now }
+        }
+      }
+      const done = Promise.all([watch(owner), watch(one)])
+      return async () => { going = false; await done; return worst }
+    }
+    for (const { label, seconds, begin, end } of [
+      { label: 'sleep', seconds: 45, begin: () => box.sleep(true), end: () => box.sleep(false) },
+      { label: 'an outage', seconds: 25, begin: () => box.network('none'), end: () => box.network('whole') },
+      { label: 'no more UDP', seconds: 0, begin: () => box.network('no udp'), end: () => {} },
+    ]) {
+      const quiet = others(), steps: unknown[] = [], started = Date.now()
+      let shown = ''
+      // What the app itself does about it, each time that changes.
+      const follow = setInterval(() => {
+        void away.evaluate(() => {
+          const state = window as unknown as { __kithmootForwardedCall?(): Record<string, unknown>; __sockets: number; __pcs: RTCPeerConnection[] }
+          const { phase, trouble, audiences, failures } = state.__kithmootForwardedCall?.() ?? {}
+          return { phase, trouble, audiences, failures, sockets: state.__sockets, peers: state.__pcs.filter(pc => pc.signalingState !== 'closed').map(pc => pc.connectionState).join() }
+        }).then(now => { const key = JSON.stringify(now); if (key !== shown) { shown = key; steps.push([Date.now() - started, ...Object.values(now)]) } }, () => {})
+      }, 250)
+      begin()
+      // Really gone, and not merely said to be.
+      const gone = Date.now()
+      await expect.poll(async () => (await reaching([owner, one])).map(row => row.heard), { message: `${label}: nobody hears it`, timeout: 15_000, intervals: [50] }).toEqual([1, 1])
+      const goneMs = Date.now() - gone
+      await new Promise(done => setTimeout(done, seconds * 1000))
+      end()
+      const from = Date.now()
+      try { await trial.settled(`back from ${label}`, [owner, one, away], 3, 90_000) }
+      finally { clearInterval(follow); trial.log(`what the app did: ${label}`, steps); trial.log(label, { goneMs, seconds, backMs: Date.now() - from, othersQuietMs: await quiet() }) }
+      await trial.hold([owner, one, away])
+    }
+    expect(trial.errors).toEqual([])
+  } finally { await trial.close() }
 })
 
 test('a call comes back by itself when its forwarder may no longer send', async ({ baseURL }, info) => {
