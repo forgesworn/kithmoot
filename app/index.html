@@ -325,11 +325,11 @@
         <section class="settingsPage" data-settings-page="files" data-settings-title="Where files go" hidden>
           <fieldset id="fileWhere" class="fileWhere">
             <legend>Store files I send on</legend>
-            <label class="opt"><input type="radio" name="fileWhere" value="public" /><span class="t">A public server</span><span id="fileWherePublicDetail" class="d"></span></label>
+            <div id="filePublicServers"></div>
             <div class="opt">
               <input type="radio" name="fileWhere" value="own" id="fileWhereOwn" aria-labelledby="fileWhereOwnTitle" />
               <label for="fileWhereOwn" id="fileWhereOwnTitle" class="t">My own server</label>
-              <span class="d">A Wildbloom Node or another Blossom server you run.</span>
+              <span class="d">A Wildbloom Node or any other Blossom server, by its address.</span>
               <div id="fileOwnMore" class="more" hidden>
                 <label for="attachServer" class="d">Server address</label>
                 <input id="attachServer" type="url" placeholder="https://files.example" autocomplete="off" autocapitalize="off" spellcheck="false" aria-describedby="fileOwnDisclosure fileOwnCheck" />

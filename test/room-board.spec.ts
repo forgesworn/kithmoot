@@ -15,7 +15,7 @@ import { agentRelaysFor, testRelaysFor } from './relays.js'
 
 const board = (page: Page) => page.frameLocator('#roomBoardPanel iframe')
 /** The public server a device that has chosen nothing would send files to. No test lets a request reach it. */
-const DEFAULT_FILE_SERVER = 'https://blossom.yakihonne.com'
+const DEFAULT_FILE_SERVER = 'https://blossom.ditto.pub'
 const card = (page: Page, title: string) => board(page).getByRole('link', { name: title, exact: true })
 
 async function addCard(page: Page, title: string): Promise<void> {
