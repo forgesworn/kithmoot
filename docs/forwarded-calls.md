@@ -1,7 +1,7 @@
 # Calls that a room's node forwards
 
 Experimental, and off by default. Not qualified on real networks, on separate
-machines, in the packaged desktop app or on Android.
+machines, in a packaged desktop app or on Android.
 
 In an ordinary call every device connects to every other. Here each device
 keeps one connection, to its room's own node, and sends one encrypted copy of
@@ -65,7 +65,8 @@ Call messages are not stored. A device that misses one asks for it again.
 
 `test/forwarded-room-call.spec.ts` drives the built app in Chromium against a
 disposable paired node behind its own TLS front, with generated sound and
-pictures. It needs checked `spry-node` and `wok-roomd` binaries and the built
+pictures. It covers joining, leaving, removal, two owner devices, paging, two
+shares with sound and a third that waits. It needs checked `spry-node` and `wok-roomd` binaries and the built
 library.
 
 ```sh
@@ -75,6 +76,10 @@ E2E_NODE_SPRY_BINARY=/absolute/path/to/spry-node \
 E2E_NODE_SHELTER_BINARY=/absolute/path/to/wok-roomd \
 npx playwright test --config playwright.forwarded-calls.config.ts
 ```
+
+With a desktop build (`npm --prefix desktop run build`, same setting) and
+`E2E_FORWARDED_DESKTOP` naming an Electron executable, one person uses the
+desktop app, unpackaged.
 
 `E2E_FORWARDED_CALLS_SECONDS` sets how long the call is held. Above 300 it
 crosses a relay login renewal. One computer says nothing about capacity.

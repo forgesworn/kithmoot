@@ -9,7 +9,7 @@ import { decrypt, encrypt, getConversationKey } from 'nostr-tools/nip44'
 import { HOME, ORIGIN } from '../desktop/policy.mjs'
 // @ts-expect-error - plain ESM.
 import { stopIsolatedApp } from '../desktop/test/isolated-app.mjs'
-import { INSTRUMENT, newDeviceContext, openCallSettings, closeSettings, openNewRoomForm, openRoomDetails, turnOnMedia, SYNTHETIC_MIC, SYNTHETIC_SCREEN_WITH_AUDIO } from './browser.js'
+import { INSTRUMENT, chooseCallLayout, newDeviceContext, openCallSettings, closeSettings, openNewRoomForm, openRoomDetails, turnOnMedia, SYNTHETIC_MIC, SYNTHETIC_SCREEN_WITH_AUDIO } from './browser.js'
 import { signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
 
@@ -415,15 +415,27 @@ test('two people share at once with sound, a third waits, and cameras off the pa
     }
     await trial.settled('three people talk', [owner, one, two])
 
-    // A small window holds fewer tiles than there are people.
-    await two.setViewportSize({ width: 480, height: 520 })
-    await expect(two.locator('#galleryPager')).toBeVisible()
-    const paged = await arriving(two)
-    trial.log('a small window', { page: await two.locator('#galleryPageStatus').textContent(), paged })
-    expect(paged.cameras).toBeLessThan(2)
-    expect(paged.sounds).toBe(2)
-    await two.setViewportSize({ width: 1280, height: 860 })
-    await shows('a large window again', two, { sounds: 2, shares: 0, cameras: 2 })
+    // More tiles than a page holds. Only these three people send anything: the
+    // rest are drawn, which exercises the pager and says nothing of capacity.
+    await chooseCallLayout(two, 'Gallery')
+    await two.evaluate(() => {
+      for (let i = 0; i < 20; i++) {
+        const box = document.createElement('div'), heading = document.createElement('h3'), label = document.createElement('span')
+        box.className = 'participant onCall standIn'; label.className = 'name'
+        box.dataset.participant = `stand-in-${i}`; box.dataset.self = 'false'; box.dataset.name = label.textContent = `Guest ${i}`
+        heading.append(label); box.append(heading); document.getElementById('room')!.append(box)
+      }
+    })
+    const pager = two.locator('#galleryPager')
+    await expect(pager).toBeVisible()
+    await pager.getByRole('button', { name: 'Next gallery page' }).focus()
+    await two.keyboard.press('End')
+    await shows('both cameras are off the page', two, { sounds: 2, shares: 0, cameras: 0 })
+    await shows('and nobody else notices', one, { sounds: 2, shares: 0, cameras: 2 })
+    await pager.focus()
+    await two.keyboard.press('Home')
+    await shows('back on the first page', two, { sounds: 2, shares: 0, cameras: 2 })
+    await two.evaluate(() => { for (const box of document.querySelectorAll('.standIn')) box.remove() })
 
     await owner.locator('#toggleScreen').click()
     await shows('one share', two, { sounds: 3, shares: 1, cameras: 2 })
