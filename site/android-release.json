@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.267",
-  "versionCode": 290,
+  "versionName": "0.6.268",
+  "versionCode": 291,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93240775,
-  "apkSha256": "287c981e9bc838c27a5228cc18480e465c37d3eeae4fbfbd2b9e175745d8ae15",
+  "apkBytes": 93244871,
+  "apkSha256": "e3b3bdf7c903c3e826291617fc9b6ae81d8b50074a0a53c51ca826ba49157266",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.267-production.apk",
+  "downloadFilename": "kithmoot-0.6.268-production.apk",
   "releaseNotes": [
-    "Type :brb for Back soon or start a name with a colon to find emoji, stickers and GIFs. Pick one and send when ready.",
-    "Choose Edit favourites in Artwork options to pin emoji as quick reactions on this device.",
-    "Browse Emoji 18, 17 more Pride hearts, 12 new stickers and five new animated GIFs. Searches stay on this device."
+    "Newly created KithMoot node rooms now keep their post-quantum and classical seal keys so they open at once without waiting for renewal.",
+    "Existing node rooms without saved seal keys heal automatically on reopen or renewal, and notification replies pass seal keys on epoch sync.",
+    "Timed-out room openings now show an error and free the room's keeper courier cleanly instead of silently failing or blocking removal."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-23T16:05:39Z"
+  "published": "2026-12-24T01:16:56Z"
 }
