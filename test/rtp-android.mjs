@@ -98,7 +98,9 @@ try {
     mark('private approval')
     const remain = process.env.RTP_NATIVE_REMAIN === '1'
     if (remain) assert(paired && mixedPair && process.env.RTP_LIVE_WITHDRAWAL !== '1')
-    send({ mixed: !!mixedPair, paired, remain, operator: operatorKey, event, call, invitation, authority: node.authority,
+    const presenterUpload = process.env.RTP_ANDROID_PRESENTER_UPLOAD === '1'
+    if (presenterUpload) assert(!mixedPair, 'Presenter trial needs three native sessions')
+    send({ mixed: !!mixedPair, paired, remain, presenterUpload, operator: operatorKey, event, call, invitation, authority: node.authority,
       logins: paired ? undefined : logins.map(({ username, credential }) => ({ username, credential })) })
     const { devices } = JSON.parse(await read())
     if (mixedPair) return mixedPair({ desk, devices, node, invitation, call, operator, operatorKey, issue, authoritySk,
@@ -199,13 +201,74 @@ try {
       assert.equal(directions, sample.micPaths + sample.videoPaths)
       send({ recorded: true })
     }
+    let upload
+    if (presenterUpload) {
+      mark('native presenter feedback')
+      assert.equal(JSON.parse(await read()).presenterReady, true)
+      upload = { stages: [], reports: [] }
+      const stages = ['LOW', 'PAUSED', 'LOW', 'MEDIUM', 'NORMAL']
+      let previous = await operator('snapshot'), mode = 'NORMAL', paused = 0
+      const began = performance.now()
+      const elapsed = () => Math.round(performance.now() - began)
+      await operator('uploadFault', true)
+      send({ ready: true })
+      try {
+        for (let second = 1; second <= 62; second++) {
+          const { presenter: row } = JSON.parse(await read())
+          const next = await operator('snapshot')
+          const input = next.map((r, i) => r.input - previous[i].input)
+          const cameraCopies = next[1].copies.map((n, j) => n - previous[1].copies[j])
+          const report = { ...row, ms: elapsed(), input, cameraCopies }
+          upload.reports.push(report)
+          previous = next
+          assert(row.second === second && row.relay && row.voice >= 10 && input[0] >= 10)
+          assert.equal(next[2].input + next[6].input, 0, 'Unbound presentation sound sent')
+          assert.equal(row.cameraSigned.length, 2)
+          assert.equal(row.cameraDecoded.length, 2)
+          assert(row.otherDecoded > 0 && row.otherSigned > 0 && input[3] > 0 && input[7] > 0,
+            'Other camera or presentation stopped')
+          assert(row.charts.length === 4 && row.charts.every(c => c.hdFrames > 0 && c.overlapPermille >= 900),
+            'Native presentation lost detail')
+          let measurePointer = false
+          if (row.mode !== mode) {
+            assert.equal(row.mode, stages[upload.stages.length], 'Unexpected native presenter feedback')
+            mode = row.mode
+            upload.stages.push({ mode, ms: report.ms, second, loss: row.loss })
+            measurePointer = mode === 'PAUSED'
+            mark('native presenter ' + mode)
+          } else if (mode === 'PAUSED' && second - upload.stages.at(-1).second >= 2) {
+            // Allow the final in-flight packet and decoder queue to drain first.
+            assert([input[1], ...cameraCopies, ...row.cameraDecoded, ...row.cameraSigned].every(n => n === 0),
+              'Paused presenter camera still active')
+            if (++paused === 2) {
+              assert(row.charts.every(c => c.pointerPositions >= 3), 'Native presentation pointer stalled')
+              upload.loss = await operator('uploadFault', false)
+              upload.clearedMs = elapsed()
+              assert(upload.loss.omitted > 0 && upload.loss.omitted === Math.floor(upload.loss.seen / 5))
+            }
+          } else if (upload.stages.length === stages.length && input[1] > 0 &&
+              [...row.cameraDecoded, ...row.cameraSigned, ...cameraCopies.slice(1)].every(n => n > 0)) {
+            assert(paused >= 2 && row.loss >= upload.loss.omitted)
+            upload.recoveredMs = elapsed()
+            send({ recorded: true, complete: true })
+            break
+          }
+          if (second === 20) assert(upload.stages.length >= 2, 'No response to native microphone loss')
+          send({ recorded: true, complete: false, measurePointer })
+        }
+      } finally {
+        if (!upload.loss) await operator('uploadFault', false)
+        if (!upload.recoveredMs) console.error(JSON.stringify({ stages: upload.stages, last: upload.reports.at(-1) }))
+      }
+      assert(upload.recoveredMs && upload.stages.length === stages.length)
+    }
     mark('retirement')
     const { retired, phases, retiredMs } = JSON.parse(await read())
     assert(retired === 3 && phases === 5 && Number.isSafeInteger(retiredMs) && retiredMs >= 0)
     const cleared = await operator('clear', 0)
     assert.equal(cleared, 30)
     send({ complete: true })
-    return { fixture: 'Android emulator', peers: 3, relayPairs: 3, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered, publications: 8, samples, retired, retiredMs, cleared }
+    return { fixture: 'Android emulator', peers: 3, relayPairs: 3, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), gathered, publications: 8, samples, upload, retired, retiredMs, cleared }
   }
 
   const experiment = control()
