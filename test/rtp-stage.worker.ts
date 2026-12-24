@@ -331,13 +331,13 @@ self.onmessage = async ({ data }) => {
         return self.postMessage(true)
       case 'arm-arrival': {
         const slot = slots[data.arg]
-        if (!slot || slot.role !== 'screen-audio' || slot.pub.sender === local || restarting)
-          throw Error('Invalid share sound receiver')
+        if (!slot || (slot.role !== 'screen-audio' && slot.role !== 'mic') || slot.pub.sender === local || restarting)
+          throw Error('Invalid restart sound receiver')
         restarting = { index: data.arg }
         return self.postMessage(true)
       }
       case 'arrival': {
-        if (restarting?.index !== data.arg.index || !restarting?.first) throw Error('Missing signed share sound')
+        if (restarting?.index !== data.arg.index || !restarting?.first) throw Error('Missing signed audio after restart')
         const firstMs = Math.round(restarting.first - data.arg.since)
         restarting = undefined
         return self.postMessage(firstMs)

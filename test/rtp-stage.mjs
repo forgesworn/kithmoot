@@ -986,6 +986,7 @@ try {
     const muted = (await operator('snapshot'))[index]
     assert(stopped.input > 0 && stopped.input === muted.input, 'Audio kept uploading during mute')
     assert((await all('sample')).slice(1).every(r => r.media[index].quiet && r.media[other].audible))
+    if (soundProbe) await onPages(pages.slice(1))('armArrival', index)
     loop.reset()
     loop.enable()
     await operator('reset')
@@ -994,8 +995,11 @@ try {
     recoveries.push(audioMs)
     loop.disable()
     const measured = await operator('measure')
-    const { restartGap, clockSkewMs } = measured.states[index]
-    restartDetails.push({ controlMs, markersMs, restartGap, clockSkewMs, mutedPackets: muted.input - stopped.input,
+    const { restartGap, clockSkewMs, firstMs } = measured.states[index]
+    if (soundProbe) await Promise.all(markersMs.map(async row => {
+      Object.assign(row, await call(pages[row.client], 'arrival', index))
+    }))
+    restartDetails.push({ controlMs, firstOperatorMs: firstMs, markersMs, restartGap, clockSkewMs, mutedPackets: muted.input - stopped.input,
       operatorLoopMs: measured.operatorLoopMs,
       controllerLoopMs: Math.round(loop.max / 1e6) })
   }

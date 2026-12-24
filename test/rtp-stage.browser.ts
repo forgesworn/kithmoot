@@ -571,7 +571,7 @@ async function soundCounters(index: number) {
   const link = links[index]
   const rows = [...(await link.receiver.getStats()).values()].filter(
     s => s.type === 'inbound-rtp' && s.kind === 'audio' && s.mid === link.mid)
-  if (rows.length !== 1 || slots[index].local || !slots[index].screen) throw Error('Missing sound counters')
+  if (rows.length !== 1 || slots[index].local || slots[index].video) throw Error('Missing sound counters')
   return rows[0]
 }
 const baseline = new Map<number, Awaited<ReturnType<typeof soundCounters>>>()
