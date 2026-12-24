@@ -196,7 +196,10 @@ try {
       await page.goto(origin)
     }
     page.on('pageerror', e => console.error('Browser failure', e.message))
-    if (renewalTrial) page.on('console', m => { if (m.text().startsWith('RTP renewal ')) console.error(i, m.text()) })
+    page.on('console', m => {
+      if (m.text().startsWith('RTP transform ') || (renewalTrial && m.text().startsWith('RTP renewal ')))
+        console.error(i, m.text())
+    })
     await page.waitForFunction(() => !!window.trial, undefined, { timeout: 8000 })
     pages.push(page)
   }

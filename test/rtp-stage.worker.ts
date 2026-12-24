@@ -275,7 +275,15 @@ self.onmessage = async ({ data }) => {
         }
         adverts = rtpSourceAdverts(references, data.arg.live)
         await room.advertise(adverts, claims)
-        return self.postMessage(group === bound && bound.verify())
+        if (group === bound && bound.verify()) return self.postMessage(true)
+        // Keep this a refusal. Distinguish a lost room or relay from
+        // transform retirement without logging identifiers or adverts.
+        const status = !bound.signal.aborted ? 'replaced' : route.signal.aborted ? 'route'
+          : inbox.signal.aborted ? 'inbox' : room.closed || room.credentialLapsed ? 'room'
+          : room.awaitingEpoch ? 'epoch' : !room.call ? 'left'
+          : room.participants().filter(v => v.call?.id === room.call?.id)
+            .reduce((n, v) => n + v.call!.devices.length, 0) !== bound.members.length ? 'roster' : 'retired'
+        return self.postMessage({ stopped: status })
       }
       case 'adverts': {
         if (!group?.verify()) throw Error('Inactive source generation')
@@ -385,7 +393,13 @@ async function protect({ options, readable, writable }: RtpFrameTransformer) {
 }
 self.addEventListener('rtctransform', event => {
   const owner = group
-  void protect((event as Event & { transformer: RtpFrameTransformer }).transformer).catch(() => {
+  const { transformer } = event as Event & { transformer: RtpFrameTransformer }
+  void protect(transformer).catch(error => {
+    // A failed active transform closes its group before rejecting.
+    // Report only its category and position in this disposable layout.
+    const reason = error?.message === 'Unexpected end of RTP transform' ? 'ended'
+      : error?.message === 'Unexpected RTP transform binding' ? 'binding' : 'stream'
+    self.postMessage({ update: 'trial-transform', reason, index: transformer.options.index })
     if (!owner?.signal.aborted) self.postMessage('failed')
   })
 })

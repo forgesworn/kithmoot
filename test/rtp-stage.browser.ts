@@ -81,6 +81,10 @@ worker.onmessage = e => {
   if (e.data === 'handoff') return retire(true)
   if (e.data === 'revoked') return retire()
   if (e.data === 'failed') return fail()
+  if (e.data?.update === 'trial-transform') {
+    console.error('RTP transform ' + e.data.reason + ' slot ' + e.data.index)
+    return
+  }
   if (e.data?.update === 'media-roles') {
     if (!admitted || e.data.digest !== admitted.digest || failure) return fail()
     mediaRoles = e.data.roles
@@ -485,7 +489,8 @@ async function start() {
   sources = await openRtpSources(pc, slots, links, {
     signal: capture.signal, current: () => admitted === group && !failure, retire: fail,
     async presence(live) {
-      if (await rpc('capture', { live, digest: group.digest }) !== true) throw Error('Inactive source generation')
+      const result = await rpc('capture', { live, digest: group.digest }) as true | { stopped: string }
+      if (result !== true) throw Error('Inactive source generation during advert (' + result?.stopped + ')')
     },
     allows: (role, track) => (role !== 'mic' || !!mediaRoles?.microphoneOwner) && slots.some((s, i) => s.local && rtpSlotRole(s) === role && generated.get(i) === track),
   })
