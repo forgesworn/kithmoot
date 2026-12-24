@@ -8,7 +8,7 @@ import { encodeRoomLink } from '../src/link.js'
 import { generateRoomSecret } from '../src/room.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { collectAppDiagnostics } from './app-diagnostics.js'
-import { showChats, openRoomMenu, roomMenuItem, openRoomInfoPage, leaveRoom, openSettings, closeSettings, openNewRoomForm, openRoomDetails, openMember, openBoardsDestination, INSTRUMENT, SYNTHETIC_MIC, inbound, join, leaveDock } from './browser.js'
+import { namesCallRelay, showChats, openRoomMenu, roomMenuItem, openRoomInfoPage, leaveRoom, openSettings, closeSettings, openNewRoomForm, openRoomDetails, openMember, openBoardsDestination, INSTRUMENT, SYNTHETIC_MIC, inbound, join, leaveDock } from './browser.js'
 
 /**
  * The app shell (calm shell, stage 2): a fixed page with a rail, a list of
@@ -2477,8 +2477,8 @@ test('Hide my IP address on calls is a checkbox on Settings › Calls kept as on
     await expect(page.locator('[data-settings-page="calls"]')).toContainText('so people on the call don\'t see your IP address')
     await toggle.check()
     expect(await page.evaluate(() => localStorage.getItem('kithmoot.hide-ip.v1'))).toBe('1')
-    await expect(page.locator('#callsHead')).toHaveText('No relay for calls')
-    await expect(page.locator('#settingsSubcalls')).toHaveText('Hide my IP is on · no relay')
+    await expect(page.locator('#callsHead')).toHaveText(namesCallRelay() ? 'Always through the default call relay' : 'No relay for calls')
+    await expect(page.locator('#settingsSubcalls')).toHaveText(namesCallRelay() ? 'Always through the default call relay' : 'Hide my IP is on · no relay')
     await page.reload()
     await openSettings(page, 'Calls')
     await expect(toggle).toBeChecked()
