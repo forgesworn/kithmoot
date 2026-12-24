@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.268",
-  "versionCode": 291,
+  "versionName": "0.6.269",
+  "versionCode": 292,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93244871,
-  "apkSha256": "e3b3bdf7c903c3e826291617fc9b6ae81d8b50074a0a53c51ca826ba49157266",
+  "apkBytes": 93261255,
+  "apkSha256": "305deb4c723cb4cb68e15655c9f6c6e35916ef74e1148ff25c827e8e984a61cd",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.268-production.apk",
+  "downloadFilename": "kithmoot-0.6.269-production.apk",
   "releaseNotes": [
-    "Newly created KithMoot node rooms now keep their post-quantum and classical seal keys so they open at once without waiting for renewal.",
-    "Existing node rooms without saved seal keys heal automatically on reopen or renewal, and notification replies pass seal keys on epoch sync.",
-    "Timed-out room openings now show an error and free the room's keeper courier cleanly instead of silently failing or blocking removal."
+    "Recover outgoing camera video gradually after speech stabilises during a call.",
+    "Rate-limit public-relay chat floods before crypto checks and block profile and attachment fetches for blocked contacts.",
+    "Resume interrupted update downloads with full SHA-256 verification, reset relay backoff on network changes and clarify timer limits."
   ],
-  "applyWhenIdle": true,
-  "published": "2026-12-24T01:16:56Z"
+  "applyWhenIdle": false,
+  "published": "2026-12-24T12:40:37Z"
 }
