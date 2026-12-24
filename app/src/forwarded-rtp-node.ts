@@ -252,7 +252,7 @@ async function restart(peer: RTCPeerConnection, rotation: RtpRotation, signal: A
 }
 
 type NodePeerOptions = Pick<NonNullable<Parameters<typeof nodeCallFactory>[3]>,
-  'PeerConnection' | 'fetcher' | 'now' | 'monotonic' | 'allowed'> & { rotation?: RtpRotation }
+  'PeerConnection' | 'fetcher' | 'now' | 'monotonic' | 'allowed' | 'requiredTurnUrl'> & { rotation?: RtpRotation }
 type PeerLifetime = { signal: AbortSignal; retire(): void }
 
 /** Start only after the signed successor decision and teardown of the

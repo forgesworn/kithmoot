@@ -584,6 +584,9 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   /** A single approved forwarding peer can gather its private relay while
    * the other members deliver their media grants. Mesh peers leave this off. */
   preGatherRelay?: boolean
+  /** Restrict this factory to one transport in the signed room. A login
+   * without that route withdraws access. Ordinary rooms keep failover. */
+  requiredTurnUrl?: string
   /** Register the native connection with the embedding's media receivers
    * without wrapping and losing the pinned node factory's identity. */
   onPeer?: (peer: RTCPeerConnection, context?: PeerContext) => void
@@ -593,6 +596,8 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   onCallRefused?: (code: 486 | 508) => void
 } = {}): Promise<{ factory: PeerFactory; reconnect(): Promise<void>; recoverExpired(): Promise<void>; suspendForAccess(): void; recoverAfterAccess(): Promise<void>; currentIceServers(): RTCIceServer[]; diagnostics(): NodeCallDiagnostics; close(): void }> {
   const now = options.now ?? (() => Math.floor(Date.now() / 1000)), node = pinned(record, now())
+  const required = options.requiredTurnUrl
+  if (required !== undefined && !node.turnUrls.includes(required)) return invalid()
   const Base = options.PeerConnection ?? globalThis.RTCPeerConnection
   if (!Base) throw new KithmootNodeError(0, 'unavailable')
   const peers = new Set<RTCPeerConnection>(), retiring = new WeakSet<RTCPeerConnection>(), controller = new AbortController()
@@ -679,7 +684,11 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
     const value = await access()
     if (!allowed() || value.state !== 'active') throw new KithmootNodeError(403, 'refused')
     onActiveAccess?.()
-    return nodeTurnCredentials(node, value, device, requestOptions)
+    // Validate the entire response before narrowing the available URLs.
+    const login = await nodeTurnCredentials(node, value, device, requestOptions)
+    if (required === undefined) return login
+    if (!login.urls.includes(required)) throw new KithmootNodeError(0, 'refused')
+    return { ...login, urls: [required] }
   }
   const notify = (error: KithmootNodeError) => { try { options.onUnavailable?.(error) } catch {} }
   const remaining = () => Math.min(credential.expiresAt - now(), (credentialDeadline - monotonic()) / 1000, (deadline - monotonic()) / 1000)

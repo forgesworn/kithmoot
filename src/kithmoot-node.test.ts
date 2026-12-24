@@ -213,6 +213,43 @@ describe('node TURN route gathering', () => {
     } finally { managed.close() }
     expect(active.size).toBe(0)
   })
+  it('requires a named relay to appear in both the signed room and every fresh login', async () => {
+    const f = fixture({ udpTcp: 34790, tls: 53499 })
+    const tcp = f.node.turnUrls.find(url => /^turn:.*transport=tcp$/.test(url))!
+    const udp = f.node.turnUrls.find(url => url.endsWith('transport=udp'))!
+    class Connection extends EventTarget {
+      signalingState = 'stable'
+      constructor(readonly configuration: RTCConfiguration) { super() }
+      close() { this.signalingState = 'closed' }
+    }
+    const access = vi.fn(async () => f.access)
+    const fetcher = vi.fn(async () => response(f.login()))
+    const options = { PeerConnection: Connection as unknown as typeof RTCPeerConnection,
+      fetcher, now: () => NOW, requiredTurnUrl: tcp }
+    const managed = await nodeCallFactory(f.node, f.identity, access, options)
+    try {
+      options.requiredTurnUrl = udp
+      const peer = managed.factory() as unknown as Connection
+      expect(peer.configuration.iceTransportPolicy).toBe('relay')
+      expect(peer.configuration.iceServers![0].urls).toEqual([tcp])
+      expect(managed.currentIceServers()[0].urls).toEqual([tcp])
+      fetcher.mockResolvedValueOnce(response({ ...f.login(), urls: [udp] }))
+      await managed.reconnect()
+      expect(peer.signalingState).toBe('closed')
+      expect(managed.currentIceServers()).toEqual([])
+      expect(() => managed.factory()).toThrow()
+    } finally { managed.close() }
+    access.mockClear()
+    await expect(nodeCallFactory(f.node, f.identity, access, { ...options, requiredTurnUrl: 'turn:unapproved.invalid:3478' }))
+      .rejects.toMatchObject({ reason: 'invalid' })
+    expect(access).not.toHaveBeenCalled()
+    fetcher.mockResolvedValueOnce(response({ ...f.login(), urls: [udp] }))
+    await expect(nodeCallFactory(f.node, f.identity, access, { ...options, requiredTurnUrl: tcp }))
+      .rejects.toMatchObject({ reason: 'refused' })
+    fetcher.mockResolvedValueOnce(response({ ...f.login(), urls: [tcp, 'turn:unapproved.invalid:3478'] }))
+    await expect(nodeCallFactory(f.node, f.identity, access, { ...options, requiredTurnUrl: tcp }))
+      .rejects.toMatchObject({ reason: 'invalid' })
+  })
   it('gathers one UDP route per peer rather than allocating all four advertised routes', async () => {
     const f = await setup()
     try {

@@ -352,7 +352,7 @@ async function queueLogin() {
 }
 
 // Test-only mapping. Run the actual node grant, request signature, login
-// validation and peer factory. Keep both service calls on this machine.
+// validation and peer factory. Reach the paired node only via loopback.
 function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndpointBinding, prepare: true): ReturnType<typeof prepareNodeRtpPeer>
 function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndpointBinding): Promise<RTCPeerConnection>
 function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndpointBinding, prepare = false) {
@@ -383,6 +383,9 @@ function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndp
   })
   const handle = { signal: owner.signal, retire: () => { owner.abort(); stopFor('node transport')() } }
   const config: Parameters<typeof openNodeRtpPeer>[4] = {
+    // A remote test browser can reach the node only over its approved
+    // TCP route. Preserve the entire signed room and original login.
+    ...(paired && match[1] === 'tcp' && { requiredTurnUrl: relay }),
     rotation: window.trialRestart && {
       ...binding, current: () => lifetime === owner ? admitted : undefined,
       exchange: offer => window.trialRestart!(offer),

@@ -18,8 +18,8 @@ const now = () => Math.floor(Date.now() / 1000)
 
 // Keep the fixture page loopback-only. The TLS front and Shelter own the
 // authentication result and event delivery. Observe only accepted logins.
-async function nodeEvents(fixture, devices, node, members) {
-  const server = new WebSocketServer({ host: '127.0.0.1', port: 0, maxPayload: 256 * 1024 })
+async function nodeEvents(fixture, devices, node, members, port = 0) {
+  const server = new WebSocketServer({ host: '127.0.0.1', port, maxPayload: 256 * 1024 })
   const admitted = new Map()
   // Only aggregate client writes after authentication. The room service
   // also counts WebSocket pong frames in its per-connection budget.
@@ -134,7 +134,13 @@ async function nodeEvents(fixture, devices, node, members) {
   } }
 }
 
-export async function pairedRoom({ room, authoritySk, children, pages, events, operatorRoom = false, forwarderGrant = false }) {
+export async function pairedRoom({ room, authoritySk, children, pages, events, operatorRoom = false, forwarderGrant = false,
+    signalPort = 0, forwards = [] }) {
+  if (forwards.length || signalPort) {
+    assert(forwarderGrant && events && !operatorRoom && forwards.length > 0 && forwards.length <= pages.length / 2)
+    const ports = [signalPort, ...forwards]
+    assert(ports.length === new Set(ports).size && ports.every(p => Number.isInteger(p) && p >= 1024 && p <= 65535))
+  }
   const turnPorts = { udpTcp: 34893, tls: 53597 }
   // Allow both generations to hold an allocation at each end during
   // removal. This is the local test range, independent of deployed nodes.
@@ -296,7 +302,11 @@ export async function pairedRoom({ room, authoritySk, children, pages, events, o
   async function logins(index) {
     const member = members.get(index)
     assert(member && !member.removed)
-    return [{ urls, grant: member.grant }, await operatorLogin()]
+    // The last browsers use separate loopback tunnels to this same
+    // node's TURN/TCP listener. The operator always stays on local UDP.
+    const port = forwards[index - (pages.length - forwards.length)]
+    const address = port ? 'turn:127.0.0.1:' + port + '?transport=tcp' : urls
+    return [{ urls: address, grant: member.grant }, await operatorLogin()]
   }
   // Isolated capacity probe, with no browser or operator process.
   async function probeLogin(index, key, other = false) {
@@ -305,5 +315,5 @@ export async function pairedRoom({ room, authoritySk, children, pages, events, o
     const offer = other ? infrastructure.offer : member.offer
     await spryCredentials(offer, Buffer.from(key).toString('hex'), fetcher)
   }
-  return { node, admit, native, logins, operatorLogin, retireOperator, probeLogin, withdraw, proof, sampleRelay, signalling: devices => nodeEvents(fixture, devices, node, members) }
+  return { node, admit, native, logins, operatorLogin, retireOperator, probeLogin, withdraw, proof, sampleRelay, signalling: devices => nodeEvents(fixture, devices, node, members, signalPort) }
 }

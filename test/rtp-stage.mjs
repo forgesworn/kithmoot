@@ -40,12 +40,15 @@ const split = process.env.RTP_SPLIT_CLIENT && JSON.parse(process.env.RTP_SPLIT_C
 const remoteEndpoints = split ? split.browsers ?? [split.browser] : []
 if (split) {
   assert(Array.isArray(remoteEndpoints) && remoteEndpoints.length >= 1 && new Set(remoteEndpoints).size === remoteEndpoints.length)
-  for (const endpoint of remoteEndpoints) assert(/^ws:\/\/127\.0\.0\.1:\d+\/[a-zA-Z0-9_-]+$/.test(endpoint))
+  for (const endpoint of remoteEndpoints) {
+    assert(/^ws:\/\/127\.0\.0\.1:\d+\/[a-zA-Z0-9_-]+$/.test(endpoint))
+    assert(Number(new URL(endpoint).port) >= 1024)
+  }
   // Each remote guest can have its own loopback forward to the same
   // test TURN listener. No non-loopback server or direct peer is used.
   const turnPorts = split.turnPorts ?? []
   assert(Array.isArray(turnPorts) && (split.turnPorts === undefined || turnPorts.length === remoteEndpoints.length))
-  const ports = [split.turn, split.signal, split.web, ...turnPorts]
+  const ports = [split.turn, split.signal, split.web, ...turnPorts, ...remoteEndpoints.map(url => Number(new URL(url).port))]
   assert(new Set(ports).size === ports.length && ports.every(n => Number.isInteger(n) && n >= 1024 && n <= 65535))
 }
 const paired = process.env.RTP_PAIRED_NODE === '1'
@@ -69,7 +72,7 @@ const rejoin = process.env.RTP_REJOIN === '1'
 const forced = process.env.RTP_REMOVE_MEMBER === '1'
 const prepareRelay = process.env.RTP_PREPARE_RELAY === '1'
 if (prepareRelay) assert(forced && paired && events)
-if (forced) assert(events && !rejoin && !split, 'Keeper removal needs the paired room and no guest return')
+if (forced) assert(events && !rejoin, 'Keeper removal needs the paired room and no guest return')
 if (rejoin) assert(size === 3, 'Only the three-client trial re-admits a guest')
 if (forced) assert(removalSizes.includes(size), 'Unsupported removal trial size')
 // Only measure larger groups on a fully authenticated private node
@@ -91,7 +94,10 @@ if (after) assert(retain && !rotate && seconds <= 10)
 const renewalTrial = rotate || after
 if (paired) {
   assert(isAbsolute(process.env.E2E_NODE_SHELTER_BINARY ?? ''), 'Set the local Shelter executable')
-  assert(!split && !renewalTrial && !soak && size <= 32, 'Paired trial uses local clients and regular short-lived logins')
+  assert(!renewalTrial && !soak && size <= 32, 'Paired trial uses regular short-lived logins')
+  if (split) assert(forced && separate && split.turn === 34893 && split.turnPorts &&
+    process.env.RTP_FORWARDER_GRANT === '1' && process.env.RTP_OPERATOR_ROOM !== '1',
+  'Paired split needs separate forwards and the room-bound operator grant')
 }
 const operatorRotation = process.env.RTP_OPERATOR_ROTATE === '1'
 // Compress the time between real login changes. Never change the
@@ -241,7 +247,10 @@ try {
   const forwarderGrant = process.env.RTP_FORWARDER_GRANT === '1'
   if (forwarderGrant) assert(!operatorRoom && forced && paired && events)
   if (operatorRoom) assert(forced && paired && events && size === 32)
-  const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({ room: id, authoritySk, children, pages, events, operatorRoom, forwarderGrant })
+  const desk = paired && await (await import('./rtp-stage.paired.mjs')).pairedRoom({
+    room: id, authoritySk, children, pages, events, operatorRoom, forwarderGrant,
+    signalPort: split?.signal, forwards: split?.turnPorts,
+  })
   if (desk) sampleRelay = desk.sampleRelay
   const node = desk ? desk.node : readNodeRoom(signNodeRoom({ authoritySk,
     room: id, serviceKey: getPublicKey(generateSecretKey()),
@@ -1272,6 +1281,8 @@ try {
       const renderMs = Math.round(Math.min(...audio.map(r => r.samples)) / 48)
       const sample = await each('sample')
       const sent = await operator('snapshot')
+      const replacementProtocols = sample.map(r => r.relayProtocol)
+      if (paired && split) assert.deepEqual(replacementProtocols, relayProtocols.slice(0, count))
       const coverage = { sounds: 0, screens: 0, cameras: 0, hiddenCameras: 0 }
       for (const [client, row] of sample.entries()) {
         assert(row.relay && row.state === 'connected')
@@ -1316,7 +1327,7 @@ try {
       const transports = await each('transports')
       assert.deepEqual(transports, serial === 2 ? Array(continuingCount).fill(retain ? 1 : 2) :
         [retain ? 1 : 3, retain ? 1 : 3, 2])
-      const observed = { count, cleared, coverage, transports, routeResamples: group.routeResamples, phaseMs: group.phaseMs, listeners, stoppedMs, signedAnswers, relayPairs, connectedMs, continuingMicsMs,
+      const observed = { count, cleared, coverage, transports, replacementProtocols, routeResamples: group.routeResamples, phaseMs: group.phaseMs, listeners, stoppedMs, signedAnswers, relayPairs, connectedMs, continuingMicsMs,
         mediaMs, renderMs, quietMs, minChartScore }
       assert(quietMs <= 150 && renderMs >= 1045 && minChartScore >= .9, JSON.stringify(observed))
       transitions.push(observed)
