@@ -1,6 +1,6 @@
 import { strict as assert } from 'node:assert'
 import { test } from 'node:test'
-import { audioWindow } from './rtp-stage.sound.mjs'
+import { audioWindow, audioTransport } from './rtp-stage.sound.mjs'
 
 function trial(count = 3) {
   const owners = Array.from({ length: count }, (_, i) => i)
@@ -61,4 +61,17 @@ test('refuses missing or regressed readings, self copies and camera traffic', ()
     change(t)
     assert.throws(t.read)
   }
+})
+
+test('compares routes, worker writes and private relay counts without conflating the intervals', () => {
+  const { operator } = trial()
+  Object.assign(operator.workers[0], { writes: 1397, skipped: 0, gcTotalMs: 15, gcMaxMs: 11 })
+  const start = { stage: 'sound-start', ms: 6100, allocations: 6, forwardedPackets: 250,
+    droppedPackets: 2, udpForwardedBytes: 25000, streamForwardedBytes: 0 }
+  const end = { ...start, stage: 'sound-end', ms: 8117, forwardedPackets: 5100, udpForwardedBytes: 555000 }
+  const wire = audioTransport(operator, start, end, 3)
+  assert.deepEqual([wire.copies, wire.writes, wire.relayPackets], [1400, 1397, 4850])
+  assert.deepEqual([wire.operatorMs, wire.relayMs], [2000, 2017])
+  assert.throws(() => audioTransport(operator, start, { ...end, allocations: 5 }, 3))
+  assert.throws(() => audioTransport(operator, start, { ...end, droppedPackets: 1 }, 3))
 })

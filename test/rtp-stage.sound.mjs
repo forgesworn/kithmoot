@@ -91,3 +91,23 @@ export function audioWindow(slots, clients, operator) {
     maxOpenPercent: Math.round(Math.max(...clients.map(c => 100 * c.openMs / c.workerMs))),
   }
 }
+
+// Route decisions, enqueue calls and signed relay counters have different
+// boundaries. The relay includes both legs, presentation video and control.
+export function audioTransport({ states, workers, elapsedMs }, start, end, count) {
+  assert(start.stage === 'sound-start' && end.stage === 'sound-end')
+  assert(start.allocations === count * 2 && end.allocations === count * 2)
+  const ms = counter(end.ms - start.ms)
+  assert(ms && counter(elapsedMs))
+  const delta = key => counter(counter(end[key]) - counter(start[key]))
+  const sum = values => values.reduce((a, b) => a + counter(b), 0)
+  const entries = sum(states.map(s => s.input))
+  const copies = sum(states.flatMap(s => s.copies))
+  const writes = sum(workers.map(w => w.writes))
+  const skipped = sum(workers.map(w => w.skipped))
+  return { entries, copies, writes, skipped, operatorMs: elapsedMs, relayMs: ms,
+    relayPackets: delta('forwardedPackets'), relayDrops: delta('droppedPackets'),
+    relayUdpBytes: delta('udpForwardedBytes'), relayStreamBytes: delta('streamForwardedBytes'),
+    queueMs: distribution(workers.map(w => w.maxAgeMs)), gcMs: distribution(workers.map(w => w.gcTotalMs)),
+    longestGcMs: Math.max(...workers.map(w => counter(w.gcMaxMs))) }
+}

@@ -2,7 +2,7 @@
 // handles ciphertext and the directions of the negotiated slots, never grants.
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
-import { audioWindow } from './rtp-stage.sound.mjs'
+import { audioTransport, audioWindow } from './rtp-stage.sound.mjs'
 import { trialAudience } from './rtp-stage.keeper.mjs'
 import { assertExclusion, verifyExclusion } from './rtp-stage.exclusion.mjs'
 import { localNodeRelay } from './rtp-stage.relay.mjs'
@@ -264,7 +264,7 @@ try {
   const operatorRoom = process.env.RTP_OPERATOR_ROOM === '1'
   const forwarderGrant = process.env.RTP_FORWARDER_GRANT === '1'
   const audioWindowMs = Number(process.env.RTP_AUDIO_WINDOW_MS ?? 0)
-  assert(audioWindowMs === 0 || (forwarderGrant && workers && initialHold >= 1000 &&
+  assert(audioWindowMs === 0 || (!split && forwarderGrant && workers && initialHold >= 1000 &&
     Number.isInteger(audioWindowMs) && audioWindowMs >= 2000 && audioWindowMs <= 5000))
   if (forwarderGrant) assert(!operatorRoom && forced && paired && events)
   if (operatorRoom) assert(forced && paired && events && size === 32)
@@ -448,6 +448,7 @@ try {
         assert.equal(shares, 2 * (count - 1))
         if (audioWindowMs) {
           await all('continuity', 'reset')
+          const first = (await sampleRelay('sound-start')).at(-1)
           await all('beginSoundWindow')
           await operator('reset', 'steady')
           await delay(audioWindowMs)
@@ -461,9 +462,13 @@ try {
               Object.assign(track, { rendered: samples, quiet, longestMs })
             }
           }
+          const last = (await sampleRelay('sound-end')).at(-1)
           const result = audioWindow(slots, observations, measure)
+          result.wire = audioTransport(measure, first, last, count)
           beforeFirstPage.audioWindow = result
           console.error('Audio window ' + JSON.stringify(result))
+          assert(!result.wire.skipped && !result.wire.relayStreamBytes && result.wire.writes &&
+            result.wire.relayPackets && result.wire.relayUdpBytes, 'Unexpected transport during UDP sound check')
           assert(!result.missing && !result.output.noPlayout && !result.output.rejected &&
             !result.output.noFrames && !result.output.noPackets && !result.output.noForward && !result.output.over150,
             'Audio incomplete before gallery')
