@@ -1001,7 +1001,8 @@ try {
   // Split an unavailable route from rejected signed frames. Keep
   // this failure report to fixture positions and aggregate counts.
   function assertReceivers(stage, rows) {
-    const missingRelay = rows.flatMap((r, client) => r.relay ? [] : [client])
+    const missingRelay = rows.flatMap((r, client) => r.relay ? [] :
+      [{ client, state: r.state, ...r.unconfirmed, consent: r.consent }])
     const rejected = rows.flatMap((r, client) => r.media.flatMap((m, slot) =>
       m.rejected === 0 ? [] : [{ client, slot, count: m.rejected }]))
     assert(!missingRelay.length && !rejected.length,

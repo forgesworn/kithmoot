@@ -569,7 +569,14 @@ async function sample() {
   // A selected pair is not sufficient evidence of current consent.
   const consent = pair && { state: pair.state, sent: pair.requestsSent, responses: pair.responsesReceived,
     received: pair.requestsReceived, replied: pair.responsesSent, consentRequests: pair.consentRequestsSent }
-  return { state: pc.connectionState, relay, consent, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
+  // A failed proof can reflect a missing report, a non-relay route
+  // or a check still in progress. Never send candidate IDs or URLs.
+  const unconfirmed = !relay ? {
+    transports: transports.length, ice: pc.iceConnectionState, pair: pair?.type === 'candidate-pair',
+    localRelay: stats.get(pair?.localCandidateId)?.candidateType === 'relay',
+    remoteRelay: stats.get(pair?.remoteCandidateId)?.candidateType === 'relay',
+  } : undefined
+  return { state: pc.connectionState, relay, consent, unconfirmed, relayProtocol: pair && stats.get(pair.localCandidateId)?.relayProtocol, media }
 }
 
 // Sample once on either side of a generated sound replacement. The
