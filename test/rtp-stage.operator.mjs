@@ -13,7 +13,7 @@ import { RtpOperatorCall } from '../dist/src/realtime/rtp-operator.js'
 assert(process.send, 'Start via rtp-stage.mjs')
 const secret = generateSecretKey()
 const workers = Number(process.argv[2] ?? 0)
-assert([0, 2, 4].includes(workers))
+assert([0, 2, 4, 6].includes(workers))
 let pool
 const peers = [], stops = []
 const negotiated = new WeakMap()

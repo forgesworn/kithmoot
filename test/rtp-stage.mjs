@@ -209,7 +209,7 @@ try {
   }
   const callId = hex(16)
   const workers = Number(process.env.RTP_TRANSPORT_WORKERS ?? 0)
-  assert(workers === 0 || ([2, 4].includes(workers) && forced && !impair && !impairUpload && size >= 6))
+  assert(workers === 0 || ([2, 4, 6].includes(workers) && forced && !impair && !impairUpload && size >= 6))
   const publishSpacingMs = Number(process.env.RTP_PUBLISH_SPACING_MS ?? 0)
   assert(publishSpacingMs === 0 || (workers && [23, 43].includes(publishSpacingMs)))
   const operator = startOperator(workers)

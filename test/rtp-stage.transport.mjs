@@ -161,6 +161,12 @@ if (!isMainThread && workerData?.shared && parentPort) {
   const loop = monitorEventLoopDelay({ resolution: 10 })
   loop.enable()
   let maxAgeMs = 0, writes = 0, skipped = 0
+  let cpu = process.threadCpuUsage?.()
+  function usage() {
+    const delta = cpu && process.threadCpuUsage(cpu)
+    return { cpuMs: delta && Math.round((delta.user + delta.system) / 1000),
+      heapMiB: Math.round(process.memoryUsage().heapUsed / 1048576) }
+  }
   const live = () => !Atomics.load(shared, 0) && Date.now() < Atomics.load(shared, 1) * 1000 &&
     performance.now() < Atomics.load(shared, 2)
   async function method(name, args) {
@@ -193,7 +199,8 @@ if (!isMainThread && workerData?.shared && parentPort) {
       return true
     }
     if (name === 'sample') {
-      const sample = { loopMs: Math.round(loop.max / 1e6), maxAgeMs: Math.ceil(maxAgeMs), writes, skipped }
+      const sample = { loopMs: Math.round(loop.max / 1e6), maxAgeMs: Math.ceil(maxAgeMs), writes, skipped, ...usage() }
+      cpu = process.threadCpuUsage?.()
       loop.reset()
       maxAgeMs = writes = skipped = 0
       return sample
@@ -221,7 +228,7 @@ if (!isMainThread && workerData?.shared && parentPort) {
     const age = performance.now() - packet.at
     maxAgeMs = Math.max(maxAgeMs, age)
     if (age > 150) assert.fail('Transport worker backlog exceeded 150 ms ' +
-      JSON.stringify({ group, ageMs: Math.round(age), writes, loopMs: Math.round(loop.max / 1e6),
+      JSON.stringify({ group, ageMs: Math.round(age), writes, ...usage(), loopMs: Math.round(loop.max / 1e6),
         incoming: Atomics.load(shared, depth + group), outgoing: Atomics.load(shared, depth + concurrency + group) }))
     const payload = Buffer.from(packet.payload.buffer, packet.payload.byteOffset, packet.payload.length)
     for (let i = 0; i < targets.length; i += 2) {
