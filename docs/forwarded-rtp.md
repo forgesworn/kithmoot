@@ -2598,3 +2598,73 @@ identify which track failed. Neither run reached removal.
 These are short local transport trials. They do not qualify ordinary
 app rooms, independent users, wide area links, physical phones or
 32-client media.
+
+### Gallery checks and control connection failures, 24 December
+
+[Follow-up measurements](evidence/rtp-gallery-observations-20261224.json)
+use the settings above. From 8c133b2f the group page check records
+the missing sound paths, lost packets, concealed samples and the
+location of the largest gaps separately from rejected frames and
+stalled presentations. From d1612fc2 the controller waits for three
+displayed pictures using counts from the affected viewers. It asks
+only for the cameras still waiting for pictures to refresh. It still
+requires everyone to pass the subsequent media checks. The 2 second
+page, 150 ms quiet and 500 ms audio restart limits are unchanged.
+
+Trials 113–115 stopped before any call while connecting a second host.
+The controller timed out connecting to Playwright. From a4b3c3d2
+the error excludes the temporary control endpoint. Two isolated sets
+of three control connections succeeded. Round trips to evaluate a
+short operation ranged from 32 to 417 ms. These are controller
+measurements, not WebRTC round trips. From 97820b8d connections
+start together before local browser launch. Trial 116 reached the
+remote browser, which reported a worker timeout at device setup.
+Spry recorded zero allocations. None of 113–116 measures media.
+
+The same M4 then ran the complete test without remote controllers or
+TURN/TCP clients. Zero measured quiet during steady playback and
+paging is specific to these short intervals. The gallery optimisation
+does not remove the gap when a new signed group replaces the old one.
+
+| Trial | Clients | Slowest group page | Quiet during removal | All continuing microphones | Selected media restored |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 117 | 6 | 561 ms | 648 ms | 736 ms | 1,145 ms |
+| 118 | 16 | 618 ms | 1,328 ms | 1,479 ms | 1,868 ms |
+| 119 | 24 | 812 ms | 2,701 ms | 2,984 ms | 3,616 ms |
+
+Trial 119 displayed 552 remote camera views across the pages. The
+first page had 598 sound and 142 picture paths including 46 remote
+screen views. The new grants were available at 1,094 ms after removal.
+Replacement transports were connected at 1,863 ms. All continuing
+microphone markers were present 1,121 ms later. The removed guest
+had no new packets for 1,155 ms and renewal returned HTTP 403.
+
+Trial 120 used the 32-client settings from trial 104. All 64 TURN
+allocations were active. At 566 and 1,069 ms the 62 screen views
+were displaying pictures and respectively 685 and 751 of 1,054
+sound paths matched. No single listener matched its full set on
+either observation. Worker 7 later exceeded the 150 ms deadline.
+The maximum observed transit was 151 ms with 311 outgoing packets
+pending. The relay drop counter rose from 64 to 96. The first steady
+interval did not start. A missing tone can reflect delay, concealment
+or distortion. These counters do not isolate a cause. All 32 clients
+and the test services shared the same host.
+
+For the following two-host attempts each Mac served the same local
+fixture assets on its own loopback web port. The M1 ran
+`trialServer()` from the matching checkout. Only the browser controls,
+private node signalling and TURN/TCP clients used the tunnels.
+Media deadlines and the 12 second transform worker timeout still apply.
+
+In trial 121 all six TURN allocations connected, but the three-client
+call timed out waiting for simultaneous signed audio and pictures.
+The last observation matched all ten remote sound markers and four
+remote screens. Only two of six camera views displayed. Neither
+direction involving the M1 showed a camera picture. Both relay
+candidates were present there with a pending consent check. The
+relay drop counter stayed at four and the browsers reported no
+rejected frames. The controller connection also reported loss of
+the host. These observations do not establish which event caused
+the timeout or whether all tones played continuously. The local
+control successes and this interrupted run cannot qualify a real
+wide area call.
