@@ -54,7 +54,7 @@ function publishingEncoding(slot: Slot, pressure: Pressure): RTCRtpEncodingParam
 // Chromium can apply media-level a=ptime without including it in the
 // codec's fmtp statistics. Only use the duration from the active mic in
 // this generation's applied answer. The share has its own audio section.
-function microphoneDuration(answer: RTCSessionDescription | null, mid: string): 40 | undefined {
+function microphoneDuration(answer: RTCSessionDescription | null, mid: string): 40 | 60 | undefined {
   if (answer?.type !== 'answer') return
   const sections = answer.sdp.split(/^m=/m).slice(1).map(section => section.trimEnd().split(/\r?\n/))
     .filter(lines => lines.includes('a=mid:' + mid))
@@ -62,7 +62,9 @@ function microphoneDuration(answer: RTCSessionDescription | null, mid: string): 
   const [lines] = sections
   if (!/^audio [1-9]\d* /.test(lines[0]) || !lines.includes('a=recvonly')) return
   const times = lines.filter(line => line.startsWith('a=ptime:'))
-  if (times.length === 1 && times[0] === 'a=ptime:40') return 40
+  if (times.length !== 1) return
+  if (times[0] === 'a=ptime:40') return 40
+  if (times[0] === 'a=ptime:60') return 60
 }
 
 interface RtpSourceAuthority {
@@ -91,7 +93,7 @@ export async function openRtpSources(
   const live = new Set<TrackRole>()
   const speech = new SpeechPriority(() => {})
   let pressure: Pressure
-  let micPacketMs: 40 | undefined
+  let micPacketMs: 40 | 60 | undefined
   let polling: ReturnType<typeof setInterval> | undefined
   let reading = false
   let closed = false

@@ -240,7 +240,7 @@ try {
   const publishSpacingMs = Number(process.env.RTP_PUBLISH_SPACING_MS ?? 0)
   assert(publishSpacingMs === 0 || (workers && [23, 43, 83].includes(publishSpacingMs)))
   const micPacketMs = Number(process.env.RTP_MIC_PACKET_MS ?? 20)
-  assert(micPacketMs === 20 || (micPacketMs === 40 && workers && soundProbe))
+  assert(micPacketMs === 20 || ([40, 60].includes(micPacketMs) && workers && soundProbe))
   const operator = startOperator(workers, micPacketMs)
   heartbeat = () => operator('heartbeat')
   const restarts = pages.map(() => 0)
@@ -661,9 +661,10 @@ try {
   }
   const micPacketRates = states.flatMap((s, i) => slots[i].video || slots[i].screen ? [] :
     [Math.round(s.input * 10000 / operatorStats.elapsedMs) / 10])
-  if (micPacketMs === 40) {
+  if (micPacketMs !== 20) {
     console.error('Microphone packets per second ' + JSON.stringify(micPacketRates))
-    assert(micPacketRates.length === size && micPacketRates.every(rate => rate >= 23.75 && rate <= 26.25),
+    const expectedRate = 1000 / micPacketMs
+    assert(micPacketRates.length === size && micPacketRates.every(rate => rate >= .95 * expectedRate && rate <= 1.05 * expectedRate),
       'Requested microphone packet interval was not observed')
   }
   const audioClockSkewMs = states.flatMap((s, i) => slots[i].video ? [] : [s.clockSkewMs])

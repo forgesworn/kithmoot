@@ -15,7 +15,7 @@ const secret = generateSecretKey()
 const workers = Number(process.argv[2] ?? 0)
 assert([0, 2, 4, 6, 8].includes(workers))
 const micPacketMs = Number(process.argv[3] ?? 20)
-assert(micPacketMs === 20 || (micPacketMs === 40 && workers))
+assert(micPacketMs === 20 || ([40, 60].includes(micPacketMs) && workers))
 let pool
 const peers = [], stops = []
 const negotiated = new WeakMap()
@@ -32,14 +32,14 @@ async function answer(offer, ice, index, slots) {
   // Request a different Opus duration only for the publisher's mic.
   // No change to the share audio or to any listener section. Check the
   // final answer and sign exactly what the browser will receive.
-  if (micPacketMs === 40) {
+  if (micPacketMs !== 20) {
     const parts = result.sdp.split(/(?=^m=)/m)
     assert.equal(parts.length, slots.length + 1)
     const microphones = slots.flatMap((s, i) => s.owner === index && !s.screen && !s.video ? [i + 1] : [])
     assert.equal(microphones.length, 1)
     const i = microphones[0]
     assert(/^m=audio /.test(parts[i]) && /^a=recvonly\s*$/m.test(parts[i]) && !/^a=ptime:/m.test(parts[i]))
-    parts[i] = parts[i].replace(/^a=recvonly/m, 'a=ptime:40\r\na=recvonly')
+    parts[i] = parts[i].replace(/^a=recvonly/m, 'a=ptime:' + micPacketMs + '\r\na=recvonly')
     result.sdp = parts.join('')
   }
   const port = finish(result.sdp)

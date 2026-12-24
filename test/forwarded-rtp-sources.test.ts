@@ -307,14 +307,14 @@ async function publishing(sdp?: string) {
   return { ...setup, sources, mic, sound, tick, encoding }
 }
 
-it('counts 25 packets per second as healthy only on the approved 40 ms mic and still pauses below it', async () => {
+it.each([[40, 50], [60, 33]])('uses the approved %i ms mic duration and still pauses below the rate', async (ms, packets) => {
   vi.useFakeTimers()
   try {
-    const { life, tick, encoding } = await publishing('m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=recvonly\r\na=ptime:40\r\n')
-    for (let i = 0; i < 5; i++) await tick(0, undefined, 50)
+    const { life, tick, encoding } = await publishing('m=audio 9 UDP/TLS/RTP/SAVPF 111\r\na=mid:0\r\na=recvonly\r\na=ptime:' + ms + '\r\n')
+    for (let i = 0; i < 5; i++) await tick(0, undefined, packets)
     expect(encoding(1).active).toBe(true)
     expect(encoding(3).maxFramerate).toBe(12)
-    for (let i = 0; i < 3; i++) await tick(0, undefined, 20)
+    for (let i = 0; i < 3; i++) await tick(0, undefined, 10)
     expect(encoding(1).active).toBe(false)
     expect(encoding(3).maxFramerate).toBe(2)
     life.abort()

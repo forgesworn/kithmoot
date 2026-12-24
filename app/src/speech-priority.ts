@@ -180,12 +180,12 @@ function format(stats: readonly StatLike[], out: StatLike): string {
   return typeof codec?.sdpFmtpLine === 'string' ? codec.sdpFmtpLine : ''
 }
 
-function packetTime(line: string, negotiated?: 40): number {
+function packetTime(line: string, negotiated?: 40 | 60): number {
   const ptime = Number(/(?:^|;)\s*ptime=(\d+)/.exec(line)?.[1])
   return Number.isFinite(ptime) && ptime >= 10 && ptime <= 120 ? ptime : negotiated ?? DEFAULT_PTIME_MS
 }
 
-function sample(stats: readonly StatLike[], out: StatLike, negotiated?: 40): Rate | undefined {
+function sample(stats: readonly StatLike[], out: StatLike, negotiated?: 40 | 60): Rate | undefined {
   const line = format(stats, out)
   // Discontinuous transmission sends next to nothing in silence: the rate
   // says nothing about a busy device then.
@@ -215,7 +215,7 @@ export class SpeechPriority {
   get pausedKeys(): readonly string[] { return this.#pausedKeys }
   get overridden(): boolean { return this.#override }
 
-  update(key: string, connection: object | undefined, stats: readonly StatLike[], mic?: string, camera?: string, micPacketMs?: 40): void {
+  update(key: string, connection: object | undefined, stats: readonly StatLike[], mic?: string, camera?: string, micPacketMs?: 40 | 60): void {
     const reduce = connection && this.#controls.get(connection)
     if (!reduce || !mic) return this.#release(key)
     let path = this.#paths.get(key)
