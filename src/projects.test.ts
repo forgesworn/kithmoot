@@ -52,6 +52,19 @@ describe('signed shared project wire boundary', () => {
     }
   })
 
+  it('reads old snapshots but never signs a named room into a shared project', async () => {
+    const signer = { ...owner.identity, signEvent: vi.fn(owner.identity.signEvent) }
+    const body = record()
+    if (body.op !== 'snapshot') throw new Error('fixture')
+    const members = [owner, member, stranger, who()].map(p => p.identity.pubkey).sort()
+    const link = encodeRoomLink('https://example.test/j/', { invitation: createRoomInvitation(true).invitation,
+      relays: [], iceUrls: [], policy: { tier: 'open', members } })
+    body.definition.rooms = [{ room: 'ab'.repeat(32), name: 'Named accounts', link }]
+    expect(projectRecord(raw(body), now)).toEqual(body)
+    await expect(signProject(signer, body, now)).rejects.toThrow('named accounts')
+    expect(signer.signEvent).not.toHaveBeenCalled()
+  })
+
   it('binds ciphertext to the intended member and authenticates both the outer and inner events', async () => {
     const inner = await signProject(owner.identity, record(), now), outer = wrapProject(inner, member.identity.pubkey, now)
     expect(await unwrapProject(outer, member.identity, now)).toEqual(inner)

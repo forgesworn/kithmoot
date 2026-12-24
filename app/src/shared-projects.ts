@@ -299,7 +299,7 @@ export class SharedProjectsPanel {
     if (!this.editor.open) this.editor.showModal()
     this.el('sharedProjectName').focus()
   }
-  persistent(room: KnownRoom): boolean { try { const link = parseRoomLink(room.link); return !!link.invitation?.persistent && !link.pairingCode } catch { return false } }
+  persistent(room: KnownRoom): boolean { try { const link = parseRoomLink(room.link); return !!link.invitation?.persistent && !link.pairingCode && !link.policy?.members?.length } catch { return false } }
   renderSelections(review: boolean): void {
     const people = new Map(this.options.people().map(p => [p.pubkey, p]))
     for (const member of this.#selectedMembers.values()) if (!people.has(member.pubkey)) people.set(member.pubkey, { pubkey: member.pubkey, label: member.name ?? shortPerson(member.pubkey), agent: member.kind === 'agent' })

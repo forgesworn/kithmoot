@@ -129,7 +129,13 @@ export function projectRecord(event: Event, now = Math.floor(Date.now() / 1000))
 export async function signProject(identity: ParticipantIdentity, record: ProjectRecord, now = Math.floor(Date.now() / 1000)): Promise<Event> {
   const template = { kind: PROJECT_KIND, created_at: now, tags: [['d', record.project], ['l', PROJECT_APP]], content: JSON.stringify(record) }
   if (encoder.encode(template.content).length > MAX_PROJECT_BYTES) throw new Error('The project exceeds the shared directory size limit')
-  if (!Number.isSafeInteger(now) || now < 0 || !parseProjectRecord(template.content, identity.pubkey)) throw new Error('Invalid shared project update')
+  const checked = parseProjectRecord(template.content, identity.pubkey)
+  if (!Number.isSafeInteger(now) || now < 0 || !checked) throw new Error('Invalid shared project update')
+  // Keep older snapshots readable, but never distribute a named room to a
+  // project's independent (and changeable) set of people and agents.
+  if (checked.op === 'snapshot' && checked.definition.rooms.some(room => parseRoomLink(room.link).policy?.members?.length)) {
+    throw new Error('Remove rooms limited to named accounts before sharing this project.')
+  }
   const signed = await identity.signEvent(template)
   if (signed.pubkey !== identity.pubkey || signed.kind !== template.kind || signed.created_at !== template.created_at ||
       signed.content !== template.content || JSON.stringify(signed.tags) !== JSON.stringify(template.tags) || !projectRecord(signed, now)) throw new Error('The signer changed or refused the project update')

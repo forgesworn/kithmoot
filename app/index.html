@@ -2007,6 +2007,18 @@
                aria-describedby="newRoomYourNameError" />
         <p id="newRoomYourNameError" class="formError" hidden>Type the name people here will see.</p>
       </div>
+      <label id="namedGroupRow" class="checkboxRow" hidden>
+        <input id="namedGroup" type="checkbox" aria-controls="namedGroupFields" />
+        <span>Limit this room to four Nostr accounts</span>
+      </label>
+      <div id="namedGroupFields" hidden>
+        <label for="namedOwner">Your account</label>
+        <input id="namedOwner" readonly spellcheck="false" />
+        <label for="namedPeers">Three other public npubs, one per line</label>
+        <textarea id="namedPeers" rows="5" maxlength="512" autocomplete="off" autocapitalize="off"
+                  spellcheck="false" aria-describedby="namedHint"></textarea>
+        <p class="note" id="namedHint">Check each key privately. All four can call and share their screens. The room has no end date. After creating it, invite each person separately from People. Never forward the room address. It can unlock messages.</p>
+      </div>
       <fieldset id="roomCallMode">
         <legend>Call mode</legend>
         <label class="checkboxRow">
@@ -2414,6 +2426,11 @@
               <p id="infoEnds" class="infoSub" hidden></p>
             </div>
           </section>
+          <details id="namedRoster" hidden>
+            <summary>Named accounts</summary>
+            <p class="note">Never forward the room address. It can unlock messages. The creator can send a sealed invitation from each member’s private chat.</p>
+            <ul id="namedRosterList"></ul>
+          </details>
           <div class="infoActions">
             <button id="infoCall" type="button" class="infoAction"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-phone"/></svg><span>Call</span></button>
             <button id="infoInvite" type="button" class="infoAction"><svg class="i" aria-hidden="true" focusable="false"><use href="#i-personAdd"/></svg><span>Invite</span></button>
