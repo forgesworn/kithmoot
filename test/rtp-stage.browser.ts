@@ -37,6 +37,13 @@ declare global {
   }
 }
 let reply: ((v: unknown) => void) | undefined
+function stopFor(stage: string) {
+  // This label is supplied by the test, never by an event or exception.
+  return () => {
+    if (!failure) console.error('RTP stopped ' + stage)
+    fail()
+  }
+}
 function fail() {
   if (!failure && window.trialRestart) console.error('RTP renewal ' + JSON.stringify({ phase, refreshed, rotations }))
   failure = true
@@ -80,23 +87,23 @@ function retire(keep = false) {
 worker.onmessage = e => {
   if (e.data === 'handoff') return retire(true)
   if (e.data === 'revoked') return retire()
-  if (e.data === 'failed') return fail()
+  if (e.data === 'failed') return stopFor('worker refusal')()
   if (e.data?.update === 'trial-transform') {
     console.error('RTP transform ' + e.data.reason + ' slot ' + e.data.index)
     return
   }
   if (e.data?.update === 'media-roles') {
-    if (!admitted || e.data.digest !== admitted.digest || failure) return fail()
+    if (!admitted || e.data.digest !== admitted.digest || failure) return stopFor('role mismatch')()
     mediaRoles = e.data.roles
     try {
       if (viewer && mediaRoles) monitor(mediaRoles)
-      void sources?.recheck().catch(fail)
-    } catch { fail() }
+      void sources?.recheck().catch(stopFor('capture recheck'))
+    } catch { stopFor('monitor')() }
     return
   }
   reply?.(e.data)
 }
-worker.onerror = worker.onmessageerror = fail
+worker.onerror = worker.onmessageerror = stopFor('worker event')
 
 // A scheduled login can overlap a media sample. The worker uses a
 // single reply slot, so serialize requests without delaying transforms.
@@ -109,7 +116,7 @@ function rpc(method: string, arg?: unknown) {
 async function request(method: string, arg?: unknown) {
   if (failure || reply) throw Error('Unavailable transform worker')
   const result = await new Promise(resolve => {
-    const timer = setTimeout(fail, 12000)
+    const timer = setTimeout(stopFor('worker timeout'), 12000)
     reply = data => { clearTimeout(timer); resolve(data) }
     worker.postMessage({ method, arg })
   })
@@ -290,14 +297,14 @@ function sink(index: number, track: MediaStreamTrack, camera?: AbortSignal) {
     }
     if (camera) camera.addEventListener('abort', detach, { once: true })
     else clean.push(detach)
-    void tile.play().catch(() => { if (!camera?.aborted && tile.isConnected) fail() })
+    void tile.play().catch(() => { if (!camera?.aborted && tile.isConnected) stopFor('video playback')() })
   } else {
     observe(index, stream)
     // Chrome needs a media element to pull the incoming WebRTC stream.
     const el = document.createElement('audio')
     el.muted = true
     el.srcObject = stream
-    void el.play().catch(fail)
+    void el.play().catch(stopFor('audio playback'))
     const input = context.createMediaStreamSource(stream)
     const meter = context.createAnalyser(), silent = context.createGain()
     silent.gain.value = 0
@@ -374,7 +381,7 @@ function pinnedPeer(ice: RTCIceServer & { grant?: NostrEvent }, binding: RtpEndp
   const access: Parameters<typeof openNodeRtpPeer>[2] = async () => ({
     state: 'active', grant: value, offer: { v: 1, endpoint: node.origin, token, expiresAt: value.expiration },
   })
-  const handle = { signal: owner.signal, retire: () => { owner.abort(); fail() } }
+  const handle = { signal: owner.signal, retire: () => { owner.abort(); stopFor('node transport')() } }
   const config: Parameters<typeof openNodeRtpPeer>[4] = {
     rotation: window.trialRestart && {
       ...binding, current: () => lifetime === owner ? admitted : undefined,
@@ -487,7 +494,7 @@ async function start() {
     throw Error('Missing test device roles')
   capture = new AbortController()
   sources = await openRtpSources(pc, slots, links, {
-    signal: capture.signal, current: () => admitted === group && !failure, retire: fail,
+    signal: capture.signal, current: () => admitted === group && !failure, retire: stopFor('capture'),
     async presence(live) {
       const result = await rpc('capture', { live, digest: group.digest }) as true | { stopped: string }
       if (result !== true) throw Error('Inactive source generation during advert (' + result?.stopped + ')')

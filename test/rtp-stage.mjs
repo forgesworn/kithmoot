@@ -201,7 +201,8 @@ try {
     }
     page.on('pageerror', e => console.error('Browser failure', e.message))
     page.on('console', m => {
-      if (m.text().startsWith('RTP transform ') || m.text().startsWith('RTP route ') || (renewalTrial && m.text().startsWith('RTP renewal ')))
+      if (m.text().startsWith('RTP transform ') || m.text().startsWith('RTP route ') ||
+          m.text().startsWith('RTP stopped ') || (renewalTrial && m.text().startsWith('RTP renewal ')))
         console.error(i, m.text())
     })
     await page.waitForFunction(() => !!window.trial, undefined, { timeout: 8000 })
@@ -365,6 +366,15 @@ try {
     // when a new call has already reused this viewer position.
     const select = (viewer, seq, ids) => operator('select',
       { viewer, digest, label: routes[viewer][0].sender, seq, ids })
+    function playbackMarkers(values) {
+      const tones = slots.map((slot, i) => slot.video ? null :
+        values.filter((v, client) => slot.owner !== client && v.media[i].audible).length)
+      const pictures = values.flatMap((v, client) => v.media.filter((m, i) =>
+        slots[i].video && slots[i].owner !== client && m.visible > 0).map(m => m.visible))
+      const listeners = values.filter((v, client) => v.media.every((m, i) =>
+        slots[i].video || slots[i].owner === client || m.audible)).length
+      return { listeners, pictures: pictures.length, tones: tones.filter(t => t !== null) }
+    }
     async function startViewers(current, offset = 0) {
       const startTime = performance.now()
       let started = 0
@@ -383,14 +393,26 @@ try {
         }
       }))
       if (serial === 1 && initialHold) {
-        await delay(initialHold)
+        const holdAt = performance.now()
+        const playback = []
+        if (workers) {
+          // Sample during the existing hold. Only audio and presentation
+          // video can arrive. A transport copy is not proof of playout.
+          for (const due of [initialHold / 2, initialHold]) {
+            await delay(Math.max(0, holdAt + due - performance.now()))
+            const values = await all('playback')
+            const sample = { ms: Math.round(performance.now() - holdAt), ...playbackMarkers(values) }
+            playback.push(sample)
+            console.error('Before gallery ' + JSON.stringify(sample))
+          }
+        } else await delay(initialHold)
         const snapshot = await operator('snapshot')
         const totals = snapshot.map(row => row.copies.reduce((n, v) => n + v, 0))
         const paths = snapshot.map(row => row.copies.filter(n => n > 0).length)
         const sound = paths.filter((_, i) => !slots[i].video).reduce((a, b) => a + b, 0)
         const shares = paths.filter((_, i) => slots[i].video && slots[i].screen).reduce((a, b) => a + b, 0)
         const cameras = totals.filter((_, i) => slots[i].video && !slots[i].screen).reduce((a, b) => a + b, 0)
-        beforeFirstPage = { holdMs: initialHold, sound, shares, cameraPackets: cameras }
+        beforeFirstPage = { holdMs: initialHold, sound, shares, cameraPackets: cameras, ...(workers && { playback }) }
         assert.equal(cameras, 0)
         assert.equal(sound, (count + 2) * (count - 1))
         assert.equal(shares, 2 * (count - 1))
@@ -455,10 +477,8 @@ try {
       observeMics(values)
       if (workers && elapsed() - lastProgress >= 1000) {
         lastProgress = elapsed()
-        const tones = slots.map((slot, i) => slot.video ? null :
-          values.filter((v, client) => slot.owner !== client && v.media[i].audible).length)
         console.error('Playback markers ' + JSON.stringify({ serial, ms: lastProgress - readyAt,
-          ready: values.filter(ready).length, tones: tones.filter(t => t !== null) }))
+          ready: values.filter(ready).length, ...playbackMarkers(values) }))
       }
       const missing = new Set()
       for (const [client, row] of values.entries()) for (const [i, value] of row.media.entries()) {
