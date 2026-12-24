@@ -263,6 +263,8 @@ try {
   const id = deriveRoom(Buffer.from(invitation, 'hex')).roomId
   const operatorRoom = process.env.RTP_OPERATOR_ROOM === '1'
   const forwarderGrant = process.env.RTP_FORWARDER_GRANT === '1'
+  const roomKeeper = process.env.RTP_ROOM_KEEPER === '1'
+  if (roomKeeper) assert(forwarderGrant && delayed && !rejoin && !soak)
   const audioWindowMs = Number(process.env.RTP_AUDIO_WINDOW_MS ?? 0)
   const spread = Number(process.env.RTP_PRESENCE_SPREAD_MS ?? 0)
   assert(spread === 0 || (audioWindowMs && size > 1 && [4000, 8000, 10000].includes(spread)))
@@ -332,6 +334,17 @@ try {
       for (const row of joined) for (const value of [row.device, row.participant, row.join])
         assert(!JSON.stringify(projected).includes(value))
       desk.proof.keeperRecovery = true
+    } else if (roomKeeper) {
+      assert.equal(serial, 1)
+      await call(clients[0], 'inviteMeeting', { key: Array.from(authoritySk), devices })
+      await wait('status', rows => rows.every(v => v.invited === serial), 'signed room invitations')
+      await Promise.all(clients.map((page, i) => call(page, 'request', { presenter: i < 2, holdDecision: i === count - 1 })))
+      projected = await call(clients[0], 'approveMeeting', Array.from(authoritySk))
+      assert.deepEqual(Object.keys(projected).sort(), ['digest', 'lease', 'sources'])
+      const projection = JSON.stringify(projected)
+      for (const row of joined) for (const value of [row.device, row.participant, row.join])
+        assert(!projection.includes(value))
+      desk.proof.keeperApproval = true
     } else {
       const round = { room, call: callId, epoch: joined[0].epoch, serial, nonce: hex(16), operator: operatorKey }
       const keeper = trialAudience(node, round, joined.map(m => m.device), await call(clients[0], 'roster'),
@@ -367,14 +380,16 @@ try {
     } else if (delayed) {
       // Send every other grant to the final listener while its private
       // decision is still withheld. It must have installed none of them.
-      await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions.slice(0, -1))])
+      if (roomKeeper) await issuedLogins
+      else await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions.slice(0, -1))])
       await wait('status', rows => rows.slice(0, -1).every(v => v.serial === serial), 'first approvals')
       await onPages(clients.slice(0, -1))('publish')
       await wait('status', rows => {
         const last = rows.at(-1)
         return last.serial < serial && !last.accepted && !last.rejected && last.buffered === count - 1
       }, 'early sealed grants')
-      await call(clients[0], 'distribute', decisions.slice(-1))
+      if (roomKeeper) await call(clients.at(-1), 'resumeDecision')
+      else await call(clients[0], 'distribute', decisions.slice(-1))
     } else await Promise.all([issuedLogins, call(clients[0], 'distribute', decisions)])
     let stopped = false
     const current = () => assert(!stopped, 'Relay setup cancelled')
@@ -609,10 +624,10 @@ try {
     const mediaMs = Math.round(performance.now() - since)
     assert.equal(routeResamples.length, count)
     assert(routeResamples.every(n => Number.isSafeInteger(n) && n >= 0 && n <= 4))
-    return { slots, start, relayPairs, routeResamples, permit, audience, signedAnswers: answers.length,
+    return { slots, start, relayPairs, routeResamples, permit, audience, lease, signedAnswers: answers.length,
       connectedMs, continuingMicsMs, mediaMs, digest, phaseMs, select }
   }
-  const { start, slots, relayPairs, routeResamples, signedAnswers, permit, audience, digest, select } = await connect(joined, 1, performance.now())
+  const { start, slots, relayPairs, routeResamples, signedAnswers, permit, audience, lease, digest, select } = await connect(joined, 1, performance.now())
   const checkAdverts = (withdrawn = []) => until('adverts', rows => rows.every(row =>
     row.length === slots.length && row.every((value, i) => value === (!withdrawn.includes(i) ? 'live'
       : !slots[i].video && !slots[i].screen ? 'muted' : 'absent'))), 'capture reflected in room presence')
@@ -656,22 +671,29 @@ try {
   if (audioWindowMs) presenceTrace = signalling.observePresence(steadyAt)
   const endPauses = loopPauses(steadyAt)
   const renewals = soak ? Math.floor(seconds / 120) : 1
-  let previous = permit
+  let previous = roomKeeper ? lease : permit
   const waitUntil = ms => delay(Math.max(0, steadyAt + ms - performance.now()))
   for (let n = 1; n <= renewals; n++) {
     // Keep the keeper renewal between client restarts. The prior permit
     // must still be within its lifetime for the stale decision check.
     await waitUntil(soak ? (n - .5) * 120_000 : seconds * 500)
     const later = Math.floor(Date.now() / 1000)
-    const renewal = signRtpPlan(node, audience, authoritySk, later, later + 270)
-    const nextLease = projectRtpRoutes(node, audience, renewal, later).lease
+    const renewal = roomKeeper ? await call(pages[0], 'renewMeeting', Array.from(authoritySk))
+      : signRtpPlan(node, audience, authoritySk, later, later + 270)
+    if (roomKeeper) {
+      assert.deepEqual(Object.keys(renewal).sort(), ['digest', 'expires', 'operator'])
+      assert(renewal.digest === digest && renewal.operator === operatorKey && renewal.expires > lease.expires)
+    }
+    const nextLease = roomKeeper ? renewal : projectRtpRoutes(node, audience, renewal, later).lease
     assert.equal(await operator('permit', nextLease), true)
     assert.equal(await operator('permit', { ...nextLease, expires: previous.expires }), false)
-    await call(pages[0], 'distribute', sealRtpDecisions(node, audience, renewal, authoritySk))
+    if (!roomKeeper) await call(pages[0], 'distribute', sealRtpDecisions(node, audience, renewal, authoritySk))
     await until('status', rows => rows.every(row => row.renewals === n), 'signed renewal')
-    await call(pages[0], 'distribute', sealRtpDecisions(node, audience, previous, authoritySk))
+    if (roomKeeper) await call(pages[0], 'staleMeeting', Array.from(authoritySk))
+    else await call(pages[0], 'distribute', sealRtpDecisions(node, audience, previous, authoritySk))
     await until('status', rows => rows.every(row => row.stale === n && row.renewals === n), 'stale permit refusal')
     previous = renewal
+    if (roomKeeper) desk.proof.keeperRenewal = true
     if (soak) {
       const audio = (await all('continuity', 'report')).flat()
       const pictures = await all('sample')

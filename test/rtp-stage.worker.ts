@@ -7,7 +7,11 @@ import { spryHash } from '../src/spry.js'
 import { RoomSession } from '../src/session.js'
 import { localIdentity } from '../src/identity.js'
 import type { NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
-import { watchRtpRequests } from '../app/src/forwarded-rtp-keeper.js'
+import { inviteRtpMeeting } from '../app/src/forwarded-rtp-meeting.js'
+import { readRtpDecision, sealRtpDecisions } from '../src/realtime/rtp-decision.js'
+import type { RtpPermission } from '../src/realtime/rtp-readiness.js'
+import type { Event as NostrEvent } from 'nostr-tools/pure'
+import { rtpRoster, watchRtpRequests } from '../app/src/forwarded-rtp-keeper.js'
 import { watchNodeRtp } from '../app/src/forwarded-rtp-inbox.js'
 import { RtpFramePipes, type RtpFrameTransformer } from '../app/src/forwarded-rtp-transforms.js'
 import type { SignedRtpCall } from '../app/src/forwarded-rtp-call.js'
@@ -42,6 +46,13 @@ async function join({ url, invitation, call, node, operatorKey, token, heartbeat
   }
   websocketImplementation = Socket
   relay = rtpRoomTransport(node, localIdentity(secret), { websocketImplementation })
+  const subscribe = relay.subscribeMonitored.bind(relay)
+  relay.subscribeMonitored = (filters, deliver, ...args) => subscribe(filters, (event, via) => {
+    if (holdDecision && filters[0]['#p']?.[0] === local && readRtpDecision(node, event, secret)) {
+      holdDecision = false
+      resumeDecision = () => deliver(event, via)
+    } else deliver(event, via)
+  }, ...args)
   room = new RoomSession({
     identity: localIdentity(generateSecretKey()), deviceSk: secret, secret: hexToBytes(invitation),
     // Keep the normal room reply jitter. Simultaneous arrivals can
@@ -57,6 +68,60 @@ async function join({ url, invitation, call, node, operatorKey, token, heartbeat
   pinnedNode = node
   await watch()
   return identity()
+}
+
+// Test-only delay at the recipient, after the real writer's receipt.
+// No keeper decision or addressed request has to leave a room worker.
+let holdDecision = false
+let resumeDecision: (() => void) | undefined
+let confirmMeeting: Awaited<ReturnType<typeof inviteRtpMeeting>> | undefined
+let initialDecision: NostrEvent | undefined
+let permissions: RtpPermission[] | undefined
+const permitted = (device: string, participant: string, role: TrackRole) =>
+  !room.removed.has(participant) && !!permissions?.some(m =>
+    m.device === device && m.participant === participant && m.roles.includes(role))
+
+async function meeting(action: string, data: { key: number[]; devices?: string[] }) {
+  const key = Uint8Array.from(data.key)
+  data.key.fill(0)
+  try {
+    if (action === 'inviteMeeting') {
+      const roster = rtpRoster(room, room.call!.id, room.callJoin!)
+      if (permissions || data.devices?.length !== roster.length || data.devices[0] !== local)
+        throw Error('Unexpected keeper roster')
+      // The synthetic host chose two presenters. Read each identity and
+      // active join on the keeper's own room connection.
+      permissions = data.devices.map((device, i) => {
+        const member = roster.find(m => m.device === device)
+        if (!member) throw Error('Missing approved room join')
+        return { ...member, roles: i < 2 ? ['mic', 'camera', 'screen', 'screen-audio'] : ['mic', 'camera'] }
+      })
+      confirmMeeting = await inviteRtpMeeting(room, pinnedNode, relay, {
+        signal: inbox.signal, close: inbox.close, keeperStart: inbox.keeperStart,
+        async sendKeeperEnvelope(event) {
+          if (event.tags.some(t => t[0] === 'p' && t[1] === local) && readRtpDecision(pinnedNode, event, secret))
+            initialDecision = structuredClone(event)
+          await inbox.sendKeeperEnvelope(event)
+        },
+      }, key, permissions, permitted)
+      return true
+    }
+    if (action === 'approveMeeting') {
+      if (!confirmMeeting) throw Error('No keeper invitation')
+      const approve = confirmMeeting
+      confirmMeeting = undefined
+      return await approve(key)
+    }
+    if (action === 'renewMeeting') return await inbox.renewMeeting(key, permitted)
+    // Resend the original, still unexpired permit in fresh envelopes.
+    // A duplicate relay event would test only relay deduplication.
+    const previous = initialDecision && readRtpDecision(pinnedNode, initialDecision, secret)
+    initialDecision = undefined
+    if (!previous || !group?.verify() || group.digest !== previous.digest || inbox.status().renewals !== 1)
+      throw Error('Missing prior keeper approval')
+    await Promise.all(sealRtpDecisions(pinnedNode, previous.plan, previous.permit, key).map(inbox.sendKeeperEnvelope))
+    return true
+  } finally { key.fill(0) }
 }
 
 function identity() {
@@ -217,7 +282,16 @@ self.onmessage = async ({ data }) => {
         } else inbox.next()
         return self.postMessage(identity())
       }
+      case 'inviteMeeting': case 'approveMeeting': case 'renewMeeting': case 'staleMeeting':
+        return self.postMessage(await meeting(data.method, data.arg))
+      case 'resumeDecision': {
+        if (!resumeDecision || group) throw Error('No withheld decision')
+        resumeDecision()
+        resumeDecision = undefined
+        return self.postMessage(true)
+      }
       case 'request': {
+        holdDecision = data.arg.holdDecision === true
         const id = () => newPublication(local).id
         const { presenter } = data.arg
         // Synthetic adverts use independent track IDs, as in an ordinary

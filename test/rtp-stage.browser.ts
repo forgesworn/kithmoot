@@ -870,7 +870,12 @@ Object.assign(window, { trial: {
     generationHz = (options.serial - 1) * 750
     return rpc('next', options)
   },
-  request: (args: { presenter: boolean }) => rpc('request', args),
+  inviteMeeting: (args: { key: number[]; devices: string[] }) => rpc('inviteMeeting', args),
+  approveMeeting: (key: number[]) => rpc('approveMeeting', { key }),
+  renewMeeting: (key: number[]) => rpc('renewMeeting', { key }),
+  staleMeeting: (key: number[]) => rpc('staleMeeting', { key }),
+  resumeDecision: () => rpc('resumeDecision'),
+  request: (args: { presenter: boolean; holdDecision?: boolean }) => rpc('request', args),
   roster: () => rpc('roster'),
   declarations: () => rpc('declarations'),
   distribute: (wraps: NostrEvent[]) => rpc('distribute', wraps),

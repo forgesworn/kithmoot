@@ -3,6 +3,8 @@ import { afterEach, expect, it, vi } from 'vitest'
 import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import { readNodeRoom, signNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { initSync } from '../app/src/vendor/fleetwing/forgesworn_sframe.js'
+import { inviteRtpMeeting } from '../app/src/forwarded-rtp-meeting.js'
+import type { RtpPermission } from '../src/realtime/rtp-readiness.js'
 import { watchRtpRequests } from '../app/src/forwarded-rtp-keeper.js'
 import { sealRtpChallenges, requestRtpSlots } from '../src/realtime/rtp-readiness.js'
 import { publishRoomSignal, publishRtpBatch, rtpRoomTransport } from '../app/src/forwarded-rtp-node.js'
@@ -29,11 +31,11 @@ afterEach(async () => {
 })
 const id = (n: number) => n.toString(16).padStart(32, '0')
 
-async function fixture(agent = false, count = 2) {
+async function fixture(agent = false, count = 2, lifetime?: number) {
   const secret = generateSecretKey(), authoritySk = generateSecretKey(), sim = new SimRelay()
   const now = Math.floor(Date.now() / 1000)
   const node = readNodeRoom(signNodeRoom({ authoritySk, room: deriveRoom(secret).roomId,
-    serviceKey: getPublicKey(generateSecretKey()), origin: 'https://trial.example', now }), now)!
+    serviceKey: getPublicKey(generateSecretKey()), origin: 'https://trial.example', now, endsAt: lifetime ? now + lifetime : undefined }), now)!
   const keys = Array.from({ length: count }, () => generateSecretKey())
   const relays = keys.map(key => rtpRoomTransport(node, localIdentity(key)))
   const rooms = keys.map((deviceSk, i) => {
@@ -726,4 +728,117 @@ it('cancels the keeper round if a newer signed decision arrives during collectio
   expect(f.sim.published.slice(start).some(event =>
     decisions.readRtpDecision(f.node, event, f.keys[1])?.plan.serial === 2)).toBe(false)
   for (const groups of f.opened) expect(groups).toHaveLength(1)
+})
+
+
+// Real room joins and room keys, with only the physical sockets replaced.
+async function meetingFixture(lifetime?: number) {
+  const f = await fixture(false, 3, lifetime)
+  const writer = generationWriters(f)
+  const subs = await Promise.all(f.rooms.map((room, i) => {
+    const relay = f.relays[i]
+    relay.subscribeMonitored = (filters, deliver, monitor) => {
+      const unsubscribe = f.sim.subscribe(filters, deliver)
+      queueMicrotask(() => monitor.onRelay!({ url: f.node.relay, phase: 'complete', eventsSeen: 0 }))
+      return { unsubscribe, retry: vi.fn() }
+    }
+    return watchNodeRtp(room, f.node, relay, f.keys[i], { ...f.route, onOpen: () => {} })
+  }))
+  const plan = f.plan(1)
+  const permitted: RtpPermission[] = plan.members.map(({ device, participant, sid, join }) =>
+    ({ device, participant, sid, join, roles: ['mic', 'camera'] }))
+  const [keeper] = subs
+  const policy = vi.fn(() => true)
+  const invite = () => inviteRtpMeeting(f.rooms[0], f.node, f.relay, keeper, f.authoritySk, permitted, policy)
+  const requestAll = () => Promise.all(subs.map((s, i) => s.request(plan.members[i].tracks)))
+  const publishAll = () => Promise.all(subs.map(s => s.publish()))
+  async function approve() {
+    const finish = await invite()
+    await requestAll()
+    return finish(f.authoritySk)
+  }
+  return { ...f, subs, keeper, writer, permitted, policy, invite, requestAll, publishAll, approve }
+}
+
+it('lets the live keeper issue and renew a meeting without returning any private decision', async () => {
+  const f = await meetingFixture(245)
+  const confirm = await f.invite()
+  await expect(f.invite()).rejects.toThrow()
+  await f.requestAll()
+  const routes = await confirm(f.authoritySk)
+  await expect(confirm(f.authoritySk)).rejects.toThrow()
+  expect(Object.keys(routes).sort()).toEqual(['digest', 'lease', 'sources'])
+  for (const m of f.permitted) for (const id of [m.device, m.participant, m.join])
+    expect(JSON.stringify(routes)).not.toContain(id)
+  expect(routes.sources).toHaveLength(3)
+  expect(routes.lease.expires).toBeLessThan(f.node.endsAt!)
+  await expect(f.keeper.renewMeeting(f.authoritySk, f.policy)).rejects.toThrow()
+  await f.publishAll()
+  for (const sub of f.subs) expect(sub.grantedDigest()).toBe(routes.digest)
+  const lease = await f.keeper.renewMeeting(f.authoritySk, f.policy)
+  expect(lease).toEqual({ ...routes.lease, expires: f.node.endsAt })
+  for (const sub of f.subs) {
+    expect(sub.status().renewals).toBe(1)
+    expect(sub.grantedDigest()).toBe(routes.digest)
+  }
+  await expect(f.keeper.renewMeeting(f.authoritySk, f.policy)).rejects.toThrow()
+  expect(f.keeper.signal.aborted).toBe(false)
+})
+
+it.each(['missing', 'stale join', 'different signer', 'role withdrawn', 'epoch changed'])(
+  'withholds the first operator layout on %s', async fault => {
+    const f = await meetingFixture()
+    if (fault === 'missing' || fault === 'stale join') {
+      if (fault === 'missing') f.permitted.pop()
+      else f.permitted[1].join = id(988)
+      await expect(f.invite()).rejects.toThrow()
+      expect(f.writer.writes).not.toHaveBeenCalled()
+    } else {
+      const confirm = await f.invite()
+      await f.requestAll()
+      if (fault === 'role withdrawn') f.policy.mockReturnValue(false)
+      if (fault === 'epoch changed') await f.rekey()
+      await expect(confirm(fault === 'different signer' ? generateSecretKey() : f.authoritySk)).rejects.toThrow()
+      expect(f.writer.writes).toHaveBeenCalledTimes(2)
+    }
+    expect(f.keeper.signal.aborted).toBe(true)
+    for (const sub of f.subs) expect(sub.grantedDigest()).toBeUndefined()
+  })
+
+it('times out an unfinished keeper invitation and cannot reuse it', async () => {
+  const f = await meetingFixture()
+  vi.useFakeTimers()
+  const confirm = await f.invite()
+  vi.advanceTimersByTime(20_001)
+  expect(f.keeper.signal.aborted).toBe(true)
+  await expect(confirm(f.authoritySk)).rejects.toThrow()
+})
+
+it('rechecks live permissions and retires a refused keeper renewal', async () => {
+  const f = await meetingFixture()
+  await f.approve()
+  await f.publishAll()
+  f.policy.mockReturnValue(false)
+  await expect(f.keeper.renewMeeting(f.authoritySk, f.policy)).rejects.toThrow()
+  expect(f.keeper.signal.aborted).toBe(true)
+  expect(f.subs.every(s => s.status().renewals === 0)).toBe(true)
+})
+
+it('cannot extend a live call while a relay receipt is outstanding', async () => {
+  const f = await meetingFixture()
+  await f.approve()
+  await f.publishAll()
+  const barrier = Promise.withResolvers<void>()
+  const original = f.relay.publish.bind(f.relay)
+  f.relay.publish = async (event, ...args) => {
+    if (event.kind === KINDS.SIGNAL_WRAP) await barrier.promise
+    return original(event, ...args)
+  }
+  const renewal = f.keeper.renewMeeting(f.authoritySk, f.policy)
+  await expect(f.keeper.renewMeeting(f.authoritySk, f.policy)).rejects.toThrow()
+  expect(f.keeper.status().renewals).toBe(0)
+  barrier.reject(Error('Room refused the write'))
+  await expect(renewal).rejects.toThrow()
+  expect(f.keeper.signal.aborted).toBe(true)
+  expect(f.subs.every(s => s.status().renewals === 0)).toBe(true)
 })

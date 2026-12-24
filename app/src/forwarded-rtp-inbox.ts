@@ -4,9 +4,9 @@ import { KINDS } from '../../src/kinds.js'
 import { unwrapForwardedSignal } from '../../src/signal.js'
 import type { RoomSession } from '../../src/session.js'
 import type { RelayPoolClient, MonitoredSubscription } from '../../src/relay-pool.js'
-import { readRtpDecision } from '../../src/realtime/rtp-decision.js'
+import { readRtpDecision, sealRtpDecisions } from '../../src/realtime/rtp-decision.js'
 import { SLOT_ORDER } from '../../src/peer-slots.js'
-import type { RtpEndpoint } from '../../src/realtime/rtp-admission.js'
+import { signRtpPlan, type RtpEndpoint } from '../../src/realtime/rtp-admission.js'
 import { readRtpChallenge, requestRtpSlots } from '../../src/realtime/rtp-readiness.js'
 import type { TrackRole } from '../../src/types.js'
 import { removalRound, type RtpRecoveryPolicy } from './forwarded-rtp-recovery.js'
@@ -63,6 +63,7 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
   const remember = (decision: NonNullable<ReturnType<typeof readRtpDecision>>) => ({
     ...decision, deadline: performance.now() + Math.min(300_000, decision.permit.expires * 1000 - Date.now()),
   })
+  let starting = false, renewing = false
   let connected = false
   let requestEpoch = room.epoch
   // No more than one encrypted envelope per current remote device.
@@ -328,6 +329,54 @@ export async function watchNodeRtp(room: RoomSession, record: NodeRoomRecord, re
     if (!live()) throw Error('Inactive node subscription')
     return {
       signal: lifetime.signal, close, sendKeeperEnvelope,
+      // The first round belongs to this exact room subscription. A failed
+      // round cannot be reissued against a different join on the same socket.
+      keeperStart(session: RoomSession, target: NodeRoomRecord, carrier: RelayPoolClient) {
+        if (session !== room || carrier !== relay || target.event.id !== node.event.id ||
+            !live() || !connected || starting || current || requested || invitation || queued ||
+            approved || publisher || recovery || state.serial !== 0)
+          throw Error('Unavailable initial approval')
+        starting = true
+        return { operator, serial: 1, call, epoch: room.epoch, join,
+          accepted: (digest: string) => live() && current?.digest === digest && current.verify() &&
+            approved?.digest === digest && state.serial === 1 }
+      },
+      // A renewal can extend only the exact live, fully granted audience.
+      // Keep the signed decision private even from the operator.
+      async renewMeeting(authority: Uint8Array, policy: RtpRecoveryPolicy) {
+        const group = current, previous = approved
+        if (renewing || !group || !previous || !live() || delivered !== group ||
+            group.grantedDigest() !== previous.digest || !publisher?.complete)
+          throw Error('Unavailable keeper renewal')
+        const { plan, permit } = previous
+        const issued = Math.floor(Date.now() / 1000)
+        const expires = Math.min(issued + 270, node.endsAt ?? Infinity)
+        if (expires <= permit.expires) throw Error('No later meeting deadline')
+        const allowed = () => live() && current === group && group.verify() && approved === previous &&
+          performance.now() < previous.deadline && Date.now() < permit.expires * 1000 &&
+          plan.members.every(m => !room.removed.has(m.participant) && SLOT_ORDER.every(role =>
+            !m.tracks[role] || policy(m.device, m.participant, role) === true))
+        renewing = true
+        try {
+          if (!allowed()) throw Error('Renewal permission withdrawn')
+          const next = signRtpPlan(node, plan, authority, issued, expires)
+          const envelopes = sealRtpDecisions(node, plan, next, authority)
+          const me = plan.members.findIndex(m => m.device === room.device)
+          if (me < 0 || !allowed()) throw Error('Stale keeper renewal')
+          // The local reader is last so that a missing relay receipt
+          // cannot be mistaken for a successfully extended meeting.
+          await Promise.all(envelopes.map((event, i) =>
+            i === me ? undefined : publishRoomSignal(relay, event, allowed)))
+          if (!allowed()) throw Error('Renewal interrupted')
+          await sendKeeperEnvelope(envelopes[me])
+          if (!live() || current !== group || !group.verify() || approved?.permit.expires !== expires)
+            throw Error('Unconfirmed keeper renewal')
+          return { digest: group.digest, operator, expires }
+        } catch (error) {
+          if (current === group) close()
+          throw error
+        } finally { renewing = false }
+      },
       async publish() {
         if (!live() || !current?.verify()) throw Error('Missing RTP approval')
         await publish(current)
