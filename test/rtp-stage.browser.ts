@@ -6,6 +6,7 @@ import { RtpRelayHandoff, type RtpEndpointBinding } from '../app/src/forwarded-r
 import { KithmootNodeError, nodeTurnCredentials } from '../src/kithmoot-node.js'
 import { openNodeRtpPeer, prepareNodeRtpPeer } from '../app/src/forwarded-rtp-node.js'
 import { openRtpSources, rtpSlotRole } from '../app/src/forwarded-rtp-sources.js'
+import { playoutReport } from './rtp-stage.sample.js'
 import { prepareRtpOffer } from '../app/src/forwarded-rtp-offer.js'
 import type { RtpMediaRoles } from '../app/src/forwarded-rtp-audio.js'
 import { followRtpGallery } from '../app/src/forwarded-rtp-gallery.js'
@@ -563,9 +564,16 @@ async function playback() {
 }
 
 let lastPair: string | undefined, observation = 0
-async function sample() {
+async function sample(proof = false) {
+  const peer = pc, group = capture
+  const verified = proof && group ? await playoutReport(peer, group.signal) : undefined
+  if (proof && (!verified || peer !== pc || group !== capture || group?.signal.aborted))
+    throw Error('Missing active relay at playout')
+  if (verified?.retries) console.warn('RTP confirmed ' + verified.retries)
   const counts = await rpc('counts') as { frames: number; rejected: number }[]
-  const stats = await pc.getStats()
+  const stats = verified?.stats ?? await pc.getStats()
+  if (proof && (peer !== pc || group !== capture || group?.signal.aborted || pc.connectionState !== 'connected'))
+    throw Error('Retired relay at playout')
   // One WebRTC report can cover the entire room. Keep the first
   // inbound entry for each MID, as the per-slot lookup did.
   const inbound = new Map<string, RTCInboundRtpStreamStats>()
@@ -872,7 +880,7 @@ Object.assign(window, { trial: {
   references: () => references,
   charts: (want: Record<number, string>) => [...displays.entries()].flatMap(([i, tile]) =>
     slots[i].screen ? [chartScore(tile, want[i])] : []),
-  sample, playback, async close() {
+  sample, confirmedSample: () => sample(true), playback, async close() {
     const ok = await rpc('withdraw')
     await retired
     if (observer) {

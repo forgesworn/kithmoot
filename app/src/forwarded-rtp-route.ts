@@ -24,8 +24,8 @@ function waitForSample(signal: AbortSignal, delay: number) {
 /** Gather fresh proof on each setup and again before enabling sources.
  * Never return the raw report or carry an observation between operations.
  * Only a complete, unambiguous relay pair still checking can be retried. */
-export async function confirmRtpRelayPair(peer: RTCPeerConnection, signal: AbortSignal,
-    remaining: () => number, phase: 'capture' | 'offer') {
+export async function confirmRtpRelayPair(peer: Pick<RTCPeerConnection, 'getStats'>, signal: AbortSignal,
+    remaining: () => number, phase: 'capture' | 'offer' | 'playout') {
   let selection: string | undefined
   // During a staggered startup another device can already be sending.
   // Recheck that exact pair within the one-second capture deadline.

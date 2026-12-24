@@ -208,7 +208,7 @@ try {
     page.on('pageerror', e => console.error('Browser failure', e.message))
     page.on('console', m => {
       if (m.text().startsWith('RTP transform ') || m.text().startsWith('RTP route ') ||
-          m.text().startsWith('RTP stopped ') || (renewalTrial && m.text().startsWith('RTP renewal ')))
+          m.text().startsWith('RTP stopped ') || m.text().startsWith('RTP confirmed ') || (renewalTrial && m.text().startsWith('RTP renewal ')))
         console.error(i, m.text())
     })
     await page.waitForFunction(() => !!window.trial, undefined, { timeout: 8000 })
@@ -627,7 +627,7 @@ try {
   // when a listener has already reacted to pressure. A smaller page
   // cannot qualify the requested full gallery.
   const checks = (await all('continuity', 'report')).flatMap((rows, client) => rows.map(r => ({ ...r, client })))
-  const end = await all('sample')
+  const end = await all('confirmedSample')
   const timings = checks.map(({ index, client, longestMs, endMs }) => {
     const m = end[client].media[index], previous = start[client].media[index]
     return { index, client, sourceGapMs: end[slots[index].owner].media[index].gapMs,
@@ -1083,7 +1083,7 @@ try {
       controllerLoopMs: Math.round(loop.max / 1e6) })
   }
   assert(recoveries.every(ms => ms <= 500), 'Audio restart above 500 ms: ' + JSON.stringify({ recoveries, restartDetails }))
-  assertReceivers('Audio restart', await all('sample'))
+  assertReceivers('Audio restart', await all('confirmedSample'))
   // Stop each presentation, including its own sound, independently. The
   // controller supplies the stop command and a test-only glyph reference.
   // No content matching is required in the actual signalling protocol.
@@ -1113,7 +1113,7 @@ try {
     await checkAdverts([index, audio])
     const paused = await operator('snapshot')
     await delay(550)
-    const after = await all('sample')
+    const after = await all('confirmedSample')
     const resumed = await operator('snapshot')
     assertReceivers('Share withdrawn ' + index, after)
     for (const i of [index, audio]) {
@@ -1176,7 +1176,7 @@ try {
   assert(await call(pages[viewer], 'monitorOwner', false))
   const silent = rows => played.every(i => rows[viewer].media[i].quiet)
   const speaking = rows => rows.every((r, i) => i === viewer || r.media[voice].audible)
-  const withdrawn = await until('sample', silent, 'monitor withdrawal')
+  const withdrawn = await until('confirmedSample', silent, 'monitor withdrawal')
   assertReceivers('Monitor withdrawn', withdrawn)
   const disableMs = Math.round(performance.now() - changed)
   await delay(250)
@@ -1189,7 +1189,7 @@ try {
   const enableMs = Math.round(performance.now() - enabling)
   const monitorChange = { sounds: played.length, disableMs, enableMs }
   assert(enableMs <= 500, 'Monitor resumption over 500 ms: ' + JSON.stringify(monitorChange))
-  assertReceivers('Monitor resumed', await all('sample'))
+  assertReceivers('Monitor resumed', await all('confirmedSample'))
   // The last guest leaves. Monitor one continuing speaker per listener
   // in a ring, and check every remaining microphone after the change.
   const arm = () => Promise.all(pages.slice(0, continuingCount).map((page, listener) => {
@@ -1279,7 +1279,7 @@ try {
       assert.equal(audio.length, group.slots.length / 2 * (count - 1))
       const quietMs = Math.max(...audio.map(r => r.longestMs))
       const renderMs = Math.round(Math.min(...audio.map(r => r.samples)) / 48)
-      const sample = await each('sample')
+      const sample = await each('confirmedSample')
       const sent = await operator('snapshot')
       const replacementProtocols = sample.map(r => r.relayProtocol)
       if (paired && split) assert.deepEqual(replacementProtocols, relayProtocols.slice(0, count))
