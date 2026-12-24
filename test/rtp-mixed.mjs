@@ -73,6 +73,8 @@ export async function mixedPresenterPair(children) {
       await guest.goto(origin)
       await guest.waitForFunction(() => !!window.trial, undefined, { timeout: 10000 })
     }
+    const earlyWithdrawal = process.env.RTP_EARLY_WITHDRAWAL === '1'
+    if (earlyWithdrawal) assert(guest && desk && process.env.RTP_FORWARDER_GRANT === '1')
     const localPresenceTiming = process.env.RTP_LOCAL_PRESENCE === '1'
     const nativeTcp = process.env.RTP_NATIVE_TCP === '1'
     if (nativeTcp) assert(desk)
@@ -314,16 +316,18 @@ export async function mixedPresenterPair(children) {
       async function presenters() {
         await mark('withdrawn', desk.withdraw(3))
         const participant = joined[3].participant
-        const [epoch, denied] = await Promise.all([
+        const [epoch, denied, stopped] = await Promise.all([
           mark('epoch', execute(pages[0], 'remove', { key: Array.from(authoritySk), participant })),
           mark('refused', execute(guest, 'checkLogin')),
+          earlyWithdrawal ? mark('cleared', operator('withdraw', first.digest)) : undefined,
         ])
+        if (earlyWithdrawal) assert(stopped && stopped.cleared === 48 && stopped.requests.length === 12)
         assert(denied && desk.proof.lateLoginStatus === 403 && epoch === 1)
         await mark('removed', wait('removed', Boolean, pages, participant))
         await mark('retired', wait('retired', Boolean))
         const [continuing, cleared] = await Promise.all([
           mark('continuing', all('next', { call, serial: 2, removed: true })),
-          mark('cleared', operator('clear', 0)),
+          stopped?.cleared ?? mark('cleared', operator('clear', 0)),
         ])
         assert.equal(cleared, 48)
         assert.deepEqual(continuing, joined.slice(0, 2).map(m => ({ ...m, epoch })))
@@ -365,6 +369,7 @@ export async function mixedPresenterPair(children) {
       const old = new Set(rtpReceiverLayout(sources).slots.map(slot => slot.id))
       assert(rtpReceiverLayout(replacement.sources).slots.every(slot => !old.has(slot.id)))
       const refreshed = await connect(replacement, initial.slice(0, 3), 2, false, start)
+      if (earlyWithdrawal) assert.equal(await operator('withdraw', first.digest), false, 'Old withdrawal accepted')
       sources = refreshed.sources
       select = refreshed.select
       assert.equal(await firstSelection(2, 10000, []), false, 'Old gallery suspension accepted')
@@ -373,7 +378,7 @@ export async function mixedPresenterPair(children) {
       // Holding its first page reply would introduce an artificial stall.
       exclusion = verifyExclusion(incoming, prior, await incoming(), epoch, desk.proof)
       exclusion.catch(() => {}) // Awaited with the first replacement sample.
-      desk.proof.survivors = { baseline, controllerMs, nativeMs, cleared, confirmedMs, gathered: refreshed.gathered, ...refreshed.recovery }
+      desk.proof.survivors = { baseline, earlyWithdrawal, controllerMs, nativeMs, cleared, confirmedMs, gathered: refreshed.gathered, ...refreshed.recovery }
     }
     const confirmAdverts = (mic, camera = 'live') => wait('adverts', row => row.length === 10 &&
       row.every((value, i) => value === (i === 8 ? mic : i === 9 ? camera : 'live')))

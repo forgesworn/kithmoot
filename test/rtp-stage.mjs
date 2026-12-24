@@ -271,6 +271,8 @@ try {
   if (audioWindowMs) console.error('Presence spread ' + spread)
   if (localTiming) console.error('Presence timing local')
   const micFirst = process.env.RTP_MIC_FIRST === '1'
+  const earlyWithdrawal = process.env.RTP_EARLY_WITHDRAWAL === '1'
+  if (earlyWithdrawal) assert(forced && forwarderGrant && !retain)
   const concurrentLogins = process.env.RTP_CONCURRENT_LOGINS === '1'
   if (concurrentLogins) assert(forwarderGrant && paired && forced && events && !retain && !rejoin)
   if (micFirst) assert(audioWindowMs && forced && !retain && !rejoin)
@@ -1342,6 +1344,7 @@ try {
     assert(!prior.closed && prior.state === 'connected' && prior.transports === 1)
     assert(prior.received.length === guestTracks && prior.received.every(([, n]) => n > 0), 'Missing guest baseline')
   }
+  let retirement
   const atDeparture = performance.now()
   const survivors = onPages(pages.slice(0, continuingCount))
   if (forced) {
@@ -1349,10 +1352,19 @@ try {
     // Revoke its node grant first, as in the room keeper's remove action.
     await desk.withdraw(size - 1)
     const participant = joined.at(-1).participant
-    const [next, denied] = await Promise.all([
+    if (earlyWithdrawal) desk.proof.nodeWithdrawalMs = Math.round(performance.now() - atDeparture)
+    const [next, denied, stopped] = await Promise.all([
+      // Stop forwarding without waiting for a reply from the guest
+      // or any survivor. Keep the old clients on the signed room path.
       call(pages[0], 'remove', { key: Array.from(authoritySk), participant }),
       call(guestPage, 'checkLogin'),
+      earlyWithdrawal ? operator('withdraw', digest).then(proof => {
+        assert(proof && proof.cleared === size * slots.length && proof.requests.length === slots.length)
+        desk.proof.operatorClearedMs = Math.round(performance.now() - atDeparture)
+        return proof
+      }) : undefined,
     ])
+    retirement = stopped
     assert(denied && desk.proof.lateLoginStatus === 403, 'Expected node to deny queued guest renewal')
     assert.equal(next, epoch + 1)
     await until('removed', rows => rows.every(Boolean), 'signed room removal', method => survivors(method, participant))
@@ -1366,7 +1378,7 @@ try {
   }
   await until('retired', rows => rows.every(Boolean), 'revocation and playout teardown', forced ? survivors : all)
   const retirementMs = Math.round(performance.now() - atDeparture)
-  const keyframeRequests = (await operator('snapshot')).map(r => r.requests)
+  const keyframeRequests = retirement?.requests ?? (await operator('snapshot')).map(r => r.requests)
   let afterRenewal
   const transitions = []
   let beforeDeparture
@@ -1390,11 +1402,14 @@ try {
         await until('retired', rows => rows.every(Boolean), 'previous audience to stop', ongoing)
       }
       const stoppedMs = serial === 2 ? retirementMs : Math.round(performance.now() - since)
-      const [continuing, cleared] = await Promise.all([ongoing('next', options), operator('clear', retain ? 2 : 0)])
+      const [continuing, cleared] = await Promise.all([
+        ongoing('next', options), retirement?.cleared ?? operator('clear', retain ? 2 : 0),
+      ])
       assert.equal(cleared, serial === 2 ? size * slots.length : retain ? 36 : 16)
       assert.deepEqual(continuing, joined.slice(0, continuingCount).map(m => forced ? { ...m, epoch: epoch + 1 } : m))
       const group = await connect(returning ? [...continuing, returning] : continuing, serial, since)
       assert(!digests.has(group.digest))
+      if (earlyWithdrawal) assert.equal(await operator('withdraw', digest), false, 'Old withdrawal accepted')
       digests.add(group.digest)
       assert.equal(await select(0, 1, []), false, 'Old initial selection accepted')
       assert.equal(await select(0, 10000, []), false, 'Old gallery suspension accepted')
@@ -1530,7 +1545,7 @@ try {
       'Exceeded the room signalling budget')
   }
   receipt = { pairedNode: desk ? desk.proof : undefined, roomTraffic: finalTraffic, beforeDeparture, routeResamples, chromium: browser.version(), electron: electronVersion, sprySha256: createHash('sha256').update(await readFile(binary)).digest('hex'),
-    separate, micPacketMs, micPacketRates, publishSpacingMs, micFirst, concurrentLogins, prepareRelay, presenceSpreadMs: spread, localTiming, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
+    separate, micPacketMs, micPacketRates, publishSpacingMs, micFirst, concurrentLogins, prepareRelay, earlyWithdrawal, presenceSpreadMs: spread, localTiming, remoteClients: remoteEndpoints.length, separateTurnPorts: !!split?.turnPorts, privateRequests: true, delayed, pressure, rapid, stagger, pictures, retain, operatorRotation, afterRenewal, rotation, checkpoints, timeline, transmit, timings, privateDecisions: true, authenticatedDevices: signalling.count(), roomLogins: signalling.logins(), signedAnswers, transitions, renewed: size, clients: size, publications: slots.length, remoteDirections: slots.length * (size - 1), relayPairs, relayProtocols, payload, pageControllerLoopMs,
     galleryLimit, visitedCameras, groupPageMs, beforeFirstPage, pinPage, selectedDirections: expected.flat().filter(Boolean).length,
     roomCaptureConfirmed: true, upload, seconds, minRenderMs, longestQuietMs, gaps, maxPictureGapMs, minChartScore, pagesSeen, pageQuietMs, pageOperatorLoopMs, pageRenderMs, pageWallMs, impairment,
     incomingRtp: traffic, monitorChange, recoveryMs, audioRestartObservedMs: recoveries, restartDetails, keyframeRequests, withdrawn: size, retirementMs, replacements, pairedTone }

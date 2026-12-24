@@ -72,6 +72,15 @@ export class RtpOperatorCall {
   /** Only a later approval of the same generation can extend a route. */
   renew(lease: RtpRouteLease) { return this.live && this.#arm(lease) }
 
+  /** Called by the trusted controller on keeper withdrawal. Match the
+   * generation so a delayed command cannot close its replacement. Stop
+   * transport queues in the same turn if the withdrawal succeeds. */
+  withdraw(digest: string) {
+    if (!this.live || digest !== this.#digest) return false
+    this.close()
+    return true
+  }
+
   /** Only a trusted controller can assign this connection to an index.
    * Check the client's offer before entering the WebRTC implementation.
    * A matched answer only reserves the port. The trusted controller must

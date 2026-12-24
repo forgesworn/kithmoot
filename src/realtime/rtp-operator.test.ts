@@ -74,6 +74,45 @@ it('keeps a pending peer out of both directions while verified presenters exchan
   } finally { call.close() }
 })
 
+it('withdraws only the approved generation, including pending answers and restarts', () => {
+  const { call, bind, retire } = fixture(4)
+  try {
+    const publisher = bind(0), viewer = bind(1), ready = bind(2, false)
+    const pending = descriptions(call, 3)
+    const confirm = call.prepare(3, digest, label(3), pending.offer)
+    const restart = publisher.restart(descriptions(call, 0).offer)
+    expect(call.withdraw(pin)).toBe(false)
+    expect(viewer.allows(call.slots[0].id)).toBe(true)
+    expect(call.withdraw(digest)).toBe(true)
+    expect(call.withdraw(digest)).toBe(false)
+    expect(call.renew({ ...lease, expires: 120 })).toBe(false)
+    expect(viewer.allows(call.slots[0].id)).toBe(false)
+    expect(viewer.select(digest, label(1), 2, [])).toBe(false)
+    expect(ready.activate(digest, label(2))).toBe(false)
+    expect(() => confirm(pending.answer)).toThrow('Expired forwarding offer')
+    expect(() => restart(descriptions(call, 0).answer)).toThrow('Expired forwarding restart')
+    const write = vi.fn()
+    publisher.forward(0, write)
+    expect(write).not.toHaveBeenCalled()
+    expect(retire).not.toHaveBeenCalled()
+  } finally { call.close() }
+})
+
+it('stops delivery to subsequent listeners when the controller withdraws during a write', () => {
+  const { call, bind } = fixture()
+  try {
+    const publisher = bind(0)
+    bind(1)
+    bind(2)
+    const writes: number[] = []
+    publisher.forward(0, viewer => {
+      writes.push(viewer)
+      expect(call.withdraw(digest)).toBe(true)
+    })
+    expect(writes).toEqual([1])
+  } finally { call.close() }
+})
+
 it.each(['abort', 'expiry'])('discards an outstanding confirmation on %s', reason => {
   const { call, bind, control, set } = fixture()
   try {

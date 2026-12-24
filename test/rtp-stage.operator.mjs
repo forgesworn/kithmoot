@@ -125,7 +125,7 @@ function route(slots, subscriptions) {
 // come from a confirmed listener in this generation.
 async function open({ offers, sources, lease }) {
   const size = sources.length
-  assert([2, 3, 4, 5, 6, 7, 8, 11, 12, 15, 16, 23, 24, 31, 32].includes(size) && !routes.length && peers.length <= size && !audience)
+  assert([2, 3, 4, 5, 6, 7, 8, 11, 12, 15, 16, 23, 24, 31, 32].includes(size) && !routes.length && peers.length <= size && !audience && !clearing)
   assert(offers.length === size || (size === 3 && (peers.length === 0 || peers.length === 2) && offers.length === 2))
   assert(offers.every(o => o.digest === lease.digest))
   const generation = audience = new RtpOperatorCall(getPublicKey(secret), lease, sources, control.signal,
@@ -305,7 +305,12 @@ function measure() {
   }
 }
 
-async function clear(keep = 0) {
+let clearing
+function clear(keep = 0) {
+  return clearing ??= clearTransports(keep).finally(() => { clearing = undefined })
+}
+
+async function clearTransports(keep) {
   stopPauses?.()
   stopPauses = undefined
   assert(keep === 0 || (keep === 2 && peers.length >= keep))
@@ -333,6 +338,8 @@ let closing
 function close() {
   return closing ??= (async () => {
     secret.fill(0)
+    // A pending clear can retain two empty peers for a rejoin.
+    if (clearing) await clearing
     await clear()
     // Werift may keep a refresh timer after the transports are closed.
     await delay(150)
@@ -472,6 +479,14 @@ async function run(method, arg) {
         result.operatorLoopMs = Math.max(result.operatorLoopMs, ...result.workers.map(w => w.loopMs))
       }
       return result
+    }
+    case 'withdraw': {
+      if (!audience?.withdraw(arg)) return false
+      // No wait for peers between closing the gates and stopping the
+      // workers. Preserve the counters before discarding the routes.
+      const requests = snapshot().map(r => r.requests)
+      const cleared = await clear()
+      return { requests, cleared }
     }
     case 'clear': return clear(arg)
     case 'close': return close()
