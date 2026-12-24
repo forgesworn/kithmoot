@@ -1774,3 +1774,30 @@ withdrawal and readmission. During the hold ten sound paths and four
 screen paths were active with zero camera egress. The maximum quiet was
 304 ms on removal and 381 ms on readmission. All media returned in 632
 and 935 ms respectively.
+
+### Admission on an observed relay route
+
+From f884f61c the offer side waits for the selected pair after applying
+the signed answer. It must observe a single successful route with a relay
+at each end before reporting readiness. A timeout, conflicting selection
+or retired connection fails the attempt. The sender checks again before
+attaching media. The mixed controller also takes an independent sample.
+
+On 24 December one packaged Electron fixture and separate Chromium
+processes used a paired Spry node on one M4. In both trials the first
+second carried sound and both shares with no outgoing gallery camera
+packets. During the steady samples there was no measured quiet, picture
+gaps reached 268 ms and chart overlap reached at least 98.3%.
+
+| Trial | Clients | Sample | Sound paths | Remote camera views across pages | Maximum quiet on change | All replacement media |
+| --- | --- | --- | --- | --- | --- | --- |
+| [39](evidence/rtp-room-guests-20261223.json) | 3 → 2 → 3 | 10 s | 10 | 6 | 195 / 195 ms | 501 / 788 ms |
+| [40](evidence/rtp-room-removal-20261223.json) | 6 → 5 | 20 s | 40 | 30 | 531 ms | 1,100 ms |
+
+Trial 39 retained empty verified transports for continuing members in
+one epoch. The returning guest needed a new join and fresh permissions.
+Trial 40 changed epoch and retired all 96 directions. The node refused
+the queued renewal with HTTP 403. The guest still showed a connection
+while all 14 incoming packet counters stayed flat for 1,134 ms.
+These generated streams test one host. The results leave independent
+device capacity and human speech continuity open.
