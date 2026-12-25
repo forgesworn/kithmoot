@@ -16,6 +16,7 @@ export class RtpViewer {
   readonly #sound = new Map<string, MediaStreamTrack>()
   readonly #senders = new Map<string, string>()
   readonly #cameras = new Map<string, { index: number; track: MediaStreamTrack }>()
+  readonly #cameraLinks = new Set<string>()
   readonly #mounted = new Map<string, AbortController>()
   #changing = false
   readonly #screens = new Map<string, { index: number; track: MediaStreamTrack }>()
@@ -52,6 +53,7 @@ export class RtpViewer {
       } else if (video) {
         link.receiver.track.enabled = false
         this.#cameras.set(id, { index: i, track: link.receiver.track })
+        this.#cameraLinks.add(mid)
       } else {
         // Every incoming sound starts disabled, including sibling tracks.
         link.receiver.track.enabled = false
@@ -212,7 +214,7 @@ export class RtpViewer {
       if (!sender) continue
       const id = row.kind === 'audio' && ids.get(row.mid)
       const packets = { sender, receiver: row.id, packetsReceived: row.packetsReceived, packetsLost: row.packetsLost }
-      if (!id) { others.set(`${row.mid} ${row.id}`, packets); continue }
+      if (!id) { others.set(`${row.mid} ${row.id}`, { ...packets, camera: this.#cameraLinks.has(row.mid) }); continue }
       if (seen.has(id)) { streams.delete(id); continue }
       seen.add(id)
       streams.set(id, { ...packets, totalSamplesReceived: row.totalSamplesReceived, concealedSamples: row.concealedSamples })

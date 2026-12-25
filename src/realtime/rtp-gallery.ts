@@ -48,6 +48,8 @@ export interface StreamProgress {
   receiver?: string
   packetsReceived?: number
   packetsLost?: number
+  /** Pictures that come only while the camera is chosen. */
+  camera?: boolean
 }
 
 export interface AudioProgress extends StreamProgress {
@@ -66,8 +68,11 @@ function packetsSince(before: StreamProgress, now: StreamProgress) {
 }
 
 /** Samples without trouble after which a connection has shown that it can
- * carry the whole page. */
+ * carry the cameras that it has. */
 const PROVEN = 10
+/** Samples before a number of cameras that was too many is tried again, the
+ * first time and at most. Every try costs a second or two of everybody's voice. */
+const FIRST_WAIT = 10, LONGEST_WAIT = 30
 
 /** Receiver-local feedback. The only value that leaves the device is the
  * new list of visible cameras. Don't average an impaired speaker away, but
@@ -76,17 +81,35 @@ const PROVEN = 10
  * too. Somebody whose upload is bad is alone with it.
  *
  * One short hold-up anywhere on the way sounds just like a connection that is
- * too small. So a page that had long been whole comes back in one step. It
- * comes back a camera at a time when the trouble lasts, or comes soon after
- * there were more cameras: those may have been too many. */
+ * too small. So as many as had long been well come back in one step. They
+ * come back a camera at a time when the trouble lasts. When it comes soon after
+ * there were more cameras, those were too many: go back to the number before,
+ * and leave longer each time before trying that many again.
+ *
+ * Lost sound is sent again and mostly comes in time, so voices alone can sound
+ * nearly well over a connection that loses half of every picture. When the
+ * pictures of several people have holes, keep as many as there is room for.
+ * When voices are heard badly too, one is enough until they are well. */
 export class RtpCameraBudget {
   #previous = new Map<string, AudioProgress>()
   #others = new Map<string, StreamProgress>()
+  /** Cameras that came during the last sample, and what came and what was
+   * missing of all of them since their pictures have had holes. */
+  #coming = new Set<string>()
+  #holes = { received: 0, missing: 0 }
   #pressure = new AudioPressure()
   #budget: number
   #wanted = 0
   #well = 0
-  #atOnce = false
+  /** How many to come back to in one step. */
+  #back = 0
+  /** Cameras before there were last more of them, and samples since then. */
+  #before = 0
+  #since = Infinity
+  /** What was too many, samples until it is tried again, and the wait after that. */
+  #tooMany = Infinity
+  #wait = 0
+  #nextWait = FIRST_WAIT
 
   constructor(private readonly limit: number) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 31) throw Error('Invalid camera budget')
@@ -94,9 +117,17 @@ export class RtpCameraBudget {
   }
 
   visible(page: readonly string[]) {
+    const shown = this.#shown
     if (page.length > this.#wanted) this.#well = 0
     this.#wanted = page.length
+    this.#more(shown)
     return page.slice(0, this.#budget)
+  }
+  get #shown() { return Math.min(this.#budget, this.#wanted) }
+  #more(before: number) {
+    if (this.#shown <= before) return
+    this.#before = before
+    this.#since = 0
   }
 
   /** Sample once a second. Missing, restarted or idle counters cannot
@@ -124,6 +155,10 @@ export class RtpCameraBudget {
       const before = this.#others.get(id)
       if (before && before.receiver === now.receiver) streams.push({ sender: now.sender ?? id, ...packetsSince(before, now) })
     }
+    const fitting = this.#room(others)
+    // With nobody to hear there is no voice to put first, and nothing that
+    // would bring the cameras back.
+    const room = current.size ? fitting : undefined
     this.#previous = next
     this.#others = new Map(others)
 
@@ -142,24 +177,81 @@ export class RtpCameraBudget {
     const ours = speakers.filter(speaker => !((lossy(speaker.received, speaker.missing) || lossy(speaker.played, speaker.missed)) && theirs(speaker)))
     // Sustained transport loss can precede playout damage. Treat it
     // as an alternative warning, never add it to concealed samples.
-    const packetPressure = ours.some(({ received, missing }) => hasAudioPressure(received, missing))
+    const voicesLost = ours.some(({ received, missing }) => hasAudioPressure(received, missing))
+    const packetPressure = room !== undefined || voicesLost
     const pressed = ({ played, missed }: { played: number; missed: number }) => Number(hasAudioPressure(played, missed))
     const { played, missed } = ours.sort((a, b) => pressed(b) - pressed(a) || b.missed * a.played - a.missed * b.played)[0] ??
       // Whoever is heard badly has only themselves to blame, and the rest is well.
       { played: sum(streams.map(stream => stream.received)), missed: 0 }
     if (!complete && !packetPressure && !hasAudioPressure(played, missed)) { this.#pressure.reset(); return false }
     const change = this.#pressure.sample(played, missed, this.#budget < this.limit, packetPressure)
-    const old = this.#budget
+    const old = this.#budget, shown = this.#shown
+    this.#since++
+    if (this.#wait) this.#wait--
     if (change === 'reduce') {
-      this.#atOnce = this.#well >= PROVEN
-      this.#budget = old > 1 ? 1 : 0
+      const tooMany = shown > 1 && this.#since < PROVEN
+      const heardBadly = voicesLost || hasAudioPressure(played, missed)
+      const fits = Math.max(1, Math.min(shown - 1, room ?? 1))
+      if (tooMany) {
+        // The try itself shows how many there is room for. The number before
+        // it was well.
+        if (room !== undefined) {
+          this.#before = Math.min(shown - 1, Math.max(this.#before, fits))
+          this.#tooMany = this.#before + 1
+        } else this.#tooMany = shown
+        this.#wait = this.#nextWait
+        this.#nextWait = Math.min(LONGEST_WAIT, 2 * this.#nextWait)
+      }
+      this.#back = old <= 1 ? 0 : this.#well >= PROVEN ? this.limit : tooMany ? this.#before : shown
+      this.#budget = old <= 1 ? 0 : heardBadly ? 1 : fits
+    } else if (this.#since >= PROVEN && shown >= this.#tooMany) {
+      // It is not too many any more.
+      this.#tooMany = Infinity
+      this.#nextWait = FIRST_WAIT
     }
     if (change === 'restore') {
-      this.#budget = this.#atOnce ? this.limit : Math.min(this.limit, old + 1)
-      this.#atOnce = false
+      const next = Math.max(old + 1, this.#back)
+      this.#budget = Math.max(old, Math.min(this.limit, this.#wait ? Math.min(next, this.#tooMany - 1) : next))
+      this.#more(shown)
     }
     this.#well = old >= this.#wanted && change !== 'reduce' ? this.#well + 1 : 0
     if (this.#budget !== old) this.#pressure.reset()
     return this.#budget !== old
+  }
+
+  /** How many cameras there is room for, if a tenth or more of the pictures is
+   * missing even without the worst of them: those of one person, or of fewer
+   * than half, who may have a bad upload. Undefined if there is room for all. */
+  #room(others: ReadonlyMap<string, StreamProgress>): number | undefined {
+    const coming = new Set<string>(), people = new Map<string, { received: number; missing: number }>()
+    let count = 0
+    for (const [id, now] of others) {
+      const before = this.#others.get(id)
+      if (!now.camera || !before || before.receiver !== now.receiver) continue
+      const { received, missing } = packetsSince(before, now)
+      if (received <= 0) continue
+      coming.add(id)
+      // What a camera did not send while it was not chosen can look like loss
+      // when it comes back.
+      if (!this.#coming.has(id)) continue
+      count++
+      const sender = now.sender ?? id, one = people.get(sender) ?? { received: 0, missing: 0 }
+      people.set(sender, { received: one.received + received, missing: one.missing + missing })
+    }
+    this.#coming = coming
+    const total = (rows: { received: number; missing: number }[]) =>
+      rows.reduce((sum, one) => ({ received: sum.received + one.received, missing: sum.missing + one.missing }), { received: 0, missing: 0 })
+    const rows = [...people.values()].sort((a, b) => b.missing / b.received - a.missing / a.received)
+    const rest = total(rows.slice(Math.max(1, Math.ceil(rows.length / 2) - 1)))
+    let { received, missing } = total(rows)
+    // While more come than were chosen, the last change has yet to arrive.
+    if (coming.size > this.#shown || rest.received + rest.missing < 5 || rest.missing * 10 < rest.received + rest.missing) {
+      this.#holes = { received: 0, missing: 0 }
+      return undefined
+    }
+    // Packets sent again are missing in one second and there in the next.
+    received = this.#holes.received += received
+    missing = this.#holes.missing += missing
+    return Math.floor(count * received / (received + missing) + .1)
   }
 }
