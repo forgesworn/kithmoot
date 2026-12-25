@@ -155,7 +155,10 @@ export class RtpCameraBudget {
       const before = this.#others.get(id)
       if (before && before.receiver === now.receiver) streams.push({ sender: now.sender ?? id, ...packetsSince(before, now) })
     }
-    const room = this.#room(others)
+    const fitting = this.#room(others)
+    // With nobody to hear there is no voice to put first, and nothing that
+    // would bring the cameras back.
+    const room = current.size ? fitting : undefined
     this.#previous = next
     this.#others = new Map(others)
 

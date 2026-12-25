@@ -172,7 +172,7 @@ it.each([1, 5])('leaves longer each time before it tries a camera that did not f
   }
 })
 
-it('leaves the pictures alone when one person sends with holes, a camera comes back, a shared screen has holes, or the last change is still on its way', () => {
+it('leaves the pictures alone when one person sends with holes, a camera comes back, a shared screen has holes, nobody is heard, or the last change is still on its way', () => {
   const page = ['a', 'b', 'c', 'd', 'e']
   function listener() {
     const budget = new RtpCameraBudget(9), counts = new Map<string, { sender: string; camera: boolean; packetsReceived: number; packetsLost: number }>()
@@ -198,6 +198,12 @@ it('leaves the pictures alone when one person sends with holes, a camera comes b
   for (let i = 0; i < 6; i++) { back(all(28, 0)); back(all(0, 0)); expect(back(all(20, 60))).toBe(5) }
   const screens = listener()
   for (let i = 0; i < 20; i++) expect(screens(all(14, 14), false)).toBe(5)
+  const silent = new RtpCameraBudget(9)
+  silent.visible(page)
+  for (let n = 1; n < 20; n++) {
+    silent.sample(new Map(), 0, new Map(page.map(sender => [sender, { sender, camera: true, packetsReceived: n * 14, packetsLost: n * 14 }])))
+    expect(silent.visible(page)).toEqual(page)
+  }
   const slow = listener()
   slow(all(28, 0)); slow(all(28, 0)); slow(all(11, 17))
   // Five still come after the change to two.
