@@ -4,7 +4,7 @@
  * file is named in this module's address, since that process has no
  * environment. Lateness is measured against the promptest packet so far of
  * the same sender and track, so it needs no common clock. */
-import { appendFileSync } from 'node:fs'
+import { appendFile } from 'node:fs/promises'
 import dgram from 'node:dgram'
 import { syncBuiltinESMExports } from 'node:module'
 import { monitorEventLoopDelay } from 'node:perf_hooks'
@@ -13,6 +13,9 @@ import { RtpForwarder } from '../dist/src/node/rtp-forwarder/forwarder.js'
 /** Chromium's number for it, and every device here is one. */
 const OPUS = 111
 const file = new URL(import.meta.url).searchParams.get('file')
+/** Never on the forwarder's own time: a slow disk must not hold its packets up. */
+let written = Promise.resolve()
+const append = line => { written = written.then(() => appendFile(file, line)).catch(() => {}) }
 const sockets = new Set(), { createSocket } = dgram
 dgram.createSocket = (...options) => {
   const socket = createSocket(...options)
@@ -46,7 +49,7 @@ setInterval(() => {
   const used = process.cpuUsage(cpu), now = performance.now(), ms = Math.round
   let queued = 0
   for (const socket of sockets) { try { queued += socket.getSendQueueSize() } catch { /* Not bound yet. */ } }
-  appendFileSync(file, JSON.stringify({ soundLateMs: ms(late.sound), pictureLateMs: ms(late.picture), soundSentLateMs: ms(late.soundSent), pictureSentLateMs: ms(late.pictureSent), heldUpMs: ms(loop.max / 1e6), cpu: ms(100 * (used.user + used.system) / 1000 / (now - at)), received, sent, unsentBytes: queued }) + '\n')
+  append(JSON.stringify({ soundLateMs: ms(late.sound), pictureLateMs: ms(late.picture), soundSentLateMs: ms(late.soundSent), pictureSentLateMs: ms(late.pictureSent), heldUpMs: ms(loop.max / 1e6), cpu: ms(100 * (used.user + used.system) / 1000 / (now - at)), received, sent, unsentBytes: queued }) + '\n')
   cpu = process.cpuUsage(); at = now; late.sound = late.picture = late.soundSent = late.pictureSent = received = sent = 0
   loop.reset()
 }, 1000).unref()
