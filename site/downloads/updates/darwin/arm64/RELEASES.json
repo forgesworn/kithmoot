@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.297",
+  "currentRelease": "0.1.298",
   "releases": [
     {
-      "version": "0.1.297",
+      "version": "0.1.298",
       "updateTo": {
-        "version": "0.1.297",
-        "name": "0.1.297",
-        "pub_date": "2026-12-25T00:35:38Z",
-        "notes": "Settings → Calls → STUN settings now says what STUN does and who sees your IP address. Keep Cloudflare’s server, enter your own, or turn STUN off. Your privacy score counts that choice: no points for a public STUN server, some for your own and all of them with STUN off. If you have no call relay it says so, instead of promising a default one. In a call with several people, KithMoot stops receiving cameras that you can’t see, which saves data. The other person needs this version too. In a call with nine or more people, each camera sends a smaller picture, to leave more room for sound.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.297/KithMoot-0.1.297-mac-arm64.zip",
-        "sha256": "c3d081dab137c23789979cce4b799b02eb63d30d8853a85765dc7cd4e0155bd9",
-        "size": 220010678
+        "version": "0.1.298",
+        "name": "0.1.298",
+        "pub_date": "2026-12-25T07:31:07Z",
+        "notes": "Send files to your own Wildbloom Node. Enter its address in Settings → Privacy → Where files go → My own server. If the node hasn’t let this device in, KithMoot gives you a line to paste into it. KithMoot asks your server whether it takes files before using it. If it doesn’t, KithMoot says what’s wrong. If your server refuses a file, the message now has a Let this device in button. Before, you could only choose another server. Your node needs a public HTTPS address, and each of your devices needs its own line. A node in group mode can’t be used yet.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.298/KithMoot-0.1.298-mac-arm64.zip",
+        "sha256": "36adb3d076902ea7435087cb752f7e8a6c9c2cc911d1967af4774e61e9d79e9a",
+        "size": 220012807
       }
     }
   ]
