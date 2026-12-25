@@ -4,15 +4,18 @@
  * ended, and every second without a route. No address, name or key is
  * written. The file is named in this module's address, since that process has
  * no environment. */
-import { appendFileSync } from 'node:fs'
+import { appendFile } from 'node:fs/promises'
 import { Connection } from 'werift'
 
 const STATES = ['frozen', 'waiting', 'asking', 'ok', 'failed']
 const file = new URL(import.meta.url).searchParams.get('file'), seen = new Map(), { restart, checkIncoming, checkComplete } = Connection.prototype
+/** Never on the forwarder's own time: a slow disk must not hold its packets up. */
+let written = Promise.resolve()
+const append = line => { written = written.then(() => appendFile(file, line)).catch(() => {}) }
 const known = connection => { if (!seen.has(connection)) seen.set(connection, { n: seen.size, began: performance.now() }); return seen.get(connection) }
 const write = (connection, what, more = {}) => {
   const { n, began } = known(connection)
-  appendFileSync(file, JSON.stringify({ at: new Date().toISOString().slice(11, 23), connection: n, generation: connection.generation, ms: Math.round(performance.now() - began), what, ...more }) + '\n')
+  append(JSON.stringify({ at: new Date().toISOString().slice(11, 23), connection: n, generation: connection.generation, ms: Math.round(performance.now() - began), what, ...more }) + '\n')
 }
 Connection.prototype.restart = function () {
   const done = restart.call(this)

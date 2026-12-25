@@ -17,4 +17,5 @@ Use the package that matches the machine. Build its web files with the same
 `E2E_FORWARDED_ONLY=tcp` or `tls` leaves the app only that way to the relay. `E2E_FORWARDED_NETEM` makes
 what the app sends worse, in the words of `tc netem` with commas for spaces:
 `delay,80ms,20ms,loss,2%`. `E2E_FORWARDED_LOSS_IN=0.08` loses that part of what
-comes to it.
+comes to it. `E2E_FORWARDED_RATE_IN=900kbit` is how much gets through while the
+trial makes the app's connection too small.

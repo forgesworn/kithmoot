@@ -65,23 +65,39 @@ function packetsSince(before: StreamProgress, now: StreamProgress) {
   return { received: now.packetsReceived - before.packetsReceived, missing: now.packetsLost - before.packetsLost }
 }
 
+/** Samples without trouble after which a connection has shown that it can
+ * carry the whole page. */
+const PROVEN = 10
+
 /** Receiver-local feedback. The only value that leaves the device is the
  * new list of visible cameras. Don't average an impaired speaker away, but
  * don't give up everybody's cameras for one either: everything comes here
  * over one connection, so trouble of our own reaches other senders' streams
- * too. Somebody whose upload is bad is alone with it. */
+ * too. Somebody whose upload is bad is alone with it.
+ *
+ * One short hold-up anywhere on the way sounds just like a connection that is
+ * too small. So a page that had long been whole comes back in one step. It
+ * comes back a camera at a time when the trouble lasts, or comes soon after
+ * there were more cameras: those may have been too many. */
 export class RtpCameraBudget {
   #previous = new Map<string, AudioProgress>()
   #others = new Map<string, StreamProgress>()
   #pressure = new AudioPressure()
   #budget: number
+  #wanted = 0
+  #well = 0
+  #atOnce = false
 
   constructor(private readonly limit: number) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 31) throw Error('Invalid camera budget')
     this.#budget = limit
   }
 
-  visible(page: readonly string[]) { return page.slice(0, this.#budget) }
+  visible(page: readonly string[]) {
+    if (page.length > this.#wanted) this.#well = 0
+    this.#wanted = page.length
+    return page.slice(0, this.#budget)
+  }
 
   /** Sample once a second. Missing, restarted or idle counters cannot
    * justify restoring camera traffic. Use 20 ms units at 48 kHz. `others`
@@ -134,8 +150,15 @@ export class RtpCameraBudget {
     if (!complete && !packetPressure && !hasAudioPressure(played, missed)) { this.#pressure.reset(); return false }
     const change = this.#pressure.sample(played, missed, this.#budget < this.limit, packetPressure)
     const old = this.#budget
-    if (change === 'reduce') this.#budget = old > 1 ? 1 : 0
-    if (change === 'restore') this.#budget = Math.min(this.limit, old + 1)
+    if (change === 'reduce') {
+      this.#atOnce = this.#well >= PROVEN
+      this.#budget = old > 1 ? 1 : 0
+    }
+    if (change === 'restore') {
+      this.#budget = this.#atOnce ? this.limit : Math.min(this.limit, old + 1)
+      this.#atOnce = false
+    }
+    this.#well = old >= this.#wanted && change !== 'reduce' ? this.#well + 1 : 0
     if (this.#budget !== old) this.#pressure.reset()
     return this.#budget !== old
   }

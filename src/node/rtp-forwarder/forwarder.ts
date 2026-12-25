@@ -4,6 +4,7 @@ import type { SourceBinding } from '../../realtime/adapter.js'
 import { RtpOperatorCall } from '../../realtime/rtp-operator.js'
 import { NO_STUN_PLACEHOLDER } from '../webrtc.js'
 import { Backlog, watchTurns } from './backlog.js'
+import { pictureRequests } from './pictures.js'
 import { LostSound } from './sound.js'
 import { assertWerift, keepRoute, replaceLogin, type IceConnection, type KeptRoute } from './ice.js'
 
@@ -239,8 +240,13 @@ export class RtpForwarder {
     for (const [i, slot] of call.slots.entries()) {
       const t = member.media[i]!
       if (slot.owner === position) this.#receive(member, position, i, slot.video, t)
-      else if (slot.video) this.#stops.push(t.sender.onPictureLossIndication.subscribe(() => { this.pictureAsked(i, position); this.#keyframes[i]?.() }).unSubscribe)
     }
+    this.#stops.push(pictureRequests(member.media, i => {
+      // A new picture costs everybody who watches. Only for what is sent here.
+      if (this.#members[position] !== member || !member.port?.allows(call.slots[i]!.id)) return
+      this.pictureAsked(i, position)
+      this.#keyframes[i]?.()
+    }))
   }
   #receive(member: Member, position: number, index: number, video: boolean, t: RTCRtpTransceiver): void {
     let late = false, ssrc: number | undefined, asked = -Infinity, later: ReturnType<typeof setTimeout> | undefined

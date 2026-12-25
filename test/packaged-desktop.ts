@@ -10,6 +10,8 @@ export interface PackagedDesktop {
   sleep(on: boolean): void
   /** What its network lets through. The trial keeps its own hold on the app. */
   network(state: 'whole' | 'none' | 'no udp'): void
+  /** At most this much of what the relay sends gets through, such as `900kbit`. */
+  narrow(rate?: string): void
 }
 
 /** The packaged Linux app in a container of its own: see
@@ -37,6 +39,10 @@ export async function packagedDesktop(directory: string, ports: { tcp: number[];
       iptables -t mangle -F POSTROUTING; iptables -t raw -F PREROUTING
       ${kind === undefined ? '' : `iptables -t mangle -A POSTROUTING -d $host ${kind} -j DROP; iptables -t raw -A PREROUTING -s $host ${kind} -j DROP`}`)
   }
+  const narrow: PackagedDesktop['narrow'] = rate => {
+    docker('exec', name, 'bash', '-ec', `tc qdisc del dev eth0 ingress 2>/dev/null || true
+      ${rate ? `tc qdisc add dev eth0 handle ffff: ingress; tc filter add dev eth0 parent ffff: protocol ip u32 match ip protocol 17 0xff police rate ${rate} burst 48k drop flowid :1` : ''}`)
+  }
   const stop = async () => {
     spawnSync('docker', ['kill', name])
     rmSync(scratch, { recursive: true, force: true })
@@ -49,7 +55,7 @@ export async function packagedDesktop(directory: string, ports: { tcp: number[];
       const there = await fetch(`http://127.0.0.1:${port}/json/list`).then(answer => answer.json() as Promise<{ type: string }[]>, () => undefined)
       if (!there?.some(target => target.type === 'page')) continue
       const context = (await chromium.connectOverCDP(`http://127.0.0.1:${port}`)).contexts()[0]!
-      return { context, page: context.pages()[0]!, stop, network, sleep: on => docker(on ? 'pause' : 'unpause', name) }
+      return { context, page: context.pages()[0]!, stop, network, narrow, sleep: on => docker(on ? 'pause' : 'unpause', name) }
     }
   } catch (error) { await stop(); throw error }
 }

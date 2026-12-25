@@ -23,6 +23,8 @@ import { androidPhone, type PhoneRow } from './forwarded-phone.js'
 // Build with VITE_FORWARDED_CALLS=true.
 const HOLD_S = Number(process.env.E2E_FORWARDED_CALLS_SECONDS ?? 60)
 const PEOPLE = Number(process.env.E2E_FORWARDED_CALLS_PEOPLE ?? 0)
+/** Whoever comes back to a camera loses this much of its beginning. */
+const LOSE_FIRST_MS = Number(process.env.E2E_FORWARDED_LOSE_FIRST_MS ?? 0)
 
 const TURN = { udpTcp: 34820, tls: 53529 }, DESKTOP = !!(process.env.E2E_FORWARDED_DESKTOP || process.env.E2E_FORWARDED_PACKAGE)
 const LAUNCH = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output',
@@ -181,7 +183,8 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
   const written = info.outputPath('forwarder.jsonl')
   writeFileSync(written, '')
   const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], forwarderModules: [new URL('./forwarder-consent-lost.mjs', import.meta.url).href, `${new URL('./forwarder-lateness.mjs', import.meta.url).href}?file=${encodeURIComponent(written)}`,
-    `${new URL('./forwarder-renewals.mjs', import.meta.url).href}?file=${encodeURIComponent(info.outputPath('renewals.jsonl'))}`], relayPortFirst: 51400, relayPortCount: 128,
+    `${new URL('./forwarder-renewals.mjs', import.meta.url).href}?file=${encodeURIComponent(info.outputPath('renewals.jsonl'))}`,
+    ...(LOSE_FIRST_MS ? [`${new URL('./forwarder-lose-first.mjs', import.meta.url).href}?ms=${LOSE_FIRST_MS}`] : [])], relayPortFirst: 51400, relayPortCount: 128,
     turnPorts: TURN, aggregateBytesPerSecond: 16_000_000 })
   const browser = await chromium.launch({ args: [...LAUNCH,
     `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`,
@@ -907,6 +910,161 @@ test('a forwarder that is held up drops what is late and catches up', async ({ b
     expect(during.soundSentLateMs, 'sound that waits for seconds is worse than sound that is lost').toBeLessThan(2500)
     expect(trial.errors).toEqual([])
   } finally { await feed(); await stop(); await trial.close() }
+})
+
+/** The forwarder's process does not run at all for this long, once. */
+async function stall(pid: number, ms: number) {
+  process.kill(pid, 'SIGSTOP')
+  try { await new Promise(r => setTimeout(r, ms)) } finally { process.kill(pid, 'SIGCONT') }
+}
+
+test('one short stall of the forwarder costs a few seconds of pictures, and no voices', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || PEOPLE < 4, 'explicit disposable local node check, with E2E_FORWARDED_CALLS_PEOPLE')
+  test.setTimeout((60 * PEOPLE + 360) * 1000)
+  const trial = await room(baseURL!, info, 'duration'), others = PEOPLE - 1
+  try {
+    const owner = await trial.open(), guests: Page[] = []
+    for (let i = 1; i < PEOPLE; i++) guests.push(await trial.guest(`Guest ${i}`, owner, owner.url()))
+    const everybody = [owner, ...guests]
+    await turnOnMedia(owner)
+    await Promise.all(guests.map(async page => {
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 60_000 })
+      await turnOnMedia(page)
+    }))
+    await trial.settled('everybody talks', everybody, PEOPLE, 90_000)
+    await owner.waitForTimeout(8000)
+    const pid = trial.forwarder(), rows: { ms: number; fewest: number; withoutS: number; voices: number; madeUp: number }[] = []
+    for (const ms of (process.env.E2E_FORWARDED_CALLS_STALLS ?? '200,350,500,650').split(',').map(Number)) {
+      // The computer may stall by itself, and that would be the same trouble.
+      // Begin once everybody has seen everybody for longer than that takes.
+      for (let since = Date.now(), until = since + 120_000; Date.now() - since < 15_000;) {
+        expect(Date.now(), 'This computer never left the call alone for 15 seconds').toBeLessThan(until)
+        if ((await reaching(everybody)).some(row => row.seen < others)) since = Date.now()
+      }
+      await listening(everybody)
+      const from = Date.now()
+      await stall(pid, ms)
+      let fewest = others, voices = others, first = 0, last = 0, looks = ''
+      // Trouble is noticed after two bad seconds, so look on for a while.
+      for (let whole = 0; Date.now() - from < 40_000 && (whole < 3 || Date.now() - from < 9000);) {
+        const now = await reaching(everybody), seen = Math.min(...now.map(row => row.seen)), at = Date.now() - from
+        looks += seen; fewest = Math.min(fewest, seen); voices = Math.min(voices, ...now.map(row => row.heard))
+        if (seen < others) { first ||= at; last = at; whole = 0 } else whole++
+      }
+      rows.push({ ms, fewest, withoutS: Math.round((last - first) / 100) / 10, voices, madeUp: (await listening(everybody)).concealed })
+      trial.log('after a stall', { at: trial.at(), ...rows.at(-1), looks, forwarder: trial.measured(Math.ceil((Date.now() - from) / 1000)).heldUpMs, load: loadavg().map(Math.round) })
+    }
+    expect(Math.min(...rows.map(row => row.voices)), 'Everybody is still heard').toBe(others)
+    expect(Math.max(...rows.map(row => row.withoutS)), 'Seconds without everybody\'s picture').toBeLessThan(12)
+    expect(trial.errors).toEqual([])
+  } finally { await trial.close() }
+})
+
+test('a camera that was on another page comes back with a picture', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || PEOPLE < 6, 'explicit disposable local node check, with E2E_FORWARDED_CALLS_PEOPLE of six or more')
+  test.setTimeout((60 * PEOPLE + 420) * 1000)
+  const trial = await room(baseURL!, info, 'duration')
+  try {
+    const owner = await trial.open(), guests: Page[] = []
+    for (let i = 1; i < PEOPLE; i++) guests.push(await trial.guest(`Guest ${i}`, owner, owner.url()))
+    const everybody = [owner, ...guests]
+    await turnOnMedia(owner)
+    await Promise.all(guests.map(async page => {
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 60_000 })
+      await turnOnMedia(page)
+    }))
+    await trial.settled('everybody talks', everybody, PEOPLE, 90_000)
+    /** Each camera a page lets in: packets, pictures, key pictures and requests so far. */
+    const cameras = () => Promise.all(everybody.map(page => page.evaluate(async () => {
+      const rows: Record<string, number[]> = {}
+      for (const pc of (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs) if (pc.connectionState === 'connected') for (const v of (await pc.getStats()).values())
+        if (v.type === 'inbound-rtp' && v.kind === 'video' && pc.getTransceivers().find(link => link.mid === v.mid)?.receiver.track.enabled) rows[v.mid] = [v.packetsReceived ?? 0, v.framesDecoded ?? 0, v.keyFramesDecoded ?? 0, v.pliCount ?? 0]
+      return rows
+    })))
+    const whole = everybody.map(page => page.viewportSize()!)
+    let stuck = 0, back = 0
+    for (const awayS of (process.env.E2E_FORWARDED_CALLS_AWAY ?? '5,20,45,75').split(',').map(Number)) {
+      await Promise.all(everybody.map(page => page.setViewportSize({ width: 360, height: 480 })))
+      await owner.waitForTimeout(awayS * 1000)
+      const away = await cameras()
+      await Promise.all(everybody.map((page, i) => page.setViewportSize(whole[i]!)))
+      const looks: Awaited<ReturnType<typeof cameras>>[] = []
+      for (let i = 0; i < 9; i++) { await owner.waitForTimeout(1000); looks.push(await cameras()) }
+      const rows: string[] = []
+      let returned = 0
+      for (const [i] of everybody.entries()) for (const mid of Object.keys(looks.at(-1)![i]!)) {
+        if (away[i]![mid]) continue
+        returned++
+        const seconds = looks.slice(1).map((look, at) => look[i]![mid]?.map((n, k) => n - (looks[at]![i]![mid]?.[k] ?? n)))
+        // Whether it shows nothing in its last three seconds, though packets come.
+        if (seconds.slice(-3).every(second => second && second[0]! >= 10 && !second[1])) rows.push(`${i}:${mid} ${seconds.map(second => second?.join('/') ?? '-').join(' ')}`)
+      }
+      back += returned; stuck += rows.length
+      trial.log('cameras back', { at: trial.at(), awayS, returned, stuck: rows, load: loadavg().map(Math.round) })
+    }
+    expect(back, 'Cameras were away').toBeGreaterThan(0)
+    expect(stuck).toBe(0)
+    expect(trial.errors).toEqual([])
+  } finally { await trial.close() }
+})
+
+test('a connection too small for every camera keeps its voices, and gets the cameras back when it is whole', async ({ baseURL }, info) => {
+  test.skip(process.env.E2E_FORWARDED_CALLS !== 'local-only' || !process.env.E2E_FORWARDED_PACKAGE || PEOPLE < 4, 'needs the packaged desktop app, with E2E_FORWARDED_CALLS_PEOPLE')
+  test.setTimeout((60 * PEOPLE + 420) * 1000)
+  const trial = await room(baseURL!, info, 'duration'), others = PEOPLE - 1
+  try {
+    const owner = await trial.open(), guests: Page[] = []
+    for (let i = 1; i < PEOPLE; i++) guests.push(await trial.guest(`Guest ${i}`, owner, owner.url(), i === 1))
+    const everybody = [owner, ...guests], small = guests[0]!, box = trial.boxes[0]!
+    await turnOnMedia(owner)
+    await Promise.all(guests.map(async page => {
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Join call', { timeout: 60_000 })
+      await turnOnMedia(page)
+    }))
+    await trial.settled('everybody talks', everybody, PEOPLE, 90_000)
+    await owner.waitForTimeout(12_000)
+    /** Each look is a second or so of one page: cameras, and the worst voice. */
+    const watch = async (seconds: number) => {
+      const looks: { cameras: number; made: number; rate: number }[] = []
+      await listening([small])
+      for (const until = Date.now() + seconds * 1000; Date.now() < until;) {
+        const [row] = await reaching([small]), sound = await listening([small])
+        looks.push({ cameras: row!.seen, made: sound.concealed, rate: sound.rate })
+      }
+      return { cameras: looks.map(look => look.cameras).join(''), badSound: looks.filter(look => look.made > .03 || look.rate < 45).length, of: looks.length,
+        made: looks.map(look => Math.round(look.made * 100)).join(' '), madeUp: Math.round(1000 * looks.reduce((sum, look) => sum + look.made, 0) / looks.length) / 1000 }
+    }
+    trial.log('whole', { at: trial.at(), ...await watch(10) })
+    box.narrow(process.env.E2E_FORWARDED_RATE_IN ?? '900kbit')
+    const narrow = await watch(75)
+    trial.log('too small', { at: trial.at(), ...narrow, load: loadavg().map(Math.round) })
+    await small.evaluate(() => {
+      const state = window as unknown as { __pcs: RTCPeerConnection[]; __cameras: string[] }, before = new Map<string, number[]>()
+      state.__cameras = []
+      setInterval(async () => {
+        const row: string[] = []
+        for (const pc of state.__pcs) if (pc.connectionState === 'connected') for (const v of (await pc.getStats()).values()) {
+          if (v.type !== 'inbound-rtp' || v.kind !== 'video' || !v.packetsReceived) continue
+          const now = [v.packetsReceived, v.framesDecoded ?? 0, v.keyFramesDecoded ?? 0, v.pliCount ?? 0], old = before.get(v.id) ?? now
+          before.set(v.id, now)
+          row.push(`${v.mid}${pc.getTransceivers().find(link => link.mid === v.mid)?.receiver.track.enabled ? '+' : '-'}${now.map((n, i) => n - old[i]!).join('/')}`)
+        }
+        state.__cameras.push(row.sort((x, y) => parseInt(x) - parseInt(y)).join(' '))
+      }, 1000)
+    })
+    box.narrow()
+    const again = await watch(45)
+    trial.log('whole again', { at: trial.at(), ...again, load: loadavg().map(Math.round) })
+    const cameras = await small.evaluate(() => (window as unknown as { __cameras: string[] }).__cameras)
+    // Packets of an open camera come, and for three seconds no picture of it.
+    const late = cameras.slice(-4, -1).map(row => row.split(' ').filter(at => /\+\d{2,}\/0\//.test(at)).map(at => at.split('+')[0]!))
+    const stuck = late[0]!.filter(mid => late.every(row => row.includes(mid)))
+    trial.log('cameras that came and were not shown', { stuck })
+    if (again.cameras.at(-1) !== String(others)) trial.log('each second, every camera: on, packets, pictures, key pictures, asked for', { cameras: cameras.slice(-60) })
+    expect(narrow.badSound, 'Voices come first').toBeLessThan(narrow.of / 3)
+    expect(again.cameras.at(-1)).toBe(String(others))
+    expect(trial.errors).toEqual([])
+  } finally { await trial.close() }
 })
 
 test('a shared screen that does not change, with everybody quiet, is left alone', async ({ baseURL }, info) => {
