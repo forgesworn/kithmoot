@@ -156,6 +156,8 @@ async function preparedRestart(page:Page,visitor:boolean,keep:boolean,priorLease
 }
 for(const visitor of [false,true])for(const keep of [false,true])for(const priorLease of [false,true]){
   test(`fresh prepared startup signs once only after started ACK, visitor=${visitor}, keep=${keep}, priorLease=${priorLease}`,async({page})=>{
+    // Two renewal generations need more than 30 s on slow Firefox runners.
+    if(priorLease)test.setTimeout(60_000)
     await preparedRestart(page,visitor,keep,priorLease)
     await page.evaluate('beginPrepared();undefined');await page.waitForFunction("recoveryStatus!=='pending'")
     expect(await page.evaluate('[recoveryStatus,recoveryStack??null]')).toEqual(['settled',null])
