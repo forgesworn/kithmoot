@@ -4,6 +4,7 @@ import type { SourceBinding } from '../../realtime/adapter.js'
 import { RtpOperatorCall } from '../../realtime/rtp-operator.js'
 import { NO_STUN_PLACEHOLDER } from '../webrtc.js'
 import { Backlog, watchTurns } from './backlog.js'
+import { countRounds, Numbers } from './numbers.js'
 import { pictureRequests } from './pictures.js'
 import { LostSound } from './sound.js'
 import { assertWerift, keepRoute, replaceLogin, type IceConnection, type KeptRoute } from './ice.js'
@@ -26,6 +27,8 @@ interface Member {
   /** Sections this connection has already negotiated, in order. */
   layout: readonly string[]
   media: RTCRtpTransceiver[]
+  /** For each of those, how it is numbered for this person. */
+  numbers: Numbers[]
   port?: Port
   active: boolean
   /** The last page accepted from this person. Its reply can be lost. */
@@ -57,8 +60,8 @@ function bundled(pc: Peer, offer: string): string {
 }
 
 /** Forwards one room's call. Packets arrive encrypted and signed by their
- * sender and leave unchanged. This holds no media key, and knows people only
- * as positions. [RtpOperatorCall] decides who may receive what. */
+ * sender, and leave with their contents unchanged. This holds no media key, and
+ * knows people only as positions. [RtpOperatorCall] decides who may receive what. */
 export class RtpForwarder {
   #members: (Member | undefined)[] = []
   /** Positions of the present audience whose connection has ended. */
@@ -108,6 +111,7 @@ export class RtpForwarder {
       member.active = false
       member.page = undefined
       member.media = []
+      member.numbers = []
       for (const t of member.pc.getTransceivers()) {
         // A stopped werift sender still holds its retransmission history.
         // No later audience may be sent a packet from an earlier one.
@@ -158,7 +162,7 @@ export class RtpForwarder {
       if (member?.busy) throw Error('Already negotiating')
       const finish = call.prepare(position, route.digest, route.sources[position]![0]!.sender, offer, member?.layout)
       if (!member) {
-        member = { pc: this.#connect(login), backlog: new Backlog(), layout: [], media: [], active: false, busy: false }
+        member = { pc: this.#connect(login), backlog: new Backlog(), layout: [], media: [], numbers: [], active: false, busy: false }
         this.#members[position] = member
       }
       member.busy = true
@@ -188,6 +192,7 @@ export class RtpForwarder {
     if (pc.iceTransports.length !== 1) throw Error('Expected one bundled transport')
     if (!member.kept) {
       member.kept = keepRoute(connectionOf(pc), () => this.#drop(member))
+      countRounds(pc.dtlsTransports[0]!)
       connectionOf(pc).onData.subscribe(() => { member.backlog.read(); this.#turns.read() })
       // Werift stops sending for good when its own checks go unanswered for 30
       // seconds, yet goes on answering the other side's. That person would
@@ -196,6 +201,7 @@ export class RtpForwarder {
     }
     const all = pc.getTransceivers(), offered = (t: RTCRtpTransceiver) => t.offerDirection
     member.media = all.filter(t => offered(t) !== 'inactive')
+    member.numbers = member.media.map(() => new Numbers())
     for (const t of all) if (offered(t) === 'inactive') {
       // Werift would otherwise reuse this section in a later offer.
       t.usedForSender = true
@@ -285,11 +291,14 @@ export class RtpForwarder {
       member.port?.forward(index, viewer => {
         const target = this.#members[viewer]
         if (!target?.active) return
+        const number = target.numbers[index]!.next(packet.header.sequenceNumber)
+        if (number === undefined) return
         // Werift rewrites the header for each receiver. Never share one, and
         // never pass on the sender's header extensions.
         const copy = packet.clone()
         copy.header.extensions = []
         copy.header.extension = false
+        copy.header.sequenceNumber = number
         target.media[index]!.sender.track?.writeRtp(copy)
         this.relayed(index, packet, viewer)
       })
@@ -312,7 +321,7 @@ export class RtpForwarder {
     const fresh = call.slots.flatMap(({ id, video }, i) => video && ids.includes(id) && !port.allows(id) ? [i] : [])
     if (!port.select(route.digest, label, sequence, ids)) return 'refused'
     member.page = page
-    for (const i of fresh) this.#keyframes[i]?.()
+    for (const i of fresh) { member.numbers[i]!.resume(); this.#keyframes[i]?.() }
     // Presentations and their first picture do not wait for a page change.
     if (sequence === 1) for (const [i, slot] of call.slots.entries()) if (slot.screen && slot.video && slot.owner !== position) this.#keyframes[i]?.()
     return 'selected'

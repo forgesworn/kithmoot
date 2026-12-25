@@ -25,6 +25,8 @@ const HOLD_S = Number(process.env.E2E_FORWARDED_CALLS_SECONDS ?? 60)
 const PEOPLE = Number(process.env.E2E_FORWARDED_CALLS_PEOPLE ?? 0)
 /** Whoever comes back to a camera loses this much of its beginning. */
 const LOSE_FIRST_MS = Number(process.env.E2E_FORWARDED_LOSE_FIRST_MS ?? 0)
+/** A camera that somebody comes back to after two seconds seems to have been away for many minutes. */
+const LONG_AWAY = process.env.E2E_FORWARDED_LONG_AWAY === '1'
 
 const TURN = { udpTcp: 34820, tls: 53529 }, DESKTOP = !!(process.env.E2E_FORWARDED_DESKTOP || process.env.E2E_FORWARDED_PACKAGE)
 const LAUNCH = ['--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--disable-audio-output',
@@ -184,7 +186,8 @@ async function room(baseURL: string, info: TestInfo, ends: string) {
   writeFileSync(written, '')
   const fixture = await nodeBrowserFixture(app, { pairedFront: true, callForwarding: true, additionalOrigins: [ORIGIN], forwarderModules: [new URL('./forwarder-consent-lost.mjs', import.meta.url).href, `${new URL('./forwarder-lateness.mjs', import.meta.url).href}?file=${encodeURIComponent(written)}`,
     `${new URL('./forwarder-renewals.mjs', import.meta.url).href}?file=${encodeURIComponent(info.outputPath('renewals.jsonl'))}`,
-    ...(LOSE_FIRST_MS ? [`${new URL('./forwarder-lose-first.mjs', import.meta.url).href}?ms=${LOSE_FIRST_MS}`] : [])], relayPortFirst: 51400, relayPortCount: 128,
+    ...(LOSE_FIRST_MS ? [`${new URL('./forwarder-lose-first.mjs', import.meta.url).href}?ms=${LOSE_FIRST_MS}`] : []),
+    ...(LONG_AWAY ? [`${new URL('./forwarder-long-away.mjs', import.meta.url).href}?file=${encodeURIComponent(info.outputPath('long-away.jsonl'))}`] : [])], relayPortFirst: 51400, relayPortCount: 128,
     turnPorts: TURN, aggregateBytesPerSecond: 16_000_000 })
   const browser = await chromium.launch({ args: [...LAUNCH,
     `--host-resolver-rules=MAP node.example:443 127.0.0.1:${fixture.frontPort}`,
@@ -997,12 +1000,17 @@ test('a camera that was on another page comes back with a picture', async ({ bas
         returned++
         const seconds = looks.slice(1).map((look, at) => look[i]![mid]?.map((n, k) => n - (looks[at]![i]![mid]?.[k] ?? n)))
         // Whether it shows nothing in its last three seconds, though packets come.
-        if (seconds.slice(-3).every(second => second && second[0]! >= 10 && !second[1])) rows.push(`${i}:${mid} ${seconds.map(second => second?.join('/') ?? '-').join(' ')}`)
+        // Packets that cannot be read are not counted, so then none seem to.
+        if (seconds.slice(-3).every(second => second && (LONG_AWAY || second[0]! >= 10) && !second[1])) rows.push(`${i}:${mid} ${seconds.map(second => second?.join('/') ?? '-').join(' ')}`)
       }
       back += returned; stuck += rows.length
       trial.log('cameras back', { at: trial.at(), awayS, returned, stuck: rows, load: loadavg().map(Math.round) })
     }
     expect(back, 'Cameras were away').toBeGreaterThan(0)
+    if (LONG_AWAY) {
+      const jumps = readFileSync(info.outputPath('long-away.jsonl'), 'utf8').trim().split('\n')
+      trial.log('seemed long away', { jumps: jumps.length, first: jumps[0] })
+    }
     expect(stuck).toBe(0)
     expect(trial.errors).toEqual([])
   } finally { await trial.close() }
