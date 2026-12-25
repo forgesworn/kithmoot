@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.271",
-  "versionCode": 294,
+  "versionName": "0.6.272",
+  "versionCode": 295,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93265351,
-  "apkSha256": "83d03e6793378deb2c6b0d969537d51cad95a4629ed16b0c931033293d6fe8c1",
+  "apkBytes": 93486535,
+  "apkSha256": "ef8c5fe5551f0a113a826a938bab5707df56dd0d9f612fcd8ffa1b5e9b9ea993",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.271-production.apk",
+  "downloadFilename": "kithmoot-0.6.272-production.apk",
   "releaseNotes": [
-    "In light mode you can now read the words that open a file in your own messages. They were the colour of the bubble.",
-    "Those words are easier to read in dark mode too.",
-    "New files go to blossom.ditto.pub, or choose data.haus, Nostria or your own server in Settings."
+    "STUN settings now says who sees your IP address. Enter your own server or turn STUN off, in Settings > Calls.",
+    "Your privacy score counts your STUN choice, and says when you have no call relay.",
+    "Cameras you can't see stop using data, and from nine people up each camera sends a smaller picture."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-24T21:11:35Z"
+  "published": "2026-12-25T00:35:38Z"
 }
