@@ -312,8 +312,8 @@ export class RtpForwarder {
     if (!member || !port) return this.#lost.has(position) ? 'lost' : 'connecting'
     const page = JSON.stringify([sequence, ids])
     if (member.active && member.page === page) return 'selected'
-    const label = route.sources[position]![0]!.sender
-    if (!member.active) {
+    const label = route.sources[position]![0]!.sender, first = !member.active
+    if (first) {
       if (!this.#proven(member)) return 'connecting'
       if (!port.activate(route.digest, label)) return 'refused'
       member.active = true
@@ -322,8 +322,9 @@ export class RtpForwarder {
     if (!port.select(route.digest, label, sequence, ids)) return 'refused'
     member.page = page
     for (const i of fresh) { member.numbers[i]!.resume(); this.#keyframes[i]?.() }
-    // Presentations and their first picture do not wait for a page change.
-    if (sequence === 1) for (const [i, slot] of call.slots.entries()) if (slot.screen && slot.video && slot.owner !== position) this.#keyframes[i]?.()
+    // Presentations and their first picture do not wait for a page change. The
+    // first choice to come is not always number one: a newer one may overtake it.
+    if (first) for (const [i, slot] of call.slots.entries()) if (slot.screen && slot.video && slot.owner !== position) this.#keyframes[i]?.()
     return 'selected'
   }
   /** For measurement only: each packet received, and each copy sent. */

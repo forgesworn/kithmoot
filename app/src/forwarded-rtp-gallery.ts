@@ -2,24 +2,34 @@ import type { RtpViewer } from './forwarded-rtp-viewer.js'
 
 type Selection = ReturnType<RtpViewer['page']>
 
+/** A newer choice waits no longer than this for the answer to the last one.
+ * On a connection that queues, the answer to "one more camera" waits behind
+ * that camera's pictures, and "take it back" must not wait for it. The
+ * operator goes by the number of each choice, so their order is safe. */
+const ANSWER_MS = 1000
+
 interface GalleryOwner {
   /** A new signal and bound control channel for each admitted generation. */
   signal: AbortSignal
   stats(): Promise<RTCStatsReport>
-  select(update: Selection): Promise<void>
-  /** Give up on the whole call if one choice takes longer. Leave it out if
-   * `select` has a limit of its own. */
+  /** Stop when `until` ends: a newer choice has taken this one's place. */
+  select(update: Selection, until: AbortSignal): Promise<void>
+  /** Give up on the whole call if no choice is answered for longer. Leave it
+   * out if `select` has a limit of its own. */
   selectMs?: number
   retire(): void
 }
 
 /** One listener, one admitted generation. Keep measurement and gains on
  * the device. The operator sees only the latest ordered camera selection.
- * A pending send must never hold up local sink withdrawal. */
+ * A pending send must never hold up local sink withdrawal, nor a newer
+ * choice for long. */
 export function followRtpGallery(viewer: RtpViewer, owner: GalleryOwner) {
   if (owner.signal.aborted) throw Error('Inactive RTP gallery')
-  let closed = false, reading = false, sending = false
+  let closed = false, reading = false
+  let sending: { stop: AbortController; since: number } | undefined
   let pending: Selection | undefined
+  let overtake: ReturnType<typeof setTimeout> | undefined
   let deadline: ReturnType<typeof setTimeout> | undefined
   const periodic = setInterval(sample, 1000)
   owner.signal.addEventListener('abort', stop, { once: true })
@@ -30,6 +40,9 @@ export function followRtpGallery(viewer: RtpViewer, owner: GalleryOwner) {
     pending = undefined
     clearInterval(periodic)
     clearTimeout(deadline)
+    clearTimeout(overtake)
+    sending?.stop.abort()
+    sending = undefined
     owner.signal.removeEventListener('abort', stop)
   }
 
@@ -40,17 +53,25 @@ export function followRtpGallery(viewer: RtpViewer, owner: GalleryOwner) {
   }
 
   async function flush() {
-    if (closed || sending || !pending) return
-    const update = pending
+    clearTimeout(overtake)
+    if (closed || !pending) return
+    if (sending) {
+      const wait = sending.since + ANSWER_MS - performance.now()
+      if (wait > 0) { overtake = setTimeout(() => void flush(), wait); return }
+      sending.stop.abort()
+    }
+    const update = pending, mine = sending = { stop: new AbortController(), since: performance.now() }
     pending = undefined
-    sending = true
-    if (owner.selectMs !== undefined) deadline = setTimeout(failed, owner.selectMs)
-    try { await owner.select(update) }
-    catch { failed() }
+    if (owner.selectMs !== undefined) deadline ??= setTimeout(failed, owner.selectMs)
+    try { await owner.select(update, mine.stop.signal) }
+    catch { if (sending === mine) failed() }
     finally {
-      clearTimeout(deadline)
-      sending = false
-      if (!closed && pending) void flush()
+      if (sending === mine) {
+        clearTimeout(deadline)
+        deadline = undefined
+        sending = undefined
+        if (!closed && pending) void flush()
+      }
     }
   }
 

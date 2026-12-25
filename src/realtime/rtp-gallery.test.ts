@@ -147,14 +147,62 @@ it('judges the pictures of several people together, and stays with a number that
     return budget.visible(page.slice(0, lost.length)).length
   }
   for (let i = 0; i < 12; i++) second(0, 0, 0)
-  // One more comes. Every second another one looks well by itself.
-  expect([second(0, 0, 0, 0), second(0, 8, 0, 7), second(0, 0, 9, 7)]).toEqual([3, 3, 2])
+  // One more is tried. One of them looks well by itself.
+  expect([second(0, 0, 0, 0), second(0, 8, 0, 7)]).toEqual([3, 2])
   for (let i = 0; i < 6; i++) second(0, 0, 0)
   while (second(0, 0, 0, 0) < 3) { /* until it is tried again */ }
   // Half of everything is missing for a moment, and voices suffer too.
   second(0, 0, 0, 0); second(5, 30, 30, 30); expect(second(5, 30, 30, 30)).toBe(1)
   const after = Array.from({ length: 12 }, () => second(0, 0, 0, 0))
   expect(after.at(-1)).toBe(2)
+})
+
+it('does not blame the number before for what a camera that was tried left behind', () => {
+  const page = ['a', 'b', 'c'], pictures = page.map(sender => ({ sender, camera: true, packetsReceived: 0, packetsLost: 0 }))
+  const budget = new RtpCameraBudget(9)
+  let total = 0, concealed = 0, now = 2
+  budget.visible(page.slice(0, 2))
+  const second = (made: number, lost = 0, open = 3) => {
+    total += 48000; concealed += made * 960
+    for (const one of pictures.slice(0, now)) { one.packetsReceived += 20; one.packetsLost += lost }
+    budget.sample(new Map([['a', { sender: 'a', totalSamplesReceived: total, concealedSamples: concealed }]]), 1, new Map(pictures.map(one => [one.sender, { ...one }])))
+    return now = budget.visible(page.slice(0, open)).length
+  }
+  for (let i = 0; i < 12; i++) second(0, 0, 2)
+  second(0); second(0)
+  expect(second(1, 8)).toBe(2)
+  expect([second(5), second(5)]).toEqual([2, 1])
+  expect(Array.from({ length: 5 }, () => second(0)).at(-1)).toBe(2)
+})
+
+it('takes back a camera that is being tried after one bad second, and waits for fewer to arrive before it chooses fewer still', () => {
+  const page = ['a', 'b', 'c'], pictures = page.map(sender => ({ sender, camera: true, packetsReceived: 0, packetsLost: 0 }))
+  const budget = new RtpCameraBudget(9)
+  let total = 0, concealed = 0
+  budget.visible(page)
+  const second = (made: number, came: number) => {
+    total += 48000; concealed += made * 960
+    for (const one of pictures.slice(0, came)) one.packetsReceived += 20
+    budget.sample(new Map([['a', { sender: 'a', totalSamplesReceived: total, concealedSamples: concealed }]]), 1, new Map(pictures.map(one => [one.sender, { ...one }])))
+    return budget.visible(page).length
+  }
+  // A page that was just opened gets two.
+  expect([second(0, 3), second(5, 3), second(5, 3)]).toEqual([3, 3, 1])
+  // All three still come for a while, and voices are no better for it.
+  expect([second(5, 3), second(5, 3), second(5, 2)]).toEqual([1, 1, 1])
+  while (second(0, budget.visible(page).length) < 2) { /* well again */ }
+  second(0, 2)
+  expect(second(5, 2)).toBe(1)
+  // It does not wait for ever, nor when no more come than were chosen.
+  for (let i = 0; i < 5; i++) expect(second(5, 3)).toBe(1)
+  expect(second(5, 3)).toBe(0)
+  const other = new RtpCameraBudget(9)
+  other.visible(page)
+  const seen = [0, 5, 10, 15, 20].map((made, n) => {
+    other.sample(new Map([['a', { sender: 'a', totalSamplesReceived: (n + 1) * 48000, concealedSamples: made * 960 }]]))
+    return other.visible(page).length
+  })
+  expect(seen).toEqual([3, 3, 1, 1, 0])
 })
 
 it.each([1, 5])('leaves longer each time before it tries a camera that did not fit, and has them all soon after the connection is whole: %i in 50 made up', made => {

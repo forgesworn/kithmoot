@@ -73,6 +73,8 @@ const PROVEN = 10
 /** Samples before a number of cameras that was too many is tried again, the
  * first time and at most. Every try costs a second or two of everybody's voice. */
 const FIRST_WAIT = 10, LONGEST_WAIT = 30
+/** Samples at most in which a smaller choice has yet to take effect. */
+const SETTLE = 4
 
 /** Receiver-local feedback. The only value that leaves the device is the
  * new list of visible cameras. Don't average an impaired speaker away, but
@@ -110,6 +112,8 @@ export class RtpCameraBudget {
   #tooMany = Infinity
   #wait = 0
   #nextWait = FIRST_WAIT
+  /** Samples left for fewer cameras to arrive as chosen. */
+  #settling = 0
 
   constructor(private readonly limit: number) {
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 31) throw Error('Invalid camera budget')
@@ -184,10 +188,14 @@ export class RtpCameraBudget {
       // Whoever is heard badly has only themselves to blame, and the rest is well.
       { played: sum(streams.map(stream => stream.received)), missed: 0 }
     if (!complete && !packetPressure && !hasAudioPressure(played, missed)) { this.#pressure.reset(); return false }
-    const change = this.#pressure.sample(played, missed, this.#budget < this.limit, packetPressure)
     const old = this.#budget, shown = this.#shown
     this.#since++
     if (this.#wait) this.#wait--
+    // More come than were chosen. What is heard now is of the number before.
+    if (this.#coming.size > shown && this.#settling > 0) { this.#settling--; this.#pressure.reset(); return false }
+    let change = this.#pressure.sample(played, missed, this.#budget < this.limit, packetPressure)
+    // One more camera is only being tried. Do not wait for a second bad sample.
+    if (shown > 1 && this.#before > 0 && this.#since < PROVEN && (packetPressure || hasAudioPressure(played, missed))) change = 'reduce'
     if (change === 'reduce') {
       const tooMany = shown > 1 && this.#since < PROVEN
       const heardBadly = voicesLost || hasAudioPressure(played, missed)
@@ -204,6 +212,9 @@ export class RtpCameraBudget {
       }
       this.#back = old <= 1 ? 0 : this.#well >= PROVEN ? this.limit : tooMany ? this.#before : shown
       this.#budget = old <= 1 ? 0 : heardBadly ? 1 : fits
+      // Fewer are not being tried. What waits in line on the way can still
+      // spoil a second or two of them.
+      this.#since = Infinity
     } else if (this.#since >= PROVEN && shown >= this.#tooMany) {
       // It is not too many any more.
       this.#tooMany = Infinity
@@ -215,7 +226,10 @@ export class RtpCameraBudget {
       this.#more(shown)
     }
     this.#well = old >= this.#wanted && change !== 'reduce' ? this.#well + 1 : 0
-    if (this.#budget !== old) this.#pressure.reset()
+    if (this.#budget !== old) {
+      this.#pressure.reset()
+      this.#settling = this.#budget < old ? SETTLE : 0
+    }
     return this.#budget !== old
   }
 
