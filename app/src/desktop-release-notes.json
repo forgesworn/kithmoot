@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.299",
+    "date": "25 December 2026",
+    "title": "Use your own forgesworn.dev server",
+    "changes": [
+      "Settings → Privacy → Where files go → My own server now takes a forgesworn.dev address, once that server has let this device in. Before, KithMoot refused every one.",
+      "A forgesworn.dev server that takes files from anybody, or doesn’t say what it takes, is still refused. So is the shared storage ForgeSworn closed in October.",
+      "KithMoot no longer says “This file is no longer on …” under files kept on a forgesworn.dev server that still has them."
+    ]
+  },
+  {
     "desktopVersion": "0.1.298",
     "date": "25 December 2026",
     "title": "Send files to your own server",
