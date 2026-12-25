@@ -42,6 +42,10 @@ RtpForwarder.prototype.relayed = function (slot, packet, viewer) {
   late[current.kind] = Math.max(late[current.kind], current.ms)
 }
 
+/** `3<1`: viewer 1 asked for camera 3 to begin again. `3>`: its sender was asked. */
+let asks = []
+RtpForwarder.prototype.pictureAsked = (slot, viewer) => { asks.push(viewer === undefined ? `${slot}>` : `${slot}<${viewer}`) }
+
 const loop = monitorEventLoopDelay({ resolution: 10 })
 loop.enable()
 let cpu = process.cpuUsage(), at = performance.now()
@@ -49,7 +53,7 @@ setInterval(() => {
   const used = process.cpuUsage(cpu), now = performance.now(), ms = Math.round
   let queued = 0
   for (const socket of sockets) { try { queued += socket.getSendQueueSize() } catch { /* Not bound yet. */ } }
-  append(JSON.stringify({ soundLateMs: ms(late.sound), pictureLateMs: ms(late.picture), soundSentLateMs: ms(late.soundSent), pictureSentLateMs: ms(late.pictureSent), heldUpMs: ms(loop.max / 1e6), cpu: ms(100 * (used.user + used.system) / 1000 / (now - at)), received, sent, unsentBytes: queued }) + '\n')
-  cpu = process.cpuUsage(); at = now; late.sound = late.picture = late.soundSent = late.pictureSent = received = sent = 0
+  append(JSON.stringify({ ...(asks.length && { asks: asks.join(' ') }), soundLateMs: ms(late.sound), pictureLateMs: ms(late.picture), soundSentLateMs: ms(late.soundSent), pictureSentLateMs: ms(late.pictureSent), heldUpMs: ms(loop.max / 1e6), cpu: ms(100 * (used.user + used.system) / 1000 / (now - at)), received, sent, unsentBytes: queued }) + '\n')
+  cpu = process.cpuUsage(); at = now; late.sound = late.picture = late.soundSent = late.pictureSent = received = sent = 0; asks = []
   loop.reset()
 }, 1000).unref()
