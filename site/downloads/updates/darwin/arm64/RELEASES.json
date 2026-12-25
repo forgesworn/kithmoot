@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.298",
+  "currentRelease": "0.1.299",
   "releases": [
     {
-      "version": "0.1.298",
+      "version": "0.1.299",
       "updateTo": {
-        "version": "0.1.298",
-        "name": "0.1.298",
-        "pub_date": "2026-12-25T07:31:07Z",
-        "notes": "Send files to your own Wildbloom Node. Enter its address in Settings → Privacy → Where files go → My own server. If the node hasn’t let this device in, KithMoot gives you a line to paste into it. KithMoot asks your server whether it takes files before using it. If it doesn’t, KithMoot says what’s wrong. If your server refuses a file, the message now has a Let this device in button. Before, you could only choose another server. Your node needs a public HTTPS address, and each of your devices needs its own line. A node in group mode can’t be used yet.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.298/KithMoot-0.1.298-mac-arm64.zip",
-        "sha256": "36adb3d076902ea7435087cb752f7e8a6c9c2cc911d1967af4774e61e9d79e9a",
-        "size": 220012807
+        "version": "0.1.299",
+        "name": "0.1.299",
+        "pub_date": "2026-12-25T08:51:00Z",
+        "notes": "Settings → Privacy → Where files go → My own server now takes a forgesworn.dev address, once that server has let this device in. Before, KithMoot refused every one. A forgesworn.dev server that takes files from anybody, or doesn’t say what it takes, is still refused. So is the shared storage ForgeSworn closed in October. KithMoot no longer says “This file is no longer on …” under files kept on a forgesworn.dev server that still has them.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.299/KithMoot-0.1.299-mac-arm64.zip",
+        "sha256": "69b6e0f792bf11339ec3813a85e7d64911b92cc9f9db320e5758355424e687e0",
+        "size": 220012946
       }
     }
   ]
