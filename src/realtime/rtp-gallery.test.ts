@@ -62,6 +62,49 @@ it('preserves a pin first, cuts only this viewer and restores the current page g
   }
 })
 
+it('brings a page that was well back in one step, and a camera at a time when trouble lasts or follows more cameras', () => {
+  const all = ['a', 'b', 'c', 'd', 'e']
+  function listener(people = 5) {
+    const budget = new RtpCameraBudget(9)
+    let total = 0, concealed = 0, page = all.slice(0, people)
+    const tick = (misses = 0) => {
+      total += 48000; concealed += misses * 960
+      budget.sample(new Map([1, 2, 3].map(i => [id(i), { totalSamplesReceived: total, concealedSamples: concealed }])))
+      return budget.visible(page).length
+    }
+    tick()
+    return { seconds: (...misses: number[]) => misses.map(tick), turn: (n: number) => { page = all.slice(0, n); budget.visible(page) } }
+  }
+  const clean = (n: number) => Array<number>(n).fill(0), everyFifth = (rows: number[]) => rows.filter((_, i) => i % 5 === 4)
+
+  const { seconds } = listener()
+  seconds(...clean(12))
+  expect(seconds(20, 10)).toEqual([5, 1])
+  expect(seconds(...clean(5))).toEqual([1, 1, 1, 1, 5])
+  // All of them at once were too many for this connection.
+  expect(seconds(...clean(3), 5, 5).at(-1)).toBe(1)
+  expect(everyFifth(seconds(...clean(20)))).toEqual([2, 3, 4, 5])
+  // So was the last of them, but only soon after it came.
+  expect(seconds(...clean(3), 5, 5).at(-1)).toBe(1)
+  expect(everyFifth(seconds(...clean(20)))).toEqual([2, 3, 4, 5])
+  expect(seconds(...clean(12), 5, 5).at(-1)).toBe(1)
+  expect(seconds(...clean(5)).at(-1)).toBe(5)
+
+  // Trouble that lasts, or comes part of the way up, is no short hold-up.
+  seconds(...clean(12))
+  expect(seconds(5, 5, 5, 5)).toEqual([5, 1, 1, 0])
+  expect(everyFifth(seconds(...clean(15)))).toEqual([1, 2, 3])
+  expect(seconds(5, 5).at(-1)).toBe(1)
+  expect(everyFifth(seconds(...clean(10)))).toEqual([2, 3])
+
+  // Nothing is known yet of a connection at the start, or of a longer page.
+  const early = listener()
+  expect(early.seconds(5, 5, ...clean(5)).at(-1)).toBe(2)
+  const longer = listener(2)
+  longer.seconds(...clean(12)); longer.turn(5)
+  expect(longer.seconds(5, 5, ...clean(5)).at(-1)).toBe(2)
+})
+
 it('tells one bad upload from trouble of its own, by packets or by lateness, and still recovers beside it', () => {
   const budget = new RtpCameraBudget(4), page = ['a', 'b', 'c', 'd']
   const totals = Array.from({ length: 3 }, () => ({ total: 0, concealed: 0, good: 0, lost: 0 }))
