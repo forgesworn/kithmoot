@@ -1,5 +1,16 @@
 [
   {
+    "desktopVersion": "0.1.298",
+    "date": "25 December 2026",
+    "title": "Send files to your own server",
+    "changes": [
+      "Send files to your own Wildbloom Node. Enter its address in Settings → Privacy → Where files go → My own server. If the node hasn’t let this device in, KithMoot gives you a line to paste into it.",
+      "KithMoot asks your server whether it takes files before using it. If it doesn’t, KithMoot says what’s wrong.",
+      "If your server refuses a file, the message now has a Let this device in button. Before, you could only choose another server.",
+      "Your node needs a public HTTPS address, and each of your devices needs its own line. A node in group mode can’t be used yet."
+    ]
+  },
+  {
     "desktopVersion": "0.1.297",
     "date": "25 December 2026",
     "title": "Choose who sees your IP address, and lighter large calls",
