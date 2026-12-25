@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.275",
-  "versionCode": 298,
+  "versionName": "0.6.276",
+  "versionCode": 299,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93494727,
-  "apkSha256": "77a62826ab706706e394e9a3ee085a38e81ddccc83ce527c05e9dc5e9c9b7e0c",
+  "apkBytes": 93502919,
+  "apkSha256": "9425232715c1226be29437f15e1aef521714477afc1d331b451a3885e88a86f5",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,11 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.275-production.apk",
+  "downloadFilename": "kithmoot-0.6.276-production.apk",
   "releaseNotes": [
-    "A behind-the-scenes update for larger group calls that run through a node. They aren't switched on yet, so nothing changes today.",
-    "In those calls, one short network problem will no longer hide most people's cameras for a while."
+    "When you leave a room or remove it from this phone, you can tick a box to delete the files this phone sent there.",
+    "Voice notes, long messages sent as files and board files are included. Your other messages stay.",
+    "A file is kept if you leave before its message has been sent."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-25T14:20:20Z"
+  "published": "2026-12-25T15:52:49Z"
 }
