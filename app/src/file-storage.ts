@@ -16,8 +16,9 @@ type Store = Pick<Storage, 'getItem' | 'setItem' | 'removeItem'>
 const CONSENT_VERSION = 3
 
 /** How a server came to be chosen. `default` is honoured only while it is
- * still the default; `typed` is an address a person gave; `wildbloom` is
- * reserved for a node the person let KithMoot into (stage C). */
+ * still the default; `typed` is an address a person gave; `wildbloom` is a
+ * server the person let this device into, where the device's file key signs
+ * (`own-file-server.ts`). */
 export type FileServerVia = 'default' | 'typed' | 'wildbloom'
 
 function consentEntry(store: Store): Record<string, unknown> | undefined {
@@ -195,12 +196,18 @@ export function acceptDefaultFileServer(store: Store, origin: string): string {
   return server
 }
 
-/** Choosing a server in Settings. `via` says whether it is the public default
- * or an address the person typed. */
-export function chooseFileServer(store: Store, value: string, via: FileServerVia = 'typed'): string {
+/** A typed address as an origin files may go to. Throws for anything else. */
+export function readFileServerAddress(value: string): string {
   const origin = normaliseBlossomServer(value)
   const closed = closedFileServerReason(origin)
   if (closed) throw new ClosedFileServerError(closed)
+  return origin
+}
+
+/** Choosing a server in Settings. `via` says whether it is the public default
+ * or an address the person typed. */
+export function chooseFileServer(store: Store, value: string, via: FileServerVia = 'typed'): string {
+  const origin = readFileServerAddress(value)
   store.setItem(FILE_STORAGE_KEY, JSON.stringify({ mode: 'shared', disclosure: CONSENT_VERSION, origin, via }))
   return origin
 }
@@ -274,7 +281,7 @@ export function describeUploadFailure(error: unknown, ctx: UploadFailureContext)
   }
   if (status === 415) return { text: `${ctx.host} won’t store ${ctx.name}. Choose another server.`, another: true }
   if ((status === 401 || status === 403) && ctx.own) {
-    return { text: `${ctx.host} didn’t let this device upload. If it’s Wildbloom Node, let KithMoot in again in Settings.`, another: true }
+    return { text: `${ctx.host} didn’t let this device store ${ctx.name}.`, letIn: true, another: true }
   }
   if (/^Could not reach /.test(message) || status >= 400) return network
   return undefined

@@ -9,6 +9,8 @@ export interface FileTrayFailure {
   retry?: boolean
   /** Offer Choose another server. */
   another?: boolean
+  /** The person's own server refused this device: offer to let it in. */
+  letIn?: boolean
   /** The file it is about: removing that file clears the line. */
   file?: File
 }

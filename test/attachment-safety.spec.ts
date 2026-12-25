@@ -113,11 +113,12 @@ test.describe.serial('attachment safety', () => {
     await expect(photo.locator('img')).toHaveCount(0)
     const frameElement = photo.locator('iframe.attachmentPreviewFrame')
     await expect(frameElement).toHaveAttribute('sandbox', 'allow-scripts')
-    const frame = await (await frameElement.elementHandle())!.contentFrame()
+    // Looked up afresh each time: the log can draw the card again, and a kept frame would be gone.
+    const frame = photo.frameLocator('iframe.attachmentPreviewFrame')
     await expect(photo.locator('.say')).toHaveCount(0)
     await expect(photo.getByRole('link', { name: 'Save hilltop.png' })).toBeVisible()
     await expect(photo.locator('.attMeta')).toHaveText(/^Image · \d+ B$/)
-    await expect.poll(() => frame!.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
+    await expect.poll(() => frame.locator('img').evaluate((img: HTMLImageElement) => img.naturalWidth)).toBe(1)
 
     const pdf = await open(p, 'minutes.pdf')
     await expect(pdf.getByRole('link', { name: 'Save minutes.pdf' })).toBeVisible()
@@ -355,6 +356,7 @@ test.describe.serial('attachment safety', () => {
       await view.page.getByRole('radio', { name: 'My own server' }).check()
       await view.page.locator('#attachServer').fill(origin)
       await view.page.locator('#saveFileStorage').click()
+      await expect(view.page.locator('#fileOwnCheck')).toContainText(`Files you send go to ${new URL(origin).host}.`)
       await closeSettings(view.page)
       await expect(c.getByRole('button', { name: 'Save to my Wildbloom route-notes.txt' })).toBeVisible()
       expect(await view.page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true)

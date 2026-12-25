@@ -340,7 +340,7 @@ describe('describeUploadFailure', () => {
   })
   it('explains 401 and 403 only for a server the person chose', () => {
     const refused = 'The server refused the upload authorisation (401).'
-    expect(say(refused, { own: true })).toEqual({ text: 'blossom.ditto.pub didn’t let this device upload. If it’s Wildbloom Node, let KithMoot in again in Settings.', another: true })
+    expect(say(refused, { own: true })).toEqual({ text: 'blossom.ditto.pub didn’t let this device store plan.pdf.', letIn: true, another: true })
     expect(say(refused, { own: false })?.retry).toBe(true)
   })
   it('leaves other errors to the caller', () => {

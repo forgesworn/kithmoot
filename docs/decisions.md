@@ -2695,3 +2695,28 @@ of the points, and STUN off all of them.
 
 Rooms whose calls go through a node, forwarded or not, use that node's relay
 only and never ask a public server.
+
+## A person's own file server knows one key per device (24 December 2026)
+
+"My own server" saved any address and found out at the first upload whether it
+worked. Wildbloom Node refuses uploads from keys its owner has not let in, and
+KithMoot signs each room's uploads with a key made for that room, so the one
+server written for this could not be used.
+
+Use this server now asks first (BUD-06, `HEAD /upload`, nothing stored), with a
+throwaway key. A server that takes files from any key is used as before, signed
+by the room's key. One that refuses is asked again with the device's **file
+key** (`kithmoot.file-key.v1`), if the device has made one, and otherwise the
+page shows a line to paste into the node: the format its Friend grants box and
+`--friend-grant` already take. Once the node accepts it the choice is kept as
+`via: 'wildbloom'`, and only then does the file key sign uploads and deletes.
+
+One key for the device, not one per room, because the owner would otherwise
+paste a line for every room. The cost is that uploads from different rooms can
+be linked to each other on that server, which the person runs. Signing with the
+account instead would ask a hardware signer about every file. Public servers,
+and any server that takes files from strangers, never see the file key.
+
+The check never stops a server from being used only because it does not answer
+BUD-06, or refuses the check's headers across origins: those are used, and the
+page says it couldn't tell. ForgeSworn's own hosts are still refused.

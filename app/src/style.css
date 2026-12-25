@@ -5419,6 +5419,10 @@ html[data-call-docked] #callToggle { display: none !important; }
 .fileWhere .opt .more input[type=url] { width: 100%; box-sizing: border-box; }
 .fileWhere .opt .more .note { margin: 0; }
 .filesCheck[hidden] { display: none; }
+.letIn[hidden] { display: none; }
+.letIn .t { margin: 0 0 var(--s2); }
+.letIn ol { margin: 0; padding-left: 1.4em; display: flex; flex-direction: column; gap: var(--s2); }
+.letIn .attachRow { margin-top: var(--s1); align-items: center; }
 
 /* The retained reader has a local conversation and text draft while the
    ordinary room checks current access. Live actions return after joining. */

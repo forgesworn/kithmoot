@@ -1,10 +1,7 @@
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { spawn, execFileSync, type ChildProcess } from 'node:child_process'
+import { spawn } from 'node:child_process'
 import { createInterface } from 'node:readline'
-import { mkdtempSync, openSync, readFileSync, rmSync, statSync } from 'node:fs'
-import { createServer as createTcpServer, connect, type AddressInfo, type Server } from 'node:net'
-import { createServer as createTlsServer } from 'node:tls'
-import { tmpdir } from 'node:os'
+import { readFileSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { deflateSync, crc32 } from 'node:zlib'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
@@ -19,6 +16,7 @@ import { createRoom, join as enterCreatedRoom, openRoomInfoPage, open, newDevice
 import { LOCAL_TEST_RELAY } from './relays.js'
 import { agentRelaysFor } from './relays.js'
 import { MemoryStore } from './group-grants-fixtures.js'
+import { RealNode, WILDBLOOMD } from './wildbloomd.js'
 
 /**
  * Group storage against a real Wildbloom node, not the stand-in in
@@ -35,9 +33,10 @@ import { MemoryStore } from './group-grants-fixtures.js'
  * E2E_WILDBLOOMD_BINARY to a built `wildbloomd` to run it.
  */
 
-const BINARY = process.env.E2E_WILDBLOOMD_BINARY
 const NODE_HOST = 'grove.example.net'
 const CEILING = 100_000_000
+/** `enrolment` (`<authority>:<ceiling>:<room>`, the form `kithmoot-agent create` prints) as the node's only keeper. Enrolment is a start flag: there is no enrolment file. */
+const groupMode = (enrolment: string): string[] => ['--group-mode', '--group-keeper', enrolment, '--max-blob-bytes', String(CEILING)]
 
 test.use({
   launchOptions: {
@@ -60,83 +59,12 @@ function png(size: number, [r, g, b]: [number, number, number]): Buffer {
   return Buffer.concat([Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]), chunk('IHDR', header), chunk('IDAT', deflateSync(Buffer.concat(Array.from({ length: size }, () => row)))), chunk('IEND', Buffer.alloc(0))])
 }
 
-const freePort = (): Promise<number> => new Promise((resolve, reject) => {
-  const s = createTcpServer().once('error', reject).listen(0, '127.0.0.1', () => {
-    const { port } = s.address() as AddressInfo
-    s.close(() => resolve(port))
-  })
-})
-
-/** A real `wildbloomd` in group mode, reachable as `https://grove.example.net:<port>` through a byte-for-byte TLS terminator. */
-class RealGroupNode {
-  readonly dir = mkdtempSync(join(tmpdir(), 'kithmoot-wildbloomd-'))
-  #daemon?: ChildProcess
-  #tls?: Server
-  constructor(readonly host: string, readonly port: number, readonly daemonPort: number) {}
-
-  get origin(): string { return `https://${this.host}:${this.port}` }
-  get cert(): string { return join(this.dir, 'cert.pem') }
-  get log(): string { try { return readFileSync(join(this.dir, 'wildbloomd.log'), 'utf8') } catch { return '' } }
-
-  static async prepare(host = NODE_HOST): Promise<RealGroupNode> {
-    const node = new RealGroupNode(host, await freePort(), await freePort())
-    execFileSync('openssl', ['req', '-x509', '-newkey', 'ec', '-pkeyopt', 'ec_paramgen_curve:prime256v1', '-nodes', '-days', '1',
-      '-subj', `/CN=${host}`, '-addext', `subjectAltName=DNS:${host}`, '-keyout', join(node.dir, 'key.pem'), '-out', join(node.dir, 'cert.pem')], { stdio: 'ignore' })
-    node.#tls = createTlsServer({ key: readFileSync(join(node.dir, 'key.pem')), cert: readFileSync(join(node.dir, 'cert.pem')) }, (socket) => {
-      const upstream = connect(node.daemonPort, '127.0.0.1')
-      socket.pipe(upstream).pipe(socket)
-      const end = () => { socket.destroy(); upstream.destroy() }
-      socket.on('error', end); upstream.on('error', end)
-    })
-    await new Promise<void>((resolve) => node.#tls!.listen(node.port, '127.0.0.1', resolve))
-    return node
-  }
-
-  /** The keeper's HTTP client: it speaks to the daemon directly, as a keeper on the node's own network would. */
-  readonly fetch: typeof fetch = (async (input: string | URL | Request, init?: RequestInit) => {
-    const url = new URL(typeof input === 'string' ? input : input instanceof URL ? input.href : input.url)
-    if (url.origin !== this.origin) throw new TypeError('fetch failed')
-    return fetch(`http://127.0.0.1:${this.daemonPort}${url.pathname}${url.search}`, init)
-  }) as typeof fetch
-
-  /** Start the daemon with `enrolment` (`<authority>:<ceiling>:<room>`, the form `kithmoot-agent create` prints) as its only keeper. Enrolment is a start flag: there is no enrolment file. */
-  async start(enrolment: string): Promise<void> {
-    const log = openSync(join(this.dir, 'wildbloomd.log'), 'a')
-    this.#daemon = spawn(BINARY!, [
-      '--no-tor', '--repair-interval', '0',
-      '--bind', `127.0.0.1:${this.daemonPort}`,
-      '--public-url', `${this.origin}/`,
-      '--server-name', this.host,
-      '--group-mode', '--group-keeper', enrolment,
-      '--max-blob-bytes', String(CEILING),
-      '--data-dir', join(this.dir, 'data'),
-    ], { env: { ...process.env, RUST_LOG: 'info' }, stdio: ['ignore', log, log] })
-    const deadline = Date.now() + 30_000
-    for (;;) {
-      if (this.#daemon.exitCode !== null) throw new Error(`wildbloomd exited ${this.#daemon.exitCode}:\n${this.log}`)
-      const up = await new Promise<boolean>((resolve) => {
-        const s = connect(this.daemonPort, '127.0.0.1', () => { s.destroy(); resolve(true) })
-        s.on('error', () => resolve(false))
-      })
-      if (up) return
-      if (Date.now() > deadline) throw new Error(`wildbloomd did not listen:\n${this.log}`)
-      await new Promise((resolve) => setTimeout(resolve, 100))
-    }
-  }
-
-  async stop(): Promise<void> {
-    this.#daemon?.kill('SIGTERM')
-    await new Promise<void>((resolve) => this.#tls ? this.#tls.close(() => resolve()) : resolve())
-    rmSync(this.dir, { recursive: true, force: true })
-  }
-}
-
 interface NodeHit { method: string; path: string; status: number; reason?: string }
 interface NodeRequest { method: string; path: string; headers: string[] }
 interface Device { context: BrowserContext; page: Page; offsite: string[]; hits: NodeHit[]; sent: NodeRequest[] }
 
 /** A person's browser: the node is reached for real; anything else off this machine is refused and counted. */
-async function device(browser: Browser, baseURL: string, node: RealGroupNode): Promise<Device> {
+async function device(browser: Browser, baseURL: string, node: RealNode): Promise<Device> {
   const context = await newDeviceContext(browser, baseURL, { ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1280, height: 860 } })
   const relay = new URL('/__test-relay', baseURL); relay.protocol = 'wss:'
   await context.routeWebSocket((url) => url.href !== relay.href && url.hostname !== '127.0.0.1', (ws) => ws.close())
@@ -188,7 +116,7 @@ const deviceSk = (page: Page): Promise<string> => page.evaluate(() => {
 })
 
 /** A signed read of one file, straight to the daemon, as that device would make it. */
-async function readAs(node: RealGroupNode, sk: string, hash: string): Promise<{ status: number; reason: string | null }> {
+async function readAs(node: RealNode, sk: string, hash: string): Promise<{ status: number; reason: string | null }> {
   const token = finalizeEvent(buildGroupToken('get', hash, node.host, Math.floor(Date.now() / 1000)), hexToBytes(sk))
   const response = await fetch(`http://127.0.0.1:${node.daemonPort}/${hash}`, { headers: { authorization: `Nostr ${Buffer.from(JSON.stringify(token)).toString('base64')}` } })
   await response.arrayBuffer()
@@ -200,7 +128,7 @@ const BROWSER_HEADERS = new Set(['accept', 'accept-language', 'accept-encoding',
 const SIMPLE_METHODS = new Set(['GET', 'HEAD', 'POST'])
 
 /** The daemon's own answer to the preflight a browser makes for this request, judged as a browser judges it. */
-async function preflight(node: RealGroupNode, origin: string, request: NodeRequest): Promise<string | undefined> {
+async function preflight(node: RealNode, origin: string, request: NodeRequest): Promise<string | undefined> {
   const asked = request.headers.filter((h) => !BROWSER_HEADERS.has(h) && !h.startsWith('sec-') && !h.startsWith(':'))
   const response = await fetch(`http://127.0.0.1:${node.daemonPort}${request.path}`, {
     method: 'OPTIONS', headers: { origin, 'access-control-request-method': request.method, ...(asked.length ? { 'access-control-request-headers': asked.join(',') } : {}) },
@@ -220,12 +148,12 @@ const stored1063 = async (): Promise<number> => ((await (await fetch(`${TEST_REL
 
 test.describe('group storage on a real Wildbloom node', () => {
   // Decided before any browser starts: the launch options above are Chrome's.
-  test.skip(!BINARY, 'set E2E_WILDBLOOMD_BINARY to a built wildbloomd')
+  test.skip(!WILDBLOOMD, 'set E2E_WILDBLOOMD_BINARY to a built wildbloomd')
   test.skip(({ browserName }) => browserName !== 'chromium', 'one engine, with the node name resolved by Chrome')
 
   test('a member uploads to the room’s node and another member reads it; the node refuses anyone without a grant', async ({ browser, baseURL }) => {
     test.setTimeout(300_000)
-    const node = await RealGroupNode.prepare()
+    const node = await RealNode.prepare(NODE_HOST)
     let keeper: RoomAgent | undefined
     const people: Device[] = []
     try {
@@ -235,7 +163,7 @@ test.describe('group storage on a real Wildbloom node', () => {
           backoff: { baseMs: 200, maxMs: 2_000 }, pushBudgetMs: 5_000, rosterDelayMs: 100, sweepIntervalMs: 30_000 },
       })
       // The room's authority key is what the node enrols, so the node starts once the room exists.
-      await node.start(`${keeper.link.invitation!.inviter}:${CEILING}:${keeper.roomId}`)
+      await node.start(...groupMode(`${keeper.link.invitation!.inviter}:${CEILING}:${keeper.roomId}`))
       const announced = await stored1063()
 
       const ada = await device(browser, baseURL!, node); people.push(ada)
@@ -304,7 +232,7 @@ test.describe('group storage on a real Wildbloom node', () => {
 
   test('a Kith invite grants two people access, excludes a third and revokes the guest on block', async () => {
     test.setTimeout(120_000)
-    const node = await RealGroupNode.prepare()
+    const node = await RealNode.prepare(NODE_HOST)
     const authoritySk = generateSecretKey(), authority = getPublicKey(authoritySk)
     const roomId = getPublicKey(generateSecretKey())
     const now = () => Math.floor(Date.now() / 1000)
@@ -325,7 +253,7 @@ test.describe('group storage on a real Wildbloom node', () => {
     }
     let issuer: GroupGrantKeeper | undefined
     try {
-      await node.start(`${authority}:${CEILING}:${roomId}`)
+      await node.start(...groupMode(`${authority}:${CEILING}:${roomId}`))
       issuer = await GroupGrantKeeper.open({ nodes: [node.origin], bytes: 1048576, store: new MemoryStore(), fetch: node.fetch }, {
         authoritySk, roomId, keeperParticipant: owner.participant, now,
         devices: () => people, removed: () => new Set(), removeParticipant: async () => {},
@@ -353,7 +281,7 @@ test.describe('group storage on a real Wildbloom node', () => {
 
   test('an owner switches an existing room to private storage for both people', async ({ browser, baseURL }) => {
     test.setTimeout(240_000)
-    const node = await RealGroupNode.prepare()
+    const node = await RealNode.prepare(NODE_HOST)
     const people: Device[] = []
     try {
       const ada = await device(browser, baseURL!, node)
@@ -371,7 +299,7 @@ test.describe('group storage on a real Wildbloom node', () => {
       await ada.page.locator('#roomStorageSettings summary').click()
       const enrol = await ada.page.locator('#roomStorageEnrolment').innerText()
       expect(enrol).toMatch(/^--group-keeper [a-f0-9]{64}:<room-quota-in-bytes>:[a-f0-9]{64}$/)
-      await node.start(enrol.slice('--group-keeper '.length).replace('<room-quota-in-bytes>', String(CEILING)))
+      await node.start(...groupMode(enrol.slice('--group-keeper '.length).replace('<room-quota-in-bytes>', String(CEILING))))
       await ada.page.locator('#roomStorageAddress').fill(node.origin)
       await ada.page.locator('#roomStorageLimit').fill('8')
       await ada.page.locator('#roomStorageApply').click()
@@ -406,7 +334,7 @@ test.describe('group storage on a real Wildbloom node', () => {
     // native viewer and an actual Android phone need independent checks.
     const desktopBase = new URL(process.env.E2E_DESKTOP_BASE_URL ?? baseURL!)
     if (!process.env.E2E_DESKTOP_BASE_URL) desktopBase.port = String(Number(desktopBase.port) + 1)
-    const node = await RealGroupNode.prepare()
+    const node = await RealNode.prepare(NODE_HOST)
     let keeper: RoomAgent | undefined
     const people: Device[] = []
 
@@ -474,7 +402,7 @@ test.describe('group storage on a real Wildbloom node', () => {
         groupGrants: { nodes: [node.origin], bytes: CEILING, store: new MemoryStore(), fetch: node.fetch,
           backoff: { baseMs: 200, maxMs: 2_000 }, pushBudgetMs: 5_000, rosterDelayMs: 100, sweepIntervalMs: 30_000 },
       })
-      await node.start(`${keeper.link.invitation!.inviter}:${CEILING}:${keeper.roomId}`)
+      await node.start(...groupMode(`${keeper.link.invitation!.inviter}:${CEILING}:${keeper.roomId}`))
       const announced = await stored1063()
       const ada = await device(browser, baseURL!, node)
       people.push(ada)
@@ -521,7 +449,7 @@ test.describe('group storage on a real Wildbloom node', () => {
   test('the keeper an operator runs prints what the node enrols, and a node started with it serves the room', async ({ browser, baseURL }) => {
     test.setTimeout(300_000)
     // localhost, so the keeper process reaches the node by name with the node's certificate trusted, as it would a real one.
-    const node = await RealGroupNode.prepare('localhost')
+    const node = await RealNode.prepare('localhost')
     const state = join(node.dir, 'keeper.json')
     const keeper = spawn(process.execPath, ['bin/kithmoot-agent.mjs', 'create', '--base', baseURL!, '--name', 'Keeper', '--room-name', 'Rehearsal',
       '--state', state, '--identity', join(node.dir, 'keeper.key'), '--relays', LOCAL_TEST_RELAY,
@@ -541,7 +469,7 @@ test.describe('group storage on a real Wildbloom node', () => {
       const link = readFileSync(`${state}.link`, 'utf8').trim()
 
       // The operator enrols it and starts the node before anyone is let in.
-      await node.start(`${authority}:${CEILING}:${room}`)
+      await node.start(...groupMode(`${authority}:${CEILING}:${room}`))
 
       const ada = await device(browser, baseURL!, node); people.push(ada)
       await enter(ada.page, link, 'Ada')

@@ -11,7 +11,7 @@ import { OrdinaryStateHold, ORDINARY_NAME_UNITS, ordinaryUtf8Length } from './or
 
 const HEX = /^[0-9a-f]{64}$/
 const families = ['kithmoot.mls-chat-move', 'kithmoot.box-discovery', 'kithmoot.uploads', 'kithmoot.blob-deletes', 'kithmoot.blob-delete-groups', 'kithmoot.storage-grants',
-  'kithmoot.history-recovery', 'kithmoot.file-storage', 'kithmoot.blossom-server', 'kithmoot.room-logo']
+  'kithmoot.history-recovery', 'kithmoot.file-storage', 'kithmoot.file-key', 'kithmoot.blossom-server', 'kithmoot.room-logo']
 const DISCOVERY = /^kithmoot\.box-discovery\.v1\.([0-9a-f]{64})\.([0-9a-f]{64})$/
 const HISTORY = /^kithmoot\.history-recovery\.v1\.([0-9a-f]{64})\.([0-9a-f]{64})$/
 const UPLOAD = /^kithmoot\.uploads\.v1\.([0-9a-f]{64})$/
@@ -95,6 +95,11 @@ export function validateOrdinaryPrivateFamilySnapshot(records: ReadonlyMap<strin
         // Historical display suggestion only. It can be arbitrary text and
         // must never become consent or a deletion endpoint by being retained.
         counts.legacyFileSuggestions++; continue
+      }
+      if (name === 'kithmoot.file-key.v1') {
+        // A private key, bare: held as it is, and only its shape is looked at.
+        if (!HEX.test(raw)) hold()
+        continue
       }
       if (name === 'kithmoot.blob-deletes.v1') {
         counts.pendingDeletes += readPendingBlobDeleteJournal(raw).length; continue

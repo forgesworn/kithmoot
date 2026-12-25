@@ -6,7 +6,8 @@ export interface CopyEnvelopeOptions {
   server: string
   envelope: Blob
   sha256: string
-  identity: ParticipantIdentity
+  /** Who signs: the account, or this device's file key on a server that let it in. */
+  identity: Pick<ParticipantIdentity, 'pubkey' | 'signEvent'>
   /** Recheck the captured account and destination before signing and sending. */
   current: () => void
   fetch?: typeof fetch
@@ -32,10 +33,12 @@ export async function copyEnvelopeToWildbloom(options: CopyEnvelopeOptions): Pro
   })
 }
 
-/** Actionable copy failures, without leaking the attachment key or contents. */
-export function attachmentCopyError(error: unknown, host: string): string {
+/** Actionable copy failures, without leaking the attachment key or contents.
+ * `letIn`: this device's file key signed, not the account. */
+export function attachmentCopyError(error: unknown, host: string, letIn = false): string {
   const message = error instanceof Error ? error.message : String(error)
   const status = Number(/\((\d{3})[:)]/.exec(message)?.[1] ?? /answered (\d{3})/.exec(message)?.[1])
+  if ((status === 401 || status === 403) && letIn) return `${host} no longer lets this device in. Let it in again under Settings › Privacy › Where files go.`
   if (status === 401 || status === 403) return `${host} didn’t let this identity save the file. Use an identity your Wildbloom Node allows, then try again.`
   if (status === 413) return `${host} won’t take a file this big.`
   if (error instanceof TypeError || /failed to fetch|networkerror|load failed|timeout|Could not reach/i.test(message)) return `Couldn’t reach ${host}. Try again.`

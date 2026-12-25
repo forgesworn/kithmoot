@@ -84,6 +84,13 @@ function blossomAuth(req) {
 
 const http = createServer((req, res) => {
   const url = new URL(req.url ?? '/', `http://${req.headers.host ?? 'localhost'}`)
+  // BUD-06: would it take this upload? Any key that signs for one may store here.
+  if (req.method === 'HEAD' && url.pathname === '/upload') {
+    const auth = blossomAuth(req)
+    const signed = auth?.tags.some(tag => tag[0] === 't' && tag[1] === 'upload') && auth.tags.some(tag => tag[0] === 'x' && tag[1] === req.headers['x-sha-256'])
+    res.writeHead(!signed ? 401 : Number(req.headers['x-content-length']) > MAX_BLOB_BYTES ? 413 : 200).end()
+    return
+  }
   if (req.method === 'PUT' && url.pathname === '/upload') {
     const chunks = []
     let size = 0
