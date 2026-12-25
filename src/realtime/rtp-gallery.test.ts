@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { RtpCameraBudget, RtpSubscriptions } from './rtp-gallery.js'
+import { RtpCameraBudget, RtpSubscriptions, type AudioProgress, type StreamProgress } from './rtp-gallery.js'
 import type { SourceBinding } from './adapter.js'
 
 const id = (n: number) => n.toString(16).padStart(32, '0')
@@ -84,9 +84,9 @@ it('brings a page that was well back in one step, and a camera at a time when tr
   // All of them at once were too many for this connection.
   expect(seconds(...clean(3), 5, 5).at(-1)).toBe(1)
   expect(everyFifth(seconds(...clean(20)))).toEqual([2, 3, 4, 5])
-  // So was the last of them, but only soon after it came.
+  // So was the last of them, but only soon after it came. The rest were well.
   expect(seconds(...clean(3), 5, 5).at(-1)).toBe(1)
-  expect(everyFifth(seconds(...clean(20)))).toEqual([2, 3, 4, 5])
+  expect(everyFifth(seconds(...clean(20)))).toEqual([4, 4, 4, 5])
   expect(seconds(...clean(12), 5, 5).at(-1)).toBe(1)
   expect(seconds(...clean(5)).at(-1)).toBe(5)
 
@@ -103,6 +103,105 @@ it('brings a page that was well back in one step, and a camera at a time when tr
   const longer = listener(2)
   longer.seconds(...clean(12)); longer.turn(5)
   expect(longer.seconds(5, 5, ...clean(5)).at(-1)).toBe(2)
+})
+
+/** Five people and a connection with room for so many of their pictures. Lost
+ * sound is sent again, so voices suffer little: `made` packets in fifty. */
+function narrow(fits: number, made = 1) {
+  const budget = new RtpCameraBudget(9), page = ['a', 'b', 'c', 'd', 'e'], people = page.map(sender => ({ sender, received: 0, lost: 0 }))
+  let total = 0, concealed = 0, shown = budget.visible(page).length
+  const second = () => {
+    total += 48000
+    const bad = shown > fits
+    if (bad) concealed += made * 960
+    people.slice(0, shown).forEach(one => { const got = Math.round(28 * Math.min(1, fits / shown)); one.received += got; one.lost += 28 - got })
+    // Nobody listens to the last two. Their sound still comes.
+    const voices = page.map(sender => [sender, { sender, totalSamplesReceived: total, concealedSamples: concealed, packetsReceived: total / 960, packetsLost: 0 }] as [string, StreamProgress & AudioProgress])
+    budget.sample(new Map(voices.slice(0, 3)), 3, new Map<string, StreamProgress>([...voices.slice(3).map(([sender, sound]): [string, StreamProgress] => ['sound ' + sender, sound]),
+      ...people.map(({ sender, received, lost }): [string, StreamProgress] => ['picture ' + sender, { sender, camera: true, packetsReceived: received, packetsLost: lost }])]))
+    shown = budget.visible(page).length
+    return bad
+  }
+  return { seconds: (n: number) => Array.from({ length: n }, second), now: () => shown, whole: () => { fits = 5 } }
+}
+
+it('keeps as many cameras as there is room for, though sound that was lost is sent again', () => {
+  const { seconds, now } = narrow(2)
+  // Too little is missing from any voice to say so by itself.
+  seconds(12)
+  expect(now()).toBe(2)
+  const after = seconds(60)
+  expect(after.filter(Boolean).length).toBeLessThanOrEqual(8)
+  expect(now()).toBeGreaterThanOrEqual(2)
+})
+
+it('judges the pictures of several people together, and stays with a number that was well', () => {
+  const budget = new RtpCameraBudget(9), page = ['a', 'b', 'c'], pictures = page.map(sender => ({ sender, camera: true, packetsReceived: 0, packetsLost: 0 }))
+  let total = 0, concealed = 0
+  budget.visible(page.slice(0, 2))
+  const second = (made: number, ...lost: number[]) => {
+    total += 48000; concealed += made * 960
+    lost.forEach((n, i) => { pictures[i]!.packetsReceived += 20; pictures[i]!.packetsLost += n })
+    budget.sample(new Map(page.map(sender => [sender, { sender, totalSamplesReceived: total, concealedSamples: concealed }])), 3,
+      new Map(pictures.map(one => [one.sender, { ...one }])))
+    return budget.visible(page.slice(0, lost.length)).length
+  }
+  for (let i = 0; i < 12; i++) second(0, 0, 0)
+  // One more comes. Every second another one looks well by itself.
+  expect([second(0, 0, 0, 0), second(0, 8, 0, 7), second(0, 0, 9, 7)]).toEqual([3, 3, 2])
+  for (let i = 0; i < 6; i++) second(0, 0, 0)
+  while (second(0, 0, 0, 0) < 3) { /* until it is tried again */ }
+  // Half of everything is missing for a moment, and voices suffer too.
+  second(0, 0, 0, 0); second(5, 30, 30, 30); expect(second(5, 30, 30, 30)).toBe(1)
+  const after = Array.from({ length: 12 }, () => second(0, 0, 0, 0))
+  expect(after.at(-1)).toBe(2)
+})
+
+it.each([1, 5])('leaves longer each time before it tries a camera that did not fit, and has them all soon after the connection is whole: %i in 50 made up', made => {
+  for (const fits of [1, 2, 3, 4]) {
+    const { seconds, now, whole } = narrow(fits, made), bad = (n: number) => seconds(n).filter(Boolean).length
+    // Trying one more every five seconds would cost some twenty of these.
+    expect(bad(75)).toBeLessThanOrEqual(14)
+    expect(bad(300)).toBeLessThanOrEqual(30)
+    whole()
+    let took = 0
+    while (now() < 5 && took < 100) { seconds(1); took++ }
+    expect(took).toBeLessThanOrEqual(45)
+    expect(bad(60)).toBe(0)
+    expect(now()).toBe(5)
+  }
+})
+
+it('leaves the pictures alone when one person sends with holes, a camera comes back, a shared screen has holes, or the last change is still on its way', () => {
+  const page = ['a', 'b', 'c', 'd', 'e']
+  function listener() {
+    const budget = new RtpCameraBudget(9), counts = new Map<string, { sender: string; camera: boolean; packetsReceived: number; packetsLost: number }>()
+    let total = 0
+    budget.visible(page)
+    return (row: Record<string, [number, number]>, camera = true) => {
+      total += 48000
+      for (const [sender, [received, lost]] of Object.entries(row)) {
+        const old = counts.get(sender)
+        counts.set(sender, { sender, camera, packetsReceived: (old?.packetsReceived ?? 0) + received, packetsLost: (old?.packetsLost ?? 0) + lost })
+      }
+      budget.sample(new Map(page.map(sender => [sender, { sender, totalSamplesReceived: total, concealedSamples: 0 }])), 5, new Map(counts))
+      return budget.visible(page).length
+    }
+  }
+  const all = (...one: [number, number]) => Object.fromEntries(page.map(sender => [sender, one]))
+  const one = listener()
+  for (let i = 0; i < 20; i++) expect(one({ ...all(28, 0), a: [14, 14] })).toBe(5)
+  const two = listener()
+  for (let i = 0; i < 20; i++) expect(two({ ...all(28, 0), a: [14, 14], b: [14, 14] })).toBe(5)
+  // Two seconds of nothing, then the gap in the numbers is reported as loss.
+  const back = listener()
+  for (let i = 0; i < 6; i++) { back(all(28, 0)); back(all(0, 0)); expect(back(all(20, 60))).toBe(5) }
+  const screens = listener()
+  for (let i = 0; i < 20; i++) expect(screens(all(14, 14), false)).toBe(5)
+  const slow = listener()
+  slow(all(28, 0)); slow(all(28, 0)); slow(all(11, 17))
+  // Five still come after the change to two.
+  expect([slow(all(11, 17)), slow(all(11, 17)), slow(all(11, 17))]).toEqual([2, 2, 2])
 })
 
 it('tells one bad upload from trouble of its own, by packets or by lateness, and still recovers beside it', () => {
