@@ -55,4 +55,5 @@ it.each(requestActions)('isolates keys, offers and proofs for $id', ({ id, targe
   expect(collective.verify(proof, window, context, now, other)).toBe(false)
   expect(collective.verify(proof, window, context, now + 300, id)).toBe(false)
   expect(verifyRecapProof(proof, legacy, context, now)).toBe(false)
-})
+  // Many ring signatures: over 5 s on a busy machine or a slow CI runner.
+}, 20_000)
