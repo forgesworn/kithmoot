@@ -932,8 +932,12 @@ test('one short stall of the forwarder costs a few seconds of pictures, and no v
     await owner.waitForTimeout(8000)
     const pid = trial.forwarder(), rows: { ms: number; fewest: number; withoutS: number; voices: number; madeUp: number }[] = []
     for (const ms of (process.env.E2E_FORWARDED_CALLS_STALLS ?? '200,350,500,650').split(',').map(Number)) {
-      // Long enough after the last one that it is not the same trouble.
-      if (rows.length) await owner.waitForTimeout(15_000)
+      // The computer may stall by itself, and that would be the same trouble.
+      // Begin once everybody has seen everybody for longer than that takes.
+      for (let since = Date.now(), until = since + 120_000; Date.now() - since < 15_000;) {
+        expect(Date.now(), 'This computer never left the call alone for 15 seconds').toBeLessThan(until)
+        if ((await reaching(everybody)).some(row => row.seen < others)) since = Date.now()
+      }
       await listening(everybody)
       const from = Date.now()
       await stall(pid, ms)
@@ -990,7 +994,7 @@ test('a camera that was on another page comes back with a picture', async ({ bas
         returned++
         const seconds = looks.slice(1).map((look, at) => look[i]![mid]?.map((n, k) => n - (looks[at]![i]![mid]?.[k] ?? n)))
         // Whether it shows nothing in its last three seconds, though packets come.
-        if (seconds.slice(-3).every(second => !second?.[1])) rows.push(`${i}:${mid} ${seconds.map(second => second?.join('/') ?? '-').join(' ')}`)
+        if (seconds.slice(-3).every(second => second && second[0]! >= 10 && !second[1])) rows.push(`${i}:${mid} ${seconds.map(second => second?.join('/') ?? '-').join(' ')}`)
       }
       back += returned; stuck += rows.length
       trial.log('cameras back', { at: trial.at(), awayS, returned, stuck: rows, load: loadavg().map(Math.round) })
