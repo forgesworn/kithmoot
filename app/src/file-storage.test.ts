@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { ClosedFileServerError, publicFileChoices, FILE_STORAGE_KEY, LEGACY_FILE_STORAGE_KEY, PUBLIC_FILE_SERVERS, FILE_STORAGE_REQUIRED, isForgeSwornHost, retireClosedFileServer, FORGESWORN_STORAGE_CLOSED, sharedFileServer, storedFileServer, chooseFileServer, acceptDefaultFileServer, stopFileUploads, resolveFileDestination, defaultFileServer, destinationLimit, formatLimit, ownFileServer, describeUploadFailure, type FileDestinationInput } from './file-storage.js'
+import { ClosedFileServerError, publicFileChoices, readFileServerAddress, FILE_STORAGE_KEY, LEGACY_FILE_STORAGE_KEY, PUBLIC_FILE_SERVERS, FILE_STORAGE_REQUIRED, isForgeSwornHost, retireClosedFileServer, FORGESWORN_STORAGE_CLOSED, sharedFileServer, storedFileServer, chooseFileServer, acceptDefaultFileServer, stopFileUploads, resolveFileDestination, defaultFileServer, destinationLimit, formatLimit, ownFileServer, describeUploadFailure, type FileDestinationInput } from './file-storage.js'
 import { RETIRED_PUBLIC_FILE_SERVERS } from './public-file-servers.js'
 import { paddedPlaintextLength } from '../../src/attachment.js'
 
@@ -114,6 +114,32 @@ describe('where a file goes', () => {
     const store = storage()
     expect(() => chooseFileServer(store, 'https://kithmoot.forgesworn.dev')).toThrow(FORGESWORN_STORAGE_CLOSED)
     expect(store.getItem(FILE_STORAGE_KEY)).toBeNull()
+  })
+  it('takes a node under a ForgeSworn name once it has let this device in, and keeps it', () => {
+    const store = storage()
+    for (const via of ['typed', 'default'] as const) expect(() => chooseFileServer(store, 'https://shelter.forgesworn.dev', via)).toThrow(FORGESWORN_STORAGE_CLOSED)
+    chooseFileServer(store, 'https://shelter.forgesworn.dev', 'wildbloom')
+    expect(resolve(store)).toEqual({ kind: 'server', origin: 'https://shelter.forgesworn.dev', via: 'wildbloom' })
+    expect(retireClosedFileServer(store)).toBeUndefined()
+    expect(sharedFileServer(store)).toBe('https://shelter.forgesworn.dev')
+  })
+  it('an older consent can’t claim a ForgeSworn node let this device in', () => {
+    const store = storage(); store.setItem(FILE_STORAGE_KEY, JSON.stringify({ mode: 'shared', disclosure: 2, origin: 'https://shelter.forgesworn.dev', via: 'wildbloom' }))
+    expect(resolve(store).kind).toBe('default')
+    expect(retireClosedFileServer(store)).toBe(FORGESWORN_STORAGE_CLOSED)
+  })
+  it('reads a ForgeSworn address only to ask it, and never a server that refuses everybody', () => {
+    expect(() => readFileServerAddress('https://shelter.forgesworn.dev')).toThrow(ClosedFileServerError)
+    expect(readFileServerAddress('https://shelter.forgesworn.dev/', 'wildbloom')).toBe('https://shelter.forgesworn.dev')
+    expect(() => readFileServerAddress('https://blossom.yakihonne.com', 'wildbloom')).toThrow(ClosedFileServerError)
+  })
+  it.each(['https://kithmoot.forgesworn.dev', 'https://kithmoot.forgesworn.dev.', 'https://kithmoot.app'])('never asks or uses the shared storage that closed, however it was chosen: %s', origin => {
+    const store = storage()
+    expect(() => readFileServerAddress(origin, 'wildbloom')).toThrow(FORGESWORN_STORAGE_CLOSED)
+    expect(() => chooseFileServer(store, origin, 'wildbloom')).toThrow(FORGESWORN_STORAGE_CLOSED)
+    store.setItem(FILE_STORAGE_KEY, JSON.stringify({ mode: 'shared', disclosure: 3, origin, via: 'wildbloom' }))
+    expect(resolve(store).kind).toBe('default')
+    expect(retireClosedFileServer(store)).toBe(FORGESWORN_STORAGE_CLOSED)
   })
   it('a Bothy room wins over everything below it', () => {
     for (const setup of [() => {}, (s: ReturnType<typeof storage>) => chooseFileServer(s, 'https://mine.example'), (s: ReturnType<typeof storage>) => stopFileUploads(s)]) {

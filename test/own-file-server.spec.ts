@@ -15,6 +15,8 @@ import { RealNode, WILDBLOOMD } from './wildbloomd.js'
 
 const OWN = 'https://files.example.net'
 const NODE_HOST = 'home.example.net'
+/** A private node that happens to have a ForgeSworn name. */
+const NAMED = 'https://shelter.forgesworn.dev'
 const CONSENT = 'kithmoot.file-storage.v1'
 const FILE_KEY = 'kithmoot.file-key.v1'
 const LINE = /^([0-9a-f]{64}):5368709120:(\d{10})$/
@@ -48,9 +50,9 @@ const signerOf = (authorisation: string | undefined): string => authorisation
   ? (JSON.parse(Buffer.from(authorisation.slice('Nostr '.length), 'base64').toString()) as Event).pubkey : ''
 
 /** The person's own server, answering uploads by who signs them. */
-async function ownServer(context: BrowserContext, allowed: Set<string>, answers: { status?: number; down?: boolean; hangsUp?: boolean } = {}): Promise<Ask[]> {
+async function ownServer(context: BrowserContext, allowed: Set<string>, answers: { status?: number; down?: boolean; hangsUp?: boolean } = {}, origin = OWN): Promise<Ask[]> {
   const asks: Ask[] = []
-  await context.route(url => url.origin === OWN, async route => {
+  await context.route(url => url.origin === origin, async route => {
     const request = route.request(), path = new URL(request.url()).pathname
     const pubkey = signerOf(request.headers().authorization)
     if (request.method() !== 'OPTIONS') asks.push({ method: request.method(), pubkey })
@@ -61,7 +63,7 @@ async function ownServer(context: BrowserContext, allowed: Set<string>, answers:
     if (answers.hangsUp && request.method() === 'PUT' && !allowed.has(pubkey)) return route.abort('connectionreset')
     if (path === '/upload' && !allowed.has(pubkey)) return route.fulfill({ status: 401, headers: cors, body: '' })
     if (request.method() === 'HEAD' && path === '/upload') return route.fulfill({ status: 200, headers: cors, body: '' })
-    return route.fulfill({ response: await fetchFromTestBlossom(route, OWN) })
+    return route.fulfill({ response: await fetchFromTestBlossom(route, origin) })
   })
   return asks
 }
@@ -139,6 +141,70 @@ test('a server that refuses this device says how to let it in, and is used once 
     expect(asks.filter(a => a.method === 'PUT')).toEqual([{ method: 'PUT', pubkey: key }])
     const records = await page.evaluate(() => Object.entries(localStorage).filter(([k]) => k.startsWith('kithmoot.uploads.v1.')).flatMap(([, v]) => JSON.parse(v) as { key: string }[]))
     expect(records.map(r => r.key)).toEqual(['file'])
+  } finally { await context.close() }
+})
+
+test('a node under a ForgeSworn name is used once it lets this device in, and still is after a reload', async ({ browser, baseURL }) => {
+  const { page, context } = await enter(browser, baseURL!, 'Ada')
+  const allowed = new Set<string>()
+  const asks = await ownServer(context, allowed, {}, NAMED)
+  try {
+    await openWhere(page)
+    await use(page, NAMED)
+    await expect(page.locator('#fileOwnCheck')).toHaveText('shelter.forgesworn.dev hasn’t let this device in yet.')
+    expect(await read(page, CONSENT)).toBeNull()
+    const key = await copyLine(page)
+    allowed.add(key)
+    await comeBack(page)
+    await expect(page.locator('#fileOwnCheck')).toHaveText('Files you send go to shelter.forgesworn.dev.')
+    const chosen = { mode: 'shared', disclosure: 3, origin: NAMED, via: 'wildbloom' }
+    expect(JSON.parse((await read(page, CONSENT))!)).toEqual(chosen)
+
+    // Starting again is when a choice of a closed server is taken away. This one stays.
+    await page.reload()
+    const join = page.locator('#join'), room = page.locator('#roomArea')
+    await expect.poll(async () => await join.isVisible() || await room.isVisible()).toBe(true)
+    if (await join.isVisible()) await join.click()
+    await expect(room).toBeVisible()
+    expect(JSON.parse((await read(page, CONSENT))!)).toEqual(chosen)
+    asks.length = 0
+    await pick(page, 'garden.txt', 'Beans, peas')
+    await expect(page.locator('#attachStaged .attachChip .s')).toHaveText('64 KB', { timeout: 30_000 })
+    expect(asks.filter(a => a.method === 'PUT')).toEqual([{ method: 'PUT', pubkey: key }])
+
+    // Its files are still there, so nothing says they have gone.
+    await page.locator('#chatForm button[type=submit]').click()
+    await expect(page.locator('#chatLog .attachment')).toHaveCount(1, { timeout: 30_000 })
+    await expect(page.locator('#chatLog')).not.toContainText('no longer on')
+  } finally { await context.close() }
+})
+
+for (const [what, status] of [['takes files from anybody', 200], ['doesn’t say what it takes', 404]] as const) {
+  test(`a ForgeSworn server that ${what} is not used`, async ({ browser, baseURL }) => {
+    const { page, context } = await enter(browser, baseURL!, 'Ada')
+    const asks = await ownServer(context, new Set(), { status }, NAMED)
+    try {
+      await openWhere(page)
+      await use(page, NAMED)
+      await expect(page.locator('#fileOwnCheck')).toHaveText('KithMoot sends files to a ForgeSworn server only after it has let this device in. Choose another server.')
+      await expect(page.locator('#fileLetIn')).toBeHidden()
+      expect(await read(page, CONSENT)).toBeNull()
+      expect(asks.length).toBeGreaterThan(0)
+      expect(asks.map(a => a.method)).not.toContain('PUT')
+    } finally { await context.close() }
+  })
+}
+
+test('ForgeSworn’s closed storage is refused without being asked', async ({ browser, baseURL }) => {
+  const { page, context } = await enter(browser, baseURL!, 'Ada')
+  const closed = 'https://kithmoot.forgesworn.dev'
+  const asks = await ownServer(context, new Set(), {}, closed)
+  try {
+    await openWhere(page)
+    await use(page, closed)
+    await expect(page.locator('#fileOwnCheck')).toHaveText('KithMoot no longer sends files to ForgeSworn’s storage. Choose another server.')
+    expect(asks).toEqual([])
+    expect(await read(page, CONSENT)).toBeNull()
   } finally { await context.close() }
 })
 

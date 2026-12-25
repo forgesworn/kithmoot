@@ -68,4 +68,5 @@ it('seals a single unit to the collector and accepts exactly three distinct keys
   expect(verifyRecapProof(sign(contributions.slice(1), keeper), request, context, now)).toBe(false)
   const inflated = contributeEventAssertion(circle, request.id, { rank: 2 }, bytesToHex(keys[0]), members.indexOf(getPublicKey(keys[0])))
   expect(verifyRecapProof(sign([inflated, ...contributions.slice(1, 3)]), request, context, now)).toBe(false)
-})
+  // Three ring signatures: over 5 s on a slow CI runner.
+}, 20_000)
