@@ -1,10 +1,11 @@
 {
-  "id": "2026-12-24-files-open-first-time",
-  "date": "24 December 2026",
-  "title": "Files open the first time, and you choose the server",
+  "id": "2026-12-25-stun-settings-larger-calls",
+  "date": "25 December 2026",
+  "title": "Choose who sees your IP address, and lighter large calls",
   "changes": [
-    "Show opens a file the first time you press it. Before, pressing it straight after sending sometimes did nothing.",
-    "Files, photos and voice notes go to blossom.ditto.pub, a public server run by Soapbox. The old default, blossom.yakihonne.com, now refuses KithMoot’s encrypted files. If you had chosen it, the next file you send asks first and says why.",
-    "Choose between Ditto, data.haus and Nostria in Settings → Privacy → Where files go. Each says who runs it and how big a file it takes. Your own server and Nowhere are still there."
+    "Settings → Calls → STUN settings now says what STUN does and who sees your IP address. Keep Cloudflare’s server, enter your own, or turn STUN off.",
+    "Your privacy score counts that choice: no points for a public STUN server, some for your own and all of them with STUN off. If you have no call relay it says so, instead of promising a default one.",
+    "In a call with several people, KithMoot stops receiving cameras that you can’t see, which saves data. The other person needs this version too.",
+    "In a call with nine or more people, each camera sends a smaller picture, to leave more room for sound."
   ]
 }
