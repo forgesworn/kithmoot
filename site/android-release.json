@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.276",
-  "versionCode": 299,
+  "versionName": "0.6.277",
+  "versionCode": 300,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93502919,
-  "apkSha256": "9425232715c1226be29437f15e1aef521714477afc1d331b451a3885e88a86f5",
+  "apkBytes": 93507015,
+  "apkSha256": "cfa1d91b3f5b70c0f8b8933da8c06e294d13a8dea6bd255766c28659640d607a",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,11 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.276-production.apk",
+  "downloadFilename": "kithmoot-0.6.277-production.apk",
   "releaseNotes": [
-    "When you leave a room or remove it from this phone, you can tick a box to delete the files this phone sent there.",
-    "Voice notes, long messages sent as files and board files are included. Your other messages stay.",
-    "A file is kept if you leave before its message has been sent."
+    "A phone that has sent about 1,000 files can carry on sending. Before, KithMoot could refuse the next one.",
+    "The list of files to tidy up later now holds about 2,900. When it's full, KithMoot may not be able to delete the oldest for you."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-25T15:52:49Z"
+  "published": "2026-12-25T22:55:59Z"
 }
