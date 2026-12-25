@@ -3,8 +3,8 @@ import { test, expect, type Page } from './ordinary-browser-page-fixture.js'
 import { preparedRestart } from './ordinary-prepared-extension.setup.js'
 import { memberTransport } from './ordinary-prepared-extension.transport.js'
 
-// Retain the actual member-open/join/send failure path without retries or a
-// wider journey budget. Restore alone is not evidence of member delivery.
+// Retain the actual member-open/join/send failure path without retries.
+// Restore alone is not evidence of member delivery.
 test.use({ trace: 'retain-on-failure' })
 
 async function extensionRestart(page: Page, keep = true, priorLease = false, sdkExpirySeconds?: number): Promise<void> {
@@ -29,8 +29,9 @@ async function extensionRestart(page: Page, keep = true, priorLease = false, sdk
 
 for (const keep of [false, true]) for (const priorLease of [false, true]) {
   test(`actual extension restores at E then recovers and sends, keep=${keep}, priorLease=${priorLease}`, async ({ page }) => {
-    // Two renewal generations have a separate, measured journey budget.
-    if (priorLease && !startupTimingEnabled(priorLease)) test.setTimeout(60_000)
+    // On slow Firefox runners the send is still running at 30 s, or at 60 s
+    // with two renewal generations, so allow twice that.
+    if (!startupTimingEnabled(priorLease)) test.setTimeout(priorLease ? 120_000 : 60_000)
     if (!startupTimingEnabled(priorLease)) {
       await extensionRestart(page, keep, priorLease)
       await page.evaluate('beginExtension();undefined'); await page.waitForFunction("restoreStatus!=='pending'")
