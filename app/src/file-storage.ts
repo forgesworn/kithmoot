@@ -1,5 +1,6 @@
 import { normaliseBlossomServer } from '../../src/attachment.js'
 import { isForgeSwornHost } from '../../src/forgesworn-hosts.js'
+import { isForgeSwornStoredFile } from './forgesworn-stored-file.js'
 import { PUBLIC_FILE_SERVERS, RETIRED_PUBLIC_FILE_SERVERS, type PublicFileServer } from './public-file-servers.js'
 
 export { isForgeSwornHost, PUBLIC_FILE_SERVERS, type PublicFileServer }
@@ -41,12 +42,11 @@ export function storedFileServer(store: Store): StoredFileServer | undefined {
     if (entry.disclosure !== 1 && entry.disclosure !== 2 && entry.disclosure !== CONSENT_VERSION) return undefined
     const origin = normaliseBlossomServer(entry.origin)
     if (origin !== entry.origin) return undefined
-    // KithMoot no longer sends files to ForgeSworn's storage, so a choice
-    // naming one of its hosts, however it was made, is never a destination.
-    if (isForgeSwornHost(origin) || isRetiredFileServer(origin)) return undefined
-    if (entry.disclosure !== CONSENT_VERSION) return { origin, via: 'typed' }
-    if (entry.via !== 'default' && entry.via !== 'typed' && entry.via !== 'wildbloom') return undefined
-    return { origin, via: entry.via }
+    const via = entry.disclosure === CONSENT_VERSION ? entry.via : 'typed'
+    if (via !== 'default' && via !== 'typed' && via !== 'wildbloom') return undefined
+    // A choice naming a server that takes no more of KithMoot's files is
+    // never a destination, however it was made.
+    return closedFileServerReason(origin, via) ? undefined : { origin, via }
   } catch { return undefined }
 }
 
@@ -196,10 +196,12 @@ export function acceptDefaultFileServer(store: Store, origin: string): string {
   return server
 }
 
-/** A typed address as an origin files may go to. Throws for anything else. */
-export function readFileServerAddress(value: string): string {
+/** A typed address as an origin files may go to. Throws for anything else.
+ * `via` is how it would be chosen. To ask a server whether it lets this device
+ * in, read its address as `wildbloom`: only its answer says if it may be used. */
+export function readFileServerAddress(value: string, via: FileServerVia = 'typed'): string {
   const origin = normaliseBlossomServer(value)
-  const closed = closedFileServerReason(origin)
+  const closed = closedFileServerReason(origin, via)
   if (closed) throw new ClosedFileServerError(closed)
   return origin
 }
@@ -207,7 +209,7 @@ export function readFileServerAddress(value: string): string {
 /** Choosing a server in Settings. `via` says whether it is the public default
  * or an address the person typed. */
 export function chooseFileServer(store: Store, value: string, via: FileServerVia = 'typed'): string {
-  const origin = readFileServerAddress(value)
+  const origin = readFileServerAddress(value, via)
   store.setItem(FILE_STORAGE_KEY, JSON.stringify({ mode: 'shared', disclosure: CONSENT_VERSION, origin, via }))
   return origin
 }
@@ -225,9 +227,16 @@ export const FORGESWORN_STORAGE_CLOSED = 'KithMoot no longer sends files to Forg
 /** A server that will not take KithMoot's files, whoever asks. */
 export class ClosedFileServerError extends Error {}
 
-/** Why files can't go to a server, or undefined when nothing rules it out. */
-function closedFileServerReason(origin: string): string | undefined {
-  if (isForgeSwornHost(origin)) return FORGESWORN_STORAGE_CLOSED
+/** Said to anyone who types a ForgeSworn address that did not let this device in. */
+export const FORGESWORN_LET_IN_ONLY = 'KithMoot sends files to a ForgeSworn server only after it has let this device in.'
+
+/** Why files can't go to a server, or undefined when nothing rules it out.
+ * ForgeSworn stores nobody's files by default, or because an address was
+ * typed. A node under one of its names is a different thing once its owner
+ * has let this device in by its key: then it is that person's own server.
+ * The shared storage that closed stays closed however it is chosen. */
+function closedFileServerReason(origin: string, via: unknown): string | undefined {
+  if (isForgeSwornHost(origin) && (via !== 'wildbloom' || isForgeSwornStoredFile(origin))) return FORGESWORN_STORAGE_CLOSED
   return isRetiredFileServer(origin) ? `${new URL(origin).host} no longer takes KithMoot’s encrypted files.` : undefined
 }
 
@@ -241,7 +250,7 @@ export function retireClosedFileServer(store: Store): string | undefined {
   try {
     const entry = consentEntry(store)
     if (!entry || entry.mode !== 'shared' || typeof entry.origin !== 'string') return undefined
-    const reason = closedFileServerReason(entry.origin)
+    const reason = closedFileServerReason(entry.origin, entry.disclosure === CONSENT_VERSION ? entry.via : 'typed')
     if (reason) store.removeItem(FILE_STORAGE_KEY)
     return reason
   } catch { return undefined }
