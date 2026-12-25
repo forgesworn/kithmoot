@@ -215,11 +215,11 @@ export function joinRtpCall(room: RoomSession, node: NodeRoomRecord, relay: Rela
     let asked: { sequence: number; ids: readonly string[] } | undefined
     const gallery = followRtpGallery(viewer, {
       signal, stats: () => peer.getStats(), retire: () => audience.close(),
-      async select({ sequence, ids }) {
+      async select({ sequence, ids }, until) {
         // A slow network must not cost anybody their sound. The next choice
         // replaces this one.
-        try { await place.select(sequence, ids, { within: 8000 }); asked = { sequence, ids } } catch (error) {
-          if (signal.aborted) return
+        try { await place.select(sequence, ids, { within: 8000, signal: AbortSignal.any([signal, until]) }); asked = { sequence, ids } } catch (error) {
+          if (signal.aborted || until.aborted) return
           if (callEnded(error) || mustRejoin(error)) { trouble = 'forwarder'; throw error }
           setTimeout(() => { chosen = undefined; if (active()) own.show() }, 2000)
         }
