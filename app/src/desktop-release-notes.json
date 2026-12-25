@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.300",
+    "date": "25 December 2026",
+    "title": "Getting ready for larger group calls",
+    "changes": [
+      "A behind-the-scenes update. It prepares for larger group calls that run through a node. Those calls aren’t switched on yet, so nothing looks or works differently today.",
+      "In those calls, one short network problem will no longer hide most people’s cameras for a while. They’ll all come back together."
+    ]
+  },
+  {
     "desktopVersion": "0.1.299",
     "date": "25 December 2026",
     "title": "Use your own forgesworn.dev server",
@@ -109,7 +118,7 @@
     "date": "21 December 2026",
     "title": "Private groups and access while travelling",
     "changes": [
-      "Turn on Private groups (MLS) in Settings \u2192 Relays. The setting starts off. Each device needs its own pairing with a home and restore witness.",
+      "Turn on Private groups (MLS) in Settings → Relays. The setting starts off. Each device needs its own pairing with a home and restore witness.",
       "For a private Link relay, save the grant issued for this device. This restricts new Link connections to that relay on any network. Other homes may stop working.",
       "Move chat to MLS in Room details opens a verified private group for new text on this device. Check the group and the keeper code first. Earlier messages, files and calls stay in the original room. Other devices can still post there until they move."
     ]
@@ -120,7 +129,7 @@
     "title": "Voice notes and private room storage",
     "changes": [
       "Record a voice note in the conversation, listen back and discard it or choose Send. The recording stays on your device until you send it. Play received notes in the chat and adjust the speed.",
-      "Room owners can choose their own storage in Room info \u2192 Privacy and connection \u2192 Files and voice notes. To share it with one person for 30 days, link Signet contacts, verify each other as Kith or Kin and open the room together.",
+      "Room owners can choose their own storage in Room info → Privacy and connection → Files and voice notes. To share it with one person for 30 days, link Signet contacts, verify each other as Kith or Kin and open the room together.",
       "On a short landscape screen, the catch-up message leaves more space for the conversation."
     ]
   },
@@ -201,7 +210,7 @@
     "changes": [
       "If a visible camera picture stays frozen for 15 seconds while packets keep arriving, KithMoot can restart that picture while the sound continues.",
       "On Mac, KithMoot keeps the bottom of its window above the Dock.",
-      "Close Stats with its \u00d7 button, press Stats again or click outside the panel.",
+      "Close Stats with its × button, press Stats again or click outside the panel.",
       "Detailed call diagnostics now show recent packet and frame counts, freezes reported by the browser and repeated connections. They also explain when this device has no microphone, camera or screen track."
     ]
   },
@@ -210,7 +219,7 @@
     "date": "18 December 2026",
     "title": "Screen drawings fade away together",
     "changes": [
-      "The last mark and its author\u2019s name now disappear from both the preview and the expanded view when a screen drawing fades."
+      "The last mark and its author’s name now disappear from both the preview and the expanded view when a screen drawing fades."
     ]
   },
   {
@@ -228,7 +237,7 @@
     "date": "18 December 2026",
     "title": "Speak sooner after switching relays",
     "changes": [
-      "If your call switches to a standby relay while you\u2019re muted, other people can hear you sooner when you unmute.",
+      "If your call switches to a standby relay while you’re muted, other people can hear you sooner when you unmute.",
       "Your microphone stays muted throughout the switch. Audio from a shared window keeps its own controls."
     ]
   },
@@ -273,7 +282,7 @@
     "date": "16 December 2026",
     "title": "Getting your voice back after a relay switch",
     "changes": [
-      "If your call switches to your standby relay and someone still can\u2019t hear you, KithMoot checks whether your microphone is picking up sound but sending no audio. It reconnects you to that person on the standby relay without leaving the room.",
+      "If your call switches to your standby relay and someone still can’t hear you, KithMoot checks whether your microphone is picking up sound but sending no audio. It reconnects you to that person on the standby relay without leaving the room.",
       "Your microphone stays muted if you muted it.",
       "When your connection becomes too weak to send your camera in a call with several people, KithMoot now pauses it sooner, so people hear you again more quickly."
     ]
@@ -343,10 +352,10 @@
     "date": "13 December 2026",
     "title": "Faster chat recovery and clearer calls",
     "changes": [
-      "If the connection drops while you\u2019re sending a message in a node room, KithMoot tries to reconnect straight away. Messages stay queued until the connection returns.",
-      "If your voice keeps breaking up, try Prioritise speech in Settings \u2192 Calls. KithMoot can temporarily lower your camera quality on a struggling connection while keeping your screen share settings intact.",
+      "If the connection drops while you’re sending a message in a node room, KithMoot tries to reconnect straight away. Messages stay queued until the connection returns.",
+      "If your voice keeps breaking up, try Prioritise speech in Settings → Calls. KithMoot can temporarily lower your camera quality on a struggling connection while keeping your screen share settings intact.",
       "Returning to a call after switching chats keeps your chosen gallery page in view as the call expands.",
-      "If a host moves you to the audience or requests a mute while you\u2019re choosing a microphone, camera or screen, finishing that old request won\u2019t put you on air. When you can speak again, turn on only what you want to share."
+      "If a host moves you to the audience or requests a mute while you’re choosing a microphone, camera or screen, finishing that old request won’t put you on air. When you can speak again, turn on only what you want to share."
     ]
   },
   {
@@ -378,7 +387,7 @@
       "Choose Share windows under More, then open Manage windows beside the sharing status.",
       "Hide, show, rearrange or stop individual windows while the others stay live. Hidden windows keep their place.",
       "New frames can reach the call sooner. Window sharing stays silent.",
-      "KithMoot removes expired chat from this device\u2019s room history and leaves it out of room migrations. Copies elsewhere may remain."
+      "KithMoot removes expired chat from this device’s room history and leaves it out of room migrations. Copies elsewhere may remain."
     ]
   },
   {
@@ -387,8 +396,8 @@
     "title": "Turn the privacy dial",
     "changes": [
       "See your level on a miniature dial in navigation and in each room. Drag the big dial or tap a number to preview a step.",
-      "Prepare a later level now. Return from settings to see what\u2019s configured and which step comes next.",
-      "Copy a prompt for the level you\u2019re looking at, with your remaining checks and no server addresses or room links."
+      "Prepare a later level now. Return from settings to see what’s configured and which step comes next.",
+      "Copy a prompt for the level you’re looking at, with your remaining checks and no server addresses or room links."
     ]
   },
   {
@@ -398,7 +407,7 @@
     "changes": [
       "Use the microphone beside Send to record a voice note of up to two minutes. Listen back or discard it before sending.",
       "Joining a call near another device? Choose Join without audio to keep your microphone and speaker off.",
-      "In Settings, What\u2019s new now shows the changes for your installed desktop version. You can read them offline.",
+      "In Settings, What’s new now shows the changes for your installed desktop version. You can read them offline.",
       "KithMoot stops updating camera effect statistics when your camera is off."
     ]
   },
@@ -407,8 +416,8 @@
     "date": "11 December 2026",
     "title": "Clearer calls in small windows",
     "changes": [
-      "When a screen share ends, the voice line returns to the bottom of the caller\u2019s picture, clear of your own.",
-      "The room header fits on one line in narrow windows. Find Diagnostics in the room\u2019s \u22ef menu.",
+      "When a screen share ends, the voice line returns to the bottom of the caller’s picture, clear of your own.",
+      "The room header fits on one line in narrow windows. Find Diagnostics in the room’s ⋯ menu.",
       "On Linux with Wayland, a shared window keeps its last picture while the contents are still."
     ]
   },
@@ -417,7 +426,7 @@
     "date": "11 December 2026",
     "title": "Privacy dials for your device and rooms",
     "changes": [
-      "Open Privacy on your device or in a room to see which steps you\u2019ve completed.",
+      "Open Privacy on your device or in a room to see which steps you’ve completed.",
       "Select any level to see what it takes to get there. Follow the link to the setting or copy the instructions for your AI assistant."
     ]
   }
