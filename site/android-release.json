@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.274",
-  "versionCode": 297,
+  "versionName": "0.6.275",
+  "versionCode": 298,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 93494727,
-  "apkSha256": "b590437266ef6b67767d928b5750bc5dea3b5ff9355b3f8540357647541e4062",
+  "apkSha256": "77a62826ab706706e394e9a3ee085a38e81ddccc83ce527c05e9dc5e9c9b7e0c",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,11 +24,11 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.274-production.apk",
+  "downloadFilename": "kithmoot-0.6.275-production.apk",
   "releaseNotes": [
-    "My own server now takes a forgesworn.dev address, once that server has let this phone in.",
-    "A forgesworn.dev server that takes files from anybody is still refused, and so is ForgeSworn's closed storage."
+    "A behind-the-scenes update for larger group calls that run through a node. They aren't switched on yet, so nothing changes today.",
+    "In those calls, one short network problem will no longer hide most people's cameras for a while."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-25T08:51:00Z"
+  "published": "2026-12-25T14:20:20Z"
 }

@@ -1,10 +1,9 @@
 {
-  "id": "2026-12-25-forgesworn-named-server",
+  "id": "2026-12-25-larger-calls-groundwork",
   "date": "25 December 2026",
-  "title": "Use your own forgesworn.dev server",
+  "title": "Getting ready for larger group calls",
   "changes": [
-    "Settings → Privacy → Where files go → My own server now takes a forgesworn.dev address, once that server has let this device in. Before, KithMoot refused every one.",
-    "A forgesworn.dev server that takes files from anybody, or doesn’t say what it takes, is still refused. So is the shared storage ForgeSworn closed in October.",
-    "KithMoot no longer says “This file is no longer on …” under files kept on a forgesworn.dev server that still has them."
+    "A behind-the-scenes update. It prepares for larger group calls that run through a node. Those calls aren’t switched on yet, so nothing looks or works differently today.",
+    "In those calls, one short network problem will no longer hide most people’s cameras for a while. They’ll all come back together."
   ]
 }
