@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.273",
-  "versionCode": 296,
+  "versionName": "0.6.274",
+  "versionCode": 297,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 93494727,
-  "apkSha256": "a588dc91737275439bce2cd9a5b5d9304c766103118dfa4778a341a4a9e973b8",
+  "apkSha256": "b590437266ef6b67767d928b5750bc5dea3b5ff9355b3f8540357647541e4062",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,11 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.273-production.apk",
+  "downloadFilename": "kithmoot-0.6.274-production.apk",
   "releaseNotes": [
-    "Send files to your own Wildbloom Node. If it hasn't let this phone in, KithMoot gives you a line to paste into it.",
-    "KithMoot asks your server whether it takes files before using it, and says what's wrong if it doesn't.",
-    "Your node needs a public HTTPS address, and each of your devices needs its own line."
+    "My own server now takes a forgesworn.dev address, once that server has let this phone in.",
+    "A forgesworn.dev server that takes files from anybody is still refused, and so is ForgeSworn's closed storage."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-25T07:31:07Z"
+  "published": "2026-12-25T08:51:00Z"
 }

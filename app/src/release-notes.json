@@ -1,11 +1,10 @@
 {
-  "id": "2026-12-25-own-file-server",
+  "id": "2026-12-25-forgesworn-named-server",
   "date": "25 December 2026",
-  "title": "Send files to your own server",
+  "title": "Use your own forgesworn.dev server",
   "changes": [
-    "Send files to your own Wildbloom Node. Enter its address in Settings → Privacy → Where files go → My own server. If the node hasn’t let this device in, KithMoot gives you a line to paste into it.",
-    "KithMoot asks your server whether it takes files before using it. If it doesn’t, KithMoot says what’s wrong.",
-    "If your server refuses a file, the message now has a Let this device in button. Before, you could only choose another server.",
-    "Your node needs a public HTTPS address, and each of your devices needs its own line. A node in group mode can’t be used yet."
+    "Settings → Privacy → Where files go → My own server now takes a forgesworn.dev address, once that server has let this device in. Before, KithMoot refused every one.",
+    "A forgesworn.dev server that takes files from anybody, or doesn’t say what it takes, is still refused. So is the shared storage ForgeSworn closed in October.",
+    "KithMoot no longer says “This file is no longer on …” under files kept on a forgesworn.dev server that still has them."
   ]
 }

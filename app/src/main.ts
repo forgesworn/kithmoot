@@ -135,7 +135,7 @@ import { DEFAULT_PUBLIC_RELAYS, PUBLIC_RELAYS } from '../../src/public-relays.js
 import { DM_RELAY_SETTINGS_LOOKUP_MS, DmRelayEditorGate } from './dm-relay-editor.js'
 import { lookUpOwnDmRelayList, type DmRelayListLookup } from './dm-relay-lookup.js'
 import { checkFileServer, fileAddressProblem, fileGrantLine, fileKey, savedFileKey, type FileServerCheck } from './own-file-server.js'
-import { ClosedFileServerError, FILE_STORAGE_KEY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, ownFileServer, publicFileChoices, publicFileServer, readFileServerAddress, resolveFileDestination, retireClosedFileServer, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
+import { ClosedFileServerError, FILE_STORAGE_KEY, FORGESWORN_LET_IN_ONLY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, isForgeSwornHost, ownFileServer, publicFileChoices, publicFileServer, readFileServerAddress, resolveFileDestination, retireClosedFileServer, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
 import { attachmentCopyError, copyEnvelopeToWildbloom } from './attachment-copy.js'
 import { composerModels, modelCompletions, prepareModelMessage, type ComposerModel } from './composer-models.js'
 import { createReactionIndex, toggleReaction, reactionText } from '../../src/reactions.js'
@@ -32870,7 +32870,7 @@ async function checkOwnFileServer(): Promise<void> {
   const job = fileOwnCheck = new AbortController()
   let origin: string
   try {
-    origin = readFileServerAddress(input.value)
+    origin = readFileServerAddress(input.value, 'wildbloom')
     if (new URL(origin).hostname.endsWith('.onion')) throw new Error('onion')
   } catch (error) {
     fileLetIn = ''
@@ -32888,7 +32888,10 @@ async function checkOwnFileServer(): Promise<void> {
   if (fileOwnCheck !== job) return
   fileOwnCheck = undefined
   fileLetIn = result === 'not-let-in' || waiting === origin && (result === 'unreachable' || result === 'trouble') ? origin : ''
-  const used = result === 'any-key' || result === 'file-key' || result === 'unchecked'
+  const answered = result === 'any-key' || result === 'file-key' || result === 'unchecked'
+  // A ForgeSworn name is used only for a node that let this device in by its key.
+  const named = answered && result !== 'file-key' && isForgeSwornHost(origin)
+  const used = answered && !named
   if (used) {
     chooseFileServer(localStorage, origin, result === 'file-key' ? 'wildbloom' : 'typed')
     input.value = origin
@@ -32896,7 +32899,8 @@ async function checkOwnFileServer(): Promise<void> {
     fileOwnDirty = false
     say(`Files you send go to ${host}.${result === 'unchecked' ? ' It didn’t say whether it takes them, so send one to find out.' : ''}`)
   } else {
-    say(result === 'not-let-in' ? `${host} hasn’t let this device in yet.`
+    say(named ? `${FORGESWORN_LET_IN_ONLY} Choose another server.`
+      : result === 'not-let-in' ? `${host} hasn’t let this device in yet.`
       : result === 'wrong-type' ? `${host} won’t store KithMoot’s encrypted files. Choose another server.`
       : fileLetIn ? `Couldn’t reach ${host}. If it’s restarting, give it a moment and check again.`
       : result === 'trouble' ? `${host} answered with an error. Try again.`

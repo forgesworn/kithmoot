@@ -2435,7 +2435,8 @@ KithMoot no longer sends files to ForgeSworn's own storage. A stored choice
 naming a ForgeSworn host, however it was made, is removed at start, the next
 one-time notice says why, and typing one in Settings is refused. Files already
 stored there are not touched by the app; closing the upload route on the
-server is a separate step.
+server is a separate step. Since 25 December 2026 there is one exception: a
+node under a ForgeSworn name that has let the device in (see that entry).
 
 
 ## Calls use somebody else's STUN server by default (23 October 2026)
@@ -2719,4 +2720,20 @@ and any server that takes files from strangers, never see the file key.
 
 The check never stops a server from being used only because it does not answer
 BUD-06, or refuses the check's headers across origins: those are used, and the
-page says it couldn't tell. ForgeSworn's own hosts are still refused.
+page says it couldn't tell. ForgeSworn's own hosts were still refused; the next
+entry changes that for a node that has let the device in.
+
+## A node under a ForgeSworn name can be somebody's own server (25 December 2026)
+
+Every name under forgesworn.dev was refused as a file server, because
+ForgeSworn's shared storage closed in October and must not come back by default
+or by a typed address. That also shut out a private node that happens to have
+such a name, for the person who runs it.
+
+Such a node is now used once it has let the device in: it refused a stranger's
+key and accepted this device's file key, so its owner put that key there. A
+ForgeSworn host that takes files from anybody, or doesn't say, is still
+refused, and so is the shared storage that closed. None can be a default, on
+the public list or a deployer's choice.
+"This file is no longer on ..." is now said only of the shared storage that
+closed, not of every ForgeSworn name.
