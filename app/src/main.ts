@@ -21534,9 +21534,16 @@ function recoverRemoteTracks(): void {
   const now = performance.now()
   let roster: Map<string, ParticipantView> | undefined
   const byDevice = new Map<string, ReceiverFacts[]>()
+  // Between applying an offer and setting its answer, a track the browser
+  // has just handed over has no packets and its transceiver does not yet say
+  // it is receiving: exactly what a stale receiver looks like. Judging it
+  // now took a new voice's player away until the next pass, two seconds of
+  // silence. The gap is milliseconds, so that device waits for the next.
+  const answering = new Set<string>()
   for (const [device, pc] of connectedMediaPeers()) {
     roster ??= participantsByDevice(session.participants())
     if (!roster.has(device)) continue
+    if (pc.signalingState === 'have-remote-offer') answering.add(device)
     let receivers = byDevice.get(device)
     if (!receivers) {
       receivers = []
@@ -21545,6 +21552,7 @@ function recoverRemoteTracks(): void {
     readReceivers(pc, now, receivers)
   }
   for (const [device, receivers] of byDevice) {
+    if (answering.has(device)) continue
     const person = roster?.get(device)
     const adverts = advertsFor(device, person)
     for (const kind of ['video', 'audio'] as const) {

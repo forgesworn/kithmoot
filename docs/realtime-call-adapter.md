@@ -330,6 +330,24 @@ no extra connection and does not enable the experimental transport.
   least 5% loss reduces the camera on that connection to 120 kbit/s and
   10 fps. Two such intervals in succession pause it. Sender and receiver
   reports cover slightly different intervals, so this is an estimate.
+- With one other person, the reduction is on trial. A VPN or a radio link
+  can lose the same few packets however little is sent, so loss alone does
+  not show that the camera is in the way. Once the whole picture has been
+  sent for three reports without trouble, one bad report is taken for a gap
+  and a cut needs two in succession, unless the bandwidth estimate is under
+  1 Mbit/s and the connection is at least 12 seconds old. The estimate starts
+  low on every link. The first report after a cut is ignored. From the second on, the loss since the cut has to be at most 2%,
+  or at most half of what led to it. If it is not, the camera is sent as
+  before and is left alone until the loss has doubled for two reports in
+  succession. That comparison slowly follows the loss, never above
+  what it was at the judgement, and is forgotten once
+  the loss clears or the connection is replaced. If the cut helped, each step
+  back up allows one and a half times the loss that it left. A pause is
+  tried only when the largest estimate since the cut is under 1 Mbit/s, or
+  the browser gives none, and is judged in the same way. Under 400 kbit/s it
+  does not wait for the judgement: the next bad report pauses. With more
+  people the other connections can keep the uplink full, so there a
+  cut stands until its recovery below.
 - If every active camera sender is at or below a target of 40 kbit/s and
   together they send at least twice their total target for two polls,
   the upload is congested. Pause the remaining cameras straight away.
