@@ -26,7 +26,7 @@ describe('device relay preferences', () => {
   })
 
   it('adds nothing to a room fixed to the three current defaults', () => {
-    const current = ['wss://relay.primal.net/', 'wss://relay.ditto.pub/', 'wss://offchain.pub/']
+    const current = ['wss://relay.primal.net/', 'wss://relay.ditto.pub/', 'wss://nostr.data.haus/']
     expect(currentRoomRelayHints(current)).toBe(current)
   })
 

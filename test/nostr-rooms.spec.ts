@@ -449,7 +449,7 @@ test('a private conversation is started on the relays its starter listed for pri
     await openSettings(page, 'Relays')
     await page.locator('#dmRelaySettingsOpen').click()
     await expect(page.locator('#dmRelayStatus')).toHaveText('Public defaults are ready. Save them to receive Nostr messages and invitations, or edit the list.')
-    await expect(page.locator('#dmRelayList')).toHaveValue('wss://relay.primal.net/\nwss://nos.lol/\nwss://relay.ditto.pub/')
+    await expect(page.locator('#dmRelayList')).toHaveValue('wss://relay.primal.net/\nwss://relay.ditto.pub/\nwss://nostr.data.haus/')
     expect(await relayHolds({ kinds: [10050], authors: [getPublicKey(secret)] })).toHaveLength(0)
     await page.locator('#dmRelayList').fill(`wss://dm.example\n${relay.href}`)
     await page.locator('#dmRelaySave').click()

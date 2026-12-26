@@ -2737,3 +2737,30 @@ refused, and so is the shared storage that closed. None can be a default, on
 the public list or a deployer's choice.
 "This file is no longer on ..." is now said only of the shared storage that
 closed, not of every ForgeSworn name.
+
+## nostr.data.haus replaces offchain.pub as a default relay (26 December 2026)
+
+On 26 December offchain.pub refused every new connection from a UK home line
+while answering two servers. nostr.oxtr.dev, dropped as a default in
+October for the same reason, still timed out from there. A device on that line
+was left with two of its three starting relays.
+
+nostr.data.haus is the third default. It names a contact, needs no payment or
+sign-in, supports NIP-40 and reached EOSE in under half a second on two tries.
+It is the first entry to pass the write test: a throwaway key published one
+expiring event each of 1460, 1462, 1463, 1059 and 20462, the four stored ones
+were served back by id without sign-in, and a NIP-09 deletion removed them.
+The same operator runs the data.haus file server the app offers, so someone
+who chooses that server as well shows one operator both sets of traffic.
+nostr.stakey.net and nostr.bitcoiner.social passed the same test and are next
+in line. How long each keeps room events is not measured.
+
+offchain.pub and nostr.oxtr.dev stay listed for people whose connection they
+accept. The inbox suggestions name nostr.data.haus in place of nos.lol, which
+answered one of the two servers but not the home line.
+
+Saved choices, published inbox lists and the relays a room was made on are
+untouched, so a device keeps dialling offchain.pub or nos.lol where one of
+those names it. Rooms made on the previous defaults still share
+relay.primal.net and relay.ditto.pub with new devices. The support inbox
+follows the support account's own published list and is not changed here.
