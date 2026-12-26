@@ -43,7 +43,8 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
     return createSecureContext({ ...value, minVersion: 'TLSv1.2' })
   }
   let context = validate(certificate), closing = false, requests = 0, offers = 0
-  const sockets = new Set<Socket>()
+  const sockets = new Set<Socket>(), idle = new Set<Socket>()
+  let clients = 0
   const track = <T extends Socket>(socket: T): T => {
     sockets.add(socket); socket.on('error', () => {}); socket.once('close', () => sockets.delete(socket)); return socket
   }
@@ -64,7 +65,9 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
   const http = httpServer({ maxHeaderSize: 16384, headersTimeout: 5000, requestTimeout: 15000 }, async (request, response) => {
     response.setHeader('cache-control', 'no-store'); response.setHeader('referrer-policy', 'no-referrer'); response.setHeader('x-content-type-options', 'nosniff')
     const fail = (status: number): void => { if (response.destroyed || response.writableEnded) return; if (!response.headersSent) response.writeHead(status, { connection: 'close' }); response.end(); request.resume() }
-    const path = request.url ?? ''
+    const path = request.url ?? '', { socket } = request
+    idle.delete(socket)
+    response.once('close', () => { if (!socket.destroyed) idle.add(socket) })
     if (!permitted(request)) return fail(421)
     if (!allowed.get(path)?.includes(request.method ?? '')) return fail(404)
     // Everyone in a group call sends an offer at the same moment. Count those
@@ -119,13 +122,18 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
   }, socket => {
     if (closing || ![host, turnHost].includes(socket.servername || '')) { socket.destroy(); return }
     socket.setTimeout(120000, () => socket.destroy())
-    if (socket.servername === host) { http.emit('connection', socket); return }
+    if (socket.servername === host) { socket.once('close', () => idle.delete(socket)); http.emit('connection', socket); return }
     const peer = track(connect(ports.udpTcp, routes.relayIp))
     peer.setTimeout(120000, () => peer.destroy()); socket.once('close', () => peer.destroy()); peer.once('close', () => socket.destroy())
     peer.pipe(socket); socket.pipe(peer)
   })
   server.maxConnections = 256
-  server.on('connection', socket => { track(socket); if (closing) socket.destroy() })
+  server.on('connection', socket => {
+    track(socket); if (closing) { socket.destroy(); return }
+    clients++; socket.once('close', () => { clients-- })
+    // The one that has waited longest for a next request makes room.
+    if (clients > 192) idle.values().next().value?.destroy()
+  })
   server.on('tlsClientError', (_, socket) => socket.destroy())
   return {
     server,

@@ -170,3 +170,13 @@ it('forwards private call traffic only on the opted-in listener, with its own si
   expect((await Promise.all(waiting)).every(r => r.status === 200)).toBe(true)
   expect((await post(CALL_ROUTES.offer, 2)).status).toBe(200)
 })
+it('closes connections that only wait for a next request before it runs out of them', async () => {
+  await front.close(); front = createNodeFront({ ...routes, callForwarding: true }, { cert, key })
+  await new Promise<void>(r => front.server.listen(0, '127.0.0.1', r)); frontPort = (front.server.address() as { port: number }).port
+  const open = () => new Promise<void>((resolve, reject) => {
+    const socket = tlsConnect({ host: '127.0.0.1', port: frontPort, servername: 'node.example', ca: cert }, () => socket.write('GET /node/v1/info HTTP/1.1\r\nHost: node.example\r\n\r\n'))
+    sockets.push(socket); socket.once('data', () => resolve()); socket.once('error', reject); socket.once('close', () => reject(Error('closed')))
+  })
+  for (let i = 0; i < 30; i++) await Promise.all(Array.from({ length: 10 }, open))
+  expect((await request('/node/v1/info')).status).toBe(200)
+}, 20_000)
