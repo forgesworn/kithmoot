@@ -1,5 +1,13 @@
 [
   {
+    "desktopVersion": "0.1.302",
+    "date": "26 December 2026",
+    "title": "Hear new voices straight away",
+    "changes": [
+      "When somebody joined a call or first switched their microphone on, you could occasionally miss the first couple of seconds of what they said. That’s fixed."
+    ]
+  },
+  {
     "desktopVersion": "0.1.301",
     "date": "26 December 2026",
     "title": "Buttons that stay put in rooms you run",
