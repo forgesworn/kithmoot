@@ -12,7 +12,7 @@ import { requireRoomEnds } from './expiration.js'
 import type { ParticipantView, PublishOptions, SessionTiming } from './session.js'
 import type { RelayTransport } from './relay-pool.js'
 import { NostrRelayPool, normaliseRelayConfig, MAX_POOL_RELAYS } from './relay-pool.js'
-import { invitationRelaysFrom, verifyRoomRelays, withRoomRelays } from './room-relays.js'
+import { invitationRelaysFrom, missingDefaultRelays, verifyRoomRelays, withRoomRelays } from './room-relays.js'
 import { isQuietPolicy, quietRoomTransport, type QuietRoomOptions, type QuietRoomTransport } from './quiet.js'
 import { assertTorRoomTransport, normaliseTorRelayUrl, requireFreshAnonymousPersona, type NetworkProfile } from './anonymous.js'
 import { parseRoomLink, encodeRoomLink } from './link.js'
@@ -70,13 +70,15 @@ const liveKeeperOwners = new WeakSet<LiveKeeperJournal>()
 /**
  * The relays an agent connects to for a room: the room's own first, then the
  * agent's own, up to `MAX_POOL_RELAYS`, the same order the app uses. The
- * room's are never cut. An agent with neither falls back to the defaults.
+ * room's are never cut. An agent with neither falls back to the defaults, and
+ * a room `made` on earlier defaults gets today's as well, as in the app.
  */
-export function agentRelayPool(room: readonly string[], own: readonly string[], profile?: NetworkProfile): string[] {
+export function agentRelayPool(room: readonly string[], own: readonly string[], profile?: NetworkProfile, made: readonly string[] = room): string[] {
   const ownConfigs = [...new Set(own)].slice(0, MAX_POOL_RELAYS).map((url) => normaliseRelayConfig([url], profile)[0]!)
   const pool = withRoomRelays(room, ownConfigs).map((relay) => relay.url)
   if (profile === 'tor') return assertTorRoomTransport(pool, [])
-  return pool.length ? pool : [...DEFAULT_RELAYS]
+  if (!pool.length) return [...DEFAULT_RELAYS]
+  return [...new Set([...pool, ...missingDefaultRelays(made)])].slice(0, MAX_POOL_RELAYS)
 }
 
 function acceptedRoomRelays(relays: readonly string[], profile?: NetworkProfile): string[] {
@@ -1753,7 +1755,7 @@ export class RoomAgent {
     if (!verifyRoomRelays({ roomId: this.roomId, version: control.version, relays: control.relays, sig: control.sig, authority })) return
     this.#relaysVersion = control.version
     this.#addedRoomRelays = acceptedRoomRelays(control.relays, this.#profile)
-    const next = agentRelayPool([...new Set([...this.#fixedRoomRelays, ...this.#addedRoomRelays])], this.#ownRelays, this.#profile)
+    const next = agentRelayPool([...new Set([...this.#fixedRoomRelays, ...this.#addedRoomRelays])], this.#ownRelays, this.#profile, this.#fixedRoomRelays)
     if (next.join(' ') === this.#pool.join(' ')) return
     this.#pool = next
     for (const transport of this.#pools) {

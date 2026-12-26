@@ -3096,6 +3096,10 @@
       <p class="note">Saved on this device. Room choices apply to your connection; other people keep theirs unless the room's maker shares them.</p>
       <p class="note">Move relays up or down to change their order. All relays stay in use according to their access setting; shared room relays stay first. Signet sign-in uses the first default relay.</p>
       <ul id="relayList" class="relayList"></ul>
+      <div id="relayRepairRow" hidden>
+        <p id="relayRepairText" class="note" role="status"></p>
+        <button id="relayRepair" type="button"></button>
+      </div>
       <form id="relayAddForm" class="relayAddForm">
         <label for="relayUrl">Add a relay</label>
         <input id="relayUrl" type="url" placeholder="wss://relay.example" required autocomplete="off" spellcheck="false" />
@@ -3176,6 +3180,10 @@
       <div class="toolRow">
         <button id="dmRelaySave" type="button" class="primary">Save to your Nostr account</button>
         <button id="dmRelayRetry" type="button" hidden>Retry</button>
+      </div>
+      <div id="dmRelaySwapRow" hidden>
+        <p id="dmRelaySwapText" class="note"></p>
+        <button id="dmRelaySwap" type="button"></button>
       </div>
       <p id="dmRelayStatus" class="note" role="status"></p>
       <p class="note">Anyone can look up this list to find where to send you an encrypted Nostr message.</p>

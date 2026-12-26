@@ -64,7 +64,7 @@ async function device(browser: Browser, baseURL: string, user: Uint8Array, bunke
       constructor(url: string | URL, protocols?: string | string[]) {
         const raw = String(url).replace(/\/$/, '')
         opened.push(raw)
-        const defaults = ['wss://nostr.mom', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://purplepag.es', 'wss://relay.damus.io', 'wss://nostr.oxtr.dev', 'wss://relay.ditto.pub', 'wss://offchain.pub']
+        const defaults = ['wss://nostr.mom', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://purplepag.es', 'wss://relay.damus.io', 'wss://nostr.oxtr.dev', 'wss://relay.ditto.pub', 'wss://nostr.data.haus', 'wss://offchain.pub']
         if (!defaults.includes(raw) && String(url) !== relay && String(url) !== inbox) throw new Error('External relay blocked by acceptance test')
         super(defaults.includes(raw) ? relay : url, protocols)
       }

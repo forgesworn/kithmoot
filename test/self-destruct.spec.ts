@@ -39,7 +39,7 @@ async function device(browser: Browser, baseURL: string): Promise<BrowserContext
     const silent = (): string[] => { try { return JSON.parse(sessionStorage.getItem('e2e.silentRelays') ?? '[]') as string[] } catch { return [] } }
     window.WebSocket = class extends Native {
       constructor(url: string | URL, protocols?: string | string[]) {
-        const defaults = ['wss://relay.trotters.cc', 'wss://nostr.mom', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://purplepag.es', 'wss://relay.damus.io', 'wss://nostr.oxtr.dev', 'wss://relay.ditto.pub', 'wss://offchain.pub']
+        const defaults = ['wss://relay.trotters.cc', 'wss://nostr.mom', 'wss://nos.lol', 'wss://relay.primal.net', 'wss://purplepag.es', 'wss://relay.damus.io', 'wss://nostr.oxtr.dev', 'wss://relay.ditto.pub', 'wss://nostr.data.haus', 'wss://offchain.pub']
         if (silent().includes(String(url).replace(/\/$/, ''))) return new Silent(String(url)) as unknown as WebSocket
         const target = defaults.includes(String(url).replace(/\/$/, '')) ? relay : String(url)
         if (target !== relay) throw new Error('External relay blocked by self-destruct acceptance test')
