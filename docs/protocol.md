@@ -218,6 +218,15 @@ member holding no signed list reads the invitation once after opening and
 adopts its `relays`; the creator's six-hourly re-sign carries them into an
 invitation written before the field.
 
+A room made on an app's earlier default relays SHOULD also be read and written
+on the app's present ones, as each member's own relays for the room. A client
+decides this from the relays the room was made on alone, so every member
+reaches the same answer, and only when there are two or more, all of them its
+present or former public defaults and at least one former. It adds; it never
+drops a relay the room names. A room on a node, over Tor or behind a Bothy is
+excluded. The lists KithMoot uses are `DEFAULT_PUBLIC_RELAYS` and
+`FORMER_DEFAULT_RELAYS` in `src/public-relays.ts`.
+
 Every event a member device signs for a conference room carries
 `["expiration", "<ends>"]`: chat and its channels, reactions, edits and
 retractions, roster and farewell entries, signal wraps, descriptors, call

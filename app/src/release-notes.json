@@ -1,9 +1,10 @@
 {
-  "id": "2026-12-26-slow-call-join",
+  "id": "2026-12-26-older-rooms-relays",
   "date": "26 December 2026",
-  "title": "See what’s happening when a call is slow to join",
+  "title": "Older rooms keep working when a relay stops answering",
   "changes": [
-    "When the room’s relay is slow to answer, Start call and Join call no longer look as if they did nothing. That could last up to 25 seconds, and pressing again could take you off the call.",
-    "KithMoot now says what it’s waiting for, and tells you if the call can’t start, so you can try again. Leave puts the call away straight away too."
+    "Some relays that KithMoot used to set rooms up on have stopped answering certain home connections. Rooms made on them now use today’s relays as well, so people on this version can still reach each other. You don’t need to do anything.",
+    "If one of a room’s relays isn’t answering, the person who made the room can add a working one for everyone, from the room’s relay settings.",
+    "If your saved relays or your Nostr inbox list include one that has stopped answering, KithMoot offers a replacement. Nothing changes until you save it."
   ]
 }

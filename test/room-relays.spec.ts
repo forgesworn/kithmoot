@@ -1,5 +1,5 @@
 import { test, expect, type BrowserContext, type Page } from '@playwright/test'
-import { createRoom, expectToSeeAndHear, joinWithMedia, newDeviceContext, open, startRelay, turnOnMedia, openRoomInfoPage, join } from './browser.js'
+import { createRoom, expectToSeeAndHear, joinWithMedia, newDeviceContext, open, startRelay, turnOnMedia, openRoomInfoPage, openSettings, join } from './browser.js'
 import { TEST_RELAY_PORT, testRelaysFor, withRelays } from './relays.js'
 
 /**
@@ -16,8 +16,8 @@ const OWNER_RELAY = 'wss://owner-relay.example/'
 
 /** A relay that answers every subscription with nothing and every write
  *  with OK, and remembers who asked. */
-async function fakeRelay(context: BrowserContext, frames: unknown[][]): Promise<void> {
-  await context.routeWebSocket(OWNER_RELAY, ws => {
+async function fakeRelay(context: BrowserContext, frames: unknown[][], url: string | RegExp = OWNER_RELAY): Promise<void> {
+  await context.routeWebSocket(url, ws => {
     ws.onMessage(raw => {
       const frame = JSON.parse(String(raw)) as unknown[]
       frames.push(frame)
@@ -93,6 +93,82 @@ test('the maker shares a relay and a member already in the room starts using it'
   } finally {
     for (const context of contexts) await context.close()
   }
+})
+
+/**
+ * One of the room's relays has stopped answering. Its maker is offered a
+ * working one beside the list, for everybody, and a member is told who can.
+ */
+test('the maker adds a working relay for everyone when a room relay stops answering', async ({ browser, baseURL }) => {
+  const live = testRelaysFor(baseURL!)
+  test.skip(!live, 'Needs the offline relay beside one that never answers')
+  const silent = 'wss://silent-relay.example/', added = 'wss://relay.primal.net/'
+  const contexts: BrowserContext[] = []
+  const device = async (frames: unknown[][]): Promise<Page> => {
+    const context = await newDeviceContext(browser, baseURL!)
+    contexts.push(context)
+    await context.routeWebSocket(silent, ws => ws.close())
+    await fakeRelay(context, frames, added)
+    return context.newPage()
+  }
+  try {
+    const maker = await device([])
+    const url = await createRoom(maker, baseURL!, [...live!, silent])
+    if (await maker.locator('#join').isVisible()) await join(maker)
+    await expect(maker.locator('#roomArea')).toBeVisible()
+    const memberFrames: unknown[][] = []
+    const member = await device(memberFrames)
+    await open(member, url, 'Bea')
+    await join(member)
+    await expect(member.locator('#roomArea')).toBeVisible()
+
+    await openRelaySettings(member)
+    await expect(member.locator('#relayRepairText')).toContainText("silent-relay.example isn't answering this device. Only the person who made this room", { timeout: 30_000 })
+    await expect(member.locator('#relayRepair')).toBeHidden()
+    await member.locator('#relaySettingsClose').click()
+
+    await openRelaySettings(maker)
+    await expect(maker.locator('#relayRepairText')).toContainText("silent-relay.example isn't answering this device. Add another relay", { timeout: 30_000 })
+    await maker.getByRole('button', { name: 'Add relay.primal.net for everyone', exact: true }).click()
+    await expect(maker.getByText('Everyone in this room will also connect to wss://relay.primal.net/.')).toBeVisible()
+    await maker.getByRole('button', { name: 'Use for everyone', exact: true }).click()
+    // The silent relay is why one is being added: it can't be what stops it.
+    await expect(maker.locator('#relaySettingsStatus')).toContainText('Everyone in this room will add these relays', { timeout: 60_000 })
+    await expect(maker.locator('#relaySettingsStatus')).toContainText('silent-relay.example didn’t confirm')
+    // Used here at once, and the next offer is another relay, not this one.
+    await expect(maker.locator('#relayList .relayRow').filter({ hasText: added })).toBeVisible()
+    await expect(maker.locator('#relayRepair')).toHaveText('Add relay.ditto.pub for everyone')
+    await expect.poll(() => memberFrames.some(frame => frame[0] === 'REQ'), { timeout: 30_000 }).toBe(true)
+  } finally {
+    for (const context of contexts) await context.close()
+  }
+})
+
+/** A default list saved while an earlier relay was suggested. */
+test('a saved list naming an earlier default is offered the present one', async ({ browser, baseURL }) => {
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    await fakeRelay(context, [], /^wss:\/\/(relay\.primal\.net|relay\.ditto\.pub|offchain\.pub|nostr\.data\.haus)\//)
+    const saved = ['wss://relay.primal.net/', 'wss://relay.ditto.pub/', 'wss://offchain.pub/']
+    const page = await context.newPage()
+    await page.addInitScript(urls => {
+      if (sessionStorage.getItem('seeded')) return
+      sessionStorage.setItem('seeded', '1')
+      localStorage.setItem('kithmoot.relays.v1', JSON.stringify({ default: urls.map(url => ({ url, read: true, write: true })) }))
+    }, saved)
+    await page.goto(baseURL!)
+    await openSettings(page, 'Relays')
+    await page.locator('#defaultRelaySettings').click()
+    await expect(page.locator('#relayRepairText')).toContainText('KithMoot now starts new rooms on nostr.data.haus instead of offchain.pub')
+    await page.getByRole('button', { name: 'Switch to nostr.data.haus', exact: true }).click()
+    await expect(page.locator('#relayRepairRow')).toBeHidden()
+    const stored = () => page.evaluate(() => (JSON.parse(localStorage.getItem('kithmoot.relays.v1')!) as { default: { url: string }[] }).default.map(relay => relay.url))
+    // Offered, not done: nothing is saved until the person applies it.
+    expect(await stored()).toEqual(saved)
+    await page.locator('#relaySave').click()
+    await expect(page.locator('#relaySettingsStatus')).toContainText('Saved on this device')
+    expect(await stored()).toEqual(['wss://relay.primal.net/', 'wss://relay.ditto.pub/', 'wss://nostr.data.haus/'])
+  } finally { await context.close() }
 })
 
 /**
