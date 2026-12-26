@@ -38,6 +38,7 @@ export type TimelineKind =
   | 'relay-resubscribed'
   | 'call-tab-lock'
   | 'call-declared'
+  | 'call-join'
   | 'call-ring'
   | 'probe-failed'
 
