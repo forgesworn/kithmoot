@@ -340,11 +340,14 @@ export async function startListening({ bands, worklet }: { bands: number[][]; wo
 
 /** Only score complete slots inside the recorded interval. Report timing relative to
  * the synthetic schedule, which includes the Chromium tab-capture observation delay. */
-export function readListening({ startMs, endMs, devices, sourceCount, periodMs, offsetMs, maxAnchorIntervalLimitMs = 500 }: {
+export function readListening({ startMs, endMs, devices, sourceCount, periodMs, offsetMs, maxAnchorIntervalLimitMs = 500, settling }: {
   startMs: number; endMs: number; devices: number[]; sourceCount: number; periodMs: number; offsetMs: number
   /** Anchors are posted from the page's main thread. A run that slows that thread on
    *  purpose may space them further apart; the clock step limit still applies. */
   maxAnchorIntervalLimitMs?: number
+  /** Sources whose uplink the run cuts at `startMs`. What they lose before `untilMs`
+   *  is counted apart from the rest; every other source is scored from `startMs`. */
+  settling?: { sources: number[]; untilMs: number }
 }) {
   const output = window.__performanceListeningOutput
   if (!output) throw new Error('The tab-output analyser is missing')
@@ -392,7 +395,10 @@ export function readListening({ startMs, endMs, devices, sourceCount, periodMs, 
     const expected = devices.includes(source)
     const markers = output.markers.filter(marker => marker.source === source)
     const startOffsetMs = index * offsetMs
-    const firstSlotMs = Math.ceil((firstMs + earlyMs - startOffsetMs) / periodMs) * periodMs + startOffsetMs
+    const slotFrom = (ms: number) => Math.ceil((ms + earlyMs - startOffsetMs) / periodMs) * periodMs + startOffsetMs
+    const slotsFrom = (slotMs: number) => Math.max(0, Math.floor((lastMs + earlyMs - slotMs) / periodMs))
+    const firstSlotMs = slotFrom(firstMs)
+    const settledSlotMs = settling?.sources.includes(source) ? Math.max(firstSlotMs, slotFrom(settling.untilMs)) : firstSlotMs
     const slots = new Map<number, Marker[]>()
     let detected = 0
     for (const marker of markers) {
@@ -405,7 +411,9 @@ export function readListening({ startMs, endMs, devices, sourceCount, periodMs, 
       matches.push({ ...marker, onsetMs })
       slots.set(slotMs, matches)
     }
-    const scored = Math.max(0, Math.floor((lastMs + earlyMs - firstSlotMs) / periodMs))
+    const scored = slotsFrom(settledSlotMs)
+    const lost = Array.from({ length: slotsFrom(firstSlotMs) }, (_, slot) => firstSlotMs + slot * periodMs).filter(slotMs => !slots.has(slotMs))
+    const lostSettling = lost.filter(slotMs => slotMs < settledSlotMs).length
     const firstOnsets = Array.from(slots, ([slotMs, matches]) => matches[0]!.onsetMs - slotMs).sort((a, b) => a - b)
     const detectedOnsets = Array.from(slots.values(), matches => matches[0]!.onsetMs).sort((a, b) => a - b)
     const shortestMarker = Math.min(Infinity, ...Array.from(slots.values(), matches => matches[0]!.durationMs))
@@ -414,7 +422,11 @@ export function readListening({ startMs, endMs, devices, sourceCount, periodMs, 
     const maxRepeatDelayMs = Math.max(0, ...duplicatedSlots.map(matches => matches.at(-1)!.onsetMs - matches[0]!.onsetMs))
     return {
       source, expected, detected, scored: expected && captureValid ? scored : null,
-      missing: expected && captureValid ? scored - slots.size : null,
+      missing: expected && captureValid ? lost.length - lostSettling : null,
+      settlingScored: expected && captureValid ? slotsFrom(firstSlotMs) - scored : null,
+      settlingMissing: expected && captureValid ? lostSettling : null,
+      // When each lost marker was due, from the start of the window.
+      missedAtMs: expected && captureValid ? lost.map(slotMs => Math.round(slotMs - startMs)) : null,
       duplicated: expected && captureValid ? duplicatedSlots.length : null,
       unexpected: !expected && captureValid ? detected : null,
       onsetP50Ms: captureValid && firstOnsets.length ? Math.round(firstOnsets[Math.ceil(firstOnsets.length * 0.5) - 1]!) : null,
