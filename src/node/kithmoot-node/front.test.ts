@@ -177,6 +177,32 @@ it('closes connections that only wait for a next request before it runs out of t
     const socket = tlsConnect({ host: '127.0.0.1', port: frontPort, servername: 'node.example', ca: cert }, () => socket.write('GET /node/v1/info HTTP/1.1\r\nHost: node.example\r\n\r\n'))
     sockets.push(socket); socket.once('data', () => resolve()); socket.once('error', reject); socket.once('close', () => reject(Error('closed')))
   })
+  const ws = new WebSocket(`wss://127.0.0.1:${frontPort}/events`, { servername: 'node.example', ca: cert, headers: { host: 'node.example' } })
+  await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject) })
   for (let i = 0; i < 30; i++) await Promise.all(Array.from({ length: 10 }, open))
   expect((await request('/node/v1/info')).status).toBe(200)
+  expect(ws.readyState).toBe(WebSocket.OPEN); ws.terminate()
+}, 20_000)
+it('counts a request once it is complete, and limits the rest by time and size', async () => {
+  await front.close(); front = createNodeFront({ ...routes, callForwarding: true }, { cert, key }, { bodyMs: 4000 })
+  await new Promise<void>(r => front.server.listen(0, '127.0.0.1', r)); frontPort = (front.server.address() as { port: number }).port
+  let closed = 0
+  const unfinished = (path: string, length: number, sent: number) => new Promise<void>((resolve, reject) => {
+    const socket = tlsConnect({ host: '127.0.0.1', port: frontPort, servername: 'node.example', ca: cert }, () => {
+      socket.write(`POST ${path} HTTP/1.1\r\nHost: node.example\r\nContent-Length: ${length}\r\n\r\n`)
+      socket.write(Buffer.alloc(sent, 'a'), () => resolve())
+    })
+    sockets.push(socket); socket.resume(); socket.on('close', () => { closed++ }); socket.once('error', reject)
+  })
+  await Promise.all(Array.from({ length: 80 }, (_, i) => unfinished(i % 2 ? CALL_ROUTES.offer : '/node/v1/access', 100, 3)))
+  const answers = () => Promise.all([request('/node/v1/info'), request(CALL_ROUTES.offer, { method: 'POST', body: Buffer.from('{}') })]).then(all => all.map(a => a.status))
+  expect(await answers()).toEqual([200, 200]); expect(closed).toBe(0)
+  await Promise.all(Array.from({ length: 200 }, () => unfinished('/node/v1/access', 100, 3).catch(() => {})))
+  expect(await answers()).toEqual([200, 200])
+  // Each has a time limit.
+  await expect.poll(() => closed, { timeout: 8000 }).toBe(280)
+  // Together they may hold 16 MiB. The oldest go first.
+  await Promise.all(Array.from({ length: 20 }, () => unfinished('/node/v1/close', 1048576, 1000000).catch(() => {})))
+  await expect.poll(() => closed).toBeGreaterThan(280); expect(closed).toBeLessThan(290)
+  expect(await answers()).toEqual([200, 200])
 }, 20_000)
