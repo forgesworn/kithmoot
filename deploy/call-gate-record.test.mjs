@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RECORD_FORMAT, SCENARIOS, buildRecord, checkRecord, scenarioResult, skipRecord, workloadResult } from './call-gate-record.mjs'
+import { RECORD_FORMAT, SCENARIOS, buildRecord, checkRecord, cutDevices, scenarioResult, skipRecord, workloadResult } from './call-gate-record.mjs'
 
 const commit = 'a'.repeat(40)
 const report = (kind, gate = { pass: true, expectedPairs: 42, failures: [] }, extra = {}) => ({
@@ -53,6 +53,18 @@ describe('call gate record', () => {
     expect(long.moreFailures).toBe(10)
     expect(long.failures[0].detail.length).toBeLessThanOrEqual(120)
     expect(JSON.stringify(long)).not.toContain('secret')
+  })
+
+  it('lets only the devices whose uplink is cut settle, and records what they lost', () => {
+    expect(SCENARIOS.map(scenario => [scenario.name, cutDevices(scenario)])).toEqual([
+      ['direct', []], ['constrained', [2, 3]], ['relayed', [2, 3]], ['moderated', []],
+    ])
+    const settled = report('share', undefined, {
+      settling: { seconds: 8, devices: [2, 3] },
+      listening: { receivers: [{ sources: [{ settlingMissing: 1 }, { settlingMissing: 0 }] }, { sources: [{ settlingMissing: null }, { settlingMissing: 1 }] }] },
+    })
+    expect(workloadResult('share', settled).settling).toEqual({ seconds: 8, missing: 2 })
+    expect(workloadResult('share', report('share')).settling).toBeNull()
   })
 
   it('records a deploy without the gate by category only', () => {

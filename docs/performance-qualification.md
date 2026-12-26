@@ -74,6 +74,10 @@ constrained uplink or a busy device, not a real phone, radio or carrier NAT.
 - `PERF_SHAPE_GATE` names a file the relay watches (`--gate`). The collector
   writes 1 to it when the measured window starts, so a cap begins after media
   is flowing.
+- `PERF_SETTLE_DEVICES` and `PERF_SETTLE_SECONDS` name the devices the relay
+  cuts and give the call that long to adapt. The run is that much longer, and
+  markers those devices lose meanwhile are counted apart (`settlingMissing`).
+  `missedAtMs` says when each lost marker was due.
 - `PERF_SPEECH_PRIORITY=off` stores the "Prioritise speech" setting as off on
   every device. It is on by default, so leave the variable unset for the app's
   own behaviour and use `off` for the comparison run. `=1` stores `on`.
@@ -114,10 +118,21 @@ each other cannot:
 - a listener misses a marker, hears one it should not, or hears one twice.
   From an impaired sender, a repeat that starts within one marker length
   (300 ms) of the first is a marker split by loss, not a second copy, and passes;
+  In the first 8 seconds after devices 2 and 3 are cut to 1000 kbit/s, each
+  listener may miss one marker from each of them, and the record counts those;
 - any client reaches beyond loopback: a request, a socket or an ICE server
   elsewhere. Service workers are blocked so every request meets the refusal,
   and each client first asks for an unreachable host to prove the refusal
   works. The run fails if that proof is missing.
+
+The 8 seconds come from 80 capped runs with camera or screen video on the M4
+between 20 and 26 December 2026 (#1445). Listeners lost 6% to 14% of a cut
+sender's audio in the first two seconds, 1% to 3% between six and eight, and
+close to the injected 1% after that; audio-only runs showed no such burst. That curve was the same before and after the staged
+camera return (#1435). Without the allowance a run passed or failed on where
+that burst fell against one marker. Only the cut devices have it: a marker lost
+from any other sender fails the run at any time, and the packet and concealment
+limits still cover 30 seconds from the cut.
 
 What it catches and what it does not, measured on the M4 on 15 December 2026:
 
