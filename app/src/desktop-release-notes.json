@@ -2,11 +2,12 @@
   {
     "desktopVersion": "0.1.303",
     "date": "26 December 2026",
-    "title": "Join call always responds, and better calls through a shared relay",
+    "title": "See what’s happening when a call is slow to join, and better calls through a shared relay",
     "changes": [
-      "Start call and Join call now respond as soon as you press them. Before, if the room’s relay was slow to answer, nothing seemed to happen for up to 25 seconds, and pressing again could take you off the call.",
-      "If joining takes a while, KithMoot says what it’s waiting for. If the call can’t start, it tells you, so you can try again.",
-      "If somebody in a call shares the relay built into their KithMoot desktop app, calls through it now get enough speed for clear video, and reconnect after a change of network. Its daily limit is now 10 GB instead of 5 GB. If you already share yours, it stays at 5 GB until you next press Turn on."
+      "When the room’s relay is slow to answer, Start call and Join call no longer look as if they did nothing. That could last up to 25 seconds, and pressing again could take you off the call.",
+      "KithMoot now says what it’s waiting for. If the call can’t start, it tells you, so you can try again.",
+      "If somebody in a call shares the relay built into their KithMoot desktop app, calls through it now get enough speed for two cameras, and can reconnect after a change of network or VPN. The relay may ask the router for up to 16 ports, up from 8.",
+      "The shared relay’s daily limit is now 10 GB, up from 5 GB. If you already share yours, it stays at 5 GB until you next press Turn on."
     ]
   },
   {

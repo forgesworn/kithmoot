@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-26-join-call-responds",
+  "id": "2026-12-26-slow-call-join",
   "date": "26 December 2026",
-  "title": "Join call always responds",
+  "title": "See what’s happening when a call is slow to join",
   "changes": [
-    "Start call and Join call now respond as soon as you press them. Before, if the room’s relay was slow to answer, nothing seemed to happen for up to 25 seconds, and pressing again could take you off the call.",
-    "If joining takes a while, KithMoot says what it’s waiting for. If the call can’t start, it tells you, so you can try again."
+    "When the room’s relay is slow to answer, Start call and Join call no longer look as if they did nothing. That could last up to 25 seconds, and pressing again could take you off the call.",
+    "KithMoot now says what it’s waiting for. If the call can’t start, it tells you, so you can try again."
   ]
 }
