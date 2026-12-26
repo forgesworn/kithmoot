@@ -66,6 +66,10 @@ export function joinStopped({ sameRoom, sameSession, left }: JoinEndFacts): 'lef
 /** The relay stayed silent for as long as a publish is retried. */
 export const JOIN_UNCONFIRMED = "The call did not start: the room's relay did not answer. Check your connection and try again."
 
+/** The same silence met while leaving. This device is off the call all the
+ *  same; the others drop it when it stops answering. */
+export const LEAVE_UNCONFIRMED = "You have left the call. The room's relay did not answer, so others may see you on it a little longer."
+
 /** What a join can be waiting for, in the words the person sees. */
 const JOIN_WAITS = {
   relay: 'the call relay',
