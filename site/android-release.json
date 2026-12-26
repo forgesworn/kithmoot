@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.277",
-  "versionCode": 300,
+  "versionName": "0.6.278",
+  "versionCode": 301,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93507015,
-  "apkSha256": "cfa1d91b3f5b70c0f8b8933da8c06e294d13a8dea6bd255766c28659640d607a",
+  "apkBytes": 93511111,
+  "apkSha256": "80ecbb6721338e58a30f9bae5258585f583db7991494a692cc8b48b01b875ce2",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,11 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.277-production.apk",
+  "downloadFilename": "kithmoot-0.6.278-production.apk",
   "releaseNotes": [
-    "A phone that has sent about 1,000 files can carry on sending. Before, KithMoot could refuse the next one.",
-    "The list of files to tidy up later now holds about 2,900. When it's full, KithMoot may not be able to delete the oldest for you."
+    "In a call between two people, your camera comes back if turning it down didn't help the sound. It could stay blurred or paused before.",
+    "If you run the call relay on this phone, each connection through it is faster, and its daily limit is now 10 GB.",
+    "Somebody whose call goes through this phone can now reconnect after switching VPN or network."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-25T22:55:59Z"
+  "published": "2026-12-26T16:40:52Z"
 }
