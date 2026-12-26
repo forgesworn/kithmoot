@@ -134,6 +134,7 @@ import { quickReactions, preferredSkinTone } from './emoji-preferences.js'
 import { DEFAULT_PUBLIC_RELAYS, PUBLIC_RELAYS } from '../../src/public-relays.js'
 import { DM_RELAY_SETTINGS_LOOKUP_MS, DmRelayEditorGate } from './dm-relay-editor.js'
 import { inboxRelaySwap } from './nostr-inbox-settings.js'
+import { RelayHandoverError } from '../../src/relay-pool.js'
 import { lookUpOwnDmRelayList, type DmRelayListLookup } from './dm-relay-lookup.js'
 import { checkFileServer, fileAddressProblem, fileGrantLine, fileKey, savedFileKey, type FileServerCheck } from './own-file-server.js'
 import { ClosedFileServerError, FILE_STORAGE_KEY, FORGESWORN_LET_IN_ONLY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, isForgeSwornHost, ownFileServer, publicFileChoices, publicFileServer, readFileServerAddress, resolveFileDestination, retireClosedFileServer, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
@@ -14228,7 +14229,7 @@ function nameDirectChatForMe(name: string | null): void {
 }
 
 /** The authority: every member should use these relays too. */
-async function shareRoomRelays(urls: string[]): Promise<string> {
+async function shareRoomRelays(urls: string[], progress?: (text: string) => void): Promise<string> {
   if (nodeRoom) throw Error('This hosted room uses only its pinned node relay.')
   const s = session, sk = invitationAuthoritySk
   if (!s || !sk || !isRoomAuthority()) throw new Error('Only the person who made this room can change its relays for everyone.')
@@ -14241,15 +14242,26 @@ async function shareRoomRelays(urls: string[]): Promise<string> {
   const version = Math.max(nowSeconds(), (loadRoomRelayRecord(s.roomId)?.version ?? 0) + 1)
   const record = { relays, version, sig: signRoomRelays({ roomId: s.roomId, version, relays, authoritySk: sk }) }
   storeRoomRelayRecord(s.roomId, record)
+  // Where members' apps already listen, before this device adds the new ones.
+  const before = roomRelayConfig.map(relay => relay.url)
   // Used here too from now on, as everybody else's app will.
   adoptRoomRelays(record)
-  await postRoomRelays(s, record)
+  progress?.('Telling everyone in the room. This can take half a minute if a relay isn’t answering.')
+  // A relay that isn't answering is often why another is being added, so it
+  // can't be what stops it: one that members already read is enough.
+  const silent = await postRoomRelays(s, record).then((): string[] => [], error => {
+    if (!(error instanceof RelayHandoverError)) throw error
+    if (!error.confirmed.some(url => before.includes(url))) throw new Error('None of the relays this room already uses confirmed this, so nobody has been told yet. Try again when one is answering.')
+    return error.missing
+  })
   // A group link admits newcomers from its invitation event alone, so the
   // relays everyone now uses must hold it too, or somebody (or an agent
   // host) that later reads only from them cannot get in.
   const invitation = roomInvitationCapability
   if (invitation?.persistent) await publishGroupInvitation(invitation, roomSecret, sk, relays, { endsAt: roomEndsAt, destruct: roomDestruct, roomRelays: signedRoomRelays() })
+  const missed = silent.map(url => new URL(url).host).join(' and ')
   return 'Everyone in this room will add these relays the next time their app hears from it.'
+    + (missed ? ` ${missed} didn’t confirm, so anyone who can only reach ${silent.length === 1 ? 'that relay' : 'those relays'} won’t hear yet.` : '')
 }
 
 /** Who may act on this room, as the keeper last announced it. */
@@ -27940,7 +27952,7 @@ const relaySettings = new RelaySettingsPanel(document, relayConnections, {
   repair: {
     role: scope => scope !== roomRelayScope || !session || nodeRoom ? undefined : isRoomAuthority() ? 'maker' : 'member',
     // A new list replaces the one before it, so it carries what was added already.
-    run: relay => shareRoomRelays([...(session ? loadRoomRelayRecord(session.roomId)?.relays ?? [] : []), relay]),
+    run: (relay, progress) => shareRoomRelays([...(session ? loadRoomRelayRecord(session.roomId)?.relays ?? [] : []), relay], progress),
   },
 })
 function roomRelaysApplied(entries: RelayConfig[]): void {

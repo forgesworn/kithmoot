@@ -2790,7 +2790,8 @@ relays for everyone", below a list the maker first had to edit. When a room
 relay isn't answering but others are, the maker is now offered one button that
 adds a default for everyone, keeping relays added before, and never one that is
 failing here too. With nothing answering, the device is offline and nothing is
-offered. It stays a press, not automatic, because members are told their
+offered. The silent relay can't confirm the request, so one confirmation from a
+relay members already use is enough, and the app names any that didn't answer. It stays a press, not automatic, because members are told their
 room's owner asked for it.
 
 **Saved lists are offered, not rewritten.** A device's own default list that

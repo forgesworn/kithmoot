@@ -590,7 +590,7 @@ export class RelaySettingsPanel {
     /** Adding one relay to those the room's authority has asked everybody to
      *  use. `role` is who this device is in the room, or undefined where the
      *  room's relays cannot be added to (a node's room, or no room open). */
-    repair?: { role: (scope: string) => 'maker' | 'member' | undefined; run: (relay: string) => Promise<string> }
+    repair?: { role: (scope: string) => 'maker' | 'member' | undefined; run: (relay: string, progress: (text: string) => void) => Promise<string> }
   }) {
     this.el('relaySettingsClose').addEventListener('click', () => this.dialog.close())
     this.dialog.addEventListener('close', () => { clearInterval(this.#timer); this.#returnFocus?.focus() })
@@ -634,7 +634,7 @@ export class RelaySettingsPanel {
       const button = this.el('relayRepair') as HTMLButtonElement
       button.disabled = true
       try {
-        const done = await this.opts.repair!.run(repair)
+        const done = await this.opts.repair!.run(repair, text => { if (scope === this.#scope) this.#message(text) })
         if (done && scope === this.#scope) { this.#load(); this.#message(done) }
       } catch (error) { this.#message((error as Error).message) }
       button.disabled = false

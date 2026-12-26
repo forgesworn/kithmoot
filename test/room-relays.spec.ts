@@ -132,7 +132,9 @@ test('the maker adds a working relay for everyone when a room relay stops answer
     await maker.getByRole('button', { name: 'Add relay.primal.net for everyone', exact: true }).click()
     await expect(maker.getByText('Everyone in this room will also connect to wss://relay.primal.net/.')).toBeVisible()
     await maker.getByRole('button', { name: 'Use for everyone', exact: true }).click()
-    await expect(maker.locator('#relaySettingsStatus')).toContainText('Everyone in this room will add these relays')
+    // The silent relay is why one is being added: it can't be what stops it.
+    await expect(maker.locator('#relaySettingsStatus')).toContainText('Everyone in this room will add these relays', { timeout: 60_000 })
+    await expect(maker.locator('#relaySettingsStatus')).toContainText('silent-relay.example didn’t confirm')
     // Used here at once, and the next offer is another relay, not this one.
     await expect(maker.locator('#relayList .relayRow').filter({ hasText: added })).toBeVisible()
     await expect(maker.locator('#relayRepair')).toHaveText('Add relay.ditto.pub for everyone')
