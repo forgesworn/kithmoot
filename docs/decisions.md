@@ -2786,10 +2786,12 @@ off. That differs from relay.damus.io, which banned this client's pattern.
 
 **For everybody at once.** The maker's signed `relays` op reaches members on
 older versions, and rooms on chosen relays. It was offered only as "Use these
-relays for everyone", below a list the maker first had to edit. Beside a room
-relay that isn't answering, the maker is now offered one button that adds a
-working default for everyone, keeping relays added before. It stays a press,
-not automatic, because members are told their room's owner asked for it.
+relays for everyone", below a list the maker first had to edit. When a room
+relay isn't answering but others are, the maker is now offered one button that
+adds a default for everyone, keeping relays added before, and never one that is
+failing here too. With nothing answering, the device is offline and nothing is
+offered. It stays a press, not automatic, because members are told their
+room's owner asked for it.
 
 **Saved lists are offered, not rewritten.** A device's own default list that
 names a former default, and a published inbox list that names nos.lol, are each

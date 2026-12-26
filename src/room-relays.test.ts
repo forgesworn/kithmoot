@@ -86,6 +86,11 @@ describe('today\'s defaults for a room made on earlier ones', () => {
       relays: [own, both('wss://relay.primal.net/'), both('wss://relay.ditto.pub/'), both('wss://nostr.data.haus/')],
     })
     expect(withTodaysDefaults([own])).toBeUndefined()
+    // A long list keeps every relay of its own; what is added takes only the room left.
+    const many = Array.from({ length: 15 }, (_, i) => both(`wss://own${i}.example/`))
+    expect(withTodaysDefaults([...many, both('wss://offchain.pub/')])).toEqual({
+      from: ['wss://offchain.pub/'], to: ['wss://relay.primal.net/'], relays: [...many, both('wss://relay.primal.net/')],
+    })
     // Somebody who put one back beside today's keeps it, unasked.
     expect(withTodaysDefaults([...today, 'wss://offchain.pub/'].map(both))).toBeUndefined()
   })

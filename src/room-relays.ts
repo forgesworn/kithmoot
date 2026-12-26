@@ -131,10 +131,11 @@ export function missingDefaultRelays(room: readonly string[]): string[] {
  *  offering, never for applying unasked: the list is somebody's own. */
 export function withTodaysDefaults(relays: readonly RelayConfig[]): { from: string[]; to: string[]; relays: RelayConfig[] } | undefined {
   const from = relays.filter(relay => FORMER_DEFAULT_RELAYS.includes(relay.url)).map(relay => relay.url)
-  const to = DEFAULT_PUBLIC_RELAYS.map(relay => relay.url).filter(url => !relays.some(relay => relay.url === url))
-  if (!from.length || !to.length) return
   const kept = relays.filter(relay => !from.includes(relay.url))
-  return { from, to, relays: [...kept, ...to.map(url => ({ url, read: true, write: true }))].slice(0, MAX_ROOM_RELAYS) }
+  // A full list takes only what fits: none of the person's own is cut for it.
+  const to = DEFAULT_PUBLIC_RELAYS.map(relay => relay.url).filter(url => !relays.some(relay => relay.url === url)).slice(0, Math.max(0, MAX_POOL_RELAYS - kept.length))
+  if (!from.length || !to.length) return
+  return { from, to, relays: [...kept, ...to.map(url => ({ url, read: true, write: true }))] }
 }
 
 /** A participant's pool for a room: the room's relays first, read and write,

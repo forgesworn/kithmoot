@@ -557,6 +557,21 @@ export function nip05VerifyPreference(storage: Pick<Storage, 'getItem'>): boolea
   try { return storage.getItem('kithmoot.nip05.verify') === 'true' } catch { return false }
 }
 
+/**
+ * One of a room's own relays (`room`) isn't answering this device: which, and
+ * the relay its maker could add for everyone. Nothing while this device has no
+ * relay at all, since then it is the device's connection that is down and not
+ * the relays, and nothing when every relay left to add is failing here too.
+ */
+export function roomRelayRepair(room: readonly string[], health: readonly RelayHealth[], elsewhere: (url: string) => boolean = () => false): { silent: string[]; next: string } | undefined {
+  if (!health.some(relay => relay.state === 'connected')) return
+  const failing = (url: string) => !elsewhere(url) && health.some(relay => relay.url === url && relay.state !== 'connected' && !!relay.lastError && !relay.authentication)
+  const silent = room.filter(failing)
+  const candidates = DEFAULT_PUBLIC_RELAYS.map(relay => relay.url).filter(url => !room.includes(url) && !failing(url))
+  const next = candidates.find(url => health.some(relay => relay.url === url && relay.state === 'connected')) ?? candidates[0]
+  return silent.length && next ? { silent, next } : undefined
+}
+
 export class RelaySettingsPanel {
   #scope = 'default'
   #draft: RelayConfig[] = []
@@ -749,16 +764,14 @@ export class RelaySettingsPanel {
       }
     } else {
       const role = this.opts.repair?.role(this.#scope)
-      const room = this.connections.roomRelaysFor(this.#scope)
-      const silent = role ? room.filter(url => health.some(relay => relay.url === url && relay.state !== 'connected' && relay.lastError && !relay.authentication)
-        && !this.connections.connectedElsewhere(this.#scope, url)) : []
-      const next = DEFAULT_PUBLIC_RELAYS.map(relay => relay.url).find(url => !room.includes(url))
+      const found = role && roomRelayRepair(this.connections.roomRelaysFor(this.#scope), health, url => this.connections.connectedElsewhere(this.#scope, url))
+      const { silent = [], next = '' } = found || {}
       const problem = `${silent.map(host).join(' and ')} ${silent.length === 1 ? "isn't" : "aren't"} answering this device.`
-      if (silent.length && role === 'maker' && next) {
-        text = `${problem} Add a working relay so everyone in the room can still reach each other.`
+      if (found && role === 'maker') {
+        text = `${problem} Add another relay so everyone in the room can still reach each other.`
         label = `Add ${host(next)} for everyone`
         this.#repair = next
-      } else if (silent.length && role === 'member' && next && !health.some(relay => relay.url === next)) {
+      } else if (found && role === 'member' && !health.some(relay => relay.url === next)) {
         text = `${problem} Only the person who made this room can add a relay for everyone. You can add one for yourself below.`
       }
     }

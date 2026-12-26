@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeAll, vi } from 'vitest'
 import { useWebSocketImplementation } from 'nostr-tools/pool'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
-import { currentRoomRelayHints, RelayConnections, profilePreference } from './relay-settings.js'
+import { currentRoomRelayHints, RelayConnections, profilePreference, roomRelayRepair } from './relay-settings.js'
 import { NostrRelayPool } from '../../src/relay-pool.js'
 import { FakeWebSocket, fakeRelay, resetFakeRelays } from '../../test/fake-socket.js'
 
@@ -133,6 +133,28 @@ describe('a room made on earlier defaults', () => {
     const connections = new RelayConnections(storage(), defaults)
     connections.setRoomRelays(roomId, { fixed: ['wss://offchain.pub/', 'wss://mine.test/'], signed: true })
     expect(urls(connections)).toEqual(['wss://offchain.pub/', 'wss://mine.test/', 'wss://default.test/'])
+  })
+})
+
+describe('the relay a room\'s maker is offered for everyone', () => {
+  const primal = 'wss://relay.primal.net/', ditto = 'wss://relay.ditto.pub/', silent = 'wss://silent.test/', mine = 'wss://mine.test/'
+  const up = (url: string) => ({ url, read: true, write: true, state: 'connected' as const })
+  const down = (url: string) => ({ url, read: true, write: true, state: 'disconnected' as const, lastError: 'refused' })
+
+  it('is one the room lacks, when one of its own is silent', () => {
+    expect(roomRelayRepair([mine, silent], [up(mine), down(silent)])).toEqual({ silent: [silent], next: primal })
+  })
+  it('is one already answering here, if any, and never one that is failing', () => {
+    expect(roomRelayRepair([mine, silent], [up(mine), down(silent), up(ditto)])?.next).toBe(ditto)
+    expect(roomRelayRepair([mine, silent], [up(mine), down(silent), down(primal)])?.next).toBe(ditto)
+  })
+  it('is not offered when nothing answers, since the device is then offline', () => {
+    expect(roomRelayRepair([mine, silent], [down(mine), down(silent)])).toBeUndefined()
+  })
+  it('is not offered when every relay is answering, here or on another connection, or has yet to be tried', () => {
+    expect(roomRelayRepair([mine, silent], [up(mine), up(silent)])).toBeUndefined()
+    expect(roomRelayRepair([mine, silent], [up(mine), down(silent)], url => url === silent)).toBeUndefined()
+    expect(roomRelayRepair([mine, silent], [up(mine), { ...down(silent), lastError: undefined }])).toBeUndefined()
   })
 })
 

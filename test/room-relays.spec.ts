@@ -128,7 +128,7 @@ test('the maker adds a working relay for everyone when a room relay stops answer
     await member.locator('#relaySettingsClose').click()
 
     await openRelaySettings(maker)
-    await expect(maker.locator('#relayRepairText')).toContainText("silent-relay.example isn't answering this device. Add a working relay", { timeout: 30_000 })
+    await expect(maker.locator('#relayRepairText')).toContainText("silent-relay.example isn't answering this device. Add another relay", { timeout: 30_000 })
     await maker.getByRole('button', { name: 'Add relay.primal.net for everyone', exact: true }).click()
     await expect(maker.getByText('Everyone in this room will also connect to wss://relay.primal.net/.')).toBeVisible()
     await maker.getByRole('button', { name: 'Use for everyone', exact: true }).click()
