@@ -177,7 +177,8 @@ it('closes connections that only wait for a next request before it runs out of t
     const socket = tlsConnect({ host: '127.0.0.1', port: frontPort, servername: 'node.example', ca: cert }, () => socket.write('GET /node/v1/info HTTP/1.1\r\nHost: node.example\r\n\r\n'))
     sockets.push(socket); socket.once('data', () => resolve()); socket.once('error', reject); socket.once('close', () => reject(Error('closed')))
   })
-  const ws = new WebSocket(`wss://127.0.0.1:${frontPort}/events`, { servername: 'node.example', ca: cert, headers: { host: 'node.example' } })
+  const options = { servername: 'node.example', ca: cert, headers: { host: 'node.example' } }
+  const ws = new WebSocket(`wss://127.0.0.1:${frontPort}/events`, options)
   await new Promise<void>((resolve, reject) => { ws.once('open', resolve); ws.once('error', reject) })
   for (let i = 0; i < 30; i++) await Promise.all(Array.from({ length: 10 }, open))
   expect((await request('/node/v1/info')).status).toBe(200)
