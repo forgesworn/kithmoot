@@ -55,6 +55,36 @@ type Camera = { id: string; timestamp: number; bytes: number }
 type Interval = { floored: boolean; bits: number; budget: number }
 const STEP_MS = 10_000
 const MAX_RETRY_MS = 80_000
+// Loss alone does not say that the camera is in the way. A VPN or a radio
+// link can lose the same few packets however little is sent, and then a cut
+// costs the picture and gives speech nothing. Measured between two browsers
+// on a fast link losing 5 percent: the camera was off for half the call and
+// speech was no clearer. On a link that was too small, the same cut removed
+// most of the loss. The browser's own bandwidth estimate reads alike on both,
+// so the cut itself is the test: these many reports after it, the loss has
+// to be down to half, or gone.
+// Two people only: with more connections on one uplink, the others can keep it
+// full, so one cut proves nothing.
+const CLEAR_LOSS = 0.02
+const VERDICT_REPORTS = 2
+const HELPED = 0.5
+// A cut that helped can still leave the loss that the link has anyway. Waiting
+// for that to clear would keep the camera small for the rest of the call, so
+// the way back up asks only that things stay about as the cut left them.
+const AS_LEFT = 1.5
+// A radio link or a VPN can go quiet for a moment and lose a dozen packets at
+// once. If the whole picture has been sent for this many reports without
+// trouble, one bad report is such a gap, and it takes a second to make a cut.
+// Not on a tight link: there the camera is the likelier cause.
+const SETTLED_REPORTS = 3
+// By the browser's bandwidth estimate. Fast links that lose 5% were estimated
+// at 4 Mbit/s and more before a cut, and one of 400 kbit/s at 330 to 390. A link
+// that is not tight gains nothing from pausing a camera already reduced. On a
+// small one, bursts of the reduced camera still get in the way of speech.
+const TIGHT_BPS = 1_000_000
+// It starts low on every link: 5 s into a call, fast ones have read 380 too.
+const ESTIMATE_MS = 12_000
+const SMALL_BPS = 400_000
 
 /** Keep the decision across a mute or replacement, never the measurements.
  * Only fresh microphone feedback can earn a step up. A failed trial gives
@@ -62,15 +92,45 @@ const MAX_RETRY_MS = 80_000
 class Recovery {
   pause?: 'connection' | 'uplink'
   limit?: SpeechLimit
+  /** The connection that the measurements below are about. */
+  link?: CameraControl
   #bad = false
   #trial = false
   #clean = 0
   #elapsed = 0
   #retry = STEP_MS
+  /** A cut on trial: the loss that led to it, the largest bandwidth estimate
+   * since, and the reports since. A cut camera pulls the estimate down on a
+   * fast link too, so the one from before the cut has to count. */
+  #cut?: { before: number; room?: number; reports: number; sent: number; lost: number }
+  /** The loss that a cut did not remove. The camera is then left alone until
+   * the loss is clearly worse than this. */
+  #unmoved?: number
+  /** What it was when the cut was judged. Later reports move it, not past this. */
+  #most = 0
+  /** How long this connection has been measured. */
+  #age = 0
+  /** Five reports at a time while it is left alone, so that a bad start does
+   * not go on excusing a link that fills up later. */
+  #lately = { reports: 0, sent: 0, lost: 0 }
+  /** Reports since the whole picture was last sent again after a cut. */
+  #settled = SETTLED_REPORTS
+  /** The first bad report of a settled picture, waiting for a second. */
+  #first?: { sent: number; lost: number }
+  /** The loss that a cut which helped left behind. */
+  #left = 0
+
+  /** A new connection can take another way: what the old one showed is void. */
+  newLink(): void {
+    this.#unmoved = undefined
+    this.#left = this.#age = 0
+  }
 
   resetSamples(): void {
     this.#bad = false
+    this.#first = undefined
     this.#clean = this.#elapsed = 0
+    if (this.#cut) this.#cut = { before: this.#cut.before, room: this.#cut.room, reports: 0, sent: 0, lost: 0 }
   }
 
   stop(reason: 'connection' | 'uplink'): void {
@@ -78,17 +138,84 @@ class Recovery {
     this.pause = reason
     this.limit = undefined
     this.#trial = false
+    this.#cut = undefined
     this.resetSamples()
   }
 
-  observe(sent: number, lost: number, elapsed: number, canStart: boolean): void {
+  /** The one other person in a call. Cut the camera when speech is being
+   * lost, and keep the cut only if it helps. `room` is the bandwidth
+   * estimate, where the browser has one. */
+  observeAlone(sent: number, lost: number, elapsed: number, canStart: boolean, room?: number): void {
+    const loss = lost / sent, bad = hasAudioPressure(sent - lost, lost)
+    this.#age += elapsed
+    if (this.#unmoved !== undefined) {
+      // Twice as bad, twice in a row, is a new problem and earns a new trial.
+      const worse = bad && loss >= this.#unmoved * 2
+      const lately = this.#lately
+      lately.reports++; lately.sent += sent; lately.lost += lost
+      if (!worse && lately.reports >= RECOVERY_POLLS) {
+        const now = lately.lost / lately.sent
+        this.#unmoved = now > CLEAR_LOSS ? Math.min(this.#most, (3 * this.#unmoved + now) / 4) : undefined
+        this.#lately = { reports: 0, sent: 0, lost: 0 }
+      }
+      if (!worse || !this.#bad) { this.#bad = worse; return }
+      this.#unmoved = undefined
+      this.#bad = false
+      this.#settled = 0
+    }
+    const whole = !this.pause && !this.limit && !this.#trial
+    let before = loss
+    if (!whole || !bad) this.#first = undefined
+    else if (this.#first) {
+      before = (lost + this.#first.lost) / (sent + this.#first.sent)
+      this.#first = undefined
+    } else if (this.#settled >= SETTLED_REPORTS && !(this.#age > ESTIMATE_MS && room !== undefined && room < TIGHT_BPS)) {
+      this.#first = { sent, lost }
+      return
+    }
+    if (whole) this.#settled++
+    const cut = this.#cut
+    if (cut) {
+      if (room !== undefined) cut.room = Math.max(cut.room ?? 0, room)
+      // The first report reaches back to before the cut, and to what was still
+      // being sent again just after it, so it says nothing about the cut.
+      if (++cut.reports > 1) { cut.sent += sent; cut.lost += lost }
+      const now = cut.lost / cut.sent
+      // Known to be small: a pause cannot wait for the verdict.
+      if (cut.reports < VERDICT_REPORTS) { if (bad && !(cut.room !== undefined && cut.room < SMALL_BPS)) return }
+      else if (now > CLEAR_LOSS && now > cut.before * HELPED) {
+        const paused = this.pause
+        if (!paused && (cut.room === undefined || cut.room < TIGHT_BPS)) {
+          this.stop('connection')
+          this.#cut = { before: cut.before, room: cut.room, reports: 0, sent: 0, lost: 0 }
+          return
+        }
+        this.pause = this.limit = this.#cut = undefined
+        this.#trial = false
+        this.#retry = STEP_MS
+        this.#unmoved = this.#most = now
+        this.#lately = { reports: 0, sent: 0, lost: 0 }
+        this.#left = 0
+        return this.resetSamples()
+      } else this.#left = now
+    }
+    const was = this.pause ?? this.limit
+    this.observe(sent, lost, elapsed, canStart, bad ? CLEAR_LOSS : Math.max(CLEAR_LOSS, this.#left * AS_LEFT))
+    const is = this.pause ?? this.limit
+    if (is === was) return
+    // A step up ends the trial: this cut did its work.
+    if (!is) this.#left = this.#settled = 0
+    this.#cut = bad && this.pause !== 'uplink' ? { before: cut?.before ?? before, room: cut?.room ?? room, reports: 0, sent: 0, lost: 0 } : undefined
+  }
+
+  observe(sent: number, lost: number, elapsed: number, canStart: boolean, clear = CLEAR_LOSS): void {
     const bad = hasAudioPressure(sent - lost, lost)
     if (bad && !this.pause) {
       if (this.#bad || this.#trial) return this.stop('connection')
       this.limit = 'low'
     }
     this.#bad = bad
-    if ((!this.pause && !this.limit && !this.#trial) || lost * 50 > sent) {
+    if ((!this.pause && !this.limit && !this.#trial) || lost > sent * clear) {
       this.#clean = this.#elapsed = 0
       return
     }
@@ -175,6 +302,14 @@ function reading(stats: readonly StatLike[], out: StatLike): Loss | undefined {
   return { id: remote.id, timestamp: remote.timestamp, sent, lost }
 }
 
+/** What the browser thinks this connection can carry. Firefox does not say. */
+function roomOut(stats: readonly StatLike[]): number | undefined {
+  for (const s of stats) {
+    if (s.type === 'candidate-pair' && s.nominated === true && s.state === 'succeeded' &&
+        typeof s.availableOutgoingBitrate === 'number' && s.availableOutgoingBitrate > 0) return s.availableOutgoingBitrate
+  }
+}
+
 function format(stats: readonly StatLike[], out: StatLike): string {
   const codec = stats.find(s => s.type === 'codec' && s.id === out.codecId)
   return typeof codec?.sdpFmtpLine === 'string' ? codec.sdpFmtpLine : ''
@@ -209,7 +344,9 @@ export class SpeechPriority {
   #nextProbe = 0
   readonly register = (connection: object, reduce: CameraControl): void => { this.#controls.set(connection, reduce) }
 
-  constructor(private readonly changed: (pause: SpeechPause | undefined) => void) {}
+  /** `judgeCuts` is for connections that each lead to one person. A forwarder's
+   * one connection carries a whole call, and keeps a cut as a group does. */
+  constructor(private readonly changed: (pause: SpeechPause | undefined) => void, private readonly judgeCuts = true) {}
 
   get pause(): SpeechPause | undefined { return this.#notice }
   get pausedKeys(): readonly string[] { return this.#pausedKeys }
@@ -223,6 +360,8 @@ export class SpeechPriority {
     if (!path) {
       const recovery = this.#decisions.get(key) ?? new Recovery()
       recovery.resetSamples()
+      if (recovery.link !== reduce) recovery.newLink()
+      recovery.link = reduce
       if (this.#uplink && !recovery.pause) recovery.stop('uplink')
       this.#decisions.set(key, recovery)
       path = {
@@ -233,7 +372,7 @@ export class SpeechPriority {
     }
     const out = outgoing(stats, mic)
     if (out) this.#rate(path, sample(stats, out, micPacketMs))
-    this.#lossRule(path, out && reading(stats, out))
+    this.#lossRule(path, out && reading(stats, out), roomOut(stats))
     this.#cameraRule(path, !path.applied && camera ? cameraOut(stats, camera) : undefined)
     this.#sync()
   }
@@ -317,7 +456,7 @@ export class SpeechPriority {
     this.#sync()
   }
 
-  #lossRule(path: Path, next: Loss | undefined): void {
+  #lossRule(path: Path, next: Loss | undefined, room?: number): void {
     if (this.#override) return
     const recovery = path.recovery
     const before = path.loss
@@ -336,7 +475,9 @@ export class SpeechPriority {
     }
     const paused = recovery.pause
     const now = performance.now()
-    recovery.observe(sent, missed, elapsed, now >= this.#nextProbe)
+    const canStart = now >= this.#nextProbe
+    if (this.judgeCuts && this.#paths.size === 1) recovery.observeAlone(sent, missed, elapsed, canStart, room)
+    else recovery.observe(sent, missed, elapsed, canStart)
     if (paused && !recovery.pause) {
       this.#nextProbe = now + STEP_MS
       this.#uplink = false
