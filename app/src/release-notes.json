@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-26-new-voices-heard",
+  "id": "2026-12-26-slow-call-join",
   "date": "26 December 2026",
-  "title": "Hear new voices straight away, and steadier two-person video",
+  "title": "See what’s happening when a call is slow to join",
   "changes": [
-    "When somebody joined a call or first switched their microphone on, you could occasionally miss the first couple of seconds of what they said. That’s fixed.",
-    "In a call between two people, a connection that loses a little data could leave the camera blurred or paused for most of the call. KithMoot now brings the picture back if turning it down didn’t help the sound. Group calls work as before."
+    "When the room’s relay is slow to answer, Start call and Join call no longer look as if they did nothing. That could last up to 25 seconds, and pressing again could take you off the call.",
+    "KithMoot now says what it’s waiting for, and tells you if the call can’t start, so you can try again. Leave puts the call away straight away too."
   ]
 }

@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.302",
+  "currentRelease": "0.1.303",
   "releases": [
     {
-      "version": "0.1.302",
+      "version": "0.1.303",
       "updateTo": {
-        "version": "0.1.302",
-        "name": "0.1.302",
-        "pub_date": "2026-12-26T13:40:40Z",
-        "notes": "When somebody joined a call or first switched their microphone on, you could occasionally miss the first couple of seconds of what they said. That’s fixed. In a call between two people, a connection that loses a little data could leave the camera blurred or paused for most of the call. KithMoot now brings the picture back if turning it down didn’t help the sound. Group calls work as before.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.302/KithMoot-0.1.302-mac-arm64.zip",
-        "sha256": "2a845d7ba40912f23f099ce1ed03e98acc756c40bb5024053f60c20563bda3e1",
-        "size": 220013886
+        "version": "0.1.303",
+        "name": "0.1.303",
+        "pub_date": "2026-12-26T15:31:17Z",
+        "notes": "When the room’s relay is slow to answer, Start call and Join call no longer look as if they did nothing. That could last up to 25 seconds, and pressing again could take you off the call. KithMoot now says what it’s waiting for, and tells you if the call can’t start, so you can try again. Leave puts the call away straight away too. If somebody in a call shares the relay built into their KithMoot desktop app, calls through it now get enough speed for two cameras, and can reconnect after a change of network or VPN. The relay may ask the router for up to 16 ports, up from 8. The shared relay’s daily limit is now 10 GB, up from 5 GB. If you already share yours, it stays at 5 GB until you next press Turn on.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.303/KithMoot-0.1.303-mac-arm64.zip",
+        "sha256": "75df072ceac3d3d674fab224c32befe85199bab3c9f80464866a322850eee624",
+        "size": 220016942
       }
     }
   ]
