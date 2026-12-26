@@ -505,7 +505,11 @@ bytes a second (8 Mbit/s) per allocation and 2,500,000 bytes a second
 (20 Mbit/s) in all (`desktop/relay-supervisor.mjs`, `RELAY_CAPS`; android
 `callrelay/RelayConfig.kt`, `RelayCaps`). Daily limit: 10 GB on both
 (`desktop/relay-settings.mjs`, `DAILY_LIMIT_BYTES`; android `RelayCaps`), raised
-on 26 December 2026 from 5 GB on desktop and 2 GB on Android. The caps in
+on 26 December 2026 from 5 GB on desktop and 2 GB on Android. A desktop
+relay that starts by itself, on open or after an update, keeps to the limit
+the person last agreed to at **Turn on**, 5 GB if that was before the change
+(`desktop/relay-host.mjs`, `agreed`). The Android relay never starts without
+**Turn on**, so nobody goes past what the notice said. The caps in
 the 26 October section above belong to the development-only controls, not to
 this relay.
 

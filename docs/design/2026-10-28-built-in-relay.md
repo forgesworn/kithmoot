@@ -667,7 +667,8 @@ nothing is visible to users until K5 and A5.
   were, and the call was back in about 3 seconds. A router that grants fewer
   than 16 ports still works, with fewer allocations. The daily data limit is
   10 GB on both (26 December 2026), shown in the UI. It was 5 GB on desktop
-  and 2 GB on Android, which the higher speed could use up within one call.
+  and 2 GB on Android, which the higher speed could use up within one call. A desktop relay that
+  starts by itself keeps to the limit its person last agreed to at Turn on.
 - **Autostart:** only while KithMoot is open; no login item or tray relay.
 - **Crash:** restart automatically once, then stay stopped and say so.
 - **Permanent-only UPnP routers:** use the mapping, record it, remove it on

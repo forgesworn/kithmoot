@@ -16,7 +16,7 @@ import { openSettings } from './browser.js'
 
 type State = Record<string, unknown>
 const LIMIT = 10_000_000_000
-const off: State = { available: true, blocked: false, wanted: false, startOnOpen: false, today: 0, dailyLimit: LIMIT, status: 'off' }
+const off: State = { available: true, blocked: false, wanted: false, startOnOpen: false, today: 0, dailyLimit: LIMIT, turnOnLimit: LIMIT, status: 'off' }
 const running: State = { ...off, wanted: true, status: 'running', control: { relays: 2 }, counts: { allocations: 0, bytesRelayed: 0, lastAllocation: null },
   mapping: { method: 'upnp', allocationPorts: 10, requested: 10, permanent: false, restored: 0 } }
 const failed = (code: string, wanted = false, extra: State = {}): State => ({ ...off, wanted, status: 'failed', error: { code, message: 'LEAK: never shown' }, ...extra })
@@ -190,7 +190,8 @@ test('Off page: title, Off, the intro, one Turn on button, no checkbox and no De
 })
 
 test('Turn on asks first with Cancel in focus; Enter cancels and the relay is not started', async ({ browser, baseURL }) => {
-  const { context, page } = await launch(browser, baseURL!)
+  // As after an update that raised the limit: the earlier, lower one holds until the person agrees to this one.
+  const { context, page } = await launch(browser, baseURL!, { state: { ...off, dailyLimit: 5_000_000_000 } })
   try {
     await openRelayPage(page)
     const p = page$(page)

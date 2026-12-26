@@ -19,6 +19,8 @@ export interface RelayHostState {
   /** Bytes relayed today, against `dailyLimit`. */
   today?: number
   dailyLimit?: number
+  /** What the Turn on notice asks for: above `dailyLimit` while an earlier, lower agreement holds. */
+  turnOnLimit?: number
   status: 'off' | 'starting' | 'running' | 'stopping' | 'failed' | 'cannot-host'
   error?: { code?: string }
   reason?: string
@@ -267,6 +269,7 @@ export function detailLines(state: RelayHostState, check: RelayCheckResult | und
     lines.push(`Relayed since it started: ${formatBytes(counts.bytesRelayed)}`)
   }
   lines.push(`Daily limit: ${formatBytes(state.dailyLimit ?? DEFAULT_LIMIT)}. When it's reached, the relay pauses until midnight.`)
+  if (state.turnOnLimit && state.dailyLimit && state.turnOnLimit > state.dailyLimit) lines.push(`To allow ${formatBytes(state.turnOnLimit)} a day, stop the relay and turn it on again.`)
   if (check && check.stage && !['reachable', 'checking'].includes(check.kind) && check.at !== undefined) {
     lines.push(`Last check: from ${check.who} ${whenText(check.at, now)}, stopped at the ${check.stage} step`)
   }

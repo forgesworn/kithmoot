@@ -399,6 +399,50 @@ test('the daily limit stops the relay, counts across runs and lifts the next day
   assert.equal(host.state().today, 0)
 })
 
+test('a relay that comes back by itself keeps the limit the person last agreed to, until they turn it on again', async () => {
+  const GB = 1_000_000_000
+  const clock = new Date(2026, 11, 27, 12)
+  const context = { participant, relays: ['wss://relay.example'] }
+  // Settings from before the limit was raised: started on open, and by an update.
+  for (const begin of [{ settings: memorySettings({ startOnOpen: true }) }, { settings: memorySettings(), restore: true }]) {
+    const { host, supervisors } = harness({ context: null, settings: begin.settings, timers: manualTimers(), now: () => clock })
+    if (begin.restore) host.restore()
+    host.setContext(context)
+    await running(host, supervisors, 0)
+    assert.equal(host.state().dailyLimit, 5 * GB)
+    assert.equal(host.state().turnOnLimit, 10 * GB, 'the notice asks for the new one')
+    supervisors.made[0].relayed(5 * GB)
+    await tick()
+    assert.equal(host.state().error.code, 'ERR_DAILY_LIMIT')
+    assert.equal(begin.settings.value().agreedLimit, undefined, 'nothing was agreed to')
+    // Their own Stop, then Turn on through the notice: the new limit, today and from now on.
+    await host.stop()
+    assert.equal(host.state().status, 'off', 'the page offers Turn on again')
+    void host.start({ person: true, notice: true })
+    await running(host, supervisors, 1)
+    assert.equal(host.state().dailyLimit, 10 * GB)
+    assert.equal(begin.settings.value().agreedLimit, 10 * GB)
+    supervisors.made[1].relayed(4 * GB)
+    await tick()
+    assert.equal(host.state().status, 'running')
+    supervisors.made[1].relayed(5 * GB)
+    await tick()
+    assert.equal(host.state().error.code, 'ERR_DAILY_LIMIT')
+    await host.stop({ block: true })
+    const next = harness({ context: null, settings: memorySettings({ ...begin.settings.value(), startOnOpen: true, dayBytes: 0 }), timers: manualTimers(), now: () => clock })
+    next.host.setContext(context)
+    await running(next.host, next.supervisors, 0)
+    assert.equal(next.host.state().dailyLimit, 10 * GB, 'kept for the next launch')
+  }
+})
+
+test('an agreement above a later, lower limit does not raise it', async () => {
+  const { host, supervisors } = harness({ settings: memorySettings({ agreedLimit: 10_000_000_000 }), timers: manualTimers(), dailyLimit: 1000 })
+  void host.start({ person: true })
+  await running(host, supervisors, 0)
+  assert.equal(host.state().dailyLimit, 1000)
+})
+
 test('a new network address stops the relay on the old one and starts it on the new', async () => {
   const timers = manualTimers()
   let address = '192.168.1.20'

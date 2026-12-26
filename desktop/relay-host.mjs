@@ -3,7 +3,7 @@ import { isIPv4 } from 'node:net'
 import { controlRelayList, pairingPublicKey } from './relay-identity.mjs'
 import { classifyNetwork } from './relay-network.mjs'
 import { createRelaySupervisor } from './relay-supervisor.mjs'
-import { DAILY_LIMIT_BYTES, defaultSettings, localDay } from './relay-settings.mjs'
+import { DAILY_LIMIT_BYTES, EARLIER_DAILY_LIMIT_BYTES, defaultSettings, localDay } from './relay-settings.mjs'
 
 /**
  * The built-in call relay as the main process drives it: the saved identity,
@@ -138,7 +138,11 @@ export function createRelayHost({ enabled, identity, settings, executable, creat
     const day = localDay(now())
     return { day, bytes: prefs?.day === day ? prefs.dayBytes : 0 }
   }
-  const state = () => ({ available, blocked, wanted, startOnOpen: prefs?.startOnOpen === true, today: today().bytes, dailyLimit, ...visible() })
+  /** What the person agreed to at their last Turn on, never above today's own limit. */
+  const agreed = () => Math.min(dailyLimit, prefs?.agreedLimit ?? EARLIER_DAILY_LIMIT_BYTES)
+  // `turnOnLimit` is what the notice asks for, `dailyLimit` what holds now.
+  const state = () => ({ available, blocked, wanted, startOnOpen: prefs?.startOnOpen === true, today: today().bytes, dailyLimit: agreed(),
+    turnOnLimit: dailyLimit, ...visible() })
   const publish = next => { status = next; changed(state()) }
   const fail = (code, message) => {
     publish({ status: 'failed', error: { code, message: message ?? messages[code] } })
@@ -200,7 +204,7 @@ export function createRelayHost({ enabled, identity, settings, executable, creat
     if (!prefs || !delta) return
     const { day, bytes } = today()
     prefs = { ...prefs, day, dayBytes: bytes + delta }
-    const over = prefs.dayBytes >= dailyLimit
+    const over = prefs.dayBytes >= agreed()
     if (over || now().getTime() - savedAt > 30_000) void savePrefs()
     if (over) void halt().then(() => fail('ERR_DAILY_LIMIT'))
   }
@@ -246,9 +250,10 @@ export function createRelayHost({ enabled, identity, settings, executable, creat
   /**
    * Turn the relay on. `person: true` is the person's own Turn on (or their
    * Start it when KithMoot opens): it marks the relay wanted and resets the
-   * one automatic restart after a crash.
+   * one automatic restart after a crash. `notice: true` is a Turn on the
+   * person confirmed on the page, whose notice names the daily limit.
    */
-  async function start({ person = false } = {}) {
+  async function start({ person = false, notice = false } = {}) {
     if (!available || blocked || starting || supervisor) return starting
     if (person) { wanted = true; crashRestarted = false }
     if (crashTimer) { timers.clearTimeout(crashTimer); crashTimer = undefined }
@@ -258,11 +263,12 @@ export function createRelayHost({ enabled, identity, settings, executable, creat
     starting = (async () => {
       let active
       try {
+        await loadPrefs()
+        if (notice && prefs.agreedLimit !== dailyLimit) { prefs = { ...prefs, agreedLimit: dailyLimit }; await savePrefs() }
         const current = context
         if (!current?.participant) throw hostError('ERR_NO_ACCOUNT')
         if (current.handPaired) throw hostError('ERR_HAND_PAIRED')
-        await loadPrefs()
-        if (today().bytes >= dailyLimit) throw hostError('ERR_DAILY_LIMIT')
+        if (today().bytes >= agreed()) throw hostError('ERR_DAILY_LIMIT')
         publish({ status: 'starting' })
         let saved = await identity.load()
         if (saved && saved.participant !== current.participant) throw hostError('ERR_OTHER_ACCOUNT')
@@ -330,7 +336,11 @@ export function createRelayHost({ enabled, identity, settings, executable, creat
    * installing an update): the relay is held off until `resume`.
    */
   async function stop({ block = false } = {}) {
-    if (!block) { wanted = false; unwatchNetwork(); clearMidnight() }
+    if (!block) {
+      wanted = false; unwatchNetwork(); clearMidnight()
+      // Paused for today is over too: the page offers Turn on again.
+      if (!supervisor && status.error?.code === 'ERR_DAILY_LIMIT') status = { status: 'off' }
+    }
     return halt({ block })
   }
   /** Lift a blocking stop. With `restart`, a relay the person wanted on

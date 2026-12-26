@@ -188,6 +188,13 @@ describe('details (6.7), never an address or a people count (acceptance 8)', () 
     const text = JSON.stringify(shown)
     expect(text).not.toMatch(/\d+ people|\bpeople now\b|spry:|turn:|\b\d{1,3}(\.\d{1,3}){3}\b|[0-9a-f]{64}/)
   })
+  it('says how to allow more while an earlier, lower limit holds', () => {
+    expect(view({ ...running, dailyLimit: 5_000_000_000, turnOnLimit: 10_000_000_000 }).details.slice(-2)).toEqual([
+      "Daily limit: 5 GB. When it's reached, the relay pauses until midnight.",
+      'To allow 10 GB a day, stop the relay and turn it on again.',
+    ])
+    expect(view({ ...running, turnOnLimit: 10_000_000_000 }).details.some(line => line.startsWith('To allow'))).toBe(false)
+  })
   it('behind a VPN with port forwarding, the lines name the VPN and say callers see its address', () => {
     const shown = view({ ...running, via: 'vpn', mapping: { method: 'natpmp', allocationPorts: 8, requested: 10, permanent: false, restored: 0 } })
     expect(shown.details.slice(0, 3)).toEqual([

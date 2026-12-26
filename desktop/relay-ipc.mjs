@@ -24,11 +24,12 @@ export const RELAY_CHANNELS = Object.freeze({
 export function registerRelayIpc({ ipcMain, hosting, allowed, view }) {
   ipcMain.on(RELAY_CHANNELS.context, (event, value) => { if (allowed(event)) hosting.setContext(value) })
   ipcMain.handle(RELAY_CHANNELS.state, event => allowed(event) ? view() : null)
-  // Turn on is the person's own, so the relay is wanted from here. Progress
+  // Turn on is the person's own, after its notice, so the relay is wanted from
+  // here, up to the daily limit the notice named. Progress
   // arrives as state, not as this call's answer, which can take a minute.
   ipcMain.handle(RELAY_CHANNELS.start, event => {
     if (!allowed(event)) return false
-    void hosting.start({ person: true })
+    void hosting.start({ person: true, notice: true })
     return true
   })
   ipcMain.handle(RELAY_CHANNELS.stop, async event => allowed(event) ? await hosting.stop() === true : false)
