@@ -19,11 +19,14 @@ const methods = new Map<string, readonly string[]>([
 const requestHeaders = ['authorization', 'content-type', 'origin', 'access-control-request-method', 'access-control-request-headers']
 const responseHeaders = ['content-type', 'access-control-allow-origin', 'access-control-allow-methods', 'access-control-allow-headers', 'vary', 'retry-after']
 
+/** For all requests together that are still being sent. */
+const COMING_BYTES = 16 * 1048576
+
 /** One TLS listener, using Node's TLS parser rather than parsing ClientHello.
  * The TURN hostname terminates TLS and carries opaque TURN to the local Spry
  * TCP listener. HTTPS/WSS can reach only the explicit room-profile routes.
  * No service identities, TURN secrets, room keys or request logs live here. */
-export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificate) {
+export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificate, { bodyMs = 15000 } = {}) {
   const { host } = routes, ports = readNodeTurnPorts(routes.turnPorts)
   if (!ports) throw Error('Invalid node front TURN ports')
   if (!isHostName(host) || host !== host.toLowerCase() || !host.includes('.') || host.endsWith('.local') || !isIPv4(routes.relayIp)
@@ -43,7 +46,10 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
     return createSecureContext({ ...value, minVersion: 'TLSv1.2' })
   }
   let context = validate(certificate), closing = false, requests = 0, offers = 0
-  const sockets = new Set<Socket>()
+  const sockets = new Set<Socket>(), idle = new Set<Socket>()
+  let clients = 0, held = 0
+  /** Requests that are still being sent, the oldest first. */
+  const coming = new Set<IncomingMessage>()
   const track = <T extends Socket>(socket: T): T => {
     sockets.add(socket); socket.on('error', () => {}); socket.once('close', () => sockets.delete(socket)); return socket
   }
@@ -64,18 +70,29 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
   const http = httpServer({ maxHeaderSize: 16384, headersTimeout: 5000, requestTimeout: 15000 }, async (request, response) => {
     response.setHeader('cache-control', 'no-store'); response.setHeader('referrer-policy', 'no-referrer'); response.setHeader('x-content-type-options', 'nosniff')
     const fail = (status: number): void => { if (response.destroyed || response.writableEnded) return; if (!response.headersSent) response.writeHead(status, { connection: 'close' }); response.end(); request.resume() }
-    const path = request.url ?? ''
+    const path = request.url ?? '', { socket } = request
+    idle.delete(socket)
+    response.once('close', () => { if (!socket.destroyed) idle.add(socket) })
     if (!permitted(request)) return fail(421)
     if (!allowed.get(path)?.includes(request.method ?? '')) return fail(404)
     // Everyone in a group call sends an offer at the same moment. Count those
     // apart, so a call can start without shutting out other requests.
     const offer = path === CALL_ROUTES.offer && request.method === 'POST'
+    const limit = path === '/node/v1/close' ? 1048576 : path === '/groups/v1/events' || path === HOST_ROUTES.events ? 16384 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : offer ? CALL_OFFER_BYTES : 65536
+    // A request takes a place once all of it is here. Until then it has a time
+    // limit, and the oldest makes room when they hold too much together.
+    const chunks: Buffer[] = []; let bytes = 0
+    const late = setTimeout(() => request.destroy(), bodyMs); coming.add(request)
+    try {
+      for await (const chunk of request) {
+        bytes += chunk.length; held += chunk.length; if (bytes > limit) { fail(413); return }
+        chunks.push(Buffer.from(chunk))
+        if (held > COMING_BYTES) coming.values().next().value?.destroy()
+      }
+    } catch { fail(400); return } finally { clearTimeout(late); coming.delete(request); held -= bytes }
     if (offer ? offers >= 32 : requests >= 16) return fail(503)
     if (offer) offers++; else requests++
     try {
-      const limit = path === '/node/v1/close' ? 1048576 : path === '/groups/v1/events' || path === HOST_ROUTES.events ? 16384 : path === VEIL_POLL_ROUTES.ballot ? 8192 : path === RECAP_ROUTES.offer ? 16384 : offer ? CALL_OFFER_BYTES : 65536
-      const chunks: Buffer[] = []; let bytes = 0
-      for await (const chunk of request) { bytes += chunk.length; if (bytes > limit) { fail(413); return }; chunks.push(Buffer.from(chunk)) }
       const body = Buffer.concat(chunks), forwarded = headers(request)
       forwarded['content-length'] = body.length
       await new Promise<void>(resolve => {
@@ -101,6 +118,7 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
   http.on('clientError', (_, socket) => socket.destroy())
   http.on('upgrade', (request, rawSocket, head) => {
     const socket = rawSocket as Socket
+    idle.delete(socket)
     if (!permitted(request) || request.method !== 'GET' || request.url !== '/events' || request.headers.upgrade?.toLowerCase() !== 'websocket') { socket.destroy(); return }
     const upstream = httpRequest({ host: '127.0.0.1', port: routes.shelterPort, path: '/events', method: 'GET', headers: headers(request, true), timeout: 5000, maxHeaderSize: 16384 })
     upstream.once('upgrade', (response, peer, first) => {
@@ -119,13 +137,19 @@ export function createNodeFront(routes: NodeFrontRoutes, certificate: Certificat
   }, socket => {
     if (closing || ![host, turnHost].includes(socket.servername || '')) { socket.destroy(); return }
     socket.setTimeout(120000, () => socket.destroy())
-    if (socket.servername === host) { http.emit('connection', socket); return }
+    if (socket.servername === host) { idle.add(socket); socket.once('close', () => idle.delete(socket)); http.emit('connection', socket); return }
     const peer = track(connect(ports.udpTcp, routes.relayIp))
     peer.setTimeout(120000, () => peer.destroy()); socket.once('close', () => peer.destroy()); peer.once('close', () => socket.destroy())
     peer.pipe(socket); socket.pipe(peer)
   })
   server.maxConnections = 256
-  server.on('connection', socket => { track(socket); if (closing) socket.destroy() })
+  server.on('connection', socket => {
+    track(socket); if (closing) { socket.destroy(); return }
+    clients++; socket.once('close', () => { clients-- })
+    // The one that has gone longest without a request makes room, or else the
+    // one that has taken longest to send its request. Never an open WebSocket.
+    if (clients > 192) (idle.values().next().value ?? coming.values().next().value?.socket)?.destroy()
+  })
   server.on('tlsClientError', (_, socket) => socket.destroy())
   return {
     server,
