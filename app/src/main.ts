@@ -485,7 +485,7 @@ import { SpryRenewals } from './spry-renewal.js'
 import { RelayOutsideTests } from './relay-outside-test.js'
 import { addressHost, callPathView, spryFailureLine, type CallPathInput } from './call-path-words.js'
 import { createRelayPage, type RelayCheckCandidate, type RelayCheckRoom } from './relay-settings-page.js'
-import { waitForExistingCall } from './call-startup.js'
+import { JOIN_UNCONFIRMED, JoinProgress, joinOutcomeMessage, joinStopped, waitForExistingCall, type JoinOutcome } from './call-startup.js'
 import { spryUnpair, localTurnUrls, type SpryPairing } from '../../src/spry.js'
 import { INVALID_CALL_RELAY_PROFILE, parseCallRelayProfile } from './call-relay-profile.js'
 import { CALL_RELAY_CHECK_FAILED, checkCallRelay, checkCallRelayPath } from './call-relay-check.js'
@@ -9124,31 +9124,78 @@ let pendingCallJoin: { session: RoomSession } | undefined
 
 /** Calls being joined right now: before the call exists there is nothing for the update gate to see, and a join can take seconds. */
 let callJoinsInProgress = 0
+/** The join under way. A second press joins it: run beside it, the second
+ *  would find this device already on the call the first is announcing. */
+let joinUnderWay: { session: RoomSession; outcome: Promise<JoinOutcome> } | undefined
+
 /** Join the room's call, or start one. A captured screen is a share-only
- *  start, so it skips the usual microphone-on-join preference. */
-async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promise<void> {
-  // An update is restarting this window: a call joined now would be cut off.
-  if (updateRestarting()) return
-  callJoinsInProgress++
-  try { await joinCallNow(options) } finally { callJoinsInProgress-- }
+ *  start, so it skips the usual microphone-on-join preference.
+ *
+ *  It always answers: it joins, throws what went wrong, or says here why it
+ *  stopped, unless the person stopped it themselves. */
+async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promise<JoinOutcome> {
+  const s = session
+  if (s && joinUnderWay?.session === s) return joinUnderWay.outcome
+  let said: string | undefined
+  const progress = new JoinProgress({
+    slow: message => { if (session === s) setStatus(said = message, 'progress') },
+    stalled: message => new PersonError(message),
+  })
+  const run = async (): Promise<JoinOutcome> => {
+    callJoinsInProgress++
+    try {
+      const outcome = await joinCallNow(options, progress)
+      if (outcome !== 'joined' && outcome !== 'already-on') callTimeline.record('call-join', undefined, `${outcome} after ${progress.stage ?? 'the press'}`)
+      return outcome
+    } catch (error) {
+      callTimeline.record('call-join', undefined, `failed after ${progress.stage ?? 'the press'}`)
+      throw error
+    } finally {
+      callJoinsInProgress--
+      progress.end()
+      if (said !== undefined && $('status').textContent === said) setStatus('')
+    }
+  }
+  const outcome = run()
+  const mine = s ? { session: s, outcome } : undefined
+  joinUnderWay = mine
+  try {
+    const ended = await outcome
+    const message = joinOutcomeMessage(ended)
+    // A room no longer on screen has nothing to say here.
+    if (message && !(s && session && session.roomId !== s.roomId)) {
+      if (ended === 'interrupted') setStatus(message, 'problem', { symptom: 'call' })
+      else setStatus(message, 'progress')
+    }
+    return ended
+  } finally {
+    if (joinUnderWay === mine) joinUnderWay = undefined
+  }
 }
 
-async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } = {}): Promise<void> {
+async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack }, progress: JoinProgress): Promise<JoinOutcome> {
+  // An update is restarting this window: a call joined now would be cut off.
+  if (updateRestarting()) return 'updating'
   if (roomUsesBothy) throw new Error('Calls and media are unavailable on this text-only Bothy route.')
   // One call at a time: the room on screen beside a docked call is for
   // reading and writing only.
-  if (docked()) return
+  if (docked()) return 'docked'
   const s = session
-  if (!s || s.call) return
+  if (!s) return 'left'
+  if (s.call) return 'already-on'
   // With its pass run out this device is not in the room as anybody else
   // sees it, and a call joined now would be one nobody can hear. Ask the
-  // signer first; a renewal rejoins.
+  // signer first, and go on once it has answered.
   if (s.credentialLapsed) {
     passLapse ??= { session: s, asking: false }
-    return confirmLapsedPass()
+    if (!await renewLapsedPass() || session !== s || s.closed || s.credentialLapsed) return 'signer'
   }
   const generation = callGeneration
   const revision = micRevision
+  const moved = (): boolean => session !== s || s.closed || generation !== callGeneration
+  const stopped = (): JoinOutcome => joinStopped({
+    sameRoom: session?.roomId === s.roomId, sameSession: session === s && !s.closed, left: generation !== callGeneration,
+  })
   const fleetwing = fleetwingSessions.get(s)
   if (fleetwingChanged(s)) throw new PersonError(FLEETWING_REOPEN)
   // Open audio while this call still has the tap's browser activation.
@@ -9156,22 +9203,24 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } =
   // context first resumed after those awaits.
   resumeBlockedAudio()
   if (fleetwing) {
-    try { await fleetwing.prepare() }
+    try { await progress.wait('servers', fleetwing.prepare()) }
     catch { throw new PersonError(FLEETWING_UNAVAILABLE) }
-    if (s !== session || generation !== callGeneration || s.closed || s.call) return
+    if (moved()) return stopped()
+    if (s.call) return 'already-on'
   }
   const forwarded = forwardedCalls.get(s)
   if (forwarded) {
-    try { await forwarded.prepare() }
+    try { await progress.wait('servers', forwarded.prepare()) }
     catch { throw new PersonError('This call could not start. Check your connection, or try an up-to-date Chromium browser.') }
-    if (s !== session || generation !== callGeneration || s.closed || s.call) return
+    if (moved()) return stopped()
+    if (s.call) return 'already-on'
   }
   // A node room's call relay can be out of ports. Ask the node again only
   // when it last said full, so an ordinary join waits for nothing.
   const nodeRuntime = nodeRuntimes.get(s)
   if (nodeRuntime?.callCapacity().full === true && !anyLiveConnection()) {
-    const full = await nodeRuntime.checkCallsFull()
-    if (session !== s) return
+    const full = await progress.wait('node', nodeRuntime.checkCallsFull())
+    if (moved()) return stopped()
     if (refuseNodeCallStart({ nodeFull: full, connected: anyLiveConnection() })) throw new PersonError(NODE_CALLS_FULL_COPY)
   }
   // A relay-only call waits a few seconds for the room's owner to register
@@ -9180,15 +9229,15 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } =
   let relayFailure: unknown
   // A relay server on this device carries the call, so a Spry that does not answer cannot refuse it.
   const ownRelayServer = sessionHasRelayServer.has(s)
-  if (!ownRelayServer) try { await spryRooms.get(s)?.prepare(relayOnlyCall) } catch (error) { relayFailure = error ?? new Error('Spry could not connect.') }
-  if (session !== s) return
+  if (!ownRelayServer) try { await progress.wait('relay', Promise.resolve(spryRooms.get(s)?.prepare(relayOnlyCall))) } catch (error) { relayFailure = error ?? new Error('Spry could not connect.') }
+  if (moved()) return stopped()
   // Hide my IP address with no relay yet, and another member's own relay on
   // offer (any transport): ask once, naming them, then use it.
   if (relayOnlyCall && sessionRelayBlocked.get(s) === true && await chooseMemberRelay(s)) {
-    if (session !== s) return
+    if (moved()) return stopped()
     relayFailure = undefined
-    try { await spryRooms.get(s)?.prepare(true) } catch (error) { relayFailure = error ?? new Error('Spry could not connect.') }
-    if (session !== s) return
+    try { await progress.wait('relay', Promise.resolve(spryRooms.get(s)?.prepare(true))) } catch (error) { relayFailure = error ?? new Error('Spry could not connect.') }
+    if (moved()) return stopped()
   }
   if (relayFailure) {
     if (relayOnlyCall) throw relayFailure
@@ -9196,12 +9245,12 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } =
   }
   // Below the room's own TURN or Spry offer, above the default: a relay
   // the person chose from public adverts, asked for a login now.
-  await publicRelayRoutes.get(s)?.start().catch(() => {})
-  if (session !== s) return
-  await sessionIcePrepare.get(s)?.()
-  if (session !== s) return
+  await progress.wait('relay', Promise.resolve(publicRelayRoutes.get(s)?.start())).catch(() => {})
+  if (moved()) return stopped()
+  await progress.wait('servers', Promise.resolve(sessionIcePrepare.get(s)?.()))
+  if (moved()) return stopped()
   await waitForExistingCall(s, callPresenceReadyAt.get(s) ?? 0)
-  if (session !== s || s.closed) return
+  if (moved()) return stopped()
   // “Hide my IP address” with no relay: refuse the call, never fall back to direct.
   if (sessionRelayBlocked.get(s) === true) {
     noteRelayMissing(true)
@@ -9212,8 +9261,10 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } =
   // not born suspended - see remote-volume.ts. Harmless to call whether or
   // not this call ever needs it.
   remoteVolume.resume()
-  if (!await consentToRecordedCall() || session !== s || s.call || s.closed || generation !== callGeneration) return
-  if (screenShare && (screenShare.readyState !== 'live' || switchingRoom || meetingRefuses())) return
+  if (!await consentToRecordedCall()) return moved() ? stopped() : 'declined'
+  if (moved()) return stopped()
+  if (s.call) return 'already-on'
+  if (screenShare && (screenShare.readyState !== 'live' || switchingRoom || meetingRefuses())) return 'share-ended'
   if (fleetwingChanged(s)) throw new PersonError(FLEETWING_REOPEN)
   const existing = s.calls()[0]
   const wasLeftCall = leftCall
@@ -9232,9 +9283,14 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } =
   pendingCallJoin = pending
   try {
     await s.setCallAway(document.hidden)
-    await s.setCall({ id, since: nowSeconds() }, { rollbackOnFailure: true })
+    const announced = s.setCall({ id, since: nowSeconds() }, { rollbackOnFailure: true })
+    // This device is on the call from here, and the relay may take its time
+    // to confirm it. Say so now: a button still reading Join would leave.
+    updateUi()
+    render(s.participants(), meParticipant)
+    await progress.wait('announce', announced, { bounded: true })
   } catch (error) {
-    if (mediaSession() !== s || generation !== callGeneration) return
+    if (mediaSession() !== s || generation !== callGeneration) return stopped()
     if (!s.call) {
       leftCall = wasLeftCall
       callWanted = false
@@ -9243,11 +9299,17 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } =
       if (!callIsLive() && !$('callBay').hidden) setCallOpen(false)
       updateUi()
     }
+    if (isUnreachableRelayFailure(error)) {
+      console.error('the call was not confirmed:', describeError(error))
+      throw new PersonError(JOIN_UNCONFIRMED)
+    }
     throw error
   } finally {
     if (pendingCallJoin === pending) pendingCallJoin = undefined
   }
-  if (mediaSession() !== s || generation !== callGeneration || !s.call) return
+  // The call may have been docked while it was announced: still this one.
+  if (mediaSession() !== s || generation !== callGeneration) return stopped()
+  if (!s.call) return 'interrupted'
   if (nodeRuntimes.has(s)) {
     nodeCallJoinedAt = Date.now(); nodeCallReached.clear()
     clearTimeout(nodeCallsFullTimer)
@@ -9273,6 +9335,7 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack } =
   if (revision === micRevision && !besideAnotherDevice && !screenShare && !besideOwnDevice && !roomMeeting(s)?.audio && !roomMeeting(s)?.stage && loadMicOnJoin(deviceStore) && !micTrack && session === s && s.call) {
     await toggleMic().then(() => noteMediaBlocked(undefined)).catch(err => noteMediaBlocked('Microphone', err))
   }
+  return 'joined'
 }
 
 /** Revoke choices even before the browser returns a track. A later
@@ -9440,11 +9503,18 @@ function renewalFailure(error: unknown): RenewalFailure {
   return error instanceof CredentialRenewalError ? error.reason : 'other'
 }
 
-/** The notice's button: ask the signer for a fresh pass, through the same
- *  renewal a send uses, and rejoin the call once it lands. */
+/** The notice's button: ask the signer for a fresh pass, and rejoin the call
+ *  once it lands. */
 async function confirmLapsedPass(): Promise<void> {
+  const lapsed = passLapse?.session
+  if (await renewLapsedPass() && session === lapsed && !session?.closed && !session?.call) await joinCall()
+}
+
+/** Ask the signer for a fresh pass, through the same renewal a send uses.
+ *  True once it has landed; false while somebody else is already asking. */
+async function renewLapsedPass(): Promise<boolean> {
   const lapse = passLapse
-  if (!lapse || lapse.asking) return
+  if (!lapse || lapse.asking) return false
   lapse.asking = true
   lapse.failure = undefined
   renderPassLapse()
@@ -9460,12 +9530,12 @@ async function confirmLapsedPass(): Promise<void> {
       lapse.failure = renewalFailure(error)
     }
     renderPassLapse()
-    return
+    return false
   }
-  if (passLapse !== lapse) return
+  if (passLapse !== lapse) return false
   passLapse = undefined
   renderPassLapse()
-  if (session === lapse.session && !lapse.session.closed && !lapse.session.call) await joinCall()
+  return true
 }
 
 $('passLapsedConfirm').addEventListener('click', () => {
@@ -28068,11 +28138,15 @@ $('roomSheet').addEventListener('click', (event) => {
 // call or Leave call - see app/src/call-stance.ts - and pressing it does
 // that. The Leave inside the call pane stays: it is where the hand already
 // is once the controls are open.
-$('callToggle').addEventListener('click', () => {
+let joinPressedAt = -Infinity
+$('callToggle').addEventListener('click', event => {
   if (onCall()) {
+    // The second half of a double press on Join, which has just become Leave.
+    if (event.detail > 1 && performance.now() - joinPressedAt < 700) return
     if (!leavingCall) leaveCall().catch((err) => setStatus(describeError(err)))
     return
   }
+  joinPressedAt = performance.now()
   joinCall().catch(showCallDiagnosticFailure)
 })
 $('joinCall').addEventListener('click', () => {
