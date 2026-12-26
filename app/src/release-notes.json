@@ -4,6 +4,6 @@
   "title": "See what’s happening when a call is slow to join",
   "changes": [
     "When the room’s relay is slow to answer, Start call and Join call no longer look as if they did nothing. That could last up to 25 seconds, and pressing again could take you off the call.",
-    "KithMoot now says what it’s waiting for. If the call can’t start, it tells you, so you can try again."
+    "KithMoot now says what it’s waiting for, and tells you if the call can’t start, so you can try again. Leave puts the call away straight away too."
   ]
 }
