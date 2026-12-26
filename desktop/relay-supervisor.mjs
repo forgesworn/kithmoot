@@ -31,8 +31,13 @@ export function supervisorError(code) { return Object.assign(new Error(messages[
  *  8 Mbit/s for each connection. The limit counts both directions together, so
  *  at the node's own default, 1 Mbit/s, two cameras got a quarter of what they
  *  send. A relayed two-person call can take a connection for each person, and
- *  the total, 20 Mbit/s, has to carry both. */
-export const RELAY_CAPS = Object.freeze({ maxAllocations: 8, maxPerUser: 2, maxTcpConnections: 16, bytesPerSecond: 1_000_000,
+ *  the total, 20 Mbit/s, has to carry both.
+ *  A browser takes an allocation from each of its networks for each address,
+ *  UDP and TCP, so a computer on a VPN takes three or four, and a device's
+ *  login is the same for all its connections. With two a login, a restart from
+ *  a new address was refused until the old ones ran out. Eight leaves room for
+ *  one restart, and sixteen for two such people. */
+export const RELAY_CAPS = Object.freeze({ maxAllocations: 16, maxPerUser: 8, maxTcpConnections: 16, bytesPerSecond: 1_000_000,
   aggregateBytesPerSecond: 2_500_000 })
 
 const HEX64 = /^[0-9a-f]{64}$/

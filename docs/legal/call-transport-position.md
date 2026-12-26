@@ -500,7 +500,7 @@ When it runs differs by platform, and is wider than the 28 October phrase
   `callrelay/CallRelayService.kt`). Whether it starts by itself after the
   phone restarts was not checked (K5 spec Q11 leaves it to the builder).
 
-Caps on both: 8 allocations, 2 per user, 16 TCP connections, 1,000,000
+Caps on both: 16 allocations, 8 per login, 16 TCP connections, 1,000,000
 bytes a second (8 Mbit/s) per allocation and 2,500,000 bytes a second
 (20 Mbit/s) in all (`desktop/relay-supervisor.mjs`, `RELAY_CAPS`). Daily limit: 5 GB on desktop
 (`desktop/relay-settings.mjs:14`), 2 GB on Android

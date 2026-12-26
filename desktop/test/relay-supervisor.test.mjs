@@ -46,7 +46,7 @@ test('the command line is supervised standard mode with router mapping and the o
   assert.equal(value('--bind'), '192.168.1.20')
   assert.equal(value('--listen-port'), '30000')
   assert.equal(value('--max-allocations'), String(RELAY_CAPS.maxAllocations))
-  assert.equal(value('--max-per-user'), '2')
+  assert.equal(value('--max-per-user'), '8')
   assert.equal(value('--max-tcp-connections'), '16')
   // 8 Mbit/s for a connection. 125,000 bytes is 1 Mbit/s, too little for two cameras.
   assert.equal(value('--bytes-per-second'), '1000000')

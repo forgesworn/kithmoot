@@ -183,7 +183,8 @@ small and every allocation port is a router entry [decision on values]:
 
 Before fixing the per-user cap, measure how many allocations one browser peer
 connection makes when the credential carries both a UDP and a TCP URL
-[unverified: libwebrtc may allocate once per TURN URL]. KithMoot calls are a
+[measured 26 December 2026: Chromium allocates once per network per TURN
+URL]. KithMoot calls are a
 mesh, so a guest who needs the relay in a five-person call holds four peer
 connections; the cap has to cover that or the call partly fails.
 
@@ -653,11 +654,17 @@ nothing is visible to users until K5 and A5.
   unmarked: two unmarked publishers name nobody, so Hide my IP guests fail
   closed and others are unaffected. The outside test answers only the single
   unmarked host.
-- **Caps:** the home defaults (8 allocations, 2 per user, 16 TCP, 1,000,000
+- **Caps:** the home defaults (16 allocations, 8 per login, 16 TCP, 1,000,000
   bytes/s per allocation, which is the 8 Mbit/s decided on, and 2,500,000
   bytes/s in all), raisable within Spry's maxima. Until December the apps set
   125,000 bytes/s, 1 Mbit/s for both directions together, and two cameras got
-  a quarter of what they send. Daily data limit
+  a quarter of what they send. They also allowed 2 per login. Measured in
+  Chromium: one connection takes an allocation from each network of the
+  computer for each address, two on an ordinary network and three with a VPN.
+  With 2, every new allocation after a change of address was refused (486) and
+  the call failed. With 4, four of six were refused. With 8 and 16 in all none
+  were, and the call was back in about 3 seconds. A router that grants fewer
+  than 16 ports still works, with fewer allocations. Daily data limit
   default set during the build PR and shown in the UI.
 - **Autostart:** only while KithMoot is open; no login item or tray relay.
 - **Crash:** restart automatically once, then stay stopped and say so.
