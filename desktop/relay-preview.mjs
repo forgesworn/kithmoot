@@ -12,7 +12,7 @@
  * looks at them. Start and Stop are logged and ignored: nothing is run.
  */
 
-const LIMIT = 5_000_000_000
+const LIMIT = 10_000_000_000
 const base = { available: true, blocked: false, wanted: false, startOnOpen: false, today: 0, dailyLimit: LIMIT }
 const running = { wanted: true, status: 'running', control: { relays: 2 }, counts: { allocations: 0, bytesRelayed: 0, lastAllocation: null },
   mapping: { method: 'upnp', allocationPorts: 10, requested: 10, permanent: false, restored: 0 } }

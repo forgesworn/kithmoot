@@ -64,7 +64,7 @@ You don't need an account. Starting or joining a room is enough.
    the guest sets nothing up.
 
 The relay is off until you turn it on. Turn it on before each call, or tick
-**Start it when KithMoot opens**. It has a daily allowance of 5 GB. Video and
+**Start it when KithMoot opens**. It has a daily allowance of 10 GB. Video and
 screen sharing both ways use that up faster than voice, and once it's used
 the relay stops until the next day.
 

@@ -15,7 +15,7 @@ import { openSettings } from './browser.js'
  */
 
 type State = Record<string, unknown>
-const LIMIT = 5_000_000_000
+const LIMIT = 10_000_000_000
 const off: State = { available: true, blocked: false, wanted: false, startOnOpen: false, today: 0, dailyLimit: LIMIT, status: 'off' }
 const running: State = { ...off, wanted: true, status: 'running', control: { relays: 2 }, counts: { allocations: 0, bytesRelayed: 0, lastAllocation: null },
   mapping: { method: 'upnp', allocationPorts: 10, requested: 10, permanent: false, restored: 0 } }
@@ -198,7 +198,7 @@ test('Turn on asks first with Cancel in focus; Enter cancels and the relay is no
     const dialog = page.getByRole('alertdialog', { name: 'Turn on the call relay on this computer?' })
     await expect(dialog).toBeVisible()
     await expect(page.locator('#actionCancel')).toBeFocused()
-    await expect(dialog).toContainText("They'll see your internet address. It uses your upload bandwidth, up to 5 GB a day.")
+    await expect(dialog).toContainText("They'll see your internet address. It uses your upload bandwidth, up to 10 GB a day.")
     await expect(dialog).toContainText("Check that the laws that apply to you and your internet provider's terms allow it.")
     await expect(dialog).not.toContainText("Hide my IP address doesn't hide your address")
     await page.keyboard.press('Enter')
@@ -256,9 +256,9 @@ test.describe('every state says what the spec says', () => {
     ['S1', off, 'Off', INTRO, undefined, 'Turn on…', 'Off'],
     ['S13', { ...off, startOnOpen: true }, 'Off. It starts next time KithMoot opens.', INTRO, undefined, 'Turn on…', 'Off · starts when KithMoot opens'],
     ['S3', { ...off, wanted: true, status: 'starting' }, 'Starting…', 'Setting up your router. This can take up to a minute.', undefined, 'Stop', 'Starting…'],
-    ['S4', running, 'Running on this computer', 'Not checked from outside yet', 'Not used yet · Relayed today: 0 MB of 5 GB', 'Stop', 'On'],
-    ['S5', inUse, 'Running on this computer', 'Not checked from outside yet', 'In use now · Relayed today: 1.2 GB of 5 GB', 'Stop', 'On · in use now'],
-    ['S14', { ...running, control: { relays: 0 } }, 'Running, waiting for your Nostr relays', 'Nobody can use it until KithMoot reaches at least one of your Nostr relays.', 'Not used yet · Relayed today: 0 MB of 5 GB', 'Stop', 'On · waiting for Nostr relays'],
+    ['S4', running, 'Running on this computer', 'Not checked from outside yet', 'Not used yet · Relayed today: 0 MB of 10 GB', 'Stop', 'On'],
+    ['S5', inUse, 'Running on this computer', 'Not checked from outside yet', 'In use now · Relayed today: 1.2 GB of 10 GB', 'Stop', 'On · in use now'],
+    ['S14', { ...running, control: { relays: 0 } }, 'Running, waiting for your Nostr relays', 'Nobody can use it until KithMoot reaches at least one of your Nostr relays.', 'Not used yet · Relayed today: 0 MB of 10 GB', 'Stop', 'On · waiting for Nostr relays'],
     ['S11', { ...off, wanted: true }, 'Waiting for a network', 'It starts when this computer is back online.', undefined, 'Stop', 'Waiting for a network'],
     ['S7x', { ...off, status: 'cannot-host', reason: 'vpn' }, "Can't run on this network", "A VPN is on. People can't reach a relay behind it.", undefined, 'Turn on…', "Can't run on this network"],
     ['S8a', failed('ERR_RELAY_EXITED', true), 'The relay stopped unexpectedly', 'Starting it again…', undefined, 'Stop', 'Restarting…'],
@@ -269,7 +269,7 @@ test.describe('every state says what the spec says', () => {
     ['S8f', failed('ERR_RELAY_EXITED'), 'Stopped', 'The relay stopped unexpectedly.', 'Try turning it on again.', 'Turn on…', 'Stopped'],
     ['S8g', failed('ERR_SOMETHING_ELSE'), 'Stopped', "The relay couldn't start.", 'Try turning it on again.', 'Turn on…', 'Stopped'],
     ['S8h', failed('ERR_IDENTITY'), 'Stopped', "The relay's saved keys couldn't be read. This happens after switching between builds of KithMoot.", undefined, 'Remove keys…', 'Stopped'],
-    ['S9', failed('ERR_DAILY_LIMIT', true), 'Paused for today', "Today's limit of 5 GB is used up.", 'It starts again after midnight.', 'Stop', 'Paused until midnight'],
+    ['S9', failed('ERR_DAILY_LIMIT', true), 'Paused for today', "Today's limit of 10 GB is used up.", 'It starts again after midnight.', 'Stop', 'Paused until midnight'],
     ['S10a', failed('ERR_HAND_PAIRED'), 'You already use your own Spry relay', "Your calls go through your Spry node, so this computer's relay stays off. To use this one instead, unpair your Spry node first.", undefined, '', 'Not used: you have Spry'],
     ['S10b', failed('ERR_NO_ACCOUNT'), 'Stopped', 'Start or open a room first, so the relay knows whose rooms it serves.', undefined, 'Turn on…', 'Off'],
     ['S10c', failed('ERR_OTHER_ACCOUNT'), 'Stopped', "This computer's relay is set up for another account you use here. Switch to that account to use it.", undefined, 'Turn on…', 'Off'],
@@ -344,7 +344,7 @@ test('in use, nothing prints a people count or an address; Details has the conne
     await expect(p.details).toContainText('Router: opened automatically using UPnP')
     await expect(p.details).toContainText('Openings on your router: 10 of 10')
     await expect(p.details).toContainText('Nostr relays: connected')
-    await expect(p.details).toContainText("Daily limit: 5 GB. When it's reached, the relay pauses until midnight.")
+    await expect(p.details).toContainText("Daily limit: 10 GB. When it's reached, the relay pauses until midnight.")
     const text = await page.locator('#settingsPane').innerText()
     expect(text).not.toMatch(/\d\s+people/i)
     expect(text).not.toMatch(/\b\d{1,3}(\.\d{1,3}){3}\b/)

@@ -27,8 +27,9 @@ const messages = {
 }
 export function supervisorError(code) { return Object.assign(new Error(messages[code]), { code }) }
 
-/** The owner's home defaults (owner decisions of 28 October 2026): about
- *  8 Mbit/s for each connection. The limit counts both directions together, so
+/** The owner's home defaults: about 8 Mbit/s for each connection (decided on
+ *  28 October 2026), and 16 connections, eight for each login and 20 Mbit/s in
+ *  all (26 December 2026). The speed limit counts both directions together, so
  *  at the node's own default, 1 Mbit/s, two cameras got a quarter of what they
  *  send. A relayed two-person call can take a connection for each person, and
  *  the total, 20 Mbit/s, has to carry both.

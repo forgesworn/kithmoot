@@ -6,7 +6,7 @@ import {
 
 const NOW = new Date(2026, 9, 30, 15, 0)
 const AT = new Date(2026, 9, 30, 14, 2).getTime()
-const base: RelayHostState = { available: true, wanted: false, startOnOpen: false, today: 0, dailyLimit: 5_000_000_000, status: 'off' }
+const base: RelayHostState = { available: true, wanted: false, startOnOpen: false, today: 0, dailyLimit: 10_000_000_000, status: 'off' }
 const running: RelayHostState = { ...base, wanted: true, status: 'running', control: { relays: 2 }, counts: { allocations: 0, bytesRelayed: 0, lastAllocation: null },
   mapping: { method: 'upnp', allocationPorts: 10, requested: 10, permanent: false, restored: 0 } }
 const view = (state: RelayHostState, extra: { handPaired?: boolean; check?: RelayCheckResult; canCheck?: boolean } = {}) =>
@@ -19,9 +19,9 @@ describe('relay page states (spec 6.2)', () => {
     ['S1', base, false, 'Off', undefined, undefined, 'turn-on', 'Turn on…', 'Off'],
     ['S13', { ...base, startOnOpen: true }, false, 'Off. It starts next time KithMoot opens.', undefined, undefined, 'turn-on', 'Turn on…', 'Off · starts when KithMoot opens'],
     ['S3', { ...base, wanted: true, status: 'starting' }, false, 'Starting…', 'Setting up your router. This can take up to a minute.', undefined, 'stop', 'Stop', 'Starting…'],
-    ['S4', running, false, 'Running on this computer', 'Not checked from outside yet. To check, open a room you made that your phone or a friend is in.', 'Not used yet · Relayed today: 0 MB of 5 GB', 'stop', 'Stop', 'On'],
-    ['S5', { ...running, today: 1_200_000_000, counts: { allocations: 3, bytesRelayed: 5, lastAllocation: null } }, false, 'Running on this computer', undefined, 'In use now · Relayed today: 1.2 GB of 5 GB', 'stop', 'Stop', 'On · in use now'],
-    ['S14', { ...running, control: { relays: 0 } }, false, 'Running, waiting for your Nostr relays', 'Nobody can use it until KithMoot reaches at least one of your Nostr relays.', 'Not used yet · Relayed today: 0 MB of 5 GB', 'stop', 'Stop', 'On · waiting for Nostr relays'],
+    ['S4', running, false, 'Running on this computer', 'Not checked from outside yet. To check, open a room you made that your phone or a friend is in.', 'Not used yet · Relayed today: 0 MB of 10 GB', 'stop', 'Stop', 'On'],
+    ['S5', { ...running, today: 1_200_000_000, counts: { allocations: 3, bytesRelayed: 5, lastAllocation: null } }, false, 'Running on this computer', undefined, 'In use now · Relayed today: 1.2 GB of 10 GB', 'stop', 'Stop', 'On · in use now'],
+    ['S14', { ...running, control: { relays: 0 } }, false, 'Running, waiting for your Nostr relays', 'Nobody can use it until KithMoot reaches at least one of your Nostr relays.', 'Not used yet · Relayed today: 0 MB of 10 GB', 'stop', 'Stop', 'On · waiting for Nostr relays'],
     ['S11', { ...base, wanted: true }, false, 'Waiting for a network', 'It starts when this computer is back online.', undefined, 'stop', 'Stop', 'Waiting for a network'],
     ['S11', failed('ERR_NO_NETWORK', true), false, 'Waiting for a network', 'It starts when this computer is back online.', undefined, 'stop', 'Stop', 'Waiting for a network'],
     ['S7', { ...base, wanted: true, status: 'cannot-host', reason: 'vpn' }, false, "Can't run on this network", "A VPN is on. People can't reach a relay behind it.", 'It tries again when this computer joins another network.', 'stop', 'Stop', "Can't run on this network"],
@@ -34,7 +34,7 @@ describe('relay page states (spec 6.2)', () => {
     ['S8f', failed('ERR_RELAY_EXITED'), false, 'Stopped', 'The relay stopped unexpectedly.', 'Try turning it on again.', 'turn-on', 'Turn on…', 'Stopped'],
     ['S8g', failed('ERR_SOMETHING_NEW'), false, 'Stopped', "The relay couldn't start.", 'Try turning it on again.', 'turn-on', 'Turn on…', 'Stopped'],
     ['S8h', failed('ERR_IDENTITY'), false, 'Stopped', "The relay's saved keys couldn't be read. This happens after switching between builds of KithMoot.", undefined, 'remove-keys', 'Remove keys…', 'Stopped'],
-    ['S9', failed('ERR_DAILY_LIMIT', true), false, 'Paused for today', "Today's limit of 5 GB is used up.", 'It starts again after midnight.', 'stop', 'Stop', 'Paused until midnight'],
+    ['S9', failed('ERR_DAILY_LIMIT', true), false, 'Paused for today', "Today's limit of 10 GB is used up.", 'It starts again after midnight.', 'stop', 'Stop', 'Paused until midnight'],
     ['S10a', base, true, 'You already use your own Spry relay', "Your calls go through your Spry node, so this computer's relay stays off. To use this one instead, unpair your Spry node first.", undefined, 'none', '', 'Not used: you have Spry'],
     ['S10a', failed('ERR_HAND_PAIRED'), false, 'You already use your own Spry relay', undefined, undefined, 'none', '', 'Not used: you have Spry'],
     ['S10b', failed('ERR_NO_ACCOUNT'), false, 'Stopped', 'Start or open a room first, so the relay knows whose rooms it serves.', undefined, 'turn-on', 'Turn on…', 'Off'],
@@ -159,12 +159,13 @@ describe('the use fact (6.4) and bytes', () => {
     expect(formatBytes(999_600_000)).toBe('1 GB')
     expect(formatBytes(1_234_567_890)).toBe('1.2 GB')
     expect(formatBytes(5_000_000_000)).toBe('5 GB')
+    expect(formatBytes(10_000_000_000)).toBe('10 GB')
   })
   it('in use, last used, not used', () => {
-    expect(useLine({ ...running, counts: { allocations: 2, bytesRelayed: 1, lastAllocation: null } }, NOW)).toBe('In use now · Relayed today: 0 MB of 5 GB')
+    expect(useLine({ ...running, counts: { allocations: 2, bytesRelayed: 1, lastAllocation: null } }, NOW)).toBe('In use now · Relayed today: 0 MB of 10 GB')
     expect(useLine({ ...running, today: 300_000_000, counts: { allocations: 0, bytesRelayed: 1, lastAllocation: AT / 1000 } }, NOW))
-      .toBe('Last used at 14:02 · Relayed today: 300 MB of 5 GB')
-    expect(useLine(running, NOW)).toBe('Not used yet · Relayed today: 0 MB of 5 GB')
+      .toBe('Last used at 14:02 · Relayed today: 300 MB of 10 GB')
+    expect(useLine(running, NOW)).toBe('Not used yet · Relayed today: 0 MB of 10 GB')
   })
 })
 
@@ -181,7 +182,7 @@ describe('details (6.7), never an address or a people count (acceptance 8)', () 
       'Nostr relays: connected',
       'Connections now: 3',
       'Relayed since it started: 1.2 GB',
-      "Daily limit: 5 GB. When it's reached, the relay pauses until midnight.",
+      "Daily limit: 10 GB. When it's reached, the relay pauses until midnight.",
       'Last check: from Alex at 14:02, stopped at the inbound step',
     ])
     const text = JSON.stringify(shown)
@@ -206,13 +207,13 @@ describe('details (6.7), never an address or a people count (acceptance 8)', () 
 
 describe('the Turn on dialog', () => {
   it('uses the approved notice and adds the Hide my IP line only when it is on', () => {
-    const off = turnOnDialog(5_000_000_000, false)
+    const off = turnOnDialog(10_000_000_000, false)
     expect(off.title).toBe('Turn on the call relay on this computer?')
-    expect(off.message).toBe(RELAY_TURN_ON_NOTICE('5 GB'))
-    expect(off.message).toContain('up to 5 GB a day')
+    expect(off.message).toBe(RELAY_TURN_ON_NOTICE('10 GB'))
+    expect(off.message).toContain('up to 10 GB a day')
     expect(off.message).toContain("Check that the laws that apply to you and your internet provider's terms allow it.")
     expect(off.message).not.toContain("Hide my IP address doesn't hide")
-    expect(turnOnDialog(5_000_000_000, true).message).toBe(`${off.message}\n\nHide my IP address doesn't hide your address from people who use your relay.`)
+    expect(turnOnDialog(10_000_000_000, true).message).toBe(`${off.message}\n\nHide my IP address doesn't hide your address from people who use your relay.`)
     expect([off.cancelLabel, off.confirmLabel]).toEqual(['Cancel', 'Turn on'])
   })
 })

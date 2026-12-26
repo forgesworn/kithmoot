@@ -185,9 +185,9 @@ export const CHECK_DIALOG = {
   body: (room: string) => `Pick someone in ${room}. Their device connects to your relay once and tells you whether it got through. Your relay sees their internet address, as it would on a call. For your phone, turn its Wi-Fi off first.`,
 } as const
 
-const DEFAULT_LIMIT = 5_000_000_000
+const DEFAULT_LIMIT = 10_000_000_000
 
-/** Decimal units, en-GB: "0 MB", "under 1 MB", "300 MB", "1.2 GB", "5 GB". */
+/** Decimal units, en-GB: "0 MB", "under 1 MB", "300 MB", "1.2 GB", "10 GB". */
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB'
   if (bytes < 1_000_000) return 'under 1 MB'

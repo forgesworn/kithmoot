@@ -10,8 +10,9 @@ import { join } from 'node:path'
  * and 1.6). Never in the page's storage, never synced.
  */
 
-/** 5 GB a day, the design's built-in default. */
-export const DAILY_LIMIT_BYTES = 5_000_000_000
+/** 10 GB a day (owner decision of 26 December 2026): about 3 to 6 hours of a
+ *  relayed two-person call with both cameras on. */
+export const DAILY_LIMIT_BYTES = 10_000_000_000
 const DAY = /^\d{4}-\d{2}-\d{2}$/
 
 /** Today's date where the computer is, as YYYY-MM-DD. */

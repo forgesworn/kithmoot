@@ -5,12 +5,12 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { createRelaySettings, defaultSettings, localDay, DAILY_LIMIT_BYTES } from '../relay-settings.mjs'
 
-test('settings default to off with nothing relayed, and a 5 GB daily limit', async () => {
+test('settings default to off with nothing relayed, and a 10 GB daily limit', async () => {
   const dir = await mkdtemp(join(tmpdir(), 'kithmoot-relay-settings-'))
   try {
     const settings = createRelaySettings({ dir })
     assert.deepEqual(await settings.load(), defaultSettings())
-    assert.equal(DAILY_LIMIT_BYTES, 5_000_000_000)
+    assert.equal(DAILY_LIMIT_BYTES, 10_000_000_000)
     await settings.save({ v: 1, startOnOpen: true, day: '2026-10-30', dayBytes: 12 })
     assert.deepEqual(await settings.load(), { v: 1, startOnOpen: true, day: '2026-10-30', dayBytes: 12 })
     if (process.platform !== 'win32') assert.equal((await stat(settings.file)).mode & 0o777, 0o600)
