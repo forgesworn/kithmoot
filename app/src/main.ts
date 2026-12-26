@@ -162,6 +162,7 @@ import { ChatScroll } from './chat-scroll.js'
 import { installReactionHold } from './reaction-hold.js'
 import { splitLinks } from './linkify.js'
 import { showReactionFeedback } from './reaction-feedback.js'
+import { keepRows } from './keep-rows.js'
 import { installKeyboardNavigation } from './keyboard-navigation.js'
 import { editableBy, latestEditable } from './composer-edit.js'
 import { installCallStage } from './call-stage.js'
@@ -17283,9 +17284,8 @@ function renderHost(): void {
   $('closeRoom').hidden = !!nodeRoom
   panel.hidden = !isAdmin
   if (!isAdmin) return
-  const list = $('hostList')
-  list.innerHTML = ''
   const s = session!
+  const rows: { key: string; about: readonly unknown[]; row: HTMLElement }[] = []
   const requests = removalRequests.get(s)
   const views = s.participants()
   for (const view of views) {
@@ -17305,7 +17305,7 @@ function renderHost(): void {
       note.className = 'note'
       note.textContent = 'looks after this room'
       row.append(note)
-      list.append(row)
+      rows.push({ key: view.participant, about: [s], row })
       continue
     }
     const moderated = isRoomAuthority() && !!roomMeeting()?.on
@@ -17352,7 +17352,7 @@ function renderHost(): void {
     row.append(mute, remove)
     const asked = requests?.state(view.participant)
     if (asked) row.append(removalNote(asked))
-    list.append(row)
+    rows.push({ key: view.participant, about: [s, label, moderated], row })
   }
   // Somebody who has gone offline since is still not removed.
   for (const { participant, label, state } of requests?.pending() ?? []) {
@@ -17368,8 +17368,9 @@ function renderHost(): void {
     again.textContent = 'Remove'
     again.addEventListener('click', () => { void askKeeperToRemove(s, participant, label) })
     row.append(who, again, removalNote(state))
-    list.append(row)
+    rows.push({ key: participant, about: [s, label], row })
   }
+  keepRows($('hostList'), rows)
 }
 
 function removalNote(state: RemovalRequestState): HTMLElement {

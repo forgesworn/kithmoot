@@ -697,6 +697,55 @@ test.describe('a keeper room that asks before letting people in', () => {
   })
 })
 
+test.describe('the people an admin can remove', () => {
+  test.beforeEach(({}, info) => { test.skip(info.project.name !== 'chromium' && info.project.name !== 'chromium-desktop', 'one engine drives the keeper') })
+
+  test('a person’s buttons stay put while somebody else changes', async ({ browser, baseURL }) => {
+    test.setTimeout(180_000)
+    const adminSk = generateSecretKey()
+    const k = await keeper(baseURL!, { admins: [getPublicKey(adminSk)], roomName: 'Steady room' })
+    const relays = relaysOf(k.url)
+    const ada = await person(browser, baseURL!, 'Ada', relays, adminSk)
+    const bob = await person(browser, baseURL!, 'Bob', relays)
+    try {
+      await walkIn(ada.page, k.url, 'Ada')
+      await walkIn(bob.page, k.url, 'Bob')
+      const { page } = ada
+      await openRoomDetails(page)
+      await expect(page.locator('#hostPanel')).toBeVisible({ timeout: 60_000 })
+      await page.locator('#hostPanel > summary').click()
+      const rows = page.locator('#hostList .hostRow')
+      const remove = rows.filter({ hasText: 'Bob' }).getByRole('button', { name: 'Remove', exact: true })
+      const keeperIs = async (name: string): Promise<void> => {
+        await k.session.setDisplayName(name)
+        // The list has been drawn again.
+        await expect(rows.filter({ hasText: 'looks after this room' })).toContainText(name, { timeout: 30_000 })
+      }
+
+      // Under the keyboard.
+      await remove.focus()
+      await keeperIs('Second name')
+      await expect(remove).toBeFocused()
+
+      // Under the pointer, between down and up.
+      await remove.hover()
+      await page.mouse.down()
+      await keeperIs('Third name')
+      await page.mouse.up()
+      await expect(page.locator('#actionConfirm')).toBeVisible()
+      await page.keyboard.press('Escape')
+      await expect(page.locator('#actionConfirm')).not.toBeVisible()
+
+      // The keeper's row was drawn again each time, not added again.
+      await expect(rows).toHaveCount(2)
+    } finally {
+      await ada.context.close()
+      await bob.context.close()
+      await k.leave().catch(() => {})
+    }
+  })
+})
+
 test.describe('a removal the keeper cannot get out', () => {
   test.beforeEach(({}, info) => { test.skip(info.project.name !== 'chromium' && info.project.name !== 'chromium-desktop', 'one engine drives the keeper') })
 
