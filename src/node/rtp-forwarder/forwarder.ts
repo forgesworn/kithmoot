@@ -6,6 +6,7 @@ import { NO_STUN_PLACEHOLDER } from '../webrtc.js'
 import { Backlog, watchTurns } from './backlog.js'
 import { countRounds, Numbers } from './numbers.js'
 import { pictureRequests } from './pictures.js'
+import { forgetSent } from './resends.js'
 import { LostSound } from './sound.js'
 import { assertWerift, keepRoute, replaceLogin, type IceConnection, type KeptRoute } from './ice.js'
 
@@ -319,8 +320,10 @@ export class RtpForwarder {
       member.active = true
     }
     const fresh = call.slots.flatMap(({ id, video }, i) => video && ids.includes(id) && !port.allows(id) ? [i] : [])
+    const gone = call.slots.flatMap(({ id, video, screen }, i) => video && !screen && !ids.includes(id) && port.allows(id) ? [i] : [])
     if (!port.select(route.digest, label, sequence, ids)) return 'refused'
     member.page = page
+    for (const i of gone) forgetSent(member.media[i]!.sender)
     for (const i of fresh) { member.numbers[i]!.resume(); this.#keyframes[i]?.() }
     // Presentations and their first picture do not wait for a page change. The
     // first choice to come is not always number one: a newer one may overtake it.
