@@ -71,6 +71,14 @@ const relayDevices = process.env.PERF_RELAY_DEVICES === 'all' ? 'all' as const :
 const speechPriorityValue = process.env.PERF_SPEECH_PRIORITY === '1' ? 'on' : process.env.PERF_SPEECH_PRIORITY === 'off' ? 'off' : undefined
 const speechPriorityOn = speechPriorityValue === 'on'
 const shapeGate = process.env.PERF_SHAPE_GATE
+// PERF_SETTLE_DEVICES names the devices whose uplink the relay cuts, and PERF_SETTLE_SECONDS how long the call has to
+// adapt. The run is that much longer; markers those devices lose meanwhile are counted apart from the rest.
+const settleDevices = deviceList('PERF_SETTLE_DEVICES')
+const settleSeconds = Number(process.env.PERF_SETTLE_SECONDS ?? 0)
+if (!Number.isFinite(settleSeconds) || settleSeconds < 0 || settleSeconds > 30 || (settleSeconds > 0) !== (settleDevices.length > 0) ||
+  settleDevices.some(n => !Number.isInteger(n) || n < 1) || (settleSeconds > 0 && !shapeGate)) {
+  throw new Error('PERF_SETTLE_SECONDS (up to 30) and PERF_SETTLE_DEVICES go together and need PERF_SHAPE_GATE')
+}
 const relayCredential = process.env.PERF_TURN_CREDENTIAL ?? 'perf'
 if (relayUrl && !relayDevices.length) throw new Error('PERF_TURN_URL needs PERF_RELAY_DEVICES=all or a list')
 const isRelayed = (device: number) => !!relayUrl && (relayDevices === 'all' || relayDevices.includes(device))
@@ -281,8 +289,9 @@ async function monitorPage(context: BrowserContext, page: Page, hide = false) {
 
 type JoinStage = 'open-invite' | 'enter-room' | 'load-history' | 'arm-listener' | 'find-call' | 'grant-speaker' | 'start-media' | 'complete'
 type ListeningReading = ReturnType<typeof readListening>
-const drawListening = (page: Page, startMs: number, endMs: number, sources: number[], sourceCount: number, maxAnchorIntervalLimitMs?: number) =>
-  page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs(sourceCount), maxAnchorIntervalLimitMs })
+const drawListening = (page: Page, startMs: number, endMs: number, sources: number[], sourceCount: number, maxAnchorIntervalLimitMs?: number,
+  settling?: { sources: number[]; untilMs: number }) =>
+  page.evaluate(readListening, { startMs, endMs, devices: sources, sourceCount, periodMs: markerPeriodMs, offsetMs: markerOffsetMs(sourceCount), maxAnchorIntervalLimitMs, settling })
 
 // Chromium can report zero received energy on a muted output. Require
 // advancing packet and jitter-buffer counters on the quiet tab, plus a
@@ -515,6 +524,7 @@ for (const workload of workloads) {
       pairs: null as ReturnType<typeof pairReport> | null,
       peerMap: null as Array<{ device: number; connection: number; peer: number | null }> | null,
       speechPriority: speechPriorityValue !== 'off', shapeGate: !!shapeGate,
+      settling: settleSeconds ? { seconds: settleSeconds, devices: settleDevices } : null,
       arrivalOutcome: null as 'invite-unavailable' | 'retry-available' | null,
       fixtureInvitationCountOnFailure: null as number | null,
       listening: listening ? {
@@ -916,10 +926,14 @@ for (const workload of workloads) {
         expect(outcomes, 'Every client refuses a request beyond loopback').toEqual(pages.map(() => 'refused'))
       }
       const pairStart = pairs && hasCall ? await mediaFailureSnapshot(pages) : undefined
+      let pairEnd: typeof pairStart
+      const measureMs = (seconds + settleSeconds) * 1000
       if (shapeGate) writeFileSync(shapeGate, '1')
       measurementStarted = Date.now()
       result.measurementStartedAt = new Date(measurementStarted).toISOString()
-      while (Date.now() - measurementStarted < seconds * 1000) {
+      while (Date.now() - measurementStarted < measureMs) {
+        // The pair limits were set over `seconds` from the cut, so settling does not lengthen or delay their window.
+        if (settleSeconds && pairStart && !pairEnd && Date.now() - measurementStarted >= seconds * 1000) pairEnd = await mediaFailureSnapshot(pages)
         if (workload === 'chat') {
           const text = `Performance sample ${result.chatMessagesDelivered + 1}`
           const sender = pages[result.chatMessagesDelivered % pages.length]!
@@ -955,12 +969,12 @@ for (const workload of workloads) {
             }, presentationPauseMs)
           }
         }
-        await pages[0]!.waitForTimeout(Math.min(2000, Math.max(0, seconds * 1000 - (Date.now() - measurementStarted))))
+        await pages[0]!.waitForTimeout(Math.min(2000, Math.max(0, measureMs - (Date.now() - measurementStarted))))
       }
       measurementEnded = Date.now()
       if (shapeGate) writeFileSync(shapeGate, '0')
       if (pairStart) {
-        const pairEnd = await mediaFailureSnapshot(pages)
+        pairEnd ??= await mediaFailureSnapshot(pages)
         result.pairs = pairReport(pairStart as never, pairEnd as never)
         // Which connection index at each device faced which peer, so samples can be read per pair afterwards.
         result.peerMap = pairEnd.flatMap(d => (d.connections ?? []).map(c => ({ device: d.device, connection: c.connection, peer: c.peer })))
@@ -983,7 +997,8 @@ for (const workload of workloads) {
           ...await drawListening(page, startMs, endMs,
             presentation === 'share-popout' ? [] : Array.from({ length: speakers }, (_, index) => index + 1).filter(source => source !== device + 1), speakers,
             // The gate slows this device's main thread, which posts the analyser's anchors.
-            gate && starveDevices.includes(device + 1) ? 1000 : undefined),
+            gate && starveDevices.includes(device + 1) ? 1000 : undefined,
+            settleSeconds ? { sources: settleDevices, untilMs: startMs + settleSeconds * 1000 } : undefined),
         })))
         await Promise.all(result.listening.sourceClocks.map(async source => {
           source.after = await pages[source.device - 1]!.evaluate(listeningSourceState)
@@ -1023,6 +1038,11 @@ for (const workload of workloads) {
           pairs: result.pairs ?? undefined, listening: result.listening?.receivers, markerDurationMs,
           offLoopback: result.offLoopback,
         })
+        for (const { device, sources } of result.listening?.receivers ?? []) {
+          for (const { source, settlingMissing, settlingScored } of sources) {
+            if (settlingMissing) console.log(`[settling] ${workload}: ${source} -> ${device} lost ${settlingMissing} of ${settlingScored} markers in the first ${settleSeconds} s after the cut`)
+          }
+        }
         for (const failure of result.gate.failures) {
           console.log(`[gate] ${workload}: ${failure.sender ?? '-'} -> ${failure.receiver ?? '-'} ${failure.kind}: ${failure.detail}`)
         }

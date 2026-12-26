@@ -14,6 +14,10 @@
  * nothing shapes its downlink. It must still be heard: no pair may go silent,
  * lose a marker or play one twice.
  *
+ * The one allowance is for a device whose uplink the run cuts: while the call
+ * adapts, in the first seconds after the cut, each listener may lose one of its
+ * markers. The reading counts those apart, and only for the devices that were cut.
+ *
  * The run must also stay on the machine. Any request, socket or ICE server
  * beyond loopback fails it, and so does a refusal that cannot be shown to work.
  */
@@ -23,6 +27,8 @@ export interface ListeningSource {
   source: number; expected: boolean
   scored: number | null; missing: number | null; duplicated: number | null; unexpected: number | null
   shortestMarkerMs: number | null; maxRepeatDelayMs: number | null
+  /** Markers due while a newly cut uplink settled; 0 for every other sender. */
+  settlingScored: number | null; settlingMissing: number | null
 }
 export interface ListeningReceiver {
   device: number; presentation: string; captureValid: boolean; sources: ListeningSource[]
@@ -55,6 +61,9 @@ export const GATE_LIMITS = {
   clean: { concealedPct: 5, lossPct: 3 },
   impaired: { concealedPct: 10, lossPct: 8 },
 } as const
+
+/** Markers each listener may lose from a sender while its newly cut uplink settles. */
+export const SETTLING_MISSES = 1
 
 export function callGateVerdict(input: GateInput): GateVerdict {
   const impaired = new Set(input.impaired)
@@ -100,6 +109,9 @@ export function callGateVerdict(input: GateInput): GateVerdict {
         }
         if (!source.scored) { fail(sender, receiver, 'unmeasured', 'no markers scored'); continue }
         if (source.missing) fail(sender, receiver, 'missing', `${source.missing} of ${source.scored} markers missing`)
+        if ((source.settlingMissing ?? 0) > SETTLING_MISSES) {
+          fail(sender, receiver, 'missing', `${source.settlingMissing} of ${source.settlingScored} markers missing while the link settled`)
+        }
         if (source.duplicated) {
           // Loss on a deliberately impaired link can split one marker in two. A
           // split piece starts within the marker it came from; a second copy

@@ -15,8 +15,8 @@ const listening = (devices: number, speakers = devices): ListeningReceiver[] =>
   Array.from({ length: devices }, (_, r) => ({
     device: r + 1, presentation: 'call', captureValid: true,
     sources: Array.from({ length: speakers }, (_, s) => s + 1).map(source => source === r + 1
-      ? { source, expected: false, scored: null, missing: null, duplicated: null, unexpected: 0, shortestMarkerMs: null, maxRepeatDelayMs: null }
-      : { source, expected: true, scored: 19, missing: 0, duplicated: 0, unexpected: null, shortestMarkerMs: 290, maxRepeatDelayMs: null }),
+      ? { source, expected: false, scored: null, missing: null, duplicated: null, unexpected: 0, shortestMarkerMs: null, maxRepeatDelayMs: null, settlingScored: null, settlingMissing: null }
+      : { source, expected: true, scored: 19, missing: 0, duplicated: 0, unexpected: null, shortestMarkerMs: 290, maxRepeatDelayMs: null, settlingScored: 0, settlingMissing: 0 }),
   }))
 const input = (over: Partial<GateInput> = {}): GateInput => ({
   devices: 4, speakers: 4, impaired: [], pairs: report(4), listening: listening(4), markerDurationMs: 300,
@@ -67,6 +67,15 @@ describe('call gate verdict', () => {
     expect(kinds({ listening: listening(4).map(row => row.device === 4 ? { ...row, captureValid: false } : row) })).toEqual([[null, 4, 'invalid']])
     expect(kinds({ listening: listening(4).filter(row => row.device !== 2) })).toEqual([[null, 2, 'unmeasured']])
     expect(kinds({ listening: undefined })).toEqual([[null, null, 'unmeasured']])
+  })
+
+  it('lets each listener lose one marker while a cut link settles, and none afterwards', () => {
+    const settling = (missing: number, settlingMissing: number) =>
+      kinds({ listening: withSource(listening(4), 3, 2, { missing, settlingScored: 5, settlingMissing }), impaired: [2] })
+    expect(settling(0, 1)).toEqual([])
+    expect(settling(0, 2)).toEqual([[2, 3, 'missing']])
+    expect(settling(1, 0)).toEqual([[2, 3, 'missing']])
+    expect(settling(1, 1)).toEqual([[2, 3, 'missing']])
   })
 
   it('lets loss split a marker on an impaired link, but never play it twice', () => {

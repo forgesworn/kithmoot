@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.300",
+  "currentRelease": "0.1.301",
   "releases": [
     {
-      "version": "0.1.300",
+      "version": "0.1.301",
       "updateTo": {
-        "version": "0.1.300",
-        "name": "0.1.300",
-        "pub_date": "2026-12-25T14:20:20Z",
-        "notes": "A behind-the-scenes update. It prepares for larger group calls that run through a node. Those calls aren’t switched on yet, so nothing looks or works differently today. In those calls, one short network problem will no longer hide most people’s cameras for a while. They’ll all come back together.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.300/KithMoot-0.1.300-mac-arm64.zip",
-        "sha256": "6ab79713383865d21bf4996cd6dc1571a2e4b720237d4d709e48b2e67c0e1d03",
-        "size": 220012819
+        "version": "0.1.301",
+        "name": "0.1.301",
+        "pub_date": "2026-12-26T02:50:49Z",
+        "notes": "In a room you run, pressing Remove or Request mute could do nothing if somebody’s status changed at the same moment. That’s fixed. If you use the keyboard, the button you’re on stays selected while the list of people updates. This update also prepares for larger group calls that run through a node. Those calls aren’t switched on yet, so nothing changes in calls today.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.301/KithMoot-0.1.301-mac-arm64.zip",
+        "sha256": "3ba6de68ae7daebbe84dbf372ce19b7071560ad1de073b9cea37a8bed1c0ebf7",
+        "size": 220012483
       }
     }
   ]
