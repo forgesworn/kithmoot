@@ -485,7 +485,7 @@ import { SpryRenewals } from './spry-renewal.js'
 import { RelayOutsideTests } from './relay-outside-test.js'
 import { addressHost, callPathView, spryFailureLine, type CallPathInput } from './call-path-words.js'
 import { createRelayPage, type RelayCheckCandidate, type RelayCheckRoom } from './relay-settings-page.js'
-import { JOIN_UNCONFIRMED, JoinProgress, joinOutcomeMessage, joinStopped, waitForExistingCall, type JoinOutcome } from './call-startup.js'
+import { JOIN_UNCONFIRMED, JoinProgress, LEAVE_UNCONFIRMED, joinOutcomeMessage, joinStopped, waitForExistingCall, type JoinOutcome } from './call-startup.js'
 import { spryUnpair, localTurnUrls, type SpryPairing } from '../../src/spry.js'
 import { INVALID_CALL_RELAY_PROFILE, parseCallRelayProfile } from './call-relay-profile.js'
 import { CALL_RELAY_CHECK_FAILED, checkCallRelay, checkCallRelayPath } from './call-relay-check.js'
@@ -5673,6 +5673,20 @@ function callOrigin(owner = mediaSession()): ShareSource['origin'] {
  *  that finishes after a room switch still lands on a docked call. */
 let callGeneration = 0
 
+/** The join under way. A second press joins it: run beside it, the second
+ *  would find this device already on the call the first is announcing. */
+let joinUnderWay: { session: RoomSession; outcome: Promise<JoinOutcome>; abandon: () => void } | undefined
+
+/** This device's call, or its place in one, is over: whatever was still
+ *  opening for it stops itself, and a join still under way says no more and
+ *  is not handed to the next press. */
+function endCallGeneration(): void {
+  callGeneration++
+  const join = joinUnderWay
+  joinUnderWay = undefined
+  join?.abandon()
+}
+
 /** Each session's own peer connections, so closing a room on screen while
  *  a call is docked closes only that room's. Keys into `openConnections`. */
 const sessionConnections = new WeakMap<RoomSession, Set<string>>()
@@ -8985,6 +8999,8 @@ let callWanted = false
  * app/src/call-stance.ts for why that is our own shadow and not a race.
  */
 let leavingCall = false
+/** Counts leaves, so one that ends late does not end a later one's state. */
+let leaves = 0
 
 /**
  * What every call control is looking at: this device's own membership, how
@@ -9124,9 +9140,13 @@ let pendingCallJoin: { session: RoomSession } | undefined
 
 /** Calls being joined right now: before the call exists there is nothing for the update gate to see, and a join can take seconds. */
 let callJoinsInProgress = 0
-/** The join under way. A second press joins it: run beside it, the second
- *  would find this device already on the call the first is announcing. */
-let joinUnderWay: { session: RoomSession; outcome: Promise<JoinOutcome> } | undefined
+/** What the last join put on the status line, taken down by the next one:
+ *  "The call did not start" must not stand beside a call that did. */
+let joinWords: string | undefined
+function clearJoinWords(): void {
+  if (joinWords !== undefined && $('status').textContent === joinWords) setStatus('')
+  joinWords = undefined
+}
 
 /** Join the room's call, or start one. A captured screen is a share-only
  *  start, so it skips the usual microphone-on-join preference.
@@ -9136,9 +9156,9 @@ let joinUnderWay: { session: RoomSession; outcome: Promise<JoinOutcome> } | unde
 async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promise<JoinOutcome> {
   const s = session
   if (s && joinUnderWay?.session === s) return joinUnderWay.outcome
-  let said: string | undefined
+  clearJoinWords()
   const progress = new JoinProgress({
-    slow: message => { if (session === s) setStatus(said = message, 'progress') },
+    slow: message => { if (session === s) setStatus(joinWords = message, 'progress') },
     stalled: message => new PersonError(message),
   })
   const run = async (): Promise<JoinOutcome> => {
@@ -9152,24 +9172,35 @@ async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promi
       throw error
     } finally {
       callJoinsInProgress--
-      progress.end()
-      if (said !== undefined && $('status').textContent === said) setStatus('')
     }
   }
   const outcome = run()
-  const mine = s ? { session: s, outcome } : undefined
+  const mine = s ? { session: s, outcome, abandon: () => { progress.end(); clearJoinWords() } } : undefined
   joinUnderWay = mine
+  // Abandoned, it leaves the status line to whatever came after it.
+  const current = (): boolean => joinUnderWay === mine
   try {
     const ended = await outcome
+    if (!current()) return ended
+    clearJoinWords()
     const message = joinOutcomeMessage(ended)
     // A room no longer on screen has nothing to say here.
     if (message && !(s && session && session.roomId !== s.roomId)) {
+      joinWords = message
       if (ended === 'interrupted') setStatus(message, 'problem', { symptom: 'call' })
       else setStatus(message, 'progress')
     }
     return ended
+  } catch (error) {
+    if (current()) {
+      clearJoinWords()
+      // The caller shows it; the next join takes it down.
+      joinWords = describeError(error)
+    }
+    throw error
   } finally {
-    if (joinUnderWay === mine) joinUnderWay = undefined
+    progress.end()
+    if (current()) joinUnderWay = undefined
   }
 }
 
@@ -9188,7 +9219,11 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack }, 
   // signer first, and go on once it has answered.
   if (s.credentialLapsed) {
     passLapse ??= { session: s, asking: false }
-    if (!await renewLapsedPass() || session !== s || s.closed || s.credentialLapsed) return 'signer'
+    await renewLapsedPass()
+    if (session !== s || s.closed) return joinStopped({ sameRoom: session?.roomId === s.roomId, sameSession: false, left: false })
+    // Still out: the notice on screen says why, and offers the signer again.
+    if (s.credentialLapsed) return 'signer'
+    if (s.call) return 'already-on'
   }
   const generation = callGeneration
   const revision = micRevision
@@ -9285,7 +9320,9 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack }, 
     await s.setCallAway(document.hidden)
     const announced = s.setCall({ id, since: nowSeconds() }, { rollbackOnFailure: true })
     // This device is on the call from here, and the relay may take its time
-    // to confirm it. Say so now: a button still reading Join would leave.
+    // to confirm it. Say so now: a button still reading Join would leave. A
+    // leave from the last call, still waiting on that relay, is over too.
+    leavingCall = false
     updateUi()
     render(s.participants(), meParticipant)
     await progress.wait('announce', announced, { bounded: true })
@@ -9404,6 +9441,17 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
   // repaint at the end reads this and paints the resting state, so the
   // person sees the call go and never sees a door asking them back in.
   leavingCall = true
+  const leave = ++leaves
+  const putAway = (): void => {
+    setCallOpen(false)
+    void callWakeLock.release()
+    autoplayBanner.hide()
+    renderAutoplayBanner()
+  }
+  // Joined again while this leave was still being announced: the call on
+  // screen is the new one, and nothing of it is this leave's to put away.
+  const left = s?.call
+  const rejoined = (): boolean => !!s && (joinUnderWay?.session === s || (!!s.call && s.call !== left))
   try {
     await leaveCallWithRecordingTeardown({
       stopLocalMedia: () => {
@@ -9417,7 +9465,7 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
         // A microphone or camera still opening lands after this, and a track
         // live with no call is exactly what `publishActiveTracks` puts back on
         // one. Moving the generation on makes it stop itself when it lands.
-        ++callGeneration
+        endCallGeneration()
       },
       detachOutboundTracks: () => {
         if (reason === 'preempted') s?.publishTracks([], { audience })
@@ -9428,25 +9476,37 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
         if (reason === 'preempted') {
           if (s) await s.farewellCall()
         } else {
-          if (s) await s.setCall(null)
+          const announced = s?.setCall(null)
+          // Off the call from here. The relay may take its time to confirm
+          // it, and controls left up meanwhile look like a dead Leave.
+          putAway()
+          updateUi()
+          repaint()
+          await announced
         }
       },
       onRecordingError: err => setStatus(describeError(err)),
     })
-    if (s) publicRelayRoutes.get(s)?.end()
-    setCallOpen(false)
-    void callWakeLock.release()
-    autoplayBanner.hide()
-    renderAutoplayBanner()
-    if (reason === 'user') {
-      const key = callLockKey()
-      if (key) callTabLock.release(key)
-    }
+  } catch (error) {
+    if (rejoined() || session !== s) console.error('the call left before was not signed off:', describeError(error))
+    else if (reason === 'user' && isUnreachableRelayFailure(error)) {
+      console.error('leaving the call was not confirmed:', describeError(error))
+      throw new PersonError(LEAVE_UNCONFIRMED)
+    } else throw error
   } finally {
     // Cleared before the last repaint, not after: this is where the resting
     // state becomes the honest answer rather than a held one, and the
     // repaint below is the one that draws it.
-    leavingCall = false
+    if (leave === leaves) leavingCall = false
+    if (!rejoined()) {
+      if (s) publicRelayRoutes.get(s)?.end()
+      // Another room opened meanwhile has put this one's call away already.
+      if (session === s) {
+        putAway()
+        const key = reason === 'user' ? callLockKey() : undefined
+        if (key) callTabLock.release(key)
+      }
+    }
   }
   updateUi()
   repaint()
@@ -25066,7 +25126,7 @@ async function closeRoomSession(options: { backgroundFarewell?: boolean; preserv
   const boardsClosing=old&&!keepCall?closeRoomBoardCatalogues(old):Promise.resolve()
   const shouldStopRecording = activeRecording?.session === old && old !== dockedCall?.session
   if (!keepCall) {
-    ++callGeneration
+    endCallGeneration()
     const key = callLockKey()
     if (key) callTabLock.release(key)
   }
@@ -25332,7 +25392,7 @@ async function endDockedCall(reason: 'user' | 'preempted' = 'user', notice?: str
   clearTimeout(c.conferenceEndTimer)
   dockedCall = undefined
   delete document.documentElement.dataset.callDocked
-  ++callGeneration
+  endCallGeneration()
   if (key && reason === 'user') callTabLock.release(key)
   if (c.iceRefreshTimer !== undefined) clearInterval(c.iceRefreshTimer)
   publicRelayRoutes.get(c.session)?.end()

@@ -25,8 +25,10 @@ test.beforeEach(({ baseURL }) => {
  * confirming anything held the join for twenty seconds and more, and the
  * page said nothing: the button still read Join call, while the app already
  * counted this device as on the call, so a second press left it.
+ *
+ * `everything` holds back leaving as well as joining.
  */
-async function roomWithHeldRelay(context: BrowserContext, baseURL: string): Promise<{ page: Page; relay: { hold: boolean; held: number }; release: () => void }> {
+async function roomWithHeldRelay(context: BrowserContext, baseURL: string, everything = false): Promise<{ page: Page; relay: { hold: boolean; held: number }; release: () => void }> {
   const relay = { hold: false, held: 0 }
   const waiting: (() => void)[] = []
   const secret = generateRoomSecret()
@@ -36,7 +38,7 @@ async function roomWithHeldRelay(context: BrowserContext, baseURL: string): Prom
     socket.onMessage(raw => {
       const [verb, event] = JSON.parse(String(raw)) as [string, Event | undefined]
       if (relay.hold && verb === 'EVENT' && event?.kind === KINDS.ROSTER &&
-        decodeRosterEvent(event, { ...room, now: Math.floor(Date.now() / 1000) })?.call) {
+        (everything || decodeRosterEvent(event, { ...room, now: Math.floor(Date.now() / 1000) })?.call)) {
         relay.held++
         waiting.push(() => upstream.send(raw))
         return
@@ -114,5 +116,52 @@ test('a relay that never confirms the call ends the join with its reason, ready 
     await page.locator('#callToggle').click()
     await expect(page.locator('#deviceControls')).toBeVisible({ timeout: 6_000 })
     await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Leave call')
+    await expect(page.locator('#status')).toHaveText('')
+  } finally { await context.close() }
+})
+
+for (const everything of [false, true]) {
+  test(`joining again after leaving a slow join answers too, ${everything ? 'though leaving is not confirmed either' : 'and nothing of the first join is left'}`, async ({ browser, baseURL }) => {
+    test.setTimeout(90_000)
+    const context = await newDeviceContext(browser, baseURL!)
+    try {
+      const { page, relay, release } = await roomWithHeldRelay(context, baseURL!, everything)
+      await page.locator('#callToggle').click()
+      await expect(page.locator('#deviceControls')).toBeVisible({ timeout: 6_000 })
+      await page.locator('#leaveCall').click({ timeout: 5_000 })
+      await expect(page.locator('#deviceControls')).toBeHidden({ timeout: 5_000 })
+      // Past the point where the join would have said it was slow.
+      await page.waitForTimeout(4_500)
+      await expect(page.locator('#status')).toHaveText('')
+      await page.locator('#callToggle').click()
+      await expect(page.locator('#deviceControls')).toBeVisible({ timeout: 6_000 })
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Leave call')
+      expect(relay.hold).toBe(true)
+      release()
+      // Past every late answer to the first join and to leaving it.
+      await page.waitForTimeout(3_000)
+      await expect(page.locator('#status')).toHaveText('')
+      await expect(page.locator('#deviceControls')).toBeVisible()
+      await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Leave call')
+    } finally { await context.close() }
+  })
+}
+
+test('leaving on a relay that never confirms it puts the call away at once and says so in plain words', async ({ browser, baseURL }) => {
+  test.setTimeout(90_000)
+  const context = await newDeviceContext(browser, baseURL!)
+  try {
+    const { page, relay } = await roomWithHeldRelay(context, baseURL!, true)
+    relay.hold = false
+    await page.locator('#callToggle').click()
+    await expect(page.locator('#deviceControls')).toBeVisible({ timeout: 6_000 })
+    // Let the join and what it publishes be confirmed.
+    await page.waitForTimeout(3_000)
+    relay.hold = true
+    await page.locator('#leaveCall').click({ timeout: 5_000 })
+    await expect(page.locator('#deviceControls')).toBeHidden({ timeout: 5_000 })
+    await expect(page.locator('#callToggle')).toHaveAttribute('aria-label', 'Start call')
+    await expect(page.locator('#status')).toContainText('You have left the call.', { timeout: 45_000 })
+    await expect(page.locator('#deviceControls')).toBeHidden()
   } finally { await context.close() }
 })
