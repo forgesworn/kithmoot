@@ -112,6 +112,21 @@ export const PUBLIC_RELAYS: readonly PublicRelay[] = Object.freeze(ENTRIES.map(r
 
 export const DEFAULT_PUBLIC_RELAYS: readonly PublicRelay[] = Object.freeze(PUBLIC_RELAYS.filter(relay => relay.default))
 
+/**
+ * Every public relay new devices once started on, on the web or Android, and
+ * no longer do. Rooms, links and saved lists made in those days still name
+ * them; `missingDefaultRelays` (`room-relays.ts`) is what gives such a room
+ * today's defaults as well. When a default is replaced, it moves here.
+ */
+export const FORMER_DEFAULT_RELAYS: readonly string[] = Object.freeze([
+  'wss://relay.damus.io/', 'wss://nos.lol/', 'wss://nostr.mom/',
+  'wss://nostr.oxtr.dev/', 'wss://relay.nostr.net/', 'wss://offchain.pub/',
+])
+
+/** The project's own relay: a default at times and now closed to strangers,
+ *  so it says nothing about whether somebody chose a room's relays. */
+export const PROJECT_RELAY = 'wss://relay.trotters.cc/'
+
 /** True when a relay URL is on one of ForgeSworn's own hosts. */
 export function isForgeSwornRelay(url: string): boolean {
   return isForgeSwornHost(url.replace(/^wss?:/i, 'https:'))

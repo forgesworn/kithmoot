@@ -133,6 +133,7 @@ import { notificationMode, setNotificationMode, roomNotificationsEnabled, roomNo
 import { quickReactions, preferredSkinTone } from './emoji-preferences.js'
 import { DEFAULT_PUBLIC_RELAYS, PUBLIC_RELAYS } from '../../src/public-relays.js'
 import { DM_RELAY_SETTINGS_LOOKUP_MS, DmRelayEditorGate } from './dm-relay-editor.js'
+import { inboxRelaySwap } from './nostr-inbox-settings.js'
 import { lookUpOwnDmRelayList, type DmRelayListLookup } from './dm-relay-lookup.js'
 import { checkFileServer, fileAddressProblem, fileGrantLine, fileKey, savedFileKey, type FileServerCheck } from './own-file-server.js'
 import { ClosedFileServerError, FILE_STORAGE_KEY, FORGESWORN_LET_IN_ONLY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, isForgeSwornHost, ownFileServer, publicFileChoices, publicFileServer, readFileServerAddress, resolveFileDestination, retireClosedFileServer, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
@@ -14240,6 +14241,8 @@ async function shareRoomRelays(urls: string[]): Promise<string> {
   const version = Math.max(nowSeconds(), (loadRoomRelayRecord(s.roomId)?.version ?? 0) + 1)
   const record = { relays, version, sig: signRoomRelays({ roomId: s.roomId, version, relays, authoritySk: sk }) }
   storeRoomRelayRecord(s.roomId, record)
+  // Used here too from now on, as everybody else's app will.
+  adoptRoomRelays(record)
   await postRoomRelays(s, record)
   // A group link admits newcomers from its invitation event alone, so the
   // relays everyone now uses must hold it too, or somebody (or an agent
@@ -27934,6 +27937,11 @@ const relaySettings = new RelaySettingsPanel(document, relayConnections, {
     available: scope => scope === roomRelayScope && isRoomAuthority() && !!session,
     run: relays => shareRoomRelays(relays),
   },
+  repair: {
+    role: scope => scope !== roomRelayScope || !session || nodeRoom ? undefined : isRoomAuthority() ? 'maker' : 'member',
+    // A new list replaces the one before it, so it carries what was added already.
+    run: relay => shareRoomRelays([...(session ? loadRoomRelayRecord(session.roomId)?.relays ?? [] : []), relay]),
+  },
 })
 function roomRelaysApplied(entries: RelayConfig[]): void {
   roomRelayConfig = entries
@@ -27986,13 +27994,38 @@ async function loadDmRelaySettings(): Promise<void> {
   const save = $('dmRelaySave') as HTMLButtonElement
   const account = nostrSession
   if (!account) return
-  await dmRelayEditor.load(account, () => nostrSession, {
+  $('dmRelaySwapRow').hidden = true
+  const ready = await dmRelayEditor.load(account, () => nostrSession, {
     setField: (value, editable) => { field.value = value; field.disabled = !editable },
     setSaveEnabled: enabled => { save.disabled = !enabled },
     setRetryVisible: visible => { ($('dmRelayRetry') as HTMLButtonElement).hidden = !visible },
     setStatus: text => { $('dmRelayStatus').textContent = text },
   }, () => checkOwnDmRelayList(account.pubkey))
+  if (ready) offerDmRelaySwap()
 }
+
+function dmRelayFieldUrls(): string[] {
+  return ($('dmRelayList') as HTMLTextAreaElement).value.split(/[\s,]+/).map(url => url.trim()).filter(Boolean)
+}
+
+/** Beside a list naming a relay some connections can't reach: the swap for
+ *  it. It only fills in the field; the person's Save signs it. */
+function offerDmRelaySwap(): void {
+  const swap = inboxRelaySwap(dmRelayFieldUrls())
+  $('dmRelaySwapRow').hidden = !swap
+  if (!swap) return
+  const from = new URL(swap.from).host, to = new URL(swap.to).host
+  $('dmRelaySwapText').textContent = `${from} has stopped answering some internet connections, so messages sent to you there may not arrive.`
+  $('dmRelaySwap').textContent = `Use ${to} instead`
+}
+$('dmRelaySwap').addEventListener('click', () => {
+  const account = nostrSession, swap = inboxRelaySwap(dmRelayFieldUrls())
+  if (!swap || !account || !dmRelayEditor.allows(account)) return
+  ;($('dmRelayList') as HTMLTextAreaElement).value = swap.list.join('\n')
+  $('dmRelayStatus').textContent = 'List changed. Save it to your Nostr account to use it.'
+  offerDmRelaySwap()
+  $('dmRelaySave').focus()
+})
 
 async function openDmRelaySettings(): Promise<void> {
   if (!requireNostrFeature()) return
@@ -28003,11 +28036,10 @@ async function openDmRelaySettings(): Promise<void> {
 
 async function saveDmRelaySettings(): Promise<void> {
   if (!requireNostrFeature()) return
-  const field = $('dmRelayList') as HTMLTextAreaElement
   const status = $('dmRelayStatus')
   const account = nostrSession
   if (!account || !dmRelayEditor.allows(account)) return
-  const urls = field.value.split(/[\s,]+/).map(url => url.trim()).filter(Boolean)
+  const urls = dmRelayFieldUrls()
   let template: ReturnType<typeof dmRelayListTemplate>
   try {
     template = dmRelayListTemplate(urls, nowSeconds())

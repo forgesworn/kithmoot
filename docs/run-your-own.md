@@ -131,7 +131,10 @@ Rooms start on three public relays run by other people unless you change
 them: relay.primal.net, relay.ditto.pub and nostr.data.haus. To add your
 own, open **Settings**, **Connections**, **Nostr relays**. A room you start
 keeps the relays you had at the time, and every member uses them for that
-room, whatever else they have set.
+room, whatever else they have set. A room made on KithMoot's earlier defaults
+uses today's as well. If one of a room's relays stops answering, the person who
+made the room is offered a working one for everyone, under **Nostr relays** with
+the room open.
 
 | Relay | Run by | Quiet rooms | Checked |
 |---|---|---|---|

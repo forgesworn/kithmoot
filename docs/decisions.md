@@ -2759,8 +2759,39 @@ offchain.pub and nostr.oxtr.dev stay listed for people whose connection they
 accept. The inbox suggestions name nostr.data.haus in place of nos.lol, which
 answered one of the two servers but not the home line.
 
-Saved choices, published inbox lists and the relays a room was made on are
-untouched, so a device keeps dialling offchain.pub or nos.lol where one of
-those names it. Rooms made on the previous defaults still share
-relay.primal.net and relay.ditto.pub with new devices. The support inbox
-follows the support account's own published list and is not changed here.
+The support inbox follows the support account's own published list and is not
+changed here.
+
+## Rooms made on earlier defaults also use today's (26 December 2026)
+
+A room is fixed to the relays it was made on, so replacing a default did
+nothing for the rooms already made on it. Only rooms on the exact pair nos.lol
+and relay.primal.net got a third relay; those made on nos.lol, nostr.mom and
+relay.primal.net, the defaults until October, were down to one that answered.
+
+**The rule.** Every app and agent now adds today's defaults to a room made on
+earlier ones, whatever pair or set they were (`missingDefaultRelays`). It is
+worked out from the relays the room was made on, so members arrive at the same
+relays with nothing signed and no maker needed. It applies only where nobody
+can have chosen the relays: two or more public relays, all of them present or
+former defaults, at least one former. A room with any other relay, on one relay
+only, on a node, over Tor or behind a Bothy is left alone. The added relays are
+this device's own for the room: they are listed, and removing one for the room
+sticks.
+
+**Nothing is taken away.** offchain.pub and nos.lol are still dialled where a
+room names them. They refuse some addresses and answer others, so pruning them
+for everybody could part members who meet there; the dial gate already backs
+off. That differs from relay.damus.io, which banned this client's pattern.
+
+**For everybody at once.** The maker's signed `relays` op reaches members on
+older versions, and rooms on chosen relays. It was offered only as "Use these
+relays for everyone", below a list the maker first had to edit. Beside a room
+relay that isn't answering, the maker is now offered one button that adds a
+working default for everyone, keeping relays added before. It stays a press,
+not automatic, because members are told their room's owner asked for it.
+
+**Saved lists are offered, not rewritten.** A device's own default list that
+names a former default, and a published inbox list that names nos.lol, are each
+offered the swap in place. An inbox list is signed by the account, so only the
+person can save it.

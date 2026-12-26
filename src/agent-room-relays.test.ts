@@ -53,6 +53,17 @@ describe('agentRelayPool', () => {
   })
 })
 
+describe('an agent in a room made on earlier defaults', () => {
+  const made = ['wss://relay.primal.net/', 'wss://relay.ditto.pub/', 'wss://offchain.pub/']
+  it('also uses today’s, as every member’s app does, and keeps them when the maker adds a relay', () => {
+    expect(agentRelayPool(made, [url('own')])).toEqual([...made, url('own'), 'wss://nostr.data.haus/'])
+    expect(agentRelayPool([...made, url('added')], [], undefined, made)).toEqual([...made, url('added'), 'wss://nostr.data.haus/'])
+  })
+  it('adds nothing to a room on chosen relays', () => {
+    expect(agentRelayPool(['wss://offchain.pub/', url('a')], [])).toEqual(['wss://offchain.pub/', url('a')])
+  })
+})
+
 describe('RoomAgent room relays', () => {
   it('a keeper fixes the room’s relays into its signed invitation, and its pool is those', async () => {
     const relay = new SimRelay({ replay: true })
