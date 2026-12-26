@@ -18,6 +18,11 @@ export const SKIP_CATEGORIES = Object.freeze({
 
 const MAX_FAILURES = 50
 
+/** How long a call has to adapt after the relay cuts a device's uplink. Over 80 runs with
+ * video on the M4, listeners lost 6% to 14% of that device's audio in the first two seconds
+ * and were back near the injected 1% by eight. The scored window starts after it, for those devices only. */
+export const SETTLE_SECONDS = 8
+
 /** The fixed scenarios. Every one must pass for a commit to ship. */
 export const SCENARIOS = Object.freeze([
   {
@@ -47,6 +52,9 @@ export const SCENARIOS = Object.freeze([
   },
 ])
 
+/** The devices whose uplink a scenario cuts, read from the shape it gives the relay. */
+export const cutDevices = scenario => (scenario.relay?.shape ?? '').split(',').filter(Boolean).map(rule => Number(/^d(\d+)=/.exec(rule)[1]))
+
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null
 const device = value => Number.isSafeInteger(value) && value > 0 && value <= 64 ? value : null
 const text = (value, length = 120) => typeof value === 'string' ? value.slice(0, length) : null
@@ -66,6 +74,11 @@ export function workloadResult(kind, report) {
     })),
     moreFailures: Math.max(0, failures.length - MAX_FAILURES),
     measuredMs: count(report?.measurementElapsedMs),
+    // Markers lost while cut links settled. They pass, one per pair, so the record says how many there were.
+    settling: report?.settling ? {
+      seconds: count(report.settling.seconds),
+      missing: count((report.listening?.receivers ?? []).flatMap(r => r.sources).reduce((sum, s) => sum + (s.settlingMissing ?? 0), 0)),
+    } : null,
     offLoopback: report?.offLoopback ? {
       requests: count(report.offLoopback.requests), sockets: count(report.offLoopback.sockets),
       iceServers: count(report.offLoopback.iceServers), probes: count(report.offLoopback.probes), clients: count(report.offLoopback.clients),

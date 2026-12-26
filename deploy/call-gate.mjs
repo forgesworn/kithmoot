@@ -33,7 +33,7 @@ import { mkdirSync, openSync, closeSync, readFileSync, readdirSync, writeFileSyn
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { SCENARIOS, buildRecord, checkRecord, scenarioResult, skipRecord } from './call-gate-record.mjs'
+import { SCENARIOS, SETTLE_SECONDS, buildRecord, checkRecord, cutDevices, scenarioResult, skipRecord } from './call-gate-record.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 process.chdir(root)
@@ -96,7 +96,8 @@ function scenarioEnv(scenario, relayUrl, gateFile) {
     PERF_GATE: '1', PERF_PAIRS: '1', PERF_LISTENING: '1',
     PERF_DEVICES: '7', PERF_LOCAL_BROWSER_PROCESSES: '2', PERF_SECONDS: String(seconds),
     PERF_WORKLOADS: scenario.workloads.join(','), PERF_IMPAIRED_DEVICES: scenario.impaired.join(','),
-    ...(relayUrl ? { PERF_TURN_URL: relayUrl, PERF_RELAY_DEVICES: scenario.relay.devices, PERF_SHAPE_GATE: gateFile } : {}),
+    ...(relayUrl ? { PERF_TURN_URL: relayUrl, PERF_RELAY_DEVICES: scenario.relay.devices, PERF_SHAPE_GATE: gateFile,
+      PERF_SETTLE_DEVICES: cutDevices(scenario).join(','), PERF_SETTLE_SECONDS: String(SETTLE_SECONDS) } : {}),
     ...scenario.env,
   }
 }
@@ -152,7 +153,8 @@ for (const scenario of SCENARIOS) {
   results.push(result)
   const failures = result.workloads.flatMap(w => w.failures.map(f => `${w.kind} ${f.sender ?? '-'}->${f.receiver ?? '-'} ${f.kind} ${f.detail ?? ''}`.trim()))
   const notes = result.workloads.filter(w => !w.pass && !w.failures.length).map(w => `${w.kind}: ${w.failure ?? 'no verdict'}`)
-  console.log(`call gate: ${scenario.name} ${result.pass ? 'passed' : 'FAILED'}${[...failures, ...notes].map(line => `\n    ${line}`).join('')}`)
+  const settling = result.workloads.filter(w => w.settling?.missing).map(w => `${w.kind}: ${w.settling.missing} markers lost in the ${w.settling.seconds} s after the cut (one allowed per pair)`)
+  console.log(`call gate: ${scenario.name} ${result.pass ? 'passed' : 'FAILED'}${[...failures, ...notes, ...settling].map(line => `\n    ${line}`).join('')}`)
 }
 
 const record = buildRecord({
