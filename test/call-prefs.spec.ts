@@ -179,11 +179,13 @@ for (const profile of ['1', '2']) test(`speech priority is on by default, automa
     expect(initial.mic).toBe(true)
     expect(initial).toMatchObject({ camera: true, screen: true })
     await expect(sender.locator('#speechPauseNote')).toBeHidden()
-    // Change only the cumulative loss reported for outgoing audio. Actual
-    // capture, packet counts, receiver reports and video senders stay live.
+    // Change only the cumulative loss reported for outgoing audio, and the
+    // bandwidth estimate. Actual capture, packet counts, receiver reports and
+    // video senders stay live. The link is too small for the camera: speech
+    // loses 12% while the camera is sent and 4% without it.
     await sender.evaluate(() => {
       const get = RTCPeerConnection.prototype.getStats
-      let lost = 0
+      let lost = 0, seen: number | undefined
       const w = window as unknown as { recover: () => void }
       let recovering = false
       w.recover = () => { recovering = true }
@@ -193,13 +195,18 @@ for (const profile of ['1', '2']) test(`speech priority is on by default, automa
         for (const [id, s] of report) {
           if (s.type !== 'remote-inbound-rtp' || s.kind !== 'audio') continue
           const sent = report.get(s.localId)?.packetsSent
-          if (!recovering && sent) lost = Math.floor(sent * .12)
-          report.set(id, { ...s, packetsLost: lost })
+          const camera = this.getSenders().find(x => x.track?.kind === 'video' && x.track.contentHint !== 'detail')
+          if (sent) {
+            if (!recovering) lost += (sent - (seen ?? sent)) * (camera?.getParameters().encodings[0]?.active === false ? .04 : .12)
+            seen = sent
+          }
+          report.set(id, { ...s, packetsLost: Math.floor(lost) })
         }
+        for (const [id, s] of report) if (s.type === 'candidate-pair') report.set(id, { ...s, availableOutgoingBitrate: 200_000 })
         return report as RTCStatsReport
       }
     })
-    await expect.poll(limits, { timeout: 45_000 }).toEqual({ ...initial, camera: false })
+    await expect.poll(limits, { timeout: 60_000 }).toEqual({ ...initial, camera: false })
     await expect(sender.locator('#speechPauseNote')).toBeVisible()
     await expect(sender.locator('#speechPauseMessage')).toHaveText(/^Camera paused for Bob because audio packets were lost\. Retrying at low quality after at least 10 seconds of clear audio\.$/)
     await expect(sender.getByRole('button', { name: 'Show camera anyway' })).toBeVisible()
@@ -237,6 +244,49 @@ for (const profile of ['1', '2']) test(`speech priority is on by default, automa
     await expect.poll(limits, { timeout: 55_000 }).toEqual(initial)
     await openSettings(sender, 'Calls')
     await expect(choice).toBeChecked()
+  } finally { await Promise.all([a.close(), b.close()]) }
+})
+
+// A VPN can lose the same few packets on a fast network whatever is sent. The
+// camera then stayed at 180 lines or off for most of a two-person call.
+test('speech priority gives two people the picture back when cutting it does not help', async ({ browser, baseURL, browserName }) => {
+  test.skip(browserName !== 'chromium', 'Needs microphone source and receiver reports')
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  try {
+    const sender = await a.newPage(), listener = await b.newPage()
+    const link = await createRoom(sender, baseURL!)
+    await joinWithMedia(sender, link, 'Ada')
+    await joinWithMedia(listener, link, 'Bob')
+    const camera = () => sender.evaluate(() => {
+      const pc = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.find(p => p.connectionState === 'connected')
+      const encoding = pc?.getSenders().find(s => s.track?.kind === 'video')?.getParameters().encodings[0]
+      return encoding && { active: encoding.active !== false, cap: encoding.maxBitrate }
+    })
+    await expect.poll(async () => (await camera())?.active).toBe(true)
+    const whole = await camera()
+    await sender.evaluate(() => {
+      const get = RTCPeerConnection.prototype.getStats
+      let lost = 0, seen: number | undefined
+      RTCPeerConnection.prototype.getStats = async function (selector) {
+        const report = new Map(await get.call(this, selector))
+        for (const [id, s] of report) {
+          if (s.type !== 'remote-inbound-rtp' || s.kind !== 'audio') continue
+          const sent = report.get(s.localId)?.packetsSent
+          if (sent) { lost += (sent - (seen ?? sent)) * .07; seen = sent }
+          report.set(id, { ...s, packetsLost: Math.floor(lost) })
+        }
+        for (const [id, s] of report) if (s.type === 'candidate-pair') report.set(id, { ...s, availableOutgoingBitrate: 3_000_000 })
+        return report as RTCStatsReport
+      }
+    })
+    await expect.poll(async () => (await camera())?.cap, { timeout: 30_000, intervals: [250] }).toBe(120_000)
+    await expect.poll(camera, { timeout: 30_000, intervals: [250] }).toEqual(whole)
+    // The loss goes on, and the picture is left alone: longer than four reports.
+    for (let i = 0; i < 25; i++) {
+      await sender.waitForTimeout(1_000)
+      expect(await camera()).toEqual(whole)
+      await expect(sender.locator('#speechPauseNote')).toBeHidden()
+    }
   } finally { await Promise.all([a.close(), b.close()]) }
 })
 

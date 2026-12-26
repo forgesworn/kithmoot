@@ -95,7 +95,7 @@ export async function openRtpSources(
   const owned = new Map<TrackRole, Owned>()
   const pending = new Map<TrackRole, Promise<void>>()
   const live = new Set<TrackRole>()
-  const speech = new SpeechPriority(() => {})
+  const speech = new SpeechPriority(() => {}, false)
   let pressure: Pressure
   let micPacketMs: 40 | 60 | undefined
   let polling: ReturnType<typeof setInterval> | undefined
