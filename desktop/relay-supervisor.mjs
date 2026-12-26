@@ -27,9 +27,19 @@ const messages = {
 }
 export function supervisorError(code) { return Object.assign(new Error(messages[code]), { code }) }
 
-/** The owner's home defaults (design, owner decisions of 28 October 2026).
- *  The aggregate cap is left at the node's own default, 625,000 bytes a second. */
-export const RELAY_CAPS = Object.freeze({ maxAllocations: 8, maxPerUser: 2, maxTcpConnections: 16, bytesPerSecond: 125000 })
+/** The owner's home defaults: about 8 Mbit/s for each connection (decided on
+ *  28 October 2026), and 16 connections, eight for each login and 20 Mbit/s in
+ *  all (26 December 2026). The speed limit counts both directions together, so
+ *  at the node's own default, 1 Mbit/s, two cameras got a quarter of what they
+ *  send. A relayed two-person call can take a connection for each person, and
+ *  the total, 20 Mbit/s, has to carry both.
+ *  A browser takes an allocation from each of its networks for each address,
+ *  UDP and TCP, so a computer on a VPN takes three or four, and a device's
+ *  login is the same for all its connections. With two a login, a restart from
+ *  a new address was refused until the old ones ran out. Eight leaves room for
+ *  one restart, and sixteen for two such people. */
+export const RELAY_CAPS = Object.freeze({ maxAllocations: 16, maxPerUser: 8, maxTcpConnections: 16, bytesPerSecond: 1_000_000,
+  aggregateBytesPerSecond: 2_500_000 })
 
 const HEX64 = /^[0-9a-f]{64}$/
 const PAIRING = /^[A-Za-z0-9_-]{43}$/
@@ -61,7 +71,8 @@ export function supervisedArgs({ pairingPublicKey, stateFile, controlRelays, bin
     ...controlRelays.flatMap(url => ['--control-relay', url]),
     '--bind', bind, '--listen-port', String(listenPort),
     '--max-allocations', String(RELAY_CAPS.maxAllocations), '--max-per-user', String(RELAY_CAPS.maxPerUser),
-    '--max-tcp-connections', String(RELAY_CAPS.maxTcpConnections), '--bytes-per-second', String(RELAY_CAPS.bytesPerSecond)]
+    '--max-tcp-connections', String(RELAY_CAPS.maxTcpConnections), '--bytes-per-second', String(RELAY_CAPS.bytesPerSecond),
+    '--aggregate-bytes-per-second', String(RELAY_CAPS.aggregateBytesPerSecond)]
 }
 
 /** A cleared environment: the node refuses every `SPRY_` setting it does not

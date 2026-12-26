@@ -136,7 +136,7 @@ export function createRelayPage(deps: RelayPageDeps) {
     if (!state || !shown) return
     switch (shown.control.kind) {
       case 'turn-on': {
-        if (!await deps.confirm(turnOnDialog(state.dailyLimit, deps.hideIp()))) return
+        if (!await deps.confirm(turnOnDialog(state.turnOnLimit ?? state.dailyLimit, deps.hideIp()))) return
         await deps.bridge.relayStart?.()
         return
       }

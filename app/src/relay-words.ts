@@ -19,6 +19,8 @@ export interface RelayHostState {
   /** Bytes relayed today, against `dailyLimit`. */
   today?: number
   dailyLimit?: number
+  /** What the Turn on notice asks for: above `dailyLimit` while an earlier, lower agreement holds. */
+  turnOnLimit?: number
   status: 'off' | 'starting' | 'running' | 'stopping' | 'failed' | 'cannot-host'
   error?: { code?: string }
   reason?: string
@@ -185,9 +187,9 @@ export const CHECK_DIALOG = {
   body: (room: string) => `Pick someone in ${room}. Their device connects to your relay once and tells you whether it got through. Your relay sees their internet address, as it would on a call. For your phone, turn its Wi-Fi off first.`,
 } as const
 
-const DEFAULT_LIMIT = 5_000_000_000
+const DEFAULT_LIMIT = 10_000_000_000
 
-/** Decimal units, en-GB: "0 MB", "under 1 MB", "300 MB", "1.2 GB", "5 GB". */
+/** Decimal units, en-GB: "0 MB", "under 1 MB", "300 MB", "1.2 GB", "10 GB". */
 export function formatBytes(bytes: number): string {
   if (!Number.isFinite(bytes) || bytes <= 0) return '0 MB'
   if (bytes < 1_000_000) return 'under 1 MB'
@@ -267,6 +269,7 @@ export function detailLines(state: RelayHostState, check: RelayCheckResult | und
     lines.push(`Relayed since it started: ${formatBytes(counts.bytesRelayed)}`)
   }
   lines.push(`Daily limit: ${formatBytes(state.dailyLimit ?? DEFAULT_LIMIT)}. When it's reached, the relay pauses until midnight.`)
+  if (state.turnOnLimit && state.dailyLimit && state.turnOnLimit > state.dailyLimit) lines.push(`To allow ${formatBytes(state.turnOnLimit)} a day, stop the relay and turn it on again.`)
   if (check && check.stage && !['reachable', 'checking'].includes(check.kind) && check.at !== undefined) {
     lines.push(`Last check: from ${check.who} ${whenText(check.at, now)}, stopped at the ${check.stage} step`)
   }

@@ -500,12 +500,18 @@ When it runs differs by platform, and is wider than the 28 October phrase
   `callrelay/CallRelayService.kt`). Whether it starts by itself after the
   phone restarts was not checked (K5 spec Q11 leaves it to the builder).
 
-Caps on both: 8 allocations, 2 per user, 16 TCP connections and 125,000
-bytes a second per allocation (`desktop/relay-supervisor.mjs:32`), with the
-node's own aggregate default. Daily limit: 5 GB on desktop
-(`desktop/relay-settings.mjs:14`), 2 GB on Android
-(android `callrelay/RelayConfig.kt:19`). The caps in the 26 October section
-above belong to the development-only controls, not to this relay.
+Caps on both: 16 allocations, 8 per login, 16 TCP connections, 1,000,000
+bytes a second (8 Mbit/s) per allocation and 2,500,000 bytes a second
+(20 Mbit/s) in all (`desktop/relay-supervisor.mjs`, `RELAY_CAPS`; android
+`callrelay/RelayConfig.kt`, `RelayCaps`). Daily limit: 10 GB on both
+(`desktop/relay-settings.mjs`, `DAILY_LIMIT_BYTES`; android `RelayCaps`), raised
+on 26 December 2026 from 5 GB on desktop and 2 GB on Android. A desktop
+relay that starts by itself, on open or after an update, keeps to the limit
+the person last agreed to at **Turn on**, 5 GB if that was before the change
+(`desktop/relay-host.mjs`, `agreed`). The Android relay never starts without
+**Turn on**, so nobody goes past what the notice said. The caps in
+the 26 October section above belong to the development-only controls, not to
+this relay.
 
 **ForgeSworn** writes and publishes the software, builds and signs the
 helper (Developer ID on macOS; unsigned on Windows, like the app), and pins
@@ -718,7 +724,7 @@ not ask (K5 Q9). Cancel has focus when it opens.
 
 As shipped behind the gates (`app/src/relay-words.ts:150`; android
 `ui/settings/CallRelayWords.kt:133`), with `<device>` "computer" or "phone"
-and `<limit>` 5 GB or 2 GB:
+and `<limit>` 10 GB:
 
 > **Turn on the call relay on this <device>?**
 >

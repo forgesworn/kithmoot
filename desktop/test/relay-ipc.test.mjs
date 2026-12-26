@@ -26,7 +26,7 @@ test('the relay channels answer the trusted main frame', async () => {
   assert.equal(await handlers.get(RELAY_CHANNELS.stop)(main), true)
   assert.equal(await handlers.get(RELAY_CHANNELS.startOnOpen)(main, true), true)
   assert.equal(await handlers.get(RELAY_CHANNELS.removeKeys)(main), true)
-  assert.deepEqual(calls, [['context', { participant: 'x' }], ['start', { person: true }], ['stop'], ['startOnOpen', true], ['removeKeys']])
+  assert.deepEqual(calls, [['context', { participant: 'x' }], ['start', { person: true, notice: true }], ['stop'], ['startOnOpen', true], ['removeKeys']])
 })
 
 test('a sender that is not the main frame is ignored on every channel', async () => {

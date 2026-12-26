@@ -169,21 +169,23 @@ resident; launch at login and a tray-only resident mode are out of scope
 
 ### 1.6 Resource caps
 
-Built-in defaults, lower than the server defaults because a home upload is
-small and every allocation port is a router entry [decision on values]:
+Built-in defaults, none above the server defaults because a home upload is
+small and every allocation port is a router entry (values decided on
+28 October and 26 December 2026, see **Caps** under the owner decisions):
 
 | Setting | Built-in default | Server default |
 |---|---|---|
 | `SPRY_MAX_ALLOCATIONS` | 16 | 32 |
-| `SPRY_MAX_ALLOCATIONS_PER_USER` | 4 | 8 |
+| `SPRY_MAX_ALLOCATIONS_PER_USER` | 8 | 8 |
 | `SPRY_MAX_TCP_CONNECTIONS` | 16 | 32 |
-| `SPRY_BYTES_PER_SECOND` (per allocation) | 250000 | 1000000 |
-| Aggregate bytes per second (new, PR S3) | 1500000 | none |
-| Daily relayed data, enforced by the host stopping the relay | 5 GB, adjustable down | none |
+| `SPRY_BYTES_PER_SECOND` (per allocation) | 1000000 | 1000000 |
+| Aggregate bytes per second (new, PR S3) | 2500000 | none |
+| Daily relayed data, enforced by the host stopping the relay | 10 GB | none |
 
 Before fixing the per-user cap, measure how many allocations one browser peer
 connection makes when the credential carries both a UDP and a TCP URL
-[unverified: libwebrtc may allocate once per TURN URL]. KithMoot calls are a
+[measured 26 December 2026: Chromium allocates once per network per TURN
+URL]. KithMoot calls are a
 mesh, so a guest who needs the relay in a five-person call holds four peer
 connections; the cap has to cover that or the call partly fails.
 
@@ -472,8 +474,8 @@ every change:
 | Charging | Required [decision: required or default-on but changeable] | Same |
 | Battery temperature below 40 °C and thermal status below `THERMAL_STATUS_MODERATE` | Required | Stop; resume after 10 minutes cool |
 | Battery level at least 50% | Required | Stop |
-| Daily relayed data | 2 GB | Stop until midnight |
-| Built-in caps | 8 allocations, 2 per user, 150000 bytes per second each, 800000 aggregate | Enforced by the node |
+| Daily relayed data | 10 GB | Stop until midnight |
+| Built-in caps | 16 allocations, 8 per login, 1000000 bytes per second each, 2500000 aggregate | Enforced by the node |
 
 Battery optimisation exemption is asked for only when the person turns the
 relay on, with a plain reason [unverified: whether a `specialUse` foreground
@@ -653,9 +655,20 @@ nothing is visible to users until K5 and A5.
   unmarked: two unmarked publishers name nobody, so Hide my IP guests fail
   closed and others are unaffected. The outside test answers only the single
   unmarked host.
-- **Caps:** the home defaults (8 allocations, 2 per user, 16 TCP, 125,000
-  bytes/s per allocation), raisable within Spry's maxima. Daily data limit
-  default set during the build PR and shown in the UI.
+- **Caps:** the home defaults (16 allocations, 8 per login, 16 TCP, 1,000,000
+  bytes/s per allocation, which is the 8 Mbit/s decided on, and 2,500,000
+  bytes/s in all), raisable within Spry's maxima. Until December the apps set
+  125,000 bytes/s, 1 Mbit/s for both directions together, and two cameras got
+  a quarter of what they send. They also allowed 2 per login. Measured in
+  Chromium: one connection takes an allocation from each network of the
+  computer for each address, two on an ordinary network and three with a VPN.
+  With 2, every new allocation after a change of address was refused (486) and
+  the call failed. With 4, four of six were refused. With 8 and 16 in all none
+  were, and the call was back in about 3 seconds. A router that grants fewer
+  than 16 ports still works, with fewer allocations. The daily data limit is
+  10 GB on both (26 December 2026), shown in the UI. It was 5 GB on desktop
+  and 2 GB on Android, which the higher speed could use up within one call. A desktop relay that
+  starts by itself keeps to the limit its person last agreed to at Turn on.
 - **Autostart:** only while KithMoot is open; no login item or tray relay.
 - **Crash:** restart automatically once, then stay stopped and say so.
 - **Permanent-only UPnP routers:** use the mapping, record it, remove it on
