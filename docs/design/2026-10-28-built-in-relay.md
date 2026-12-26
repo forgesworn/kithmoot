@@ -653,8 +653,11 @@ nothing is visible to users until K5 and A5.
   unmarked: two unmarked publishers name nobody, so Hide my IP guests fail
   closed and others are unaffected. The outside test answers only the single
   unmarked host.
-- **Caps:** the home defaults (8 allocations, 2 per user, 16 TCP, 125,000
-  bytes/s per allocation), raisable within Spry's maxima. Daily data limit
+- **Caps:** the home defaults (8 allocations, 2 per user, 16 TCP, 1,000,000
+  bytes/s per allocation, which is the 8 Mbit/s decided on, and 2,500,000
+  bytes/s in all), raisable within Spry's maxima. Until December the apps set
+  125,000 bytes/s, 1 Mbit/s for both directions together, and two cameras got
+  a quarter of what they send. Daily data limit
   default set during the build PR and shown in the UI.
 - **Autostart:** only while KithMoot is open; no login item or tray relay.
 - **Crash:** restart automatically once, then stay stopped and say so.

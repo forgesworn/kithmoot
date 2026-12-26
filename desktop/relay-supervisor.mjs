@@ -27,9 +27,13 @@ const messages = {
 }
 export function supervisorError(code) { return Object.assign(new Error(messages[code]), { code }) }
 
-/** The owner's home defaults (design, owner decisions of 28 October 2026).
- *  The aggregate cap is left at the node's own default, 625,000 bytes a second. */
-export const RELAY_CAPS = Object.freeze({ maxAllocations: 8, maxPerUser: 2, maxTcpConnections: 16, bytesPerSecond: 125000 })
+/** The owner's home defaults (owner decisions of 28 October 2026): about
+ *  8 Mbit/s for each connection. The limit counts both directions together, so
+ *  at the node's own default, 1 Mbit/s, two cameras got a quarter of what they
+ *  send. A relayed two-person call can take a connection for each person, and
+ *  the total, 20 Mbit/s, has to carry both. */
+export const RELAY_CAPS = Object.freeze({ maxAllocations: 8, maxPerUser: 2, maxTcpConnections: 16, bytesPerSecond: 1_000_000,
+  aggregateBytesPerSecond: 2_500_000 })
 
 const HEX64 = /^[0-9a-f]{64}$/
 const PAIRING = /^[A-Za-z0-9_-]{43}$/
@@ -61,7 +65,8 @@ export function supervisedArgs({ pairingPublicKey, stateFile, controlRelays, bin
     ...controlRelays.flatMap(url => ['--control-relay', url]),
     '--bind', bind, '--listen-port', String(listenPort),
     '--max-allocations', String(RELAY_CAPS.maxAllocations), '--max-per-user', String(RELAY_CAPS.maxPerUser),
-    '--max-tcp-connections', String(RELAY_CAPS.maxTcpConnections), '--bytes-per-second', String(RELAY_CAPS.bytesPerSecond)]
+    '--max-tcp-connections', String(RELAY_CAPS.maxTcpConnections), '--bytes-per-second', String(RELAY_CAPS.bytesPerSecond),
+    '--aggregate-bytes-per-second', String(RELAY_CAPS.aggregateBytesPerSecond)]
 }
 
 /** A cleared environment: the node refuses every `SPRY_` setting it does not

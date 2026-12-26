@@ -48,7 +48,9 @@ test('the command line is supervised standard mode with router mapping and the o
   assert.equal(value('--max-allocations'), String(RELAY_CAPS.maxAllocations))
   assert.equal(value('--max-per-user'), '2')
   assert.equal(value('--max-tcp-connections'), '16')
-  assert.equal(value('--bytes-per-second'), '125000')
+  // 8 Mbit/s for a connection. 125,000 bytes is 1 Mbit/s, too little for two cameras.
+  assert.equal(value('--bytes-per-second'), '1000000')
+  assert.equal(value('--aggregate-bytes-per-second'), '2500000')
   assert.equal(args.includes(secret), false, 'the TURN secret never goes on the command line')
   assert.equal(args.includes('--gateway'), false, 'the home router is found by the node itself')
   const vpn = supervisedArgs({ ...options, bind: '10.2.0.2', gateway: '10.2.0.1' })
