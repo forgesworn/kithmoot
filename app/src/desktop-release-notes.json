@@ -2,9 +2,10 @@
   {
     "desktopVersion": "0.1.302",
     "date": "26 December 2026",
-    "title": "Hear new voices straight away",
+    "title": "Hear new voices straight away, and steadier two-person video",
     "changes": [
-      "When somebody joined a call or first switched their microphone on, you could occasionally miss the first couple of seconds of what they said. That’s fixed."
+      "When somebody joined a call or first switched their microphone on, you could occasionally miss the first couple of seconds of what they said. That’s fixed.",
+      "In a call between two people, a connection that loses a little data could leave the camera blurred or paused for most of the call. KithMoot now brings the picture back if turning it down didn’t help the sound. Group calls work as before."
     ]
   },
   {
