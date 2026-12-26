@@ -64,7 +64,7 @@ it('keeps sending on the pair in use until its replacement has consent, and neve
   await vi.advanceTimersByTimeAsync(1)
   await send()
   expect(second.protocol.sendData).toHaveBeenCalledOnce()
-  expect(kept.counts).toEqual({ held: 3, stale: 0, again: 0 })
+  expect(kept.counts).toEqual({ held: 3, stale: 0, again: 0, early: 0 })
 })
 
 it('holds only a pair that has already been checked and used', async () => {
@@ -103,6 +103,21 @@ it('selects nothing from a check that used the previous credentials', async () =
   c.checkIncoming(check('two'), 'address', 'protocol')
   expect(checked).toHaveBeenCalledTimes(2)
   expect(kept.counts.stale).toBe(1)
+})
+
+it('answers only a check between two descriptions that were exchanged', async () => {
+  const { value, kept } = connection(), c = value as unknown as IceConnection
+  const answers = (names: string) => c.options.filterStunResponse!({ getAttributeValue: () => names }, 'address', 'protocol')
+  expect(answers('one:far')).toBe(true)
+  // The member has begun a renewal, and its offer is not here yet.
+  expect(answers('one:new')).toBe(false)
+  await value.restart()
+  value.remoteUsername = ''
+  expect(answers('two:')).toBe(false)
+  value.remoteUsername = 'new'
+  // The route in use, and the new one. Never one end of each.
+  expect(['one:far', 'two:new', 'one:new', 'two:far'].map(answers)).toEqual([true, true, false, false])
+  expect(kept.counts.early).toBe(4)
 })
 
 it('takes a new login without closing the allocation still in use, and proves the new one is on offer', async () => {
@@ -180,6 +195,40 @@ async function renewal(late: number, stun: number) {
     return { selected: !!node.nominated, took: performance.now() - began, again: kept.counts.again }
   } finally { await Promise.all([member.close(), node.close()]) }
 }
+
+interface Asking {
+  buildRequest(of: object): object
+  protocols: { localCandidate: { host: string; port: number }; request(message: object, to: [string, number], password: Buffer, tries: number): Promise<unknown> }[]
+}
+it('keeps answering for the route in use through a renewal, and says nothing to a new one before it is agreed', async () => {
+  vi.useRealTimers()
+  const server = await addressServer(), stun = server.address().port
+  const address = Object.values(networkInterfaces()).flat().find(a => a?.family === 'IPv4' && !a.internal)!.address
+  const options = { useIpv4: true, useIpv6: false, stunServer: ['127.0.0.1', stun] as [string, number], interfaceAddresses: { udp4: address } }
+  const member = new Connection(true, options), node = new Connection(false, options), kept = keepRoute(node as unknown as IceConnection, () => {})
+  const give = async (from: Connection, to: Connection) => {
+    for (const candidate of from.localCandidates.filter(c => c.type === 'host')) await to.addRemoteCandidate(candidate)
+    await to.addRemoteCandidate(undefined)
+    to.setRemoteParams({ iceLite: false, usernameFragment: from.localUsername, password: from.localPassword })
+  }
+  /** One question to the forwarder, by these names, from the member's own socket. */
+  const ask = (names: { local: string; remote: string; password: string }) => {
+    const { buildRequest, protocols: [from] } = member as unknown as Asking, { host, port } = (node as unknown as Asking).protocols[0]!.localCandidate
+    const request = buildRequest.call(member, { nominate: false, localUsername: names.local, remoteUsername: names.remote, iceControlling: true, localCandidate: from!.localCandidate })
+    return from!.request(request, [host, port], Buffer.from(names.password, 'utf8'), 2).then(() => 'answered', () => 'nothing')
+  }
+  try {
+    await Promise.all([member.gatherCandidates(), node.gatherCandidates()]); await give(member, node); await give(node, member)
+    await Promise.all([member.connect(), node.connect()])
+    const old = { local: member.localUsername, remote: node.localUsername, password: node.localPassword }
+    expect(await ask({ ...old, local: 'new' })).toBe('nothing')
+    expect(await ask(old)).toBe('answered')
+    await node.restart()
+    expect(await ask(old)).toBe('answered')
+    expect(await ask({ ...old, local: 'new' })).toBe('nothing')
+    expect(kept.counts.early).toBeGreaterThan(1)
+  } finally { await Promise.all([member.close(), node.close()]); server.close() }
+})
 
 it('selects the new route soon after a late answer, whenever that answer comes', async () => {
   vi.useRealTimers()

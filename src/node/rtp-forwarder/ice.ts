@@ -11,7 +11,13 @@
  * side picks that pair just before then, werift notes it, gives up, and asks
  * again only at the other side's next keepalive, seconds later.
  *
- * All three are corrected here on one connection, without changing the library.
+ * And it answers anybody who knows its password. During a renewal the member's
+ * browser asks about the forwarder's old address from its new one, before the
+ * offer is even here. An answer makes the browser stop looking for new routes.
+ * If the network it prefers was slower to get one, it then stays on the old
+ * route there, whose login is about to end, and the renewal fails.
+ *
+ * All four are corrected here on one connection, without changing the library.
  * [assertWerift] refuses any other version. */
 import { readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -46,7 +52,8 @@ export interface IceConnection {
   localCandidates: IceCandidate[]
   protocols: IceProtocol[]
   checkList: IcePair[]
-  options: { forceTurn?: boolean; turnTransport?: string; turnUsername?: string; turnPassword?: string }
+  options: { forceTurn?: boolean; turnTransport?: string; turnUsername?: string; turnPassword?: string
+    filterStunResponse?(message: { getAttributeValue(name: string): unknown }, address: unknown, protocol: unknown): boolean }
   turnServer?: readonly [string, number]
   restart(): Promise<void>
   resetNominatedPair(): void
@@ -74,8 +81,9 @@ export interface KeptRoute {
   closeAfter(protocol: IceProtocol): boolean
   release(): void
   readonly holding: boolean
-  /** Packets sent on a held pair, old-credential checks ignored, and pairs asked about again. */
-  readonly counts: Readonly<{ held: number; stale: number; again: number }>
+  /** Packets sent on a held pair, old-credential checks ignored, pairs asked
+   * about again, and checks left unanswered because nobody agreed to them. */
+  readonly counts: Readonly<{ held: number; stale: number; again: number; early: number }>
 }
 
 /** Call once, before the connection has a selected pair. Nothing is sent on
@@ -87,7 +95,17 @@ export function keepRoute(connection: IceConnection, refuse: () => void): KeptRo
     throw Error('Unexpected ICE connection')
   let held: { pair: IcePair; timer: ReturnType<typeof setTimeout>; close?: () => Promise<void> } | undefined
   let proven: IcePair | undefined, refused = false
-  const counts = { held: 0, stale: 0, again: 0 }, waiting = new Set<IcePair>()
+  const counts = { held: 0, stale: 0, again: 0, early: 0 }, waiting = new Set<IcePair>()
+  // Both names of each description that was exchanged, ours first. Old ones
+  // stay: the route in use is still asked about by them.
+  const agreed = new Set<string>(), agree = () => { if (connection.remoteUsername) agreed.add(connection.localUsername + ':' + connection.remoteUsername) }
+  const filter = connection.options.filterStunResponse
+  connection.options.filterStunResponse = (message, address, protocol) => {
+    agree()
+    if (agreed.has(String(message.getAttributeValue('USERNAME')))) return filter?.(message, address, protocol) ?? true
+    counts.early++
+    return false
+  }
   function release(): void {
     if (!held) return
     clearTimeout(held.timer)
@@ -103,7 +121,7 @@ export function keepRoute(connection: IceConnection, refuse: () => void): KeptRo
     held = { pair, timer: setTimeout(release, HOLD_MS) }
     held.timer.unref()
   }
-  connection.restart = function () { hold(); return restart.call(this) }
+  connection.restart = function () { agree(); hold(); return restart.call(this) }
   connection.resetNominatedPair = function () { hold(); return resetNominatedPair.call(this) }
   // Werift has already answered the check. Do not select a route from it.
   connection.checkIncoming = function (message, address, protocol) {
