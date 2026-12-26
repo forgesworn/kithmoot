@@ -28046,6 +28046,9 @@ async function openDmRelaySettings(): Promise<void> {
   await loadDmRelaySettings()
 }
 
+/** When this device last published an account's inbox relay list. */
+const dmRelayListSavedAt = new Map<string, number>()
+
 async function saveDmRelaySettings(): Promise<void> {
   if (!requireNostrFeature()) return
   const status = $('dmRelayStatus')
@@ -28054,7 +28057,7 @@ async function saveDmRelaySettings(): Promise<void> {
   const urls = dmRelayFieldUrls()
   let template: ReturnType<typeof dmRelayListTemplate>
   try {
-    template = dmRelayListTemplate(urls, nowSeconds())
+    template = dmRelayListTemplate(urls, nowSeconds(), dmRelayListSavedAt.get(account.pubkey))
   } catch (err) {
     status.textContent = `Not saved: ${describeError(err)}.`
     return
@@ -28063,7 +28066,10 @@ async function saveDmRelaySettings(): Promise<void> {
   status.textContent = 'Saving…'
   const pool = relayConnections.pool('profiles', dmRelayListHome(urls))
   try {
-    await pool.publish(await account.signer.signEvent(template))
+    const signed = await account.signer.signEvent(template)
+    // Before the publish: one that fails here may still have reached a relay.
+    dmRelayListSavedAt.set(account.pubkey, signed.created_at)
+    await pool.publish(signed)
     if (nostrSession === account) {
       status.textContent = 'Your Nostr inbox relays were published.'
       reconcilePeopleNostrInbox(true)
