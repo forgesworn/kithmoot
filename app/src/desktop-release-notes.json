@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.305",
+    "date": "27 December 2026",
+    "title": "Adding a relay for everyone answers sooner",
+    "changes": [
+      "“Add for everyone”, in a room’s relay settings, now answers in a few seconds. It used to wait up to half a minute for the relay that had stopped answering.",
+      "It says everyone will hear only once a relay the room already used has confirmed. Slower relays are still asked in the background, and KithMoot names any that didn’t confirm."
+    ]
+  },
+  {
     "desktopVersion": "0.1.304",
     "date": "26 December 2026",
     "title": "Older rooms keep working when a relay stops answering",
