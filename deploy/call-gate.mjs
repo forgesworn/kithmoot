@@ -14,26 +14,30 @@
 //
 // Usage:
 //   node deploy/call-gate.mjs            run every scenario (about 12 minutes);
-//                                        writes release/call-gates/<commit>.json
+//                                        writes release/call-gates/<commit>.json, and keeps
+//                                        everything it measured in runs/<commit>/<time>/
+//                                        Exits 1 when a call failed, 3 when only the test did.
 //   node deploy/call-gate.mjs --check    exit 0 only if that record passed and the
 //                                        checkout is unchanged (deploy.sh runs this)
 //   node deploy/call-gate.mjs --skip-record unavailable|defect
 //                                        print the record of a deploy without it
 //
 // Run it on a quiet machine with room for 14 Chromium renderers; a busy host
-// can fail a pair on its own. A red gate means rerun when the host is quiet or
-// fix the call, never deploy anyway: see SKIP_CATEGORIES for the only exceptions.
+// can fail a pair on its own. A red gate says what failed: the relay or the recorder
+// this test runs on (rerun when the host is quiet), or something unexplained (find out
+// why before another run). Never deploy anyway: see SKIP_CATEGORIES for the only exceptions.
 //
 // Env: CALL_GATE_PORT (4380; the test relay takes the port 100 above it),
 //      CALL_GATE_TURN_PORT (34790), CALL_GATE_SECONDS (30).
 
-import { execFileSync, spawn } from 'node:child_process'
+import { execFile, execFileSync, spawn } from 'node:child_process'
 import { once } from 'node:events'
-import { mkdirSync, openSync, closeSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
+import { appendFileSync, mkdirSync, openSync, closeSync, readFileSync, readdirSync, writeFileSync, existsSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { SCENARIOS, SETTLE_SECONDS, buildRecord, checkRecord, cutDevices, scenarioResult, skipRecord } from './call-gate-record.mjs'
+import { busiest, pausesDuring, quietTogether } from './call-gate-fault.mjs'
+import { SCENARIOS, SETTLE_SECONDS, buildRecord, checkRecord, cutDevices, onlyTestFaults, relayedDevices, scenarioResult, skipRecord } from './call-gate-record.mjs'
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
 process.chdir(root)
@@ -78,12 +82,42 @@ if (![port, port + 100, turnPort].every(p => Number.isInteger(p) && p > 1023 && 
   process.exit(2)
 }
 
-const runs = path.join('release', 'call-gates', 'runs', commit)
-mkdirSync(runs, { recursive: true, mode: 0o700 })
 const startedAt = new Date().toISOString()
+// A folder for each run: a rerun must never overwrite what a failed one measured.
+const runs = path.join('release', 'call-gates', 'runs', commit, startedAt.replaceAll(':', '').replace(/\.\d+/, ''))
+mkdirSync(runs, { recursive: true, mode: 0o700 })
 const loadAverageAtStart = os.loadavg()
 if (loadAverageAtStart[0] > os.cpus().length) {
   console.warn(`call gate: load ${loadAverageAtStart[0].toFixed(1)} on ${os.cpus().length} CPUs; a busy host can fail a pair by itself`)
+}
+
+// What else this machine was doing, every four seconds: program names and their CPU, kept
+// beside the run and never in the record.
+const machine = []
+const watch = setInterval(() => execFile('ps', ['-Ao', 'pcpu=,comm='], { maxBuffer: 8 << 20 }, (error, stdout) => {
+  if (error) return
+  const row = { at: Date.now(), load: os.loadavg()[0], programs: busiest(stdout) }
+  machine.push(row)
+  appendFileSync(path.join(runs, 'machine.log'), `${new Date(row.at).toISOString().slice(11, 19)} load ${row.load.toFixed(1)} ${row.programs.map(p => `${p.name} ${p.cpu}%`).join(', ')}\n`, { mode: 0o600 })
+}), 4_000)
+watch.unref()
+
+/** The lines that say why a workload failed, from what this run measured. */
+function reasons(result, report, relayed, cut, stats) {
+  if (!report || result.pass) return []
+  const from = Date.parse(report.measurementStartedAt ?? ''), clock = ms => new Date(from + ms).toISOString().slice(11, 19)
+  const pauses = pausesDuring(stats, report), together = quietTogether(report, relayed, cut)
+  const lines = {
+    'test-relay': ['the test\'s own relay was held up when every one of these was due, so this is not evidence against the call'],
+    recorder: ['the test\'s own recorder lost its clock, so this run measured nothing here'],
+    unexplained: ['not explained by the test: treat it as a call fault until shown otherwise'],
+  }[result.fault]
+  for (const p of pauses) lines.push(`the relay paused for ${p.ms} ms at ${clock(p.atMs)}`)
+  for (const t of together) lines.push(`all ${t.links} uncut ${t.route === 'relay' ? 'relayed' : 'direct'} links went quiet together for ${t.shortestMs} to ${t.longestMs} ms between ${clock(t.fromMs)} and ${clock(t.toMs)}, with no packets lost`)
+  const moment = pauses.length ? from + pauses[0].atMs : together.length ? from + together[0].toMs : NaN
+  const near = machine.filter(row => Math.abs(row.at - moment) <= 6_000).sort((a, b) => b.load - a.load)[0]
+  if (near?.programs.length) lines.push(`busiest then, at load ${near.load.toFixed(1)}: ${near.programs.map(p => `${p.name} ${p.cpu}%`).join(', ')}`)
+  return lines.map(line => `${result.kind}: ${line}`)
 }
 console.log(`call gate: ${commit.slice(0, 12)}, ${SCENARIOS.length} scenarios, ${seconds} s each workload`)
 
@@ -149,12 +183,15 @@ for (const scenario of SCENARIOS) {
   }
   const reports = reportsUnder(output)
   browser ??= reports.find(r => r?.browser)?.browser ?? null
-  const result = scenarioResult(scenario, exitCode, reports)
+  let relayStats
+  try { if (scenario.relay) relayStats = JSON.parse(readFileSync(path.join(runs, `${scenario.name}.turn.json`), 'utf8')) } catch { /* No stats, so nothing is excused. */ }
+  const result = scenarioResult(scenario, exitCode, reports, relayStats)
   results.push(result)
   const failures = result.workloads.flatMap(w => w.failures.map(f => `${w.kind} ${f.sender ?? '-'}->${f.receiver ?? '-'} ${f.kind} ${f.detail ?? ''}`.trim()))
   const notes = result.workloads.filter(w => !w.pass && !w.failures.length).map(w => `${w.kind}: ${w.failure ?? 'no verdict'}`)
   const settling = result.workloads.filter(w => w.settling?.missing).map(w => `${w.kind}: ${w.settling.missing} markers lost in the ${w.settling.seconds} s after the cut (one allowed per pair)`)
-  console.log(`call gate: ${scenario.name} ${result.pass ? 'passed' : 'FAILED'}${[...failures, ...notes, ...settling].map(line => `\n    ${line}`).join('')}`)
+  const why = result.workloads.flatMap(w => reasons(w, reports.find(r => r?.workload?.kind === w.kind), relayedDevices(scenario), cutDevices(scenario), relayStats))
+  console.log(`call gate: ${scenario.name} ${result.pass ? 'passed' : 'FAILED'}${[...failures, ...notes, ...settling, ...why].map(line => `\n    ${line}`).join('')}`)
 }
 
 const record = buildRecord({
@@ -165,6 +202,8 @@ const record = buildRecord({
   },
   browser, scenarios: results,
 })
-writeFileSync(recordPath, JSON.stringify(record, null, 2) + '\n', { mode: 0o600 })
-console.log(`call gate: ${record.pass ? 'PASSED' : 'FAILED'}; record in ${recordPath}, run logs in ${runs}`)
-process.exit(record.pass ? 0 : 1)
+clearInterval(watch)
+for (const file of [recordPath, path.join(runs, 'record.json')]) writeFileSync(file, JSON.stringify(record, null, 2) + '\n', { mode: 0o600 })
+const testOnly = onlyTestFaults(results)
+console.log(`call gate: ${record.pass ? 'PASSED' : testOnly ? 'FAILED, by the test and not by a call; run it again on a quieter machine' : 'FAILED'}; record in ${recordPath}, run logs in ${runs}`)
+process.exit(record.pass ? 0 : testOnly ? 3 : 1)

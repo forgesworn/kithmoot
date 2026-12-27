@@ -77,7 +77,8 @@ constrained uplink or a busy device, not a real phone, radio or carrier NAT.
 - `PERF_SETTLE_DEVICES` and `PERF_SETTLE_SECONDS` name the devices the relay
   cuts and give the call that long to adapt. The run is that much longer, and
   markers those devices lose meanwhile are counted apart (`settlingMissing`).
-  `missedAtMs` says when each lost marker was due.
+  `missedAtMs` says when each lost marker was due, and `repeatedAtMs` when each
+  marker heard twice was.
 - `PERF_SPEECH_PRIORITY=off` stores the "Prioritise speech" setting as off on
   every device. It is on by default, so leave the variable unset for the app's
   own behaviour and use `off` for the comparison run. `=1` stores `on`.
@@ -133,6 +134,30 @@ camera return (#1435). Without the allowance a run passed or failed on where
 that burst fell against one marker. Only the cut devices have it: a marker lost
 from any other sender fails the run at any time, and the packet and concealment
 limits still cover 30 seconds from the cut.
+
+A failed workload says why, in the output and as `fault` in the record. None of
+these is a pass:
+
+- `test-relay`: every sound it lost or split was due while the loopback relay was
+  held up. The relay times its own packet thread, and only pauses it recorded
+  itself count, only for links that use it. All relayed calls share that one
+  process, so when it stops they go quiet together, and the cut uplinks then
+  drop the burst that follows;
+- `recorder`: the synthetic microphone or the tab recorder lost its clock, so
+  nothing was measured;
+- `unexplained`: anything else. Treat it as a call fault until shown otherwise.
+
+The gate exits 3 when only the first two happened, and 1 otherwise. It also
+prints when every uncut link on one route went quiet at once with no packets
+lost, and the busiest programs at that moment. Those are clues, not excuses: an
+app fault could silence every link too. Each run keeps its reports, relay stats,
+record and `machine.log` in its own folder, so a rerun overwrites nothing.
+
+This came from two failures of one commit on 26 December 2026 (#1445). When six
+sounds were lost, every link through the relay had gone quiet for 220 to 330 ms,
+those from uncut senders without losing a packet, while the direct links beside
+them played on. The relay then read one file and wrote another on its packet
+thread; it no longer does.
 
 What it catches and what it does not, measured on the M4 on 15 December 2026:
 

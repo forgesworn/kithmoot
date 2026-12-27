@@ -14,7 +14,7 @@ import { callGateVerdict } from './performance-gate.js'
 import {
   duplicateDelayMs, installListeningMedia, listeningSourceState, listeningWorklet, markerBands,
   markerDurationMs, markerOffsetMs, markerPeriodMs, readListening, scheduleListeningDuplicate,
-  scheduleListeningGap, startListening,
+  RecorderFault, scheduleListeningGap, startListening,
 } from './performance-listening.js'
 import { TEST_RELAY_HTTP, TEST_RELAY_WS, testRelays } from './relays.js'
 import { RoomAgent } from '../src/agent.js'
@@ -582,7 +582,7 @@ for (const workload of workloads) {
       async function armListener(page: Page, device: number) {
         await page.bringToFront()
         await page.evaluate(startListening, { bands, worklet: listeningWorklet }).catch((cause: unknown) => {
-          throw new Error(`Device ${device + 1} tab-output reference check failed`, { cause })
+          throw new RecorderFault(`Device ${device + 1} tab-output reference check failed`, { cause })
         })
       }
       for (let device = 0; device < devices; device++) {
@@ -1008,10 +1008,14 @@ for (const workload of workloads) {
         // move one into another slot. The gate allows that much, because a loaded host
         // reaches 130 ms while joining, and refuses one that moves 100 ms during measurement.
         const driftLimitMs = gate ? markerPeriodMs / 10 : 100
-        expect(result.listening.sourceClocks.filter(({ before, after }) => [before, after].some(source =>
+        const badClocks = result.listening.sourceClocks.filter(({ before, after }) => [before, after].some(source =>
           source?.state !== 'running' || Math.abs(source.driftMs) > driftLimitMs) ||
-          (gate && before && after && Math.abs(after.driftMs - before.driftMs) > 100)), 'Synthetic microphone clock and capture state').toEqual([])
-        expect(result.listening.receivers.filter(receiver => !receiver.captureValid), 'Tab-output analyser clock and capture coverage').toEqual([])
+          (gate && before && after && Math.abs(after.driftMs - before.driftMs) > 100))
+        if (badClocks.length) throw new RecorderFault(`Synthetic microphone clock and capture state: ${JSON.stringify(badClocks)}`)
+        const badCaptures = result.listening.receivers.filter(receiver => !receiver.captureValid)
+        if (badCaptures.length) {
+          throw new RecorderFault(`Tab-output analyser clock and capture coverage: ${JSON.stringify(badCaptures.map(({ device, inputState, clock }) => ({ device, inputState, clock })))}`)
+        }
         if (devices === 2 && speakers === 2 && workload === 'audio' && !docked) {
           const controls = result.listening.controls = await runListeningControls(pages[0]!, pages[1]!)
           expect(controls.readings.map(({ captureValid, source }) => [captureValid, source.scored, source.missing, source.duplicated]),

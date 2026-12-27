@@ -15,9 +15,15 @@
 // --shape user=kbps:queueMs:lossPercent  limits what that user's client sends.
 // --down  user=kbps:queueMs:lossPercent  limits what arrives at that client.
 // --delay milliseconds added to every relayed packet in both directions.
+//
+// Every relayed call in a run shares this one process, so while it is held up they all
+// go quiet together, and a shaped uplink then drops the burst that follows. It therefore
+// touches no file on the thread that forwards packets, and its stats list each time that
+// thread ran late (`pauses`), so a sound lost here is not taken for one the call lost.
 import { createHash, createHmac, randomBytes } from 'node:crypto'
 import { createSocket } from 'node:dgram'
-import { readFileSync, writeFileSync } from 'node:fs'
+import { writeFileSync } from 'node:fs'
+import { readFile, writeFile } from 'node:fs/promises'
 import { performance } from 'node:perf_hooks'
 
 const args = process.argv.slice(2)
@@ -25,13 +31,23 @@ const option = name => { const at = args.indexOf(`--${name}`); return at >= 0 ? 
 const port = Number(option('port') ?? 34781), statsFile = option('stats'), delayMs = Number(option('delay') ?? 0)
 const maxAlloc = Number(option('max-alloc') ?? Infinity), perUser = Number(option('per-user') ?? Infinity)
 const gateFile = option('gate')
-let gateOn = !gateFile, gateRead = 0
-function gated() {
-  if (!gateFile) return true
-  const now = performance.now()
-  if (now - gateRead > 100) { gateRead = now; try { gateOn = readFileSync(gateFile, 'utf8').trim() === '1' } catch { gateOn = false } }
-  return gateOn
+/** Run `task` every `ms`, never two at once: a slow disk delays the next turn, not the packets. */
+function repeat(ms, task) {
+  let busy = false
+  setInterval(() => { if (!busy) { busy = true; task().catch(() => {}).finally(() => { busy = false }) } }, ms).unref()
 }
+let gateOn = !gateFile
+if (gateFile) repeat(100, async () => { gateOn = (await readFile(gateFile, 'utf8').catch(() => '')).trim() === '1' })
+
+const TICK_MS = 10, PAUSE_MS = 50, MAX_PAUSES = 500
+const pauses = [] // when the packet thread ran late: wall clock at the start, and how long
+let ticked = performance.now()
+setInterval(() => {
+  const now = performance.now(), late = now - ticked - TICK_MS
+  ticked = now
+  if (late >= PAUSE_MS && pauses.length < MAX_PAUSES) pauses.push({ at: Math.round(Date.now() - late), ms: Math.round(late) })
+}, TICK_MS).unref()
+
 const credential = option('credential') ?? 'perf', realm = 'perf.relay'
 const rules = text => new Map((text ?? '').split(',').filter(Boolean).map(item => {
   const [user, spec] = item.split('='), [kbps, queueMs, loss] = spec.split(':').map(Number)
@@ -74,7 +90,7 @@ const clients = new Map() // "ip:port" -> allocation
 const totals = { quotaRefused: 0, allocations: 0, refreshes: 0, sendIndications: 0, channelData: 0, fromPeers: 0, refusedPeers: 0 }
 
 function shaped(rule, bytes, send) {
-  if (!rule || !gated()) { if (delayMs) setTimeout(send, delayMs); else send(); return }
+  if (!rule || !gateOn) { if (delayMs) setTimeout(send, delayMs); else send(); return }
   rule.packets++
   if (rule.loss && Math.random() * 100 < rule.loss) { rule.lost++; return }
   const now = performance.now(), start = Math.max(now, rule.busyUntil), wait = start - now
@@ -172,9 +188,9 @@ function snapshot() {
   const shape = rule => rule && { kbps: rule.kbps, queueMs: rule.queueMs, lossPercent: rule.loss, offeredPackets: rule.packets, sentBytes: rule.bytes, tailDropped: rule.dropped, randomLost: rule.lost, maxQueueWaitMs: Math.round(rule.maxWaitMs * 10) / 10 }
   for (const [user, rule] of up) (users[user] ??= {}).uplinkShaper = shape(rule)
   for (const [user, rule] of down) (users[user] ??= {}).downlinkShaper = shape(rule)
-  return { delayMs, totals, users }
+  return { delayMs, totals, users, pauses }
 }
-const write = () => { if (statsFile) writeFileSync(statsFile, JSON.stringify(snapshot(), null, 2)) }
-setInterval(write, 2000).unref()
-for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => { write(); process.exit(0) })
+const stats = () => JSON.stringify(snapshot(), null, 2)
+if (statsFile) repeat(2000, () => writeFile(statsFile, stats()))
+for (const signal of ['SIGTERM', 'SIGINT']) process.on(signal, () => { if (statsFile) writeFileSync(statsFile, stats()); process.exit(0) })
 socket.bind(port, '127.0.0.1', () => console.log(`perf turn relay on 127.0.0.1:${port}`))
