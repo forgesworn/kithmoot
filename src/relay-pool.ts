@@ -134,6 +134,15 @@ export interface RelayHealth extends RelayConfig {
   readEvidence?: ReadEvidence
 }
 
+/** A decision meant for every relay reached only some: which did not answer,
+ *  and which did, for a caller that can say what that means. */
+export class RelayHandoverError extends Error {
+  constructor(readonly missing: string[], readonly confirmed: string[]) {
+    super(`Room relay handover was not acknowledged by ${missing.join(', ')}`)
+    this.name = 'RelayHandoverError'
+  }
+}
+
 export type ReadEvidence = 'confirmed' | 'refused' | 'authentication-required'
 
 /** What the pool knows about one relay that acknowledged one event. */
@@ -789,8 +798,9 @@ export class NostrRelayPool implements RelayTransport {
       if (options.allRelays) await carrier.settled()
       if (!current()) throw new Error('Publication is no longer authorised.')
       if (options.allRelays) {
-        const missing = carrier.health().filter(relay => relay.write && !relay.lastPublishedAt)
-        if (missing.length) throw new Error(`Room relay handover was not acknowledged by ${missing.map(relay => relay.url).join(', ')}`)
+        const writable = carrier.health().filter(relay => relay.write)
+        const missing = writable.filter(relay => !relay.lastPublishedAt)
+        if (missing.length) throw new RelayHandoverError(missing.map(relay => relay.url), writable.filter(relay => relay.lastPublishedAt).map(relay => relay.url))
       }
       // The guarded carrier owns the socket, but the held pool owns the
       // visible relay health. Transfer only its observed OK receipts.

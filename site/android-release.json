@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.277",
-  "versionCode": 300,
+  "versionName": "0.6.279",
+  "versionCode": 302,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93507015,
-  "apkSha256": "cfa1d91b3f5b70c0f8b8933da8c06e294d13a8dea6bd255766c28659640d607a",
+  "apkBytes": 93523399,
+  "apkSha256": "801df8ce68057e0c2a4f858e349beecdfc460c90c81ebb3a0799ca487e278a99",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,11 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.277-production.apk",
+  "downloadFilename": "kithmoot-0.6.279-production.apk",
   "releaseNotes": [
-    "A phone that has sent about 1,000 files can carry on sending. Before, KithMoot could refuse the next one.",
-    "The list of files to tidy up later now holds about 2,900. When it's full, KithMoot may not be able to delete the oldest for you."
+    "Rooms made on relays that stopped answering some home connections now use today's too, and a room's maker can add one for everyone.",
+    "In a two-person call, your camera comes back if turning it down didn't help the sound. It could stay blurred or paused before.",
+    "The call relay on this phone is faster, lets people reconnect after a network change, and its daily limit is now 10 GB."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-25T22:55:59Z"
+  "published": "2026-12-26T19:46:35Z"
 }

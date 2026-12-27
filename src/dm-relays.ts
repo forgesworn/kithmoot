@@ -76,13 +76,15 @@ export function latestDmRelayList(events: readonly Event[], author: string): str
 }
 
 /** The unsigned event that publishes a DM relay list. Throws on a list with
- *  no usable relay, or more than `MAX_DM_RELAYS`. */
-export function dmRelayListTemplate(relays: readonly string[], now: number): EventTemplate {
+ *  no usable relay, or more than `MAX_DM_RELAYS`. `replaces` is when the list
+ *  it takes over from was made: two made in one second would be told apart by
+ *  id alone, and the older could win. */
+export function dmRelayListTemplate(relays: readonly string[], now: number, replaces = 0): EventTemplate {
   const urls = canonicalList(relays)
   if (urls.length !== relays.length) throw new Error('every relay must be a wss:// address')
   if (urls.length === 0) throw new Error('a DM relay list needs at least one relay')
   if (urls.length > MAX_DM_RELAYS) throw new Error(`a DM relay list can name at most ${MAX_DM_RELAYS} relays`)
-  return { kind: KIND_DM_RELAYS, created_at: now, tags: urls.map(url => ['relay', url]), content: '' }
+  return { kind: KIND_DM_RELAYS, created_at: Math.max(now, replaces + 1), tags: urls.map(url => ['relay', url]), content: '' }
 }
 
 /**

@@ -4,6 +4,7 @@ import { schnorr } from '@noble/curves/secp256k1.js'
 import { MAX_RELAY_HINTS } from './network-hints.js'
 import { MAX_POOL_RELAYS, normaliseRelayConfig, type RelayConfig } from './relay-pool.js'
 import { isInvitationRelays, MAX_INVITATION_RELAYS } from './persistent-invitation.js'
+import { DEFAULT_PUBLIC_RELAYS, FORMER_DEFAULT_RELAYS, PROJECT_RELAY } from './public-relays.js'
 
 /**
  * A room's own relay list, signed by the room's authority.
@@ -100,6 +101,41 @@ export function invitationRelaysFrom(urls: readonly string[]): string[] {
     if (out.length === MAX_INVITATION_RELAYS) break
   }
   return out
+}
+
+/**
+ * Today's default relays that a room made on earlier defaults lacks.
+ *
+ * A room is fixed to the relays it was made on, so one made on a default that
+ * has since stopped answering loses that route for good, and its maker may be
+ * long gone. Every app and agent works this out for itself from the same list
+ * and adds the same relays to its own, so members meet there with nothing
+ * signed and nothing taken away.
+ *
+ * Only a room nobody chose the relays of: at least two public relays, every
+ * one a present or former default, and at least one former. Anything else,
+ * including a single relay, may be a deliberate choice and gets nothing.
+ */
+export function missingDefaultRelays(room: readonly string[]): string[] {
+  let urls: string[]
+  try { urls = [...new Set(room.map(url => normaliseRelayConfig([url])[0]!.url))] } catch { return [] }
+  const current = DEFAULT_PUBLIC_RELAYS.map(relay => relay.url)
+  const chosen = urls.filter(url => url !== PROJECT_RELAY)
+  if (chosen.length < 2 || !chosen.some(url => FORMER_DEFAULT_RELAYS.includes(url))) return []
+  if (!chosen.every(url => current.includes(url) || FORMER_DEFAULT_RELAYS.includes(url))) return []
+  return current.filter(url => !urls.includes(url))
+}
+
+/** A saved list with its former defaults swapped for the present ones it
+ *  lacks, or undefined when it names no former default or lacks none. For
+ *  offering, never for applying unasked: the list is somebody's own. */
+export function withTodaysDefaults(relays: readonly RelayConfig[]): { from: string[]; to: string[]; relays: RelayConfig[] } | undefined {
+  const from = relays.filter(relay => FORMER_DEFAULT_RELAYS.includes(relay.url)).map(relay => relay.url)
+  const kept = relays.filter(relay => !from.includes(relay.url))
+  // A full list takes only what fits: none of the person's own is cut for it.
+  const to = DEFAULT_PUBLIC_RELAYS.map(relay => relay.url).filter(url => !relays.some(relay => relay.url === url)).slice(0, Math.max(0, MAX_POOL_RELAYS - kept.length))
+  if (!from.length || !to.length) return
+  return { from, to, relays: [...kept, ...to.map(url => ({ url, read: true, write: true }))] }
 }
 
 /** A participant's pool for a room: the room's relays first, read and write,

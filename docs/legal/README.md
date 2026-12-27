@@ -12,7 +12,7 @@ writes need a sign-in with a key on its list, and from anyone else it
 accepts only sealed messages and signer requests addressed to those keys,
 as recorded in the operator's relay position note. The web app's suggested
 relays are third-party only (relay.primal.net, relay.ditto.pub,
-offchain.pub); the in-development Android client leads with
+nostr.data.haus, which replaced offchain.pub on 26 December 2026); the in-development Android client leads with
 relay.trotters.cc, a divergence the owner blessed on 2 November 2026
 (docs/decisions.md, decision (a), bounded by three conditions). Its file
 store, meeting codes and message-drop service stay closed. A separate

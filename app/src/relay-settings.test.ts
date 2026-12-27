@@ -1,7 +1,7 @@
 import { describe, expect, it, beforeAll, vi } from 'vitest'
 import { useWebSocketImplementation } from 'nostr-tools/pool'
 import { finalizeEvent, generateSecretKey } from 'nostr-tools/pure'
-import { currentRoomRelayHints, RelayConnections, profilePreference } from './relay-settings.js'
+import { currentRoomRelayHints, RelayConnections, profilePreference, roomRelayRepair } from './relay-settings.js'
 import { NostrRelayPool } from '../../src/relay-pool.js'
 import { FakeWebSocket, fakeRelay, resetFakeRelays } from '../../test/fake-socket.js'
 
@@ -17,16 +17,17 @@ function storage() {
 }
 
 describe('device relay preferences', () => {
-  it('adds the solid public fallback to invitations carrying the exact old default pair', () => {
+  it('adds today\'s defaults to invitations carrying the old default pair', () => {
     expect(currentRoomRelayHints(['wss://relay.primal.net', 'wss://nos.lol'])).toEqual([
       { url: 'wss://relay.primal.net/', read: true, write: true },
       { url: 'wss://nos.lol/', read: true, write: true },
       { url: 'wss://relay.ditto.pub/', read: true, write: true },
+      { url: 'wss://nostr.data.haus/', read: true, write: true },
     ])
   })
 
   it('adds nothing to a room fixed to the three current defaults', () => {
-    const current = ['wss://relay.primal.net/', 'wss://relay.ditto.pub/', 'wss://offchain.pub/']
+    const current = ['wss://relay.primal.net/', 'wss://relay.ditto.pub/', 'wss://nostr.data.haus/']
     expect(currentRoomRelayHints(current)).toBe(current)
   })
 
@@ -89,6 +90,71 @@ describe('device relay preferences', () => {
       expect(profilePreference(saved)).toBe(false)
     }
     expect(profilePreference({ getItem() { throw new Error('storage unavailable') } })).toBe(false)
+  })
+})
+
+describe('a room made on earlier defaults', () => {
+  const roomId = 'a'.repeat(64)
+  const made = ['wss://relay.primal.net/', 'wss://relay.ditto.pub/', 'wss://offchain.pub/']
+  const today = 'wss://nostr.data.haus/'
+  const urls = (connections: RelayConnections, hints: string[] = []) => connections.configuration(room, hints).map(relay => relay.url)
+
+  it('also uses today\'s, after its own, whatever its link names', () => {
+    const connections = new RelayConnections(storage(), defaults)
+    connections.setRoomRelays(roomId, { fixed: made, signed: true })
+    expect(urls(connections)).toEqual([...made, 'wss://default.test/', today])
+    expect(urls(connections, ['wss://maker.test/'])).toEqual([...made, 'wss://maker.test/', today])
+    // Listed as this device's own, so it can be removed there.
+    expect(connections.personal(room).map(relay => relay.url)).toContain(today)
+  })
+
+  it('keeps them when its authority adds a relay of its own', () => {
+    const connections = new RelayConnections(storage(), defaults)
+    connections.setRoomRelays(roomId, { fixed: made, signed: true })
+    connections.setRoomRelays(roomId, { added: ['wss://owner.test/'] })
+    expect(urls(connections)).toEqual([...made, 'wss://owner.test/', 'wss://default.test/', today])
+  })
+
+  it('stays without one this device removed for the room', () => {
+    const connections = new RelayConnections(storage(), defaults)
+    connections.setRoomRelays(roomId, { fixed: made, signed: true })
+    connections.save(room, connections.personal(room).filter(relay => relay.url !== today))
+    expect(urls(connections)).not.toContain(today)
+  })
+
+  it('works from the snapshot its maker took, when nothing else is known', () => {
+    const saved = storage()
+    const connections = new RelayConnections(saved, made)
+    connections.inheritDefaults(room)
+    expect(urls(new RelayConnections(saved, defaults))).toEqual([...made, today])
+  })
+
+  it('is told apart from a room on relays somebody chose', () => {
+    const connections = new RelayConnections(storage(), defaults)
+    connections.setRoomRelays(roomId, { fixed: ['wss://offchain.pub/', 'wss://mine.test/'], signed: true })
+    expect(urls(connections)).toEqual(['wss://offchain.pub/', 'wss://mine.test/', 'wss://default.test/'])
+  })
+})
+
+describe('the relay a room\'s maker is offered for everyone', () => {
+  const primal = 'wss://relay.primal.net/', ditto = 'wss://relay.ditto.pub/', silent = 'wss://silent.test/', mine = 'wss://mine.test/'
+  const up = (url: string) => ({ url, read: true, write: true, state: 'connected' as const })
+  const down = (url: string) => ({ url, read: true, write: true, state: 'disconnected' as const, lastError: 'refused' })
+
+  it('is one the room lacks, when one of its own is silent', () => {
+    expect(roomRelayRepair([mine, silent], [up(mine), down(silent)])).toEqual({ silent: [silent], next: primal })
+  })
+  it('is one already answering here, if any, and never one that is failing', () => {
+    expect(roomRelayRepair([mine, silent], [up(mine), down(silent), up(ditto)])?.next).toBe(ditto)
+    expect(roomRelayRepair([mine, silent], [up(mine), down(silent), down(primal)])?.next).toBe(ditto)
+  })
+  it('is not offered when nothing answers, since the device is then offline', () => {
+    expect(roomRelayRepair([mine, silent], [down(mine), down(silent)])).toBeUndefined()
+  })
+  it('is not offered when every relay is answering, here or on another connection, or has yet to be tried', () => {
+    expect(roomRelayRepair([mine, silent], [up(mine), up(silent)])).toBeUndefined()
+    expect(roomRelayRepair([mine, silent], [up(mine), down(silent)], url => url === silent)).toBeUndefined()
+    expect(roomRelayRepair([mine, silent], [up(mine), { ...down(silent), lastError: undefined }])).toBeUndefined()
   })
 })
 

@@ -128,22 +128,27 @@ is uploaded.
 ## Relays
 
 Rooms start on three public relays run by other people unless you change
-them: relay.primal.net, nostr.oxtr.dev and relay.ditto.pub. To add your
+them: relay.primal.net, relay.ditto.pub and nostr.data.haus. To add your
 own, open **Settings**, **Connections**, **Nostr relays**. A room you start
 keeps the relays you had at the time, and every member uses them for that
-room, whatever else they have set.
+room, whatever else they have set. A room made on KithMoot's earlier defaults
+uses today's as well. If one of a room's relays stops answering, the person who
+made the room is offered a working one for everyone, under **Nostr relays** with
+the room open.
 
 | Relay | Run by | Quiet rooms | Checked |
 |---|---|---|---|
-| relay.primal.net | Primal Public Relay | Yes | 21 October 2026 |
+| relay.primal.net | Primal Public Relay | Yes | 26 December 2026 |
+| relay.ditto.pub | Ditto Relay | Yes | 26 December 2026 |
+| nostr.data.haus | data.haus nostr relay | Yes | 26 December 2026 |
+| offchain.pub | offchain.pub | No | 30 October 2026 |
 | nostr.oxtr.dev | 0xtr relay | Yes | 21 October 2026 |
-| relay.ditto.pub | Ditto Relay | Yes | 21 October 2026 |
-| offchain.pub | offchain.pub | No | 21 October 2026 |
 
 The first three are the defaults. All are free, name a contact, support
-NIP-40 expiry and held KithMoot's room messages when read on 21 October
-2026. "Quiet rooms" means the relay held and served gift wraps without
-sign-in. On 1 October Primal kept a room invitation for under a day; a room
+NIP-40 expiry and held KithMoot's room messages when last checked. On 26
+December 2026 offchain.pub and nostr.oxtr.dev answered servers but not a UK
+home line, so neither is a default. "Quiet rooms" means the relay held and
+served gift wraps without sign-in. On 1 October Primal kept a room invitation for under a day; a room
 writes to all of its relays, and the device that made a link signs its
 invitation again while the room is open. The list and its criteria are in
 `src/public-relays.ts`.

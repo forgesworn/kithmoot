@@ -61,6 +61,17 @@ describe('DM relay lists', () => {
     const forged = { ...wire(list(sk, ['wss://forged.example'], NOW + 20)), sig: '0'.repeat(128) }
     expect(latestDmRelayList([newer, forged], me)).toEqual(c('wss://new.example'))
   })
+
+  it('makes a list saved in the same second as the one it replaces the later of the two', () => {
+    const sk = generateSecretKey(), me = getPublicKey(sk)
+    // Ids decide a tie, so several first lists cover both ways it could fall.
+    for (let i = 0; i < 12; i++) {
+      const first = finalizeEvent(dmRelayListTemplate([`wss://old${i}.example`], NOW), sk)
+      const second = finalizeEvent(dmRelayListTemplate(['wss://new.example'], NOW, first.created_at), sk)
+      expect(latestDmRelayList([first, second], me)).toEqual(c('wss://new.example'))
+    }
+    expect(dmRelayListTemplate(['wss://new.example'], NOW, NOW - 50).created_at).toBe(NOW)
+  })
 })
 
 describe('relaysForPrivateConversation', () => {

@@ -449,7 +449,7 @@ test('a private conversation is started on the relays its starter listed for pri
     await openSettings(page, 'Relays')
     await page.locator('#dmRelaySettingsOpen').click()
     await expect(page.locator('#dmRelayStatus')).toHaveText('Public defaults are ready. Save them to receive Nostr messages and invitations, or edit the list.')
-    await expect(page.locator('#dmRelayList')).toHaveValue('wss://relay.primal.net/\nwss://nos.lol/\nwss://relay.ditto.pub/')
+    await expect(page.locator('#dmRelayList')).toHaveValue('wss://relay.primal.net/\nwss://relay.ditto.pub/\nwss://nostr.data.haus/')
     expect(await relayHolds({ kinds: [10050], authors: [getPublicKey(secret)] })).toHaveLength(0)
     await page.locator('#dmRelayList').fill(`wss://dm.example\n${relay.href}`)
     await page.locator('#dmRelaySave').click()
@@ -460,6 +460,23 @@ test('a private conversation is started on the relays its starter listed for pri
     await page.locator('#dmRelaySettingsClose').click()
     await page.locator('#dmRelaySettingsOpen').click()
     await expect(page.locator('#dmRelayList')).toHaveValue(`wss://dm.example/\n${relay.href}`)
+    await expect(page.locator('#dmRelaySwapRow')).toBeHidden()
+
+    // A list naming a relay some connections cannot reach is offered another
+    // in its place, and nothing is published until the person saves it.
+    await page.locator('#dmRelayList').fill(`wss://nos.lol/\n${relay.href}`)
+    await page.locator('#dmRelaySave').click()
+    await expect.poll(async () => (await relayHolds({ kinds: [10050], authors: [getPublicKey(secret)] })).some(list => list.tags.some(tag => tag[1] === 'wss://nos.lol/'))).toBe(true)
+    await page.locator('#dmRelaySettingsClose').click()
+    await page.locator('#dmRelaySettingsOpen').click()
+    await expect(page.locator('#dmRelaySwapText')).toContainText('nos.lol has stopped answering some internet connections')
+    await page.getByRole('button', { name: 'Use relay.primal.net instead', exact: true }).click()
+    await expect(page.locator('#dmRelayList')).toHaveValue(`wss://relay.primal.net/\n${relay.href}`)
+    await expect(page.locator('#dmRelaySwapRow')).toBeHidden()
+    expect((await relayHolds({ kinds: [10050], authors: [getPublicKey(secret)] })).some(list => list.tags.some(tag => tag[1] === 'wss://relay.primal.net/'))).toBe(false)
+    await page.locator('#dmRelayList').fill(`wss://dm.example\n${relay.href}`)
+    await page.locator('#dmRelaySave').click()
+    await expect(page.locator('#dmRelayStatus')).toHaveText('Your Nostr inbox relays were published.')
     await page.locator('#dmRelaySettingsClose').click()
 
     await page.goto(link)

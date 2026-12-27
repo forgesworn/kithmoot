@@ -103,8 +103,9 @@ describe('authority-sensitive relay publication', () => {
     pool.setRelays([existing.url, added.url])
     const sent = pool.publishGuarded(event(), () => true, { allRelays: true })
     const rejected = expect(sent).rejects.toThrow('Room relay handover was not acknowledged by ' + existing.url)
+    const parts = expect(sent).rejects.toMatchObject({ missing: [existing.url], confirmed: [added.url] })
     await vi.advanceTimersByTimeAsync(21_000)
-    await rejected
+    await rejected; await parts
     expect(added.stored).toHaveLength(1)
     expect(existing.stored).toHaveLength(0)
     expect(existing.stalled.size).toBe(0)

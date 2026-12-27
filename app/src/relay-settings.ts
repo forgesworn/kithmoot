@@ -6,7 +6,8 @@ import { NostrRelayPool, normaliseRelayConfig, MAX_POOL_RELAYS, READ_EVIDENCE_RA
 import { KINDS } from '../../src/kinds.js'
 import { MAX_RELAY_HINTS } from '../../src/network-hints.js'
 import { isInvitationRelays } from '../../src/persistent-invitation.js'
-import { withRoomRelays } from '../../src/room-relays.js'
+import { missingDefaultRelays, withRoomRelays, withTodaysDefaults } from '../../src/room-relays.js'
+import { DEFAULT_PUBLIC_RELAYS } from '../../src/public-relays.js'
 
 import type { ManagedRelayPool } from './browser-room-pool.js'
 import type { ParticipantIdentity } from '../../src/identity.js'
@@ -30,19 +31,18 @@ const CIRCLE_KEY = 'kithmoot.circle.v1'
  *  eight) and whether they came from its signed group invitation (or this
  *  device made the room) rather than a link's unsigned hints. */
 const ROOM_RELAYS_KEY = 'kithmoot.room-relays-fixed.v1'
-const LEGACY_PUBLIC_RELAYS = new Set(['wss://nos.lol/', 'wss://relay.primal.net/'])
-const PUBLIC_FALLBACK_RELAY = 'wss://relay.ditto.pub/'
 type StorageLike = Pick<Storage, 'getItem' | 'setItem'>
 type RelayHints = (string | RelayConfig)[]
 
-/** Rooms made before the third public fallback joined the defaults carry only this exact
- * pair in their invitation. Give those rooms the current third route at use
- * time without changing arbitrary, private or permissioned relay choices. */
+/** Rooms made on earlier defaults carry only those in their invitation. Give
+ * them today's as well at use time (`missingDefaultRelays`) without changing
+ * arbitrary, private or permissioned relay choices. */
 export function currentRoomRelayHints(hints: RelayHints): RelayHints {
   let relays: RelayConfig[]
   try { relays = normaliseRelayConfig(hints) } catch { return hints }
-  if (relays.length !== LEGACY_PUBLIC_RELAYS.size || !relays.every(relay => relay.read && relay.write && LEGACY_PUBLIC_RELAYS.has(relay.url))) return hints
-  return [...relays, { url: PUBLIC_FALLBACK_RELAY, read: true, write: true }]
+  if (!relays.every(relay => relay.read && relay.write)) return hints
+  const missing = missingDefaultRelays(relays.map(relay => relay.url))
+  return missing.length ? [...relays, ...missing.map(url => ({ url, read: true, write: true }))] : hints
 }
 
 /** Public relays that answer this client's read/write pattern with per-address
@@ -308,8 +308,15 @@ export class RelayConnections {
   #configuration(scope: string, hints: RelayHints): RelayConfig[] {
     if (this.#saved[scope]) return normaliseRelayConfig(this.#saved[scope])
     const inherited = this.#saved[scope.replace(/^room:/, 'inherited:')]
-    if (hints.length) return normaliseRelayConfig(currentRoomRelayHints(hints.slice(0, MAX_POOL_RELAYS))).map(relay => inherited?.find(saved => saved.url === relay.url) ?? relay)
-    return normaliseRelayConfig(inherited ?? this.#saved.default ?? this.defaults)
+    const own = hints.length
+      ? normaliseRelayConfig(currentRoomRelayHints(hints.slice(0, MAX_POOL_RELAYS))).map(relay => inherited?.find(saved => saved.url === relay.url) ?? relay)
+      : normaliseRelayConfig(inherited ? currentRoomRelayHints(inherited) : this.#saved.default ?? this.defaults)
+    // By the relays the room was made on, whatever its link or its authority
+    // added since: every member works out the same ones. An explicit choice
+    // for the room, above, is left as it is, so removing one of these sticks.
+    const made = this.#fixed[/^room:([a-f0-9]{64})$/.exec(scope)?.[1] ?? '']?.c ?? []
+    const missing = missingDefaultRelays(made).filter(url => !own.some(relay => relay.url === url))
+    return [...own, ...missing.map(url => ({ url, read: true, write: true }))]
   }
   #marked(relays: RelayConfig[]): RelayConfig[] {
     return relays.map(relay => {
@@ -550,6 +557,21 @@ export function nip05VerifyPreference(storage: Pick<Storage, 'getItem'>): boolea
   try { return storage.getItem('kithmoot.nip05.verify') === 'true' } catch { return false }
 }
 
+/**
+ * One of a room's own relays (`room`) isn't answering this device: which, and
+ * the relay its maker could add for everyone. Nothing while this device has no
+ * relay at all, since then it is the device's connection that is down and not
+ * the relays, and nothing when every relay left to add is failing here too.
+ */
+export function roomRelayRepair(room: readonly string[], health: readonly RelayHealth[], elsewhere: (url: string) => boolean = () => false): { silent: string[]; next: string } | undefined {
+  if (!health.some(relay => relay.state === 'connected')) return
+  const failing = (url: string) => !elsewhere(url) && health.some(relay => relay.url === url && relay.state !== 'connected' && !!relay.lastError && !relay.authentication)
+  const silent = room.filter(failing)
+  const candidates = DEFAULT_PUBLIC_RELAYS.map(relay => relay.url).filter(url => !room.includes(url) && !failing(url))
+  const next = candidates.find(url => health.some(relay => relay.url === url && relay.state === 'connected')) ?? candidates[0]
+  return silent.length && next ? { silent, next } : undefined
+}
+
 export class RelaySettingsPanel {
   #scope = 'default'
   #draft: RelayConfig[] = []
@@ -565,6 +587,10 @@ export class RelaySettingsPanel {
     /** The room's authority asking every member to use this scope's relays.
      *  `run` resolves to what to tell the person, or '' if they cancelled. */
     share?: { available: (scope: string) => boolean; run: (relays: string[]) => Promise<string> }
+    /** Adding one relay to those the room's authority has asked everybody to
+     *  use. `role` is who this device is in the room, or undefined where the
+     *  room's relays cannot be added to (a node's room, or no room open). */
+    repair?: { role: (scope: string) => 'maker' | 'member' | undefined; run: (relay: string, progress: (text: string) => void) => Promise<string> }
   }) {
     this.el('relaySettingsClose').addEventListener('click', () => this.dialog.close())
     this.dialog.addEventListener('close', () => { clearInterval(this.#timer); this.#returnFocus?.focus() })
@@ -594,6 +620,22 @@ export class RelaySettingsPanel {
       try {
         const done = await this.opts.share!.run(saved.map(relay => relay.url))
         if (done && scope === this.#scope) this.#message(done)
+      } catch (error) { this.#message((error as Error).message) }
+      button.disabled = false
+    })
+    this.el('relayRepair').addEventListener('click', async () => {
+      const scope = this.#scope, repair = this.#repair
+      if (!repair) return
+      if (scope === 'default') {
+        const swap = withTodaysDefaults(this.#draft)
+        if (swap) { this.#draft = swap.relays; this.#render(); this.#message('List changed. Apply changes to use it.') }
+        return
+      }
+      const button = this.el('relayRepair') as HTMLButtonElement
+      button.disabled = true
+      try {
+        const done = await this.opts.repair!.run(repair, text => { if (scope === this.#scope) this.#message(text) })
+        if (done && scope === this.#scope) { this.#load(); this.#message(done) }
       } catch (error) { this.#message((error as Error).message) }
       button.disabled = false
     })
@@ -705,8 +747,42 @@ export class RelaySettingsPanel {
     })
     this.#health()
   }
+  /** The relay the button beside the list would add, while it is shown. */
+  #repair?: string
+  /** What is wrong with this list and the fix for it, offered in place. */
+  #offerRepair(health: RelayHealth[]): void {
+    const host = (url: string) => new URL(url).host
+    let text = '', label = ''
+    this.#repair = undefined
+    if (this.#scope === 'default') {
+      const swap = withTodaysDefaults(this.#draft)
+      if (swap) {
+        const to = swap.to.map(host).join(' and ')
+        text = `KithMoot now starts new rooms on ${to} instead of ${swap.from.map(host).join(' and ')}, which some internet connections can't reach.`
+        label = `Switch to ${to}`
+        this.#repair = swap.to[0]
+      }
+    } else {
+      const role = this.opts.repair?.role(this.#scope)
+      const found = role && roomRelayRepair(this.connections.roomRelaysFor(this.#scope), health, url => this.connections.connectedElsewhere(this.#scope, url))
+      const { silent = [], next = '' } = found || {}
+      const problem = `${silent.map(host).join(' and ')} ${silent.length === 1 ? "isn't" : "aren't"} answering this device.`
+      if (found && role === 'maker') {
+        text = `${problem} Add another relay so everyone in the room can still reach each other.`
+        label = `Add ${host(next)} for everyone`
+        this.#repair = next
+      } else if (found && role === 'member' && !health.some(relay => relay.url === next)) {
+        text = `${problem} Only the person who made this room can add a relay for everyone. You can add one for yourself below.`
+      }
+    }
+    const row = this.el('relayRepairRow'), words = this.el('relayRepairText'), button = this.el('relayRepair')
+    // Checked every second: touch the page only when something changed.
+    if (row.hidden === !text && words.textContent === text && button.textContent === label) return
+    row.hidden = !text; words.textContent = text; button.textContent = label; button.hidden = !label
+  }
   #health(): void {
     const health = this.connections.health(this.#scope, this.#hints())
+    this.#offerRepair(health)
     for (const row of this.el('relayList').querySelectorAll<HTMLElement>('.relayRow')) {
       const found = health.find(entry => entry.url === row.dataset.url)
       const text = row.querySelector<HTMLElement>('.relayHealth')!

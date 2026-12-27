@@ -40,6 +40,17 @@ import { isForgeSwornHost } from './forgesworn-hosts.js'
  * line. nostr-pub.wellorder.net took 2.6 s once (criterion 5); it does name
  * an operator pubkey. nostr.data.haus is the first to round-trip test.
  *
+ * Checked again on 26 December 2026 from a UK home line, with two servers for
+ * reachability. relay.primal.net and relay.ditto.pub passed 1 to 6.
+ * offchain.pub refused every new connection from the home line while
+ * answering both servers, so it stopped being a default, as nostr.oxtr.dev
+ * did in October; nostr.oxtr.dev still times out from there.
+ * nostr.data.haus passed 1 to 7: it took one expiring event of each kind from
+ * a throwaway key, served them back by id without sign-in and removed the
+ * four it stores on a NIP-09 deletion. It is the third default and carries
+ * quiet rooms. nostr.stakey.net and nostr.bitcoiner.social passed the same
+ * write test and are the next candidates.
+ *
  * Checked on 21 October 2026 from the UK and from Germany. Left out:
  *  - nos.lol and nostr.mom: unreachable on 21 October, and one host.
  *  - relay.nostr.net: a default for a few hours on 21 October, until it
@@ -53,9 +64,9 @@ import { isForgeSwornHost } from './forgesworn-hosts.js'
  *    or errored.
  *  - purplepag.es: profiles only. The app still asks it for profiles.
  *
- * offchain.pub is a default from 30 October 2026 but not marked for quiet
- * rooms: it refused a stranger's gift wrap on 25 September 2026, and the
- * write test decides.
+ * offchain.pub was a default from 30 October to 26 December 2026, not marked
+ * for quiet rooms: it refused a stranger's gift wrap on 25 September 2026,
+ * and the write test decides.
  *
  * relay.damus.io is removed on 1 November 2026: after refusing the home line
  * with HTTP 503 on 30 October it escalated to banning writes from the address
@@ -90,15 +101,31 @@ export interface PublicRelay {
 }
 
 const ENTRIES: PublicRelay[] = [
-  { url: 'wss://relay.primal.net/', operator: 'Primal Public Relay', default: true, quietRooms: true, keeps: 'under-a-day', test: 'read', checked: '2026-10-30' },
-  { url: 'wss://relay.ditto.pub/', operator: 'Ditto Relay', default: true, quietRooms: true, test: 'read', checked: '2026-10-30' },
-  { url: 'wss://offchain.pub/', operator: 'offchain.pub', default: true, quietRooms: false, test: 'read', checked: '2026-10-30' },
+  { url: 'wss://relay.primal.net/', operator: 'Primal Public Relay', default: true, quietRooms: true, keeps: 'under-a-day', test: 'read', checked: '2026-12-26' },
+  { url: 'wss://relay.ditto.pub/', operator: 'Ditto Relay', default: true, quietRooms: true, test: 'read', checked: '2026-12-26' },
+  { url: 'wss://nostr.data.haus/', operator: 'data.haus nostr relay', default: true, quietRooms: true, test: 'round-trip', checked: '2026-12-26' },
+  { url: 'wss://offchain.pub/', operator: 'offchain.pub', default: false, quietRooms: false, test: 'read', checked: '2026-10-30' },
   { url: 'wss://nostr.oxtr.dev/', operator: '0xtr relay', default: false, quietRooms: true, test: 'read', checked: '2026-10-21' },
 ]
 
 export const PUBLIC_RELAYS: readonly PublicRelay[] = Object.freeze(ENTRIES.map(relay => Object.freeze(relay)))
 
 export const DEFAULT_PUBLIC_RELAYS: readonly PublicRelay[] = Object.freeze(PUBLIC_RELAYS.filter(relay => relay.default))
+
+/**
+ * Every public relay new devices once started on, on the web or Android, and
+ * no longer do. Rooms, links and saved lists made in those days still name
+ * them; `missingDefaultRelays` (`room-relays.ts`) is what gives such a room
+ * today's defaults as well. When a default is replaced, it moves here.
+ */
+export const FORMER_DEFAULT_RELAYS: readonly string[] = Object.freeze([
+  'wss://relay.damus.io/', 'wss://nos.lol/', 'wss://nostr.mom/',
+  'wss://nostr.oxtr.dev/', 'wss://relay.nostr.net/', 'wss://offchain.pub/',
+])
+
+/** The project's own relay: a default at times and now closed to strangers,
+ *  so it says nothing about whether somebody chose a room's relays. */
+export const PROJECT_RELAY = 'wss://relay.trotters.cc/'
 
 /** True when a relay URL is on one of ForgeSworn's own hosts. */
 export function isForgeSwornRelay(url: string): boolean {

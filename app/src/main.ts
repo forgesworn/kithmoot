@@ -133,6 +133,8 @@ import { notificationMode, setNotificationMode, roomNotificationsEnabled, roomNo
 import { quickReactions, preferredSkinTone } from './emoji-preferences.js'
 import { DEFAULT_PUBLIC_RELAYS, PUBLIC_RELAYS } from '../../src/public-relays.js'
 import { DM_RELAY_SETTINGS_LOOKUP_MS, DmRelayEditorGate } from './dm-relay-editor.js'
+import { inboxRelaySwap } from './nostr-inbox-settings.js'
+import { RelayHandoverError } from '../../src/relay-pool.js'
 import { lookUpOwnDmRelayList, type DmRelayListLookup } from './dm-relay-lookup.js'
 import { checkFileServer, fileAddressProblem, fileGrantLine, fileKey, savedFileKey, type FileServerCheck } from './own-file-server.js'
 import { ClosedFileServerError, FILE_STORAGE_KEY, FORGESWORN_LET_IN_ONLY, FILE_STORAGE_REQUIRED, PUBLIC_FILE_SERVERS, acceptDefaultFileServer, chooseFileServer, defaultFileServer, describeUploadFailure, destinationLimit, destinationOrigin, formatLimit, isForgeSwornHost, ownFileServer, publicFileChoices, publicFileServer, readFileServerAddress, resolveFileDestination, retireClosedFileServer, stopFileUploads, storedFileServer, type FileDestination } from './file-storage.js'
@@ -14357,7 +14359,7 @@ function nameDirectChatForMe(name: string | null): void {
 }
 
 /** The authority: every member should use these relays too. */
-async function shareRoomRelays(urls: string[]): Promise<string> {
+async function shareRoomRelays(urls: string[], progress?: (text: string) => void): Promise<string> {
   if (nodeRoom) throw Error('This hosted room uses only its pinned node relay.')
   const s = session, sk = invitationAuthoritySk
   if (!s || !sk || !isRoomAuthority()) throw new Error('Only the person who made this room can change its relays for everyone.')
@@ -14370,13 +14372,26 @@ async function shareRoomRelays(urls: string[]): Promise<string> {
   const version = Math.max(nowSeconds(), (loadRoomRelayRecord(s.roomId)?.version ?? 0) + 1)
   const record = { relays, version, sig: signRoomRelays({ roomId: s.roomId, version, relays, authoritySk: sk }) }
   storeRoomRelayRecord(s.roomId, record)
-  await postRoomRelays(s, record)
+  // Where members' apps already listen, before this device adds the new ones.
+  const before = roomRelayConfig.map(relay => relay.url)
+  // Used here too from now on, as everybody else's app will.
+  adoptRoomRelays(record)
+  progress?.('Telling everyone in the room. This can take half a minute if a relay isn’t answering.')
+  // A relay that isn't answering is often why another is being added, so it
+  // can't be what stops it: one that members already read is enough.
+  const silent = await postRoomRelays(s, record).then((): string[] => [], error => {
+    if (!(error instanceof RelayHandoverError)) throw error
+    if (!error.confirmed.some(url => before.includes(url))) throw new Error('None of the relays this room already uses confirmed this, so nobody has been told yet. Try again when one is answering.')
+    return error.missing
+  })
   // A group link admits newcomers from its invitation event alone, so the
   // relays everyone now uses must hold it too, or somebody (or an agent
   // host) that later reads only from them cannot get in.
   const invitation = roomInvitationCapability
   if (invitation?.persistent) await publishGroupInvitation(invitation, roomSecret, sk, relays, { endsAt: roomEndsAt, destruct: roomDestruct, roomRelays: signedRoomRelays() })
+  const missed = silent.map(url => new URL(url).host).join(' and ')
   return 'Everyone in this room will add these relays the next time their app hears from it.'
+    + (missed ? ` ${missed} didn’t confirm, so anyone who can only reach ${silent.length === 1 ? 'that relay' : 'those relays'} won’t hear yet.` : '')
 }
 
 /** Who may act on this room, as the keeper last announced it. */
@@ -28064,6 +28079,11 @@ const relaySettings = new RelaySettingsPanel(document, relayConnections, {
     available: scope => scope === roomRelayScope && isRoomAuthority() && !!session,
     run: relays => shareRoomRelays(relays),
   },
+  repair: {
+    role: scope => scope !== roomRelayScope || !session || nodeRoom ? undefined : isRoomAuthority() ? 'maker' : 'member',
+    // A new list replaces the one before it, so it carries what was added already.
+    run: (relay, progress) => shareRoomRelays([...(session ? loadRoomRelayRecord(session.roomId)?.relays ?? [] : []), relay], progress),
+  },
 })
 function roomRelaysApplied(entries: RelayConfig[]): void {
   roomRelayConfig = entries
@@ -28116,13 +28136,38 @@ async function loadDmRelaySettings(): Promise<void> {
   const save = $('dmRelaySave') as HTMLButtonElement
   const account = nostrSession
   if (!account) return
-  await dmRelayEditor.load(account, () => nostrSession, {
+  $('dmRelaySwapRow').hidden = true
+  const ready = await dmRelayEditor.load(account, () => nostrSession, {
     setField: (value, editable) => { field.value = value; field.disabled = !editable },
     setSaveEnabled: enabled => { save.disabled = !enabled },
     setRetryVisible: visible => { ($('dmRelayRetry') as HTMLButtonElement).hidden = !visible },
     setStatus: text => { $('dmRelayStatus').textContent = text },
   }, () => checkOwnDmRelayList(account.pubkey))
+  if (ready) offerDmRelaySwap()
 }
+
+function dmRelayFieldUrls(): string[] {
+  return ($('dmRelayList') as HTMLTextAreaElement).value.split(/[\s,]+/).map(url => url.trim()).filter(Boolean)
+}
+
+/** Beside a list naming a relay some connections can't reach: the swap for
+ *  it. It only fills in the field; the person's Save signs it. */
+function offerDmRelaySwap(): void {
+  const swap = inboxRelaySwap(dmRelayFieldUrls())
+  $('dmRelaySwapRow').hidden = !swap
+  if (!swap) return
+  const from = new URL(swap.from).host, to = new URL(swap.to).host
+  $('dmRelaySwapText').textContent = `${from} has stopped answering some internet connections, so messages sent to you there may not arrive.`
+  $('dmRelaySwap').textContent = `Use ${to} instead`
+}
+$('dmRelaySwap').addEventListener('click', () => {
+  const account = nostrSession, swap = inboxRelaySwap(dmRelayFieldUrls())
+  if (!swap || !account || !dmRelayEditor.allows(account)) return
+  ;($('dmRelayList') as HTMLTextAreaElement).value = swap.list.join('\n')
+  $('dmRelayStatus').textContent = 'List changed. Save it to your Nostr account to use it.'
+  offerDmRelaySwap()
+  $('dmRelaySave').focus()
+})
 
 async function openDmRelaySettings(): Promise<void> {
   if (!requireNostrFeature()) return
@@ -28131,16 +28176,18 @@ async function openDmRelaySettings(): Promise<void> {
   await loadDmRelaySettings()
 }
 
+/** When this device last published an account's inbox relay list. */
+const dmRelayListSavedAt = new Map<string, number>()
+
 async function saveDmRelaySettings(): Promise<void> {
   if (!requireNostrFeature()) return
-  const field = $('dmRelayList') as HTMLTextAreaElement
   const status = $('dmRelayStatus')
   const account = nostrSession
   if (!account || !dmRelayEditor.allows(account)) return
-  const urls = field.value.split(/[\s,]+/).map(url => url.trim()).filter(Boolean)
+  const urls = dmRelayFieldUrls()
   let template: ReturnType<typeof dmRelayListTemplate>
   try {
-    template = dmRelayListTemplate(urls, nowSeconds())
+    template = dmRelayListTemplate(urls, nowSeconds(), dmRelayListSavedAt.get(account.pubkey))
   } catch (err) {
     status.textContent = `Not saved: ${describeError(err)}.`
     return
@@ -28149,7 +28196,10 @@ async function saveDmRelaySettings(): Promise<void> {
   status.textContent = 'Saving…'
   const pool = relayConnections.pool('profiles', dmRelayListHome(urls))
   try {
-    await pool.publish(await account.signer.signEvent(template))
+    const signed = await account.signer.signEvent(template)
+    // Before the publish: one that fails here may still have reached a relay.
+    dmRelayListSavedAt.set(account.pubkey, signed.created_at)
+    await pool.publish(signed)
     if (nostrSession === account) {
       status.textContent = 'Your Nostr inbox relays were published.'
       reconcilePeopleNostrInbox(true)
