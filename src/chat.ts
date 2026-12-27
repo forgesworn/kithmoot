@@ -38,7 +38,7 @@ import { hexEquals, normaliseHex } from './hex.js'
 import { sanitiseDisplayName } from './display-name.js'
 import { evaluateAccess } from './access.js'
 import { inspectAgentOwnershipSignature, normaliseAgentOwnership, verifyAgentOwnership } from './ownership.js'
-import type { MonitoredSubscription, RelayTransport, SubscriptionRelayUpdate } from './relay-pool.js'
+import type { HandoverPublishOptions, MonitoredSubscription, RelayTransport, SubscriptionRelayUpdate } from './relay-pool.js'
 import { compareArchived, olderThan, type ArchiveCursor, type ArchiveMeta, type EventArchive } from './archive.js'
 import { isQuietPolicy } from './quiet.js'
 import { laneOfRelayUrl, laneOfRelays, type Lane } from './lane.js'
@@ -987,7 +987,7 @@ export const MAX_DELIVERY_RECEIPTS_FETCHED = 1000
 export interface PreparedSend {
   message: ChatMessage
   event: Event
-  publish: (options?: { allRelays?: boolean }) => Promise<void>
+  publish: (options?: HandoverPublishOptions) => Promise<void>
 }
 
 /** Why a prepared message was not published: its conversation closed or
@@ -1814,7 +1814,7 @@ export class ChatLog {
     const disappearing = msg.disappearsAt !== undefined
     const epoch = this.#epoch
     const deadline = chatEventDeadline(event)
-    return { message: msg, event, publish: (options?: { allRelays?: boolean }) => protocolTask(execution, 'chat-publication', async owned => {
+    return { message: msg, event, publish: (options?: HandoverPublishOptions) => protocolTask(execution, 'chat-publication', async owned => {
       const start = () => {
       owned?.check('chat-publication')
       if (timers?.forSend(this.#opts.roomId, this.#now()) !== timer) throw Error('The room message timer changed. Prepare this message again.')

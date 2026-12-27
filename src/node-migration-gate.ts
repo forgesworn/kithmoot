@@ -1,6 +1,6 @@
 import type { Event } from 'nostr-tools/pure'
 import { verifyEventUncached } from './verify.js'
-import { NostrRelayPool, type NostrRelayPoolOptions, type RelayTransport } from './relay-pool.js'
+import { NostrRelayPool, type HandoverPublishOptions, type NostrRelayPoolOptions, type RelayTransport } from './relay-pool.js'
 import type { WebSocketFrame } from './guarded-websocket.js'
 const wire = (event: Event): string => JSON.stringify([event.id, event.pubkey, event.created_at, event.kind, event.tags, event.content, event.sig])
 
@@ -50,7 +50,7 @@ export class NodeMigrationPublicationGate {
         }
         return base.publish(event)
       },
-      ...(base.publishGuarded ? { publishGuarded: (event: Event, allowed: () => boolean, options?: { allRelays?: boolean }) => {
+      ...(base.publishGuarded ? { publishGuarded: (event: Event, allowed: () => boolean, options?: HandoverPublishOptions) => {
         if (!current(event)) return Promise.reject(Error('Room writes are paused for migration'))
         return base.publishGuarded!(event, () => allowed() && current(event), options)
       } } : {}),

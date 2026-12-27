@@ -1,6 +1,6 @@
 import type { Event } from 'nostr-tools/pure'
 import type { Filter } from 'nostr-tools/filter'
-import type { MonitoredSubscription, NostrRelayPool, PublishEvidence, RelayConfig, RelayHealth, RelayTransport, RelayPoolClient, SubscriptionMonitor } from '../../src/relay-pool.js'
+import type { HandoverPublishOptions, MonitoredSubscription, NostrRelayPool, PublishEvidence, RelayConfig, RelayHealth, RelayTransport, RelayPoolClient, SubscriptionMonitor } from '../../src/relay-pool.js'
 import type { BrowserRoomBarrier } from './browser-room-barrier.js'
 import type { BrowserRoomConsents, RoomConsent } from './browser-room-consent.js'
 
@@ -180,7 +180,7 @@ export class BrowserRoomPool implements ManagedRelayPool {
       },
     }
   }
-  async publish(event: Event, options?: { allRelays?: boolean }): Promise<void> {
+  async publish(event: Event, options?: HandoverPublishOptions): Promise<void> {
     const generation = this.#generation
     await this.#open()
     if (generation !== this.#generation || this.#closed || !this.#delegate) throw new Error('Room route changed before publication. Retry from the current room.')

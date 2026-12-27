@@ -4,7 +4,7 @@ import type { Event } from 'nostr-tools/pure'
 import { KINDS } from './kinds.js'
 import { connectNearbyBle, isSmallEnvelopeNearbyLink, type ConnectNearbyBleOptions, type NearbyBleLink } from './nearby-ble.js'
 import { NEARBY_MAX_FRAME_BYTES, nearbyRoomDiscovery } from './nearby-ble-wire.js'
-import type { RelayTransport } from './relay-pool.js'
+import type { HandoverPublishOptions, RelayTransport } from './relay-pool.js'
 import { deriveRoom } from './room.js'
 import { RoomSession, type PrimaryRoomSessionOptions, type SecondaryRoomSessionOptions } from './session.js'
 import { verifyEventUncached } from './verify.js'
@@ -91,7 +91,7 @@ class NearbyRoomTransport implements RelayTransport {
     private readonly onDisconnect: () => void,
   ) {}
 
-  async publish(event: Event, options?: { allRelays?: boolean }): Promise<void> {
+  async publish(event: Event, options?: HandoverPublishOptions): Promise<void> {
     if (this.#closed || !this.#epochKey) throw new Error('The nearby room connection is closed.')
     if (options?.allRelays || !liveKinds.has(event.kind)) throw new Error('This action requires a relay connection.')
     if (!isRoomEvent(event, this.now())) throw new Error('Invalid nearby room event.')

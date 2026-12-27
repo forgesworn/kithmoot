@@ -585,8 +585,9 @@ export class RelaySettingsPanel {
     canAuthenticate?: () => boolean
     authenticate?: (scope: string, url: string) => Promise<boolean>
     /** The room's authority asking every member to use this scope's relays.
-     *  `run` resolves to what to tell the person, or '' if they cancelled. */
-    share?: { available: (scope: string) => boolean; run: (relays: string[]) => Promise<string> }
+     *  `run` resolves to what to tell the person, or '' if they cancelled.
+     *  `progress` replaces that afterwards, when a relay never confirms. */
+    share?: { available: (scope: string) => boolean; run: (relays: string[], progress: (text: string) => void) => Promise<string> }
     /** Adding one relay to those the room's authority has asked everybody to
      *  use. `role` is who this device is in the room, or undefined where the
      *  room's relays cannot be added to (a node's room, or no room open). */
@@ -617,10 +618,7 @@ export class RelaySettingsPanel {
       if (JSON.stringify(saved) !== JSON.stringify(this.#draft)) { this.#message('Apply changes first, then share them.'); return }
       const button = this.el('relayShare') as HTMLButtonElement
       button.disabled = true
-      try {
-        const done = await this.opts.share!.run(saved.map(relay => relay.url))
-        if (done && scope === this.#scope) this.#message(done)
-      } catch (error) { this.#message((error as Error).message) }
+      await this.#tellRoom(scope, progress => this.opts.share!.run(saved.map(relay => relay.url), progress))
       button.disabled = false
     })
     this.el('relayRepair').addEventListener('click', async () => {
@@ -633,15 +631,26 @@ export class RelaySettingsPanel {
       }
       const button = this.el('relayRepair') as HTMLButtonElement
       button.disabled = true
-      try {
-        const done = await this.opts.repair!.run(repair, text => { if (scope === this.#scope) this.#message(text) })
-        if (done && scope === this.#scope) { this.#load(); this.#message(done) }
-      } catch (error) { this.#message((error as Error).message) }
+      await this.#tellRoom(scope, progress => this.opts.repair!.run(repair, progress), () => this.#load())
       button.disabled = false
     })
     this.el('relayReconnect').addEventListener('click', () => {
       this.connections.reconnect(this.#scope); this.#health(); this.#message('Retrying the saved relay connections.')
     })
+  }
+  /** What a change for the whole room says, here and later: news of it that
+   *  comes after the answer replaces that answer and nothing said since. */
+  async #tellRoom(scope: string, run: (progress: (text: string) => void) => Promise<string>, applied?: () => void): Promise<void> {
+    let answer: string | undefined
+    const status = this.el('relaySettingsStatus')
+    try {
+      const done = await run(text => {
+        if (scope !== this.#scope || (answer !== undefined && status.textContent !== answer)) return
+        this.#message(text)
+      })
+      answer = done
+      if (done && scope === this.#scope) { applied?.(); this.#message(done) }
+    } catch (error) { answer = ''; this.#message((error as Error).message) }
   }
   private el(id: string): HTMLElement { return this.document.getElementById(id)! }
   private get dialog(): HTMLDialogElement { return this.el('relaySettings') as HTMLDialogElement }
