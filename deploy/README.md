@@ -210,6 +210,8 @@ call fully relayed, and a moderated call with two shares and a late arrival,
 each with audio, video and screen sharing. It fails when any pair that should
 hear each other cannot. It takes about 12 minutes and room for 14 Chromium
 renderers, so run it on a quiet machine: a busy one can fail a pair on its own.
+When it fails it says whether the calls or the test itself did, and exits 3 when
+it was only the test. That is a reason to run it again, never to ship.
 Everything stays on loopback. It writes its record to
 `release/call-gates/<commit>.json`, which `deploy.sh` checks, then copies to
 `call-gates/<release>.json` on the box beside `revisions.log`, with a line in

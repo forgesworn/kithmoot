@@ -12,6 +12,12 @@ export const markerBands = [
 export const markerOffsetMs = (speakers: number) => Math.min(100, markerPeriodMs / speakers)
 export const duplicateDelayMs = 620
 
+/** The test's own recorder or microphone lost its clock, so the run measured nothing:
+ *  it is no evidence for the call or against it. The report names it by this class. */
+export class RecorderFault extends Error {
+  override name = 'RecorderFault'
+}
+
 type ListeningMic = { context: AudioContext; gain: GainNode; clockOriginMs: number }
 type Marker = { source: number; onsetMs: number; durationMs: number }
 type Heartbeat = { throughMs: number; signalWindows: number; peakRms: number }
@@ -418,8 +424,8 @@ export function readListening({ startMs, endMs, devices, sourceCount, periodMs, 
     const detectedOnsets = Array.from(slots.values(), matches => matches[0]!.onsetMs).sort((a, b) => a - b)
     const shortestMarker = Math.min(Infinity, ...Array.from(slots.values(), matches => matches[0]!.durationMs))
     const gaps = detectedOnsets.slice(1).map((onset, index) => onset - detectedOnsets[index]!)
-    const duplicatedSlots = Array.from(slots.values()).filter(matches => matches.length > 1)
-    const maxRepeatDelayMs = Math.max(0, ...duplicatedSlots.map(matches => matches.at(-1)!.onsetMs - matches[0]!.onsetMs))
+    const duplicatedSlots = Array.from(slots).filter(([, matches]) => matches.length > 1)
+    const maxRepeatDelayMs = Math.max(0, ...duplicatedSlots.map(([, matches]) => matches.at(-1)!.onsetMs - matches[0]!.onsetMs))
     return {
       source, expected, detected, scored: expected && captureValid ? scored : null,
       missing: expected && captureValid ? lost.length - lostSettling : null,
@@ -428,6 +434,8 @@ export function readListening({ startMs, endMs, devices, sourceCount, periodMs, 
       // When each lost marker was due, from the start of the window.
       missedAtMs: expected && captureValid ? lost.map(slotMs => Math.round(slotMs - startMs)) : null,
       duplicated: expected && captureValid ? duplicatedSlots.length : null,
+      // When each marker heard twice was due, from the start of the window.
+      repeatedAtMs: expected && captureValid ? duplicatedSlots.map(([slotMs]) => Math.round(slotMs - startMs)) : null,
       unexpected: !expected && captureValid ? detected : null,
       onsetP50Ms: captureValid && firstOnsets.length ? Math.round(firstOnsets[Math.ceil(firstOnsets.length * 0.5) - 1]!) : null,
       onsetP95Ms: captureValid && firstOnsets.length ? Math.round(firstOnsets[Math.ceil(firstOnsets.length * 0.95) - 1]!) : null,

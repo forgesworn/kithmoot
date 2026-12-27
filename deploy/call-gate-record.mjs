@@ -7,6 +7,8 @@
 // keys, chat, addresses, candidates, host or user names, paths or raw samples:
 // the full per-sample reports stay in the local, ignored run directory.
 
+import { faultOf, pausesDuring } from './call-gate-fault.mjs'
+
 export const RECORD_FORMAT = 'kithmoot.call-gate.v1'
 
 /** Why a deploy went out without a passing gate. Categories, not free text,
@@ -55,19 +57,27 @@ export const SCENARIOS = Object.freeze([
 /** The devices whose uplink a scenario cuts, read from the shape it gives the relay. */
 export const cutDevices = scenario => (scenario.relay?.shape ?? '').split(',').filter(Boolean).map(rule => Number(/^d(\d+)=/.exec(rule)[1]))
 
+/** The devices whose calls a scenario sends through the relay: 'all', or a list. */
+export const relayedDevices = scenario => scenario.relay?.devices === 'all' ? 'all' : (scenario.relay?.devices ?? '').split(',').filter(Boolean).map(Number)
+
 const count = value => Number.isSafeInteger(value) && value >= 0 ? value : null
 const device = value => Number.isSafeInteger(value) && value > 0 && value <= 64 ? value : null
 const text = (value, length = 120) => typeof value === 'string' ? value.slice(0, length) : null
 const loads = value => Array.isArray(value) ? value.slice(0, 3).map(n => Math.round(Number(n) * 100) / 100) : null
 
-/** One workload's verdict from its collector report, copied field by field. */
-export function workloadResult(kind, report) {
+/** One workload's verdict from its collector report, copied field by field. `relay` is
+ * the relay's own stats, and which devices used it. */
+export function workloadResult(kind, report, relay = { stats: undefined, devices: [] }) {
   const gate = report?.gate
+  const pauses = pausesDuring(relay.stats, report)
   const failures = Array.isArray(gate?.failures) ? gate.failures : []
   return {
     kind,
     pass: gate?.pass === true && report?.failure === null,
     failure: report ? text(report.failure, 60) : 'NoReport',
+    // Why it failed: 'test-relay' or 'recorder' for the test's own fault, else 'unexplained'. None of them is a pass.
+    fault: faultOf(report, relay.devices, pauses),
+    relayPauses: { count: pauses.length, longestMs: count(Math.max(0, ...pauses.map(p => p.ms))) },
     expectedPairs: count(gate?.expectedPairs),
     failures: failures.slice(0, MAX_FAILURES).map(f => ({
       sender: device(f.sender), receiver: device(f.receiver), kind: text(f.kind, 20), detail: text(f.detail),
@@ -88,8 +98,9 @@ export function workloadResult(kind, report) {
   }
 }
 
-export function scenarioResult(scenario, exitCode, reports) {
-  const workloads = scenario.workloads.map(kind => workloadResult(kind, reports.find(r => r?.workload?.kind === kind)))
+export function scenarioResult(scenario, exitCode, reports, relayStats) {
+  const relay = { stats: relayStats, devices: relayedDevices(scenario) }
+  const workloads = scenario.workloads.map(kind => workloadResult(kind, reports.find(r => r?.workload?.kind === kind), relay))
   return {
     name: scenario.name, description: scenario.description, impaired: [...scenario.impaired],
     exitCode: Number.isInteger(exitCode) ? exitCode : null,
@@ -112,6 +123,10 @@ export function buildRecord({ commit, tree, startedAt, endedAt, host, browser, s
     scenarios,
   }
 }
+
+/** Whether every failure in a run was the test's own: worth a rerun on a quieter machine, never a pass. */
+export const onlyTestFaults = scenarios => scenarios.some(s => !s.pass) && scenarios.filter(s => !s.pass).every(s =>
+  s.workloads.some(w => !w.pass) && s.workloads.every(w => w.pass || w.fault === 'test-relay' || w.fault === 'recorder'))
 
 /** Whether `record` lets `commit` ship. Every fixed scenario must be present and pass. */
 export function checkRecord(record, commit) {

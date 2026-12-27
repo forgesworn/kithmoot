@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { RECORD_FORMAT, SCENARIOS, buildRecord, checkRecord, cutDevices, scenarioResult, skipRecord, workloadResult } from './call-gate-record.mjs'
+import { RECORD_FORMAT, SCENARIOS, buildRecord, checkRecord, cutDevices, onlyTestFaults, relayedDevices, scenarioResult, skipRecord, workloadResult } from './call-gate-record.mjs'
 
 const commit = 'a'.repeat(40)
 const report = (kind, gate = { pass: true, expectedPairs: 42, failures: [] }, extra = {}) => ({
@@ -65,6 +65,27 @@ describe('call gate record', () => {
     })
     expect(workloadResult('share', settled).settling).toEqual({ seconds: 8, missing: 2 })
     expect(workloadResult('share', report('share')).settling).toBeNull()
+  })
+
+  it('says when only the test failed, and still refuses to ship', () => {
+    const [, constrained] = SCENARIOS
+    const at = '2026-12-15T14:05:00.000Z'
+    const lost = report('video', { pass: false, expectedPairs: 42, failures: [{ sender: 3, receiver: 1, kind: 'missing', detail: '1 of 19 markers missing' }] }, {
+      failure: 'Error', measurementStartedAt: at, listening: { receivers: [{ device: 1, presentation: 'call', sources: [{ source: 3, missedAtMs: [20_775] }] }] },
+    })
+    const run = (video, stats) => {
+      const scenarios = passing()
+      scenarios[1] = scenarioResult(constrained, 1, [report('audio'), video, report('share')], stats)
+      return { video: scenarios[1].workloads[1], only: onlyTestFaults(scenarios), ships: checkRecord(record(scenarios), commit).ok }
+    }
+    const paused = { pauses: [{ at: Date.parse(at) + 20_800, ms: 300 }] }
+    expect(run(lost, paused)).toMatchObject({ video: { pass: false, fault: 'test-relay', relayPauses: { count: 1, longestMs: 300 } }, only: true, ships: false })
+    expect(run(lost)).toMatchObject({ video: { fault: 'unexplained', relayPauses: { count: 0, longestMs: 0 } }, only: false, ships: false })
+    expect(run(report('video', null, { failure: 'RecorderFault' }))).toMatchObject({ video: { fault: 'recorder' }, only: true, ships: false })
+    expect(run(undefined)).toMatchObject({ video: { failure: 'NoReport', fault: 'unexplained' }, only: false, ships: false })
+    expect(onlyTestFaults(passing())).toBe(false)
+    expect(onlyTestFaults([scenarioResult(constrained, 1, constrained.workloads.map(kind => report(kind)))])).toBe(false)
+    expect(SCENARIOS.map(relayedDevices)).toEqual([[], [2, 3], 'all', []])
   })
 
   it('records a deploy without the gate by category only', () => {
