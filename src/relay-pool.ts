@@ -41,11 +41,21 @@ export interface NostrRelayPoolOptions extends RelayPoolOptions {
   /** A per-frame publication fence, checked at the actual socket send,
    * including queued retries and guarded carriers. Reads may stay open. */
   frameGuard?: (data: string | ArrayBufferLike | Blob | ArrayBufferView) => boolean
+  /** Each relay that confirms a write, as it does. */
+  onConfirmed?: (url: string) => void
+}
+
+/** Options for one publication meant for every relay. */
+export interface HandoverPublishOptions {
+  /** Wait for every write relay's answer, not the first one's. */
+  allRelays?: boolean
+  /** With `allRelays`: told each relay that confirms, as it does, while the
+   *  others are still being asked. */
+  onConfirmed?: (url: string) => void
 }
 
 /** Options for one guarded publication. */
-export interface GuardedPublishOptions {
-  allRelays?: boolean
+export interface GuardedPublishOptions extends HandoverPublishOptions {
   /** Identities this one carrier alone answers NIP-42 challenges with, added
    *  to the pool's own grants. Never stored on the pool, so a throwaway key
    *  cannot outlive the publication or reach a shared socket. */
@@ -79,7 +89,7 @@ export interface RelayTransport {
   /** Rejects when the event is not known to have been kept. A transport that
    *  is certain nobody kept it says so with `markNothingKept`; an unmarked
    *  error leaves it in doubt, and a rekey then holds on to what it sent. */
-  publish(event: Event, options?: { allRelays?: boolean }): Promise<void>
+  publish(event: Event, options?: HandoverPublishOptions): Promise<void>
   /** Optional guarded carrier; a sensitive decision must fail closed if absent. */
   publishGuarded?(event: Event, current: () => boolean, options?: GuardedPublishOptions): Promise<void>
   /** `via` is the relay URL that delivered the event, when the transport
@@ -783,6 +793,7 @@ export class NostrRelayPool implements RelayTransport {
     // still applies on top of the decision's own.
     const parent = this.options.sendGuard
     const carrier = new NostrRelayPool(this.#relays, this.circleAtUse, { ...this.options, sharedSockets: undefined, sendGuard: undefined,
+      onConfirmed: options.allRelays && options.onConfirmed ? url => { if (current()) options.onConfirmed!(url) } : undefined,
       authentication, ...(options.authenticationTimeoutMs ? { authenticationTimeoutMs: options.authenticationTimeoutMs } : {}),
       websocketImplementation: guardedWebSocket(Base, parent ? () => parent() && current() : current) })
     // Cancellation closes a stalled handshake as well as preventing its
@@ -872,6 +883,8 @@ export class NostrRelayPool implements RelayTransport {
           const again = this.#acknowledged.get(event.id)?.relays.has(url) === true
           this.#noteAcknowledged(url, event)
           this.#scheduleReadBack(url, event, generation, again ? 'again' : 'first')
+          // The write stands whatever the listener does with the news.
+          try { this.options.onConfirmed?.(url) } catch { /* Not this relay's fault. */ }
         }
         return
       } catch (error) {

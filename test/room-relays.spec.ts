@@ -133,14 +133,61 @@ test('the maker adds a working relay for everyone when a room relay stops answer
     await expect(maker.getByText('Everyone in this room will also connect to wss://relay.primal.net/.')).toBeVisible()
     await maker.getByRole('button', { name: 'Use for everyone', exact: true }).click()
     // The silent relay is why one is being added: it can't be what stops it.
-    await expect(maker.locator('#relaySettingsStatus')).toContainText('Everyone in this room will add these relays', { timeout: 60_000 })
-    await expect(maker.locator('#relaySettingsStatus')).toContainText('silent-relay.example didn’t confirm')
+    // The person is answered by the relay that works, and told about the other when its time is up.
+    await expect(maker.locator('#relaySettingsStatus')).toContainText('Everyone in this room will add these relays', { timeout: 5_000 })
+    await expect(maker.locator('#relaySettingsStatus')).toContainText('silent-relay.example didn’t confirm', { timeout: 60_000 })
     // Used here at once, and the next offer is another relay, not this one.
     await expect(maker.locator('#relayList .relayRow').filter({ hasText: added })).toBeVisible()
     await expect(maker.locator('#relayRepair')).toHaveText('Add relay.ditto.pub for everyone')
     await expect.poll(() => memberFrames.some(frame => frame[0] === 'REQ'), { timeout: 30_000 }).toBe(true)
   } finally {
     for (const context of contexts) await context.close()
+  }
+})
+
+/**
+ * Only the relay being added answers at first. That one says nothing about
+ * the others in the room, so the person isn't told it is done until a relay
+ * the room already uses has it.
+ */
+test('the new relay alone confirming is not everyone being told', async ({ browser, baseURL }) => {
+  const live = testRelaysFor(baseURL!)
+  test.skip(!live, 'Needs the offline relay beside one that never answers')
+  const context = await newDeviceContext(browser, baseURL!)
+  const mute = 'wss://mute-relay.example/', heard: unknown[][] = []
+  let answering = true
+  try {
+    // Opens, serves reads, and says nothing to a write until it is let.
+    const held: (() => void)[] = []
+    await context.routeWebSocket(mute, ws => ws.onMessage(raw => {
+      const frame = JSON.parse(String(raw)) as unknown[]
+      if (frame[0] === 'REQ') ws.send(JSON.stringify(['EOSE', frame[1]]))
+      if (frame[0] !== 'EVENT') return
+      const ok = () => ws.send(JSON.stringify(['OK', (frame[1] as { id: string }).id, true, '']))
+      if (answering) ok(); else held.push(ok)
+    }))
+    await fakeRelay(context, heard)
+    const maker = await context.newPage()
+    await createRoom(maker, baseURL!, [mute])
+    if (await maker.locator('#join').isVisible()) await join(maker)
+    await expect(maker.locator('#roomArea')).toBeVisible()
+    await openRelaySettings(maker)
+    await maker.locator('#relayUrl').fill(OWNER_RELAY)
+    await maker.getByRole('button', { name: 'Add relay', exact: true }).click()
+    await maker.locator('#relaySave').click()
+    await expect(maker.locator('#relayList .relayRow').filter({ hasText: OWNER_RELAY })).toContainText('Connected')
+    answering = false
+    const before = heard.filter(frame => frame[0] === 'EVENT').length
+    await maker.locator('#relayShare').click()
+    await maker.getByRole('button', { name: 'Use for everyone', exact: true }).click()
+    await expect.poll(() => heard.filter(frame => frame[0] === 'EVENT').length).toBeGreaterThan(before)
+    await maker.waitForTimeout(2_000)
+    await expect(maker.locator('#relaySettingsStatus')).toContainText('Telling everyone in the room')
+    answering = true
+    for (const ok of held.splice(0)) ok()
+    await expect(maker.locator('#relaySettingsStatus')).toContainText('Everyone in this room will add these relays', { timeout: 10_000 })
+  } finally {
+    await context.close()
   }
 })
 

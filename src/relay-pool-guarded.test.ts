@@ -112,6 +112,33 @@ describe('authority-sensitive relay publication', () => {
     expect(pool.publishing).toBe(false)
   })
 
+  it('says which relay confirmed a handover as it happens, while the rest are still being asked', async () => {
+    const existing = fakeRelay('wss://existing-room.test'), added = fakeRelay(url)
+    existing.silent = true
+    pool.setRelays([existing.url, added.url])
+    const confirmed: string[] = []
+    let settled = false
+    const sent = pool.publishGuarded(event(), () => true, { allRelays: true, onConfirmed: relay => { confirmed.push(relay); throw new Error('a caller that fails') } })
+      .then(() => { settled = true }, () => { settled = true })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(confirmed).toEqual([added.url])
+    expect(settled).toBe(false)
+    await vi.advanceTimersByTimeAsync(60_000); await sent
+    expect(confirmed).toEqual([added.url])
+    expect(pool.publishing).toBe(false)
+  })
+
+  it('reports no confirmation once the handover is no longer allowed', async () => {
+    fakeRelay(url)
+    let allowed = true
+    const confirmed: string[] = []
+    const sent = pool.publishGuarded(event(), () => allowed, { allRelays: true, onConfirmed: relay => confirmed.push(relay) })
+    const rejected = expect(sent).rejects.toThrow()
+    allowed = false
+    await vi.advanceTimersByTimeAsync(100); await rejected
+    expect(confirmed).toEqual([])
+  })
+
   it('withdraws a pending room handover before an old route can publish later', async () => {
     const existing = fakeRelay('wss://existing-room.test'), added = fakeRelay(url)
     existing.stallConnections = true
