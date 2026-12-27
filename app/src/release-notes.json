@@ -1,10 +1,9 @@
 {
-  "id": "2026-12-26-older-rooms-relays",
-  "date": "26 December 2026",
-  "title": "Older rooms keep working when a relay stops answering",
+  "id": "2026-12-27-relay-answer-sooner",
+  "date": "27 December 2026",
+  "title": "Adding a relay for everyone answers sooner",
   "changes": [
-    "Some relays that KithMoot used to set rooms up on have stopped answering certain home connections. Rooms made on them now use today’s relays as well, so people on this version can still reach each other. You don’t need to do anything.",
-    "If one of a room’s relays isn’t answering, the person who made the room can add a working one for everyone, from the room’s relay settings.",
-    "If your saved relays or your Nostr inbox list include one that has stopped answering, KithMoot offers a replacement. Nothing changes until you save it."
+    "“Add for everyone”, in a room’s relay settings, now answers in a few seconds. It used to wait up to half a minute for the relay that had stopped answering.",
+    "It says everyone will hear only once a relay the room already used has confirmed. Slower relays are still asked in the background, and KithMoot names any that didn’t confirm."
   ]
 }
