@@ -1,3 +1,4 @@
+import { normalizeURL } from 'nostr-tools/utils'
 import { describe, expect, it } from 'vitest'
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event, type EventTemplate } from 'nostr-tools/pure'
 import { matchFilters, type Filter } from 'nostr-tools/filter'
@@ -150,7 +151,7 @@ describe('leave and tidy up', () => {
     }
     const report = await runTidyUp(deps)
     if (tied) {
-      expect(report.localRetained).toContain('Local room keys and upload records were retained')
+      expect(report.localRetained).toContain('your keys for this room stay in this browser')
       expect(order).not.toContain('local')
       expect(order).not.toContain('bookmark')
       expect(report.steps.find(s => s.id === 'device')!.unread).toContain(relay)
@@ -257,21 +258,100 @@ describe('leave and tidy up', () => {
     expect(report.remaining).toEqual([])
   })
 
-  it('refuses before deletion when invitation history stays unreadable', async () => {
-    const { r, deps, order } = setup()
-    let reads = 0
-    deps.read = async (_relay, filter) => {
-      if (filter.kinds?.includes(1463)) reads++
-      return { terminal: 'unavailable', events: [], detail: 'room routing changed' }
+  /** One relay that never answers, beside one that does. */
+  function oneSilent(silent = ROOM_RELAYS[0]!) {
+    const all = setup()
+    const asked = { reads: 0, requests: 0 }
+    const { read, publish } = all.deps
+    all.deps.read = async (relay, filter) => {
+      if (relay !== silent) return read(relay, filter)
+      asked.reads++
+      return { terminal: 'timeout', events: [], detail: 'no EOSE before deadline' }
+    }
+    all.deps.publish = async (to, event) => {
+      if (to.includes(silent)) asked.requests++
+      const answers = await publish(to.filter(relay => relay !== silent), event)
+      return to.map(relay => answers.find(a => a.relay === relay) ?? { relay, status: 'timed-out' as const })
+    }
+    all.deps.files = async () => { all.order.push('files'); return { found: 1, deleted: 1, refused: 0, pending: 0, details: [] } }
+    return { ...all, silent, asked }
+  }
+
+  it('deletes the files, and what the other relays hold, when one relay is silent', async () => {
+    const { r, deps, order, silent, asked, inviterSk, deviceSk } = oneSilent()
+    const report = await runTidyUp(deps)
+
+    expect(order).toEqual(['tabs', 'here', 'files'])
+    expect(report.steps.find(s => s.id === 'files')?.files?.deleted).toBe(1)
+    expect(r.stores.get(ROOM_RELAYS[1]!)!.filter(e => e.pubkey === getPublicKey(deviceSk) && e.kind !== 5)).toEqual([])
+    // The link's own records go from every relay or none.
+    expect(r.published.some(p => p.event.pubkey === getPublicKey(inviterSk))).toBe(false)
+    for (const id of ['invitations', 'retirement']) expect(report.steps.find(s => s.id === id)!.skipped).toMatch(/old link open the room again/)
+    // Every key stays, and the account goes on listing the room.
+    expect(report.refused).toBeUndefined()
+    expect(report.localRetained).toContain('a.example couldn’t be checked completely')
+    expect(report.remaining.map(left => [left.relay, left.count])).toEqual([[silent, -1]])
+    expect(report.steps.map(s => s.id)).toEqual(['invitations', 'retirement', 'tabs', 'device', 'files'])
+    // Each question it leaves unanswered costs the person a full deadline.
+    expect(asked).toEqual({ reads: 3, requests: 0 })
+  })
+
+  it('asks a silent relay three things in all, however many messages there are', async () => {
+    const { r, deps, asked, deviceSk, silent } = oneSilent()
+    delete deps.inviter
+    const { roomId, roomKey } = deriveRoom(new Uint8Array(32).fill(6))
+    deps.chatStreams = chatStreamsOf([{ id: roomId, key: roomKey }], [undefined])
+    for (let i = 0; i < 40; i++) {
+      const msg: ChatMessage = { id: `m-${i}`, participant: 'cd'.repeat(32), device: getPublicKey(deviceSk), credential: {} as ChatMessage['credential'], text: 'mine', sentAt: NOW - i }
+      r.put(ROOM_RELAYS[1]!, encodeChatEvent(msg, { roomId, roomKey, deviceSk, envelope: 2 }))
     }
     const report = await runTidyUp(deps)
-    expect(reads).toBe(ROOM_RELAYS.length * 3)
-    expect(report.refused).toMatch(/nothing was deleted/)
-    expect(report.steps.map(s => s.id)).toEqual(['invitations'])
-    expect(report.steps[0]!.unread).toEqual(ROOM_RELAYS)
+    expect(asked.reads + asked.requests).toBe(3)
+    expect(r.published.filter(p => p.relays.includes(ROOM_RELAYS[1]!)).length).toBeGreaterThan(40)
+    expect(report.steps.find(s => s.id === 'device')!.answers).toContainEqual(expect.objectContaining({ relay: silent, status: 'timed-out' }))
+  })
+
+  it('stops asking a relay that lets itself be read but never answers a request', async () => {
+    const { r, deps, deviceSk } = setup()
+    delete deps.inviter
+    const { roomId, roomKey } = deriveRoom(new Uint8Array(32).fill(6))
+    deps.chatStreams = chatStreamsOf([{ id: roomId, key: roomKey }], [undefined])
+    for (let i = 0; i < 40; i++) {
+      const msg: ChatMessage = { id: `m-${i}`, participant: 'cd'.repeat(32), device: getPublicKey(deviceSk), credential: {} as ChatMessage['credential'], text: 'mine', sentAt: NOW - i }
+      r.put(ROOM_RELAYS[1]!, encodeChatEvent(msg, { roomId, roomKey, deviceSk, envelope: 2 }))
+    }
+    let requests = 0
+    const { publish } = deps
+    // The real writer answers under the relay's normal form, whatever it was given.
+    deps.publish = async (to, event) => {
+      if (to.includes(ROOM_RELAYS[0]!)) requests++
+      const answers = await publish(to.filter(relay => relay !== ROOM_RELAYS[0]), event)
+      return to.map(relay => ({ ...(answers.find(a => a.relay === relay) ?? { status: 'timed-out' as const }), relay: normalizeURL(relay) }))
+    }
+    await runTidyUp(deps)
+    expect(ROOM_RELAYS[0]).not.toBe(normalizeURL(ROOM_RELAYS[0]!))
+    expect(requests).toBeLessThan(8)
+  })
+
+  it('finishes on another try, once the relay answers', async () => {
+    const { r, deps, order, silent } = oneSilent()
+    await runTidyUp(deps)
+    const { read, publish } = r.deps
+    const report = await runTidyUp({ ...deps, read, publish })
+    expect(report.localRetained).toBeUndefined()
     expect(report.remaining).toEqual([])
-    expect(r.published).toEqual([])
-    expect(order).toEqual([])
+    expect(r.stores.get(silent)!.filter(e => [1461, 1463].includes(e.kind))).toEqual([])
+    expect(order.at(-1)).toBe('local')
+  })
+
+  it('goes on asking a relay that refuses to be read but takes requests', async () => {
+    const { r, deps } = setup()
+    delete deps.inviter
+    const read = deps.read
+    deps.read = async (relay, filter) => relay === ROOM_RELAYS[0] ? { terminal: 'closed', events: [], detail: 'auth-required' } : read(relay, filter)
+    const report = await runTidyUp(deps)
+    expect(r.published.every(p => p.relays.length === ROOM_RELAYS.length)).toBe(true)
+    expect(report.steps.find(s => s.id === 'device')!.unread).toEqual([ROOM_RELAYS[0]])
   })
 
   it('deletes in order while the keys exist, names addressable records by e and a, and finds nothing of theirs afterwards', async () => {

@@ -680,6 +680,52 @@ test('Leave and tidy up deletes the files this device shared, and tries again at
   }
 })
 
+test('Leave and tidy up deletes the files while one relay is silent, and finishes when tried again', async ({ browser, baseURL }, info) => {
+  test.skip(info.project.name === 'chromium-desktop', 'one browser project is enough')
+  test.setTimeout(180_000)
+  const context = await device(browser, baseURL!)
+  try {
+    const page = await context.newPage()
+    const blobs = recordBlossom(page)
+    await page.goto(baseURL!)
+    await openNewRoomForm(page)
+    await page.locator('#roomName').fill('One quiet relay')
+    await nameCreator(page, 'Host')
+    await page.locator('#create').click()
+    await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+    const roomId = await page.evaluate(() => Object.keys(localStorage).find(key => key.startsWith('kithmoot.room.'))!.slice('kithmoot.room.'.length))
+    await shareFile(page, baseURL!, 'left.txt')
+    const upload = blobs.find(c => c.method === 'PUT')!
+
+    // It takes the connection and says nothing, so each question costs a full deadline.
+    await page.evaluate(() => sessionStorage.setItem('e2e.silentRelays', JSON.stringify(['wss://relay.ditto.pub'])))
+    await leaveRoom(page, { tidy: true })
+    await page.locator('#tidyUpEnd').check()
+    await page.locator('#tidyUpRun').click()
+    const started = Date.now()
+    await expect(page.locator('#tidyUpResults h3')).toHaveText('Tidy-up paused', { timeout: 75_000 })
+    // Three questions of 15 seconds, however much there is to delete.
+    expect(Date.now() - started).toBeLessThan(65_000)
+    await expect(page.locator('#tidyUpSteps li[data-step="files"] .tidyResult')).toContainText('Deleted 1 of 1.')
+    expect(await stored(upload.hash)).toBe(false)
+    await expect(page.locator('#tidyUpResults')).toContainText('relay.ditto.pub couldn’t be checked completely')
+    await page.screenshot({ path: 'test-results/tidy-up-paused.png' })
+    // The room stays in this browser until that relay has been asked.
+    expect(await page.evaluate(id => Object.keys(localStorage).some(key => key.includes(id)), roomId)).toBe(true)
+
+    await page.evaluate(() => sessionStorage.removeItem('e2e.silentRelays'))
+    await page.getByRole('button', { name: 'Try again', exact: true }).click()
+    await expect(page.locator('#tidyUpDone')).toBeVisible({ timeout: 60_000 })
+    await expect(page.locator('#tidyUpResults')).toContainText('Tidied up')
+    // Ended once: another try does not end it again.
+    await expect(page.locator('#tidyUpSteps li[data-step="end"]')).toHaveCount(0)
+    await expect(page.locator('#tidyUpSteps li[data-step="retirement"]')).toContainText('accepted')
+    await expect.poll(() => page.evaluate(id => Object.keys(localStorage).filter(key => key.includes(id)), roomId)).toEqual([])
+  } finally {
+    await context.close()
+  }
+})
+
 for (const failure of ['quota', 'malformed-journal', 'unsigned-old-operator'] as const) test(`file cleanup ${failure} pauses tidy-up and retains local room custody`, async ({ browser, baseURL }) => {
   const context = await device(browser, baseURL!)
   try {

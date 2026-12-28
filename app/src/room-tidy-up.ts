@@ -14,6 +14,9 @@
  *   `e` id, others only by its `a` address. Both are sent.
  * - A second tab in the room keeps publishing under the same device key, so
  *   every tab leaves first, or nothing is deleted.
+ * - One silent relay must not stop the rest. The other relays and the file
+ *   server are still asked, and every key stays in this browser until it has
+ *   answered, so it can be asked the same later.
  *
  * A deletion request is a request. An accepting relay may still keep a copy,
  * other relays and members may have copied it already, and other members'
@@ -22,6 +25,7 @@
  */
 import { finalizeEvent, getPublicKey, type Event, type EventTemplate } from 'nostr-tools/pure'
 import type { Filter } from 'nostr-tools/filter'
+import { normalizeURL } from 'nostr-tools/utils'
 import type { HistoryReadResult } from '../../src/history-import.js'
 import type { PublicDeletionRelayOutcome } from './public-deletion-relay-writer.js'
 import { KINDS } from '../../src/kinds.js'
@@ -119,6 +123,37 @@ export interface TidyUpDeps {
 }
 
 const QUERY_LIMIT = 1000
+/** Questions in a row a relay may leave unanswered. Each costs its whole
+ *  deadline, so one that has used these up is not asked again this time. */
+const SILENT_AFTER = 3
+const NOT_ASKED = 'not asked again: it left the last questions unanswered'
+const KEPT_LINK = 'Kept: a relay did not say what it holds, and deleting the notice from the others could let the old link open the room again.'
+
+/** `deps`, but for a relay that has stopped answering. A refusal is an answer. */
+function askingOnlyWhoAnswers(deps: TidyUpDeps): TidyUpDeps {
+  const unanswered = new Map<string, number>()
+  // A relay is asked under the address the room gives and answers under its normal form.
+  const named = (relay: string) => { try { return normalizeURL(relay) } catch { return relay } }
+  const silent = (relay: string) => (unanswered.get(named(relay)) ?? 0) >= SILENT_AFTER
+  const heard = (relay: string, answered: boolean) => { unanswered.set(named(relay), answered ? 0 : (unanswered.get(named(relay)) ?? 0) + 1) }
+  return {
+    ...deps,
+    read: async (relay, filter) => {
+      if (silent(relay)) return { terminal: 'unavailable', events: [], detail: NOT_ASKED }
+      try {
+        const result = await deps.read(relay, filter)
+        heard(relay, result.terminal === 'complete' || result.terminal === 'closed')
+        return result
+      } catch (error) { heard(relay, false); throw error }
+    },
+    publish: async (relays, event) => {
+      const asked = relays.filter(relay => !silent(relay))
+      const answers = asked.length ? await deps.publish(asked, event) : []
+      for (const answer of answers) heard(answer.relay, answer.status === 'accepted' || answer.status === 'refused')
+      return [...answers, ...relays.filter(relay => !asked.includes(relay)).map(relay => ({ relay: named(relay), status: 'timed-out' as const, detail: NOT_ASKED }))]
+    },
+  }
+}
 const IDS_PER_REQUEST = 300
 
 export function tidyUpSteps(opts: { creator: boolean; account: boolean; deleteTombstone: boolean; end?: boolean; files?: boolean }): TidyStep[] {
@@ -248,7 +283,8 @@ async function gatherOwnChat(deps: TidyUpDeps, streams: readonly ChatStream[]): 
   return { own, gathered: { events: own.map(o => o.event), unread: [...unread].sort(), perRelay } }
 }
 
-export async function runTidyUp(deps: TidyUpDeps): Promise<TidyUpReport> {
+export async function runTidyUp(given: TidyUpDeps): Promise<TidyUpReport> {
+  const deps = askingOnlyWhoAnswers(given)
   const steps: TidyStepReport[] = []
   const labels = new Map(tidyUpSteps({ creator: !!deps.inviter, account: !!deps.account, deleteTombstone: !!deps.account?.deleteTombstone, end: !!deps.endRoom, files: !!deps.files }).map(step => [step.id, step.label]))
   const record = (report: Omit<TidyStepReport, 'label'>) => {
@@ -271,29 +307,36 @@ export async function runTidyUp(deps: TidyUpDeps): Promise<TidyUpReport> {
 
   const devicePub = getPublicKey(deps.device.sk)
   const inviterPub = deps.inviter ? getPublicKey(deps.inviter.sk) : undefined
+  /** What this browser's keys may still be needed to delete, by relay. */
+  const unchecked: TidyRemaining[] = []
+  const notRead = (what: string, relays: readonly string[]) => {
+    for (const relay of relays) unchecked.push({ what: `${what} (history could not be checked completely)`, relay, count: -1 })
+  }
 
   if (deps.inviter) {
     const filter: Filter = { kinds: [KINDS.GROUP_INVITATION], authors: [inviterPub!], '#d': [deps.inviter.invitationId] }
     let found = await gather(deps, deps.roomRelays, filter)
     for (let retry = 1; found.unread.length > 0 && retry < 3; retry++) found = await gather(deps, deps.roomRelays, filter)
     if (found.unread.length > 0) {
-      record({ id: 'invitations', found: found.events.length, answers: [], unread: found.unread })
-      return { steps, remaining: [], refused: 'The room’s invitation history could not be read completely, so nothing was deleted. Check the room’s connections and try again.' }
-    }
-    const answers = await requestDeletion(deps, deps.roomRelays, found.events, secretSigner(deps.inviter.sk))
-    record({ id: 'invitations', found: found.events.length, answers, unread: found.unread })
-
-    const retirements = await gather(deps, deps.roomRelays, { kinds: [KINDS.INVITATION_RETIREMENT], authors: [inviterPub!], '#d': [deps.inviter.invitationId] })
-    const after = await gather(deps, deps.roomRelays, filter)
-    const clear = found.unread.length === 0 && after.unread.length === 0 && after.events.length === 0
-      && answers.every(answer => answer.status === 'accepted')
-    if (retirements.events.length === 0) record({ id: 'retirement', found: 0, answers: [], unread: retirements.unread })
-    else if (!clear) {
-      record({ id: 'retirement', found: retirements.events.length, answers: [], unread: retirements.unread,
-        skipped: 'Kept: a relay may still hold the group invitation, and without the notice the old link would open the room again.' })
+      notRead('Link-key records', found.unread)
+      record({ id: 'invitations', found: found.events.length, answers: [], unread: found.unread, skipped: KEPT_LINK })
+      record({ id: 'retirement', found: 0, answers: [], unread: [], skipped: KEPT_LINK })
     } else {
-      record({ id: 'retirement', found: retirements.events.length, unread: retirements.unread,
-        answers: await requestDeletion(deps, deps.roomRelays, retirements.events, secretSigner(deps.inviter.sk)) })
+      const answers = await requestDeletion(deps, deps.roomRelays, found.events, secretSigner(deps.inviter.sk))
+      record({ id: 'invitations', found: found.events.length, answers, unread: found.unread })
+
+      const retirements = await gather(deps, deps.roomRelays, { kinds: [KINDS.INVITATION_RETIREMENT], authors: [inviterPub!], '#d': [deps.inviter.invitationId] })
+      const after = await gather(deps, deps.roomRelays, filter)
+      const clear = found.unread.length === 0 && after.unread.length === 0 && after.events.length === 0
+        && answers.every(answer => answer.status === 'accepted')
+      if (retirements.events.length === 0) record({ id: 'retirement', found: 0, answers: [], unread: retirements.unread })
+      else if (!clear) {
+        record({ id: 'retirement', found: retirements.events.length, answers: [], unread: retirements.unread,
+          skipped: 'Kept: a relay may still hold the group invitation, and without the notice the old link would open the room again.' })
+      } else {
+        record({ id: 'retirement', found: retirements.events.length, unread: retirements.unread,
+          answers: await requestDeletion(deps, deps.roomRelays, retirements.events, secretSigner(deps.inviter.sk)) })
+      }
     }
   }
 
@@ -317,10 +360,7 @@ export async function runTidyUp(deps: TidyUpDeps): Promise<TidyUpReport> {
     unread: [...new Set([...device.unread, ...(chat?.gathered.unread ?? [])])].sort(),
     answers: chatAnswers.length ? worst([deviceAnswers, ...chatAnswers]) : deviceAnswers })
 
-  if (chat?.gathered.unread.length) {
-    return { steps, remaining: chat.gathered.unread.map(relay => ({ what: 'This device’s chat (history could not be checked completely)', relay, count: -1 })),
-      localRetained: 'Local room keys and upload records were retained because chat history could not be checked completely. Cleanup can be resumed.' }
-  }
+  notRead('This device’s chat', chat?.gathered.unread ?? [])
 
   // After the relays are asked, before the wipe: the record of what this
   // device uploaded goes with the room. A delete that does not go through
@@ -329,12 +369,20 @@ export async function runTidyUp(deps: TidyUpDeps): Promise<TidyUpReport> {
     let files: FileDeletionReport | undefined
     try { files = await deps.files(device.events) } catch (error) {
       record({ id: 'files', found: 0, answers: [], unread: [], skipped: `File cleanup paused: ${error instanceof Error ? error.message : String(error)}` })
-      return { steps, remaining: [], localRetained: 'Local room keys and upload records were retained because file cleanup could not finish safely.' }
+      return { steps, remaining: unchecked, localRetained: 'Local room keys and upload records were retained because file cleanup could not finish safely.' }
     }
     if (files) {
       record({ id: 'files', found: files.found, answers: [], unread: [], files })
-      if (files.refused) return { steps, remaining: [], localRetained: 'Some file targets could not be verified. Local room keys and upload records were retained for recovery.' }
+      if (files.refused) return { steps, remaining: unchecked, localRetained: 'Some file targets could not be verified. Local room keys and upload records were retained for recovery.' }
     }
+  }
+
+  // Before anything that forgets the room: the keys that could ask the silent
+  // relay again, and this browser's record of the room, all stay.
+  if (unchecked.length) {
+    const hosts = [...new Set(unchecked.map(left => new URL(left.relay).host))]
+    return { steps, remaining: unchecked,
+      localRetained: `What you left on ${hosts.join(' and ')} couldn’t be checked completely, so your keys for this room stay in this browser. Try again, or forget the room in your list to remove them.` }
   }
 
   let tombstoneD: string | undefined

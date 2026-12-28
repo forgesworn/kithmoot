@@ -294,6 +294,16 @@ export class RelayConnections {
     this.#added.delete(roomId)
   }
 
+  /** Today's defaults the rest of the room also uses, that this device's own
+   *  saved list for it leaves out. That list may be older than they are, so
+   *  they are offered and never added unasked. */
+  leftOut(scope: string): string[] {
+    if (!this.#saved[scope]) return []
+    const made = this.#fixed[/^room:([a-f0-9]{64})$/.exec(scope)?.[1] ?? '']?.c ?? []
+    const used = this.configuration(scope)
+    return missingDefaultRelays(made).filter(url => !used.some(relay => relay.url === url))
+  }
+
   /** The room's own relays for a `room:<id>` scope; none for any other. */
   roomRelaysFor(scope: string): string[] { return this.#roomRelayUrls(scope) }
   #roomRelayUrls(scope: string): string[] {
@@ -629,6 +639,14 @@ export class RelaySettingsPanel {
         if (swap) { this.#draft = swap.relays; this.#render(); this.#message('List changed. Apply changes to use it.') }
         return
       }
+      if (this.#repairHere) {
+        const added = this.connections.leftOut(scope).filter(url => !this.#draft.some(relay => relay.url === url))
+        try {
+          this.#draft = normaliseRelayConfig([...this.#draft, ...added.map(url => ({ url, read: true, write: true }))])
+          this.#render(); this.#message('Added to your list. Apply changes to use it.')
+        } catch (error) { this.#message((error as Error).message) }
+        return
+      }
       const button = this.el('relayRepair') as HTMLButtonElement
       button.disabled = true
       await this.#tellRoom(scope, progress => this.opts.repair!.run(repair, progress), () => this.#load())
@@ -758,11 +776,14 @@ export class RelaySettingsPanel {
   }
   /** The relay the button beside the list would add, while it is shown. */
   #repair?: string
+  /** Whether that is only to this device's own list for the room. */
+  #repairHere = false
   /** What is wrong with this list and the fix for it, offered in place. */
   #offerRepair(health: RelayHealth[]): void {
     const host = (url: string) => new URL(url).host
     let text = '', label = ''
     this.#repair = undefined
+    this.#repairHere = false
     if (this.#scope === 'default') {
       const swap = withTodaysDefaults(this.#draft)
       if (swap) {
@@ -773,6 +794,7 @@ export class RelaySettingsPanel {
       }
     } else {
       const role = this.opts.repair?.role(this.#scope)
+      const left = role ? this.connections.leftOut(this.#scope).filter(url => !this.#draft.some(relay => relay.url === url)) : []
       const found = role && roomRelayRepair(this.connections.roomRelaysFor(this.#scope), health, url => this.connections.connectedElsewhere(this.#scope, url))
       const { silent = [], next = '' } = found || {}
       const problem = `${silent.map(host).join(' and ')} ${silent.length === 1 ? "isn't" : "aren't"} answering this device.`
@@ -780,6 +802,11 @@ export class RelaySettingsPanel {
         text = `${problem} Add another relay so everyone in the room can still reach each other.`
         label = `Add ${host(next)} for everyone`
         this.#repair = next
+      } else if (left.length) {
+        text = `${found ? `${problem} ` : ''}Others in this room also use ${left.map(host).join(' and ')}. Your own list for this room doesn't have ${left.length === 1 ? 'it' : 'them'}.`
+        label = `Add ${left.map(host).join(' and ')}`
+        this.#repair = left[0]
+        this.#repairHere = true
       } else if (found && role === 'member' && !health.some(relay => relay.url === next)) {
         text = `${problem} Only the person who made this room can add a relay for everyone. You can add one for yourself below.`
       }

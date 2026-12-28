@@ -30886,7 +30886,8 @@ async function openTidyUp(): Promise<void> {
     roomKey: deriveRoom(roomSecret).roomKey,
     roomRelays: [...relays],
     invitation: owner,
-    inviterSk: owner ? invitationAuthoritySk : undefined,
+    // A copy: another try comes after the room has been left.
+    inviterSk: owner ? invitationAuthoritySk?.slice() : undefined,
     deviceSk,
     groups: tidyUpGroupDeletes(roomId, deviceSk, roomAuthority()),
     chatStreams: s.chatStreams(),
@@ -30896,6 +30897,7 @@ async function openTidyUp(): Promise<void> {
   closeRoomSheet()
   renderTidyUpPlan()
   $('tidyUpResults').replaceChildren()
+  $('tidyUpRun').textContent = 'Leave and tidy up'
   ;($('tidyUpRun') as HTMLButtonElement).hidden = false
   ;($('tidyUpCancel') as HTMLButtonElement).hidden = false
   ;($('tidyUpDone') as HTMLButtonElement).hidden = true
@@ -31090,6 +31092,10 @@ async function runRoomTidyUp(): Promise<void> {
   ;($('tidyUpRun') as HTMLButtonElement).hidden = true
   ;($('tidyUpCancel') as HTMLButtonElement).hidden = true
   ;($('tidyUpTombstone') as HTMLInputElement).disabled = true
+  // Another try reports afresh, and does not end the room a second time.
+  $('tidyUpResults').replaceChildren()
+  $('tidyUpSteps').replaceChildren()
+  renderTidyUpPlan()
   const reader = new NostrHistoryRelayReader()
   const writer = new NostrPublicDeletionRelayWriter()
   const account = context.account
@@ -31121,14 +31127,23 @@ async function runRoomTidyUp(): Promise<void> {
       leaveOtherTabs: async () => tabsLeft !== false && (roomTabs ? await roomTabs.leaveOthers(context.roomId) : true),
       stopReadPositions: () => stopReadPositions(context.roomId),
       leaveHere: async () => {
+        // Between two tries a link or a notification may have opened another room.
+        if (session && currentRoomId() !== context.roomId) return
         closeAllDrafts()
         await closeRoomSession()
       },
       clearLocal: () => clearRoomLocally(context),
-      progress: showTidyStep,
+      progress: step => {
+        if (step.id === 'end') context.canEnd = false
+        showTidyStep(step)
+      },
     })
     showTidyReport(report)
     if (report.refused || report.localRetained) {
+      const again = $('tidyUpRun') as HTMLButtonElement
+      again.textContent = 'Try again'
+      again.hidden = false
+      again.focus()
       ;($('tidyUpCancel') as HTMLButtonElement).hidden = false
       ;($('tidyUpCancel') as HTMLButtonElement).textContent = 'Close'
       return
