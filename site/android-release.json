@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.280",
-  "versionCode": 303,
+  "versionName": "0.6.281",
+  "versionCode": 304,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93531591,
-  "apkSha256": "857e99bbbb6c2d7e246c5c1658e738504af915a9744d3a7c367cbfe985fd6fa5",
+  "apkBytes": 93535687,
+  "apkSha256": "71887968e7b9203250c3433c864674d5fe1789585b23a680069d3e5ffc661276",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.280-production.apk",
+  "downloadFilename": "kithmoot-0.6.281-production.apk",
   "releaseNotes": [
-    "After you add a relay for everyone, the answer now shows in place of the button. It names any relay that didn't confirm.",
-    "Inside a room, Relays now lists the relays that room uses and how each one is doing.",
-    "Making a room no longer fails because a relay that's closed to strangers connected first."
+    "Retiring or replacing a link in a \"nearby + Internet\" room now tells the relays, even when somebody is nearby.",
+    "If you've done that before, open the room while you're online so this phone can tell them. A note shows until a relay has been told.",
+    "If somebody who shouldn't be there may have used the old link, use Change room key as well."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-27T16:36:50Z"
+  "published": "2026-12-28T07:26:39Z"
 }
