@@ -16,7 +16,7 @@ export type {
   NodeOwnerStatus, NodeCallCapacity, NodeCallDiagnostics, NodeClosePhase, NodeCloseInstruction, NodeCloseStatus,
   NodePairingLink, NodeDeviceAccess, NodeHostGrant,
 } from './kithmoot-node.js'
-export * from './node-device-access.js'
+export { openNodeDeviceAccess, type NodeDeviceAccessController, type NodeDeviceSnapshot, type NodeDeviceStore } from './node-device-access.js'
 export * from './node-admission.js'
 export * from './node-room-close.js'
 export { assertV3OnionHostname, normaliseTorRelayUrl, assertTorRoomTransport, requireFreshAnonymousPersona } from './anonymous.js'

@@ -22,6 +22,8 @@ import { roomInvitation, deriveInvitationId } from '../src/invitation.js'
 import { createDeviceCredential, verifyDeviceCredential } from '../src/credential.js'
 import { memoryDeviceStore, deviceKeyFor, storeKeptAdmission } from '../app/src/device-store.js'
 import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom } from '../app/src/existing-node-room.js'
+import { nodeAccessStore } from '../app/src/node-rooms.js'
+import { openNodeDeviceAccess } from '../src/node-device-access.js'
 import { NostrRelayPool } from '../src/relay-pool.js'
 import { wrapEvent } from 'nostr-tools/nip59'
 import { unwrapEvent } from 'nostr-tools/nip17'
@@ -243,6 +245,104 @@ test('a saved activated node route waits for account restoration and never falls
       realNodeOrMediaProof: false,
     }) })
   } finally { release(); await context.close() }
+})
+
+test('a returning owner recovers an expired grant on a direct node link while a member gets an expiry diagnosis', async ({ browser, baseURL, browserName }) => {
+  test.skip(!process.env.E2E_NODE_SHELTER_BINARY || browserName !== 'chromium', 'requires the private native room relay')
+  test.setTimeout(180_000)
+  const turnPorts = { udpTcp: 34790, tls: 53499 }
+  const fixture = await nodeBrowserFixture(new URL(baseURL!).origin, { chatOnly: true, turnPorts })
+  const contexts: BrowserContext[] = [], log: string[] = []
+  try {
+    const day = 86400, at = Math.floor(Date.now() / 1000) - 51 * day
+    const secret = generateSecretKey(), authoritySk = generateSecretKey(), authority = getPublicKey(authoritySk)
+    const room = deriveRoom(secret).roomId, ownerKey = generateSecretKey()
+    const { serviceKey } = await (await fetch(fixture.desk + '/node/v1/info')).json() as { serviceKey: string }
+    const node = readNodeRoom(signNodeRoom({ authoritySk, room, serviceKey, origin: 'https://node.example',
+      existing: { destruct: false }, turnPorts, now: at }), at)!
+    fixture.ledger.setMeta('owner', getPublicKey(ownerKey))
+    fixture.ledger.enrol({ room, authority, inviter: authority, existing: true })
+    // A third device still has access. It must remain untouched throughout
+    // recovery and be able to exchange chat with the returning owner.
+    const peerKey = generateSecretKey(), peerSk = generateSecretKey(), peerStore = memoryDeviceStore()
+    const peer = localIdentity(peerKey), peerDevice = getPublicKey(peerSk), since = Math.floor(Date.now() / 1000) - 5
+    const peerPass = await createDeviceCredential({ identity: peer, devicePubkey: peerDevice, roomId: room, now: () => since, expiresAt: since + 3600 })
+    const peerGrant = buildGrant({ authoritySk, roomId: room, device: peerDevice, server: 'node.example',
+      scopes: ['turn', 'relay-read', 'relay-write'], grantId: '33'.repeat(16), createdAt: since, expiration: since + 30 * day })
+    fixture.ledger.apply(peerGrant)
+    acceptExistingBrowserNodeRoom(peerStore, node, { authority, secret, deviceSk: peerSk, credential: peerPass, participant: peer.pubkey,
+      epoch: 0, destruct: false, startsAt: at, removed: [], devices: [], link: baseURL! + '#original' }, peerGrant, since, false)
+    await fixture.supervisor.tick()
+    const open = async (store: ReturnType<typeof memoryDeviceStore>, key: Uint8Array, label: string) => {
+      const page = await ownerSyncDevice(browser, baseURL!, fixture, key, contexts, label, log)
+      await page.evaluate(entries => { for (const [key, value] of entries) localStorage.setItem(key!, value!) }, store.keys().map(k => [k, store.get(k)]))
+      const link = new URL(encodeNodeRoomLink(baseURL!, node.event, at))
+      link.searchParams.set('reopen', '1')
+      await page.goto(link.href)
+      await join(page)
+      return { page, link }
+    }
+    for (const owner of [false, true]) {
+      const key = owner ? ownerKey : generateSecretKey(), identity = localIdentity(key), deviceSk = generateSecretKey()
+      const device = localIdentity(deviceSk), grantId = (owner ? '31' : '32').repeat(16), store = memoryDeviceStore()
+      const signed = (createdAt: number) => buildGrant({ authoritySk, roomId: room, device: device.pubkey, server: 'node.example',
+        scopes: ['turn', 'relay-read', 'relay-write'], grantId, createdAt, expiration: createdAt + 30 * day })
+      const credential = await createDeviceCredential({ identity, devicePubkey: device.pubkey, roomId: room, now: () => at, expiresAt: at + 3600 })
+      const original = signed(at)
+      // A signed destination was opened directly before the history copy
+      // finished. The keeper that issued the first two grants is offline.
+      acceptExistingBrowserNodeRoom(store, node, { authority, authoritySk: owner ? authoritySk : undefined, secret, deviceSk, credential,
+        participant: identity.pubkey, epoch: 0, destruct: false, startsAt: at, members: [peer.pubkey], removed: [], devices: [],
+        link: baseURL! + '#original' }, original, at, false)
+      const access = await openNodeDeviceAccess(node, device, original, nodeAccessStore(store, identity.pubkey, room), { now: () => at + 20 * day })
+      try { await access.observe(signed(at + 20 * day)) } finally { access.close() }
+      const { page, link } = await open(store, key, owner ? 'owner' : 'member')
+      if (!owner) {
+        await expect(page.locator('#status')).toContainText('access to the room node expired')
+        await page.locator('#failureDiagnostics').click()
+        const dialog = page.locator('#diagnostics')
+        await expect(dialog).toContainText('access to the room node expired')
+        await page.evaluate(() => {
+          Object.defineProperty(navigator.clipboard, 'write', { configurable: true, value: undefined })
+          Object.defineProperty(navigator.clipboard, 'writeText', { configurable: true, value: async (text: string) => {
+            (window as unknown as { copied: string }).copied = text
+          } })
+        })
+        await dialog.getByRole('button', { name: 'Copy detailed diagnostics' }).click()
+        await expect(dialog.getByRole('status')).toContainText('Copied.')
+        const report = await page.evaluate(() => (window as unknown as { copied: string }).copied)
+        expect(report).toContain('DEVICE_ACCESS_EXPIRED')
+        expect(report).toContain('access to the room node expired')
+        expect(report).not.toMatch(/Nothing stands out|ROOM_OPEN_FAILED|request\.\./)
+        expect(fixture.ledger.active()).toMatchObject([{ event: { id: peerGrant.id } }])
+        expect(log.some(line => line.includes('POST /groups/v1/events'))).toBe(false)
+      } else {
+        await expect(page.locator('#chatInput')).toBeVisible({ timeout: 60_000 })
+        expect(fixture.ledger.active().find(g => g.device === device.pubkey)).toMatchObject({ grantId, roomId: room })
+        expect(log.filter(line => line.includes('POST /groups/v1/events'))).toEqual(['owner POST /groups/v1/events 200'])
+        expect(log.some(line => line.startsWith('owner POST /node/v1/access 403'))).toBe(true)
+        expect(log.some(line => line === 'owner POST /node/v1/access 200')).toBe(true)
+        link.searchParams.set('reopen', '2')
+        await page.goto(link.href)
+        await join(page)
+        await expect(page.locator('#chatInput')).toBeVisible({ timeout: 60_000 })
+        const { page: member } = await open(peerStore, peerKey, 'peer')
+        await expect(member.locator('#chatInput')).toBeVisible({ timeout: 60_000 })
+        for (const [from, to, message] of [[page, member, 'From the returning owner'], [member, page, 'Back to the owner']] as const) {
+          await from.locator('#chatInput').fill(message)
+          await from.locator('#chatInput').press('Enter')
+          await expect(to.locator('#chatLog')).toContainText(message, { timeout: 30_000 })
+        }
+        expect(fixture.ledger.active()).toHaveLength(2)
+        expect(fixture.ledger.active().find(g => g.device === peerDevice)?.event.id).toBe(peerGrant.id)
+        expect(log.filter(line => line.includes('POST /groups/v1/events'))).toHaveLength(1)
+      }
+      await page.context().close()
+    }
+  } finally {
+    await Promise.all(contexts.map(context => context.close()))
+    await fixture.close()
+  }
 })
 
 test('a paired owner admits a guest without typing, exchanges chat and moving call media and closes the node room', async ({ baseURL, browserName }, info) => {

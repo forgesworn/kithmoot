@@ -4,8 +4,8 @@ import { readNodeRoom, readNodeTurnPorts, verifyNodeRoomGrant, type NodeRoomReco
 import { deriveRoom } from '../../src/room.js'
 import { sanitiseDisplayName } from '../../src/display-name.js'
 import type { PairedKithmootNode } from '../../src/kithmoot-node.js'
-import type { NodeDeviceStore, NodeDeviceSnapshot } from '../../src/node-device-access.js'
-import { GrantReceiver, parseGroupEvent } from '../../src/group-grants.js'
+import { restoreNodeGrants, type NodeDeviceStore, type NodeDeviceSnapshot } from '../../src/node-device-access.js'
+import { parseGroupEvent } from '../../src/group-grants.js'
 import type { NodeKeeperStore, NodeKeeperSnapshot } from '../../src/node-admission.js'
 import { pendingNodeRoomClose, type NodeRoomCloseStore, type NodeCloseReference, type PendingNodeRoomClose } from '../../src/node-room-close.js'
 import type { DeviceStore } from './device-store.js'
@@ -230,30 +230,23 @@ function jsonStore<T>(store: DeviceStore, key: string): { load(): Promise<T | un
 export const nodeAccessStore = (store: DeviceStore, participant: string, room: string): NodeDeviceStore => jsonStore<NodeDeviceSnapshot>(store, slot(NODE_ACCESS_PREFIX, participant, room))
 /**
  * Whether this device, by what it holds and nothing it asks, still has a
- * grant for `held`'s room on its node at `now`: the record is active and its
- * grant verifies and has not ended, and the room's access journal, when there
- * is one, records no closure and still holds a live grant (a revocation or a
- * reset it carries wins over the record's copy). Read only. Used to decide
+ * grant for `held`'s room on its node at `now`. The admission or a signed
+ * renewal must still be live. A closure, revocation or reset in the access
+ * journal wins over the record's copy. Read only. Used to decide
  * whether a background listener may dial the node at all; the node itself
  * still decides when it is asked.
  */
 export function nodeGrantHeld(store: DeviceStore, held: BrowserNodeRoom, now: number): boolean {
   if (held.phase !== 'active' || !held.grant) return false
-  const device = getPublicKey(held.deviceSk)
-  if (!verifyNodeRoomGrant(held.grant, held.node, device, now)) return false
-  let raw: string | null
-  try { raw = store.get(slot(NODE_ACCESS_PREFIX, held.participant, held.node.room)) } catch { return false }
-  if (raw === null) return true
-  if (raw.length > 4 * 1024 * 1024) return false
   try {
-    const journal = JSON.parse(raw) as Partial<NodeDeviceSnapshot> | null
-    if (!journal || journal.v !== 1 || journal.descriptor !== held.node.event.id || journal.device !== device || journal.closure !== undefined
-      || !journal.grants || !Array.isArray(journal.grants.events) || journal.grants.events.length > 4608) return false
-    const receiver = GrantReceiver.restore({ authority: held.node.authority, roomId: held.node.room, device }, journal.grants)
-    // As the room's own access controller does on opening: the record's
-    // grant is offered too, and cannot undo a revocation or reset kept here.
-    receiver.offer(held.grant)
-    return receiver.grantsFor(new URL(held.node.origin).hostname, now).length > 0
+    const device = getPublicKey(held.deviceSk)
+    const raw = store.get(slot(NODE_ACCESS_PREFIX, held.participant, held.node.room))
+    if (raw !== null && raw.length > 4 * 1024 * 1024) return false
+    const journal: NodeDeviceSnapshot | undefined = raw === null ? undefined : JSON.parse(raw)
+    if (journal?.closure !== undefined) return false
+    const { receiver } = restoreNodeGrants(held.node, device, held.grant, journal, now)
+    return receiver.grantsFor(new URL(held.node.origin).hostname, now)
+      .some(grant => verifyNodeRoomGrant(grant.event, held.node, device, now))
   } catch { return false }
 }
 export const nodeKeeperStore = (store: DeviceStore, participant: string, room: string): NodeKeeperStore => jsonStore<NodeKeeperSnapshot>(store, slot(NODE_KEEPER_PREFIX, participant, room))

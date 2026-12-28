@@ -47,6 +47,20 @@ function input(overrides: Partial<AgentDiagnosticsInput> = {}): AgentDiagnostics
 }
 
 describe('detailed diagnostics', () => {
+  it.each([
+    ['DEVICE_ACCESS_EXPIRED', 'access to the room node expired'],
+    ['ROOM_NODE_ACCESS_REQUIRED', 'room node has no active access for this device'],
+    ['ROOM_NODE_REFUSED', 'room node refused'],
+    ['ROOM_OPEN_FAILED', 'room did not open'],
+  ])('explains %s even when no room or connection was created', (code, words) => {
+    const checks = [{ stage: 'room', outcome: code === 'ROOM_OPEN_FAILED' ? 'unknown' : 'problem', code }]
+    const failed = input({ room: undefined, node: undefined, call: undefined, media: undefined, connections: [], checks })
+    const text = buildAgentDiagnostics(failed)
+    expect(text).not.toContain('Nothing stands out')
+    expect(text.toLowerCase()).toContain(words)
+    expect(diagnosticHints({ ...failed, checks: [], roomFailure: code }).join(' ').toLowerCase()).toContain(words)
+    expect(diagnosticHints(input({ checks })).join(' ').toLowerCase()).not.toContain(words)
+  })
   it('keeps keys, links, passwords and addresses out of the paste', () => {
     const text = buildAgentDiagnostics(input())
     for (const secret of [NSEC, SECRET_HEX, TURN_PASSWORD, LINK, ROOM, DEVICE, ACCOUNT, '192.168.1.20', 'token=abc', '/events', 'eyJ2Ijo2']) {

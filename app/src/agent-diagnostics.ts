@@ -151,6 +151,8 @@ export interface AgentDiagnosticsInput {
   /** Which button made the copy: the device's, the room's or the call's. */
   scope?: 'device' | 'room' | 'call'
   recentProblems: Array<{ at: string; message: string }>
+  /** A room failure can precede the first run of the checks. Local hints only. */
+  roomFailure?: string
   checks: Array<{ stage: string; outcome: string; code: string }>
   /** Aggregate local send-stage timings (enqueue -> publish -> ack -> display), with no message text. */
   sendTrace?: SendTraceSummary
@@ -359,6 +361,15 @@ function forwardedHints(call: NonNullable<AgentDiagnosticsInput['call']>): strin
  *  figures show; never a guess dressed as a finding. */
 export function diagnosticHints(input: AgentDiagnosticsInput, idleSource?: string): string[] {
   const hints: string[] = []
+  if (!input.room?.open) {
+    const failed = (code: string) => input.roomFailure ? input.roomFailure === code
+      : input.checks.some(check => check.code === code && (check.outcome === 'problem' || check.outcome === 'unknown'))
+    if (failed('DEVICE_ACCESS_EXPIRED')) hints.push("This device's access to the room node expired. Ask the room owner to renew it.")
+    else if (failed('ROOM_NODE_ACCESS_REQUIRED')) hints.push('The room node has no active access for this device. Ask the room owner to check its access.')
+    else if (failed('ROOM_NODE_REFUSED')) hints.push("The room node refused this device's request to open the room.")
+    else if (failed('ROOM_NODE_UNREACHABLE')) hints.push('This device could not reach the room node.')
+    else if (failed('ROOM_OPEN_FAILED')) hints.push('The room did not open. This device could not determine why.')
+  }
   if (input.media?.cameraPause) hints.push('This device has paused camera video on some or all connections to keep speech clear.')
   const login = input.node?.login
   if (login?.stopped && input.call?.onCall) {

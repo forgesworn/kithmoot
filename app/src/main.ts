@@ -1825,6 +1825,7 @@ const messageIntroductions = installMessageIntroductions({
  *  app is running, not only while the room is open here, and a newcomer's
  *  knock reaches the owner wherever the app is showing. */
 const closedRoomKeepers = keepClosedNodeRooms({ store: deviceStore, participant: () => nostrSession?.pubkey, blocked: participant => contactIsBlocked(participant),
+  ownerPass: room => loadOwnCredentialFor(roomDeviceStore(), room, 0),
   knock: (room, request, signal) => { void askToLetIn(nodeKnockRequest(request), 'node', { roomId: room, signal, closed: true }) } })
 /** Whether the relays kept this device's own messages: the tick. See delivery-state.ts. */
 const delivery = new DeliveryTicks({
@@ -22260,6 +22261,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       // is closed before the room's own opens.
       stopNodeBells(roomNode.node.room)
       nodeRuntime = await openBrowserNodeRoom(deviceStore, roomNode, {
+        owner: roomNode.authoritySk && !credential ? currentIdentity() : undefined,
+        ownerPass: () => credential ?? loadOwnCredentialFor(credentialStore, sessionRoomId, nowSeconds()),
         onPeer: registerConnection,
         callsChanged: () => updateUi(),
         bellPolicy: allowed => {
@@ -23200,6 +23203,10 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       setStatus(SIGNER_SILENT)
     } else if (err instanceof PersonError) {
       setStatus(message)
+    } else if (err instanceof KithmootNodeError) {
+      // Node access and the account's signed room pass have separate lives.
+      const failed = roomDiagnosticFailure(err)
+      setStatus(failed?.outcome === 'problem' ? [failed.happened, failed.next].filter(Boolean).join(' ') : message)
     } else if (message.includes('expired')) {
       forgetCredential()
       setStatus('This device\u2019s pass for this room has run out. Ask your other device for a new one.')
@@ -34411,7 +34418,13 @@ function roomDiagnosticFailure(error: unknown): Finding | undefined {
     if (error.reason === 'unavailable') return finding('node', 'problem', 'ROOM_NODE_UNREACHABLE', 'This device didn’t get a response from the room node.',
       'Check your connection. If it still fails, ask the room owner to check that their node is running and reachable.')
     if (error.reason === 'expired') return finding('access', 'problem', 'DEVICE_ACCESS_EXPIRED', 'This device’s access to the room node expired.',
-      'Ask the room owner to approve access for this device again.')
+      'Ask the room owner to renew access for this device, then reopen the room.')
+    if (error.reason === 'refused' && error.status === 403 && error.code === 'access-required') {
+      return finding('access', 'problem', 'ROOM_NODE_ACCESS_REQUIRED', 'The room node has no active access for this device.',
+        'Ask the room owner to check this device’s access, then reopen the room.')
+    }
+    if (error.reason === 'refused') return finding('node', 'problem', 'ROOM_NODE_REFUSED', 'Your KithMoot node refused this request.',
+      'Check that you’re using the right account and ask the room owner to check your access.')
   }
   if (isInvitationLookupFailure(error)) {
     return finding('invitation', 'unknown', 'INVITATION_LOOKUP_UNCONFIRMED', 'The invitation could not be retrieved.',
@@ -34866,6 +34879,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
     // Status lines carry the names of people and rooms; scrub cannot know a
     // name, so every one this device knows goes before the text is copied.
     recentProblems: knownNames ? recentProblems.map(problem => ({ at: problem.at, message: redactNames(problem.message, knownNames) })) : [],
+    roomFailure: diagnosticFailure?.code,
     checks: diagnostics.lastResults.map(result => ({ stage: result.stage, outcome: result.outcome, code: result.code })),
     sendTrace: sendTracer.summary(),
     unavailable,
