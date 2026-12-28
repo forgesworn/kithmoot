@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.307",
+    "date": "28 December 2026",
+    "title": "Keep access to your rooms on each device",
+    "changes": [
+      "If you manage a room on a KithMoot node, each of your devices that holds the owner key can now renew its own access. You can reopen the room on that device even if you haven’t used the browser that moved it.",
+      "A renewed device can keep ringing for incoming calls while you’re in another room. If access expires, diagnostics now explain what happened."
+    ]
+  },
+  {
     "desktopVersion": "0.1.306",
     "date": "28 December 2026",
     "title": "Leaving a room works when a relay is silent",
