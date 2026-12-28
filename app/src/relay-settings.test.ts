@@ -122,6 +122,25 @@ describe('a room made on earlier defaults', () => {
     expect(urls(connections)).not.toContain(today)
   })
 
+  it('is known to be missing one when this device\'s own saved list leaves it out', () => {
+    const connections = new RelayConnections(storage(), defaults)
+    connections.setRoomRelays(roomId, { fixed: made, signed: true })
+    expect(connections.leftOut(room)).toEqual([])
+    connections.save(room, [{ url: 'wss://mine.test/', read: true, write: true }])
+    expect(connections.leftOut(room)).toEqual([today])
+    // Added for everyone since, or by hand: nothing to offer.
+    connections.setRoomRelays(roomId, { added: [today] })
+    expect(connections.leftOut(room)).toEqual([])
+    expect(connections.leftOut('default')).toEqual([])
+  })
+
+  it('has nothing left out when somebody chose its relays', () => {
+    const connections = new RelayConnections(storage(), defaults)
+    connections.setRoomRelays(roomId, { fixed: ['wss://offchain.pub/', 'wss://mine.test/'], signed: true })
+    connections.save(room, [{ url: 'wss://mine.test/', read: true, write: true }])
+    expect(connections.leftOut(room)).toEqual([])
+  })
+
   it('works from the snapshot its maker took, when nothing else is known', () => {
     const saved = storage()
     const connections = new RelayConnections(saved, made)

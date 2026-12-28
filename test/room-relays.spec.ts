@@ -219,6 +219,67 @@ test('a saved list naming an earlier default is offered the present one', async 
 })
 
 /**
+ * A member's own saved list for a room outlives the relays it was written for.
+ * The rest of the room has moved to today's default as well; they are offered
+ * it in place, and it is theirs to apply.
+ */
+test('a member whose own list lacks a relay the room now uses is offered it', async ({ browser, baseURL }) => {
+  const live = testRelaysFor(baseURL!)
+  test.skip(!live, 'Needs the offline relay')
+  const contexts: BrowserContext[] = []
+  const today = 'wss://nostr.data.haus/', earlier = ['wss://relay.primal.net/', 'wss://offchain.pub/']
+  try {
+    const makerContext = await newDeviceContext(browser, baseURL!)
+    contexts.push(makerContext)
+    const maker = await makerContext.newPage()
+    const url = await createRoom(maker, baseURL!, live!)
+    if (await maker.locator('#join').isVisible()) await join(maker)
+    await expect(maker.locator('#roomArea')).toBeVisible()
+    const roomId = await maker.evaluate(() => Object.keys(JSON.parse(localStorage.getItem('kithmoot.room-relays-fixed.v1')!) as object)[0]!)
+
+    const context = await newDeviceContext(browser, baseURL!)
+    contexts.push(context)
+    const frames: unknown[][] = []
+    await fakeRelay(context, [], /^wss:\/\/(relay\.primal\.net|relay\.ditto\.pub|offchain\.pub)\//)
+    await fakeRelay(context, frames, today)
+    // As this browser would hold a room made on earlier defaults: what it was
+    // made on, and a list of its own that already reaches the room.
+    await context.addInitScript(([room, made, own]) => {
+      if (sessionStorage.getItem('seeded')) return
+      sessionStorage.setItem('seeded', '1')
+      localStorage.setItem('kithmoot.room-relays-fixed.v1', JSON.stringify({ [room as string]: { c: made, signed: true } }))
+      localStorage.setItem('kithmoot.relays.v1', JSON.stringify({ [`room:${room as string}`]: (own as string[]).map(url => ({ url, read: true, write: true })) }))
+    }, [roomId, earlier, live!] as const)
+    const member = await context.newPage()
+    await open(member, url, 'Bea')
+    await join(member)
+    await expect(member.locator('#roomArea')).toBeVisible()
+    // The signed invitation names the relays this test room was really made on.
+    await member.evaluate(([room, made]) => {
+      localStorage.setItem('kithmoot.room-relays-fixed.v1', JSON.stringify({ [room as string]: { c: made, signed: true } }))
+    }, [roomId, earlier] as const)
+    await member.reload()
+    if (await member.locator('#join').isVisible()) await join(member)
+    await openRelaySettings(member)
+    await expect(member.locator('#relayRepairText')).toContainText('nostr.data.haus')
+    expect(frames.some(frame => frame[0] === 'REQ')).toBe(false)
+    await member.locator('#relayRepairRow').scrollIntoViewIfNeeded()
+    await member.screenshot({ path: 'test-results/relay-offer-own-list.png' })
+    await member.getByRole('button', { name: /^Add .*nostr\.data\.haus$/ }).click()
+    await expect(member.locator('#relaySettingsStatus')).toContainText('Apply changes to use it')
+    const own = () => member.evaluate(room => (JSON.parse(localStorage.getItem('kithmoot.relays.v1')!) as Record<string, { url: string }[]>)[`room:${room}`]!.map(relay => relay.url), roomId)
+    expect(await own()).not.toContain(today)
+    await member.locator('#relaySave').click()
+    await expect(member.locator('#relaySettingsStatus')).toContainText('Saved on this device')
+    expect(await own()).toContain(today)
+    await expect(member.getByRole('button', { name: /nostr\.data\.haus$/ }).and(member.locator('#relayRepair'))).toBeHidden()
+    await expect.poll(() => frames.some(frame => frame[0] === 'REQ'), { timeout: 30_000 }).toBe(true)
+  } finally {
+    for (const context of contexts) await context.close()
+  }
+})
+
+/**
  * The room's own relays: whatever a member has saved, everybody uses the
  * relays the room was made on.
  *

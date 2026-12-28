@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-27-relay-answer-sooner",
-  "date": "27 December 2026",
-  "title": "Adding a relay for everyone answers sooner",
+  "id": "2026-12-28-tidy-up-silent-relay",
+  "date": "28 December 2026",
+  "title": "Leaving a room works when a relay is silent",
   "changes": [
-    "“Add for everyone”, in a room’s relay settings, now answers in a few seconds. It used to wait up to half a minute for the relay that had stopped answering.",
-    "It says everyone will hear only once a relay the room already used has confirmed. Slower relays are still asked in the background, and KithMoot names any that didn’t confirm."
+    "“Leave and tidy up” used to stop before asking the file server to delete your files if one of the room’s relays didn’t answer. It now asks the others first, tells you which relay it couldn’t check, and lets you try again. Your keys for the room stay in this browser until then.",
+    "If you’ve saved your own relay list for a room and it leaves out a relay the room now uses, the room’s relay settings offer to add it."
   ]
 }

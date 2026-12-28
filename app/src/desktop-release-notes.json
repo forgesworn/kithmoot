@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.306",
+    "date": "28 December 2026",
+    "title": "Leaving a room works when a relay is silent",
+    "changes": [
+      "“Leave and tidy up” used to stop before asking the file server to delete your files if one of the room’s relays didn’t answer. It now asks the others first, tells you which relay it couldn’t check, and lets you try again. Your keys for the room stay in this browser until then.",
+      "If you’ve saved your own relay list for a room and it leaves out a relay the room now uses, the room’s relay settings offer to add it."
+    ]
+  },
+  {
     "desktopVersion": "0.1.305",
     "date": "27 December 2026",
     "title": "Adding a relay for everyone answers sooner",
