@@ -1,9 +1,9 @@
 {
-  "id": "2026-12-28-tidy-up-silent-relay",
+  "id": "2026-12-28-node-access-renewal",
   "date": "28 December 2026",
-  "title": "Leaving a room works when a relay is silent",
+  "title": "Keep access to your rooms on each device",
   "changes": [
-    "“Leave and tidy up” used to stop before asking the file server to delete your files if one of the room’s relays didn’t answer. It now asks the others first, tells you which relay it couldn’t check, and lets you try again. Your keys for the room stay in this browser until then.",
-    "If you’ve saved your own relay list for a room and it leaves out a relay the room now uses, the room’s relay settings offer to add it."
+    "If you manage a room on a KithMoot node, each of your devices that holds the owner key can now renew its own access. You can reopen the room on that device even if you haven’t used the browser that moved it.",
+    "A renewed device can keep ringing for incoming calls while you’re in another room. If access expires, diagnostics now explain what happened."
   ]
 }

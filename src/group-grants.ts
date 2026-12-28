@@ -419,10 +419,25 @@ export class GrantReceiver {
     while (map.size > max) map.delete(map.keys().next().value!)
   }
 
+  /** Newest signed query handle, even if expired. This grants no access.
+   * A retained revocation can outlast the device's own copy. */
+  latestOwn(server: string): ParsedGrant | undefined {
+    let latest: ParsedGrant | undefined
+    for (const g of [...this.#own.values(), ...this.#revoked.values()]) {
+      if (g.device === this.#device && g.server === server && (!latest || g.createdAt > latest.createdAt)) latest = g
+    }
+    return latest
+  }
+
+  /** A time extension cannot undo a revocation or cross a reset floor. */
+  blocked(grant: ParsedGrant): boolean {
+    return this.#revoked.has(grant.grantId) || this.#resetCovers(grant)
+  }
+
   /** This device's newest event per grant id for `server`: the grants to present, and nothing revoked or ended at `now`. */
   grantsFor(server: string, now: number): ParsedGrant[] {
     return [...this.#own.values()].filter((g) => g.server === server && g.status === 'active' && g.expiration > now &&
-      !this.#revoked.has(g.grantId) && !this.#resetCovers(g))
+      !this.blocked(g))
   }
 
   #resetCovers(g: ParsedGrant): boolean {

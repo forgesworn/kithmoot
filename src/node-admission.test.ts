@@ -287,6 +287,37 @@ describe('a grant another keeper already gave the same device', () => {
     const reopened = await openNodeKeeperAdmissions(f.options)
     try { await reopened.retry(); expect(f.posts).toEqual([]) } finally { reopened.close() }
   })
+  it('still retires an interrupted admission when the device now maintains a different grant', async () => {
+    const f = await unacknowledged(), refused = node(409, 'device-already-granted')
+    const pending = f.saved()!.grants[0]!
+    const other = await openNodeKeeperAdmissions({ ...f.options, store: { load: async () => undefined, save: async () => {} },
+      fetcher: async () => Response.json({ accepted: true }) })
+    const keeperGrant = await other.authoriseKeeperDevice(pending.credential)
+    other.close()
+    const keeper = await openNodeKeeperAdmissions({ ...f.options, keeperGrant, fetcher: refused })
+    try {
+      await keeper.retry()
+      expect(refused).toHaveBeenCalledOnce()
+      expect(f.saved()?.grants).toEqual([])
+    } finally { keeper.close() }
+  })
+  it.each(['stale-grant', 'renewal-must-extend'])('keeps the issuing browser usable after another owner device wins a renewal (%s)', async code => {
+    const f = await fixture(), issuer = await openNodeKeeperAdmissions(f.options)
+    const keeperGrant = await issuer.authoriseKeeperDevice((await f.ask(f.keeper)).credential)
+    await issuer.authoriseKeeperDevice((await f.ask(f.keeper)).credential)
+    issuer.close()
+    f.advance(21 * 86400)
+    f.onGrant.mockClear()
+    const conflict = node(409, code)
+    const keeper = await openNodeKeeperAdmissions({ ...f.options, keeperGrant, fetcher: conflict })
+    try {
+      await keeper.renew()
+      await keeper.retry()
+      expect(conflict).toHaveBeenCalledTimes(2)
+      expect(f.saved()?.grants).toMatchObject([{ event: { id: keeperGrant.id }, posted: true }, { posted: false }])
+      expect(f.onGrant).not.toHaveBeenCalled()
+    } finally { keeper.close() }
+  })
   it('stays in the journal when the node refuses it for any other reason', async () => {
     for (const refused of [node(409, 'room-closing'), node(409), node(403, 'device-already-granted')]) {
       const f = await unacknowledged(), keeper = await openNodeKeeperAdmissions({ ...f.options, fetcher: refused })

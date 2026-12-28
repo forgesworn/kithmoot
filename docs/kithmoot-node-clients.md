@@ -49,6 +49,25 @@ The journal is verified on restore and is never silently reset on read failure.
   removed person's device grants are revoked. The removed-person marker
   survives restart and prevents automatic readmission.
 
+### Keeping the owner's other devices connected
+
+A device that follows a moved room can hold its owner key while another
+device holds the record of issuing its grant. On web and desktop, pass the
+original signed admission as `keeperGrant` and use `maintainKeeperDevice`
+to record the node's confirmed active grant alongside the account's signed
+room pass. That device can then renew its own grant without the original
+browser. Closed rooms do this only after activation, without asking a signer.
+
+Use the renewal callback on `access.refresh` for this grant. Query first, as
+another keeper may already have renewed it. Once a verified grant expires,
+only a 403 with `access-required` can trigger recovery. An owner importing a
+lapsed grant needs a current account pass for the same room and device.
+Keep the original grant id and wait for a fresh signed active answer before
+opening the room. A revocation, covering reset, removal or closure still
+wins. A member with expired access sees `DEVICE_ACCESS_EXPIRED` in diagnostics.
+Background ringing uses the latest verified live grant in the access
+journal, even after the original admission has expired.
+
 ## Guest and retained room
 
 `beginNodeJoin` opens only the signed node's ask door. Give it a local room

@@ -5,9 +5,10 @@ import { decodeNodeJoinRequest, encodeNodeJoinAnswer, encodeNodeJoinRequest, dec
 import { verifyDeviceCredential } from './credential.js'
 import { deriveRoom } from './room.js'
 import { localIdentity } from './identity.js'
-import { buildGrant, buildRevocation, GRANT_LIFETIME_SECONDS, GRANT_RENEW_WITHIN_SECONDS, newGrantId, nextCreatedAt,
+import { buildGrant, buildRevocation, GRANT_LIFETIME_SECONDS, newGrantId, nextCreatedAt,
   parseGroupEvent, type GroupEvent, type ParsedGrant } from './group-grants.js'
 import { KithmootNodeError, postNodeGrant, nodeRoomTransport, type NodeClientOptions } from './kithmoot-node.js'
+import { nodeGrantDue } from './node-device-access.js'
 
 interface DeviceGrant { participant: string; credential: Event; event: GroupEvent; posted: boolean }
 export interface NodeKeeperSnapshot { v: 1; descriptor: string; members: string[]; removed: string[]; grants: DeviceGrant[] }
@@ -18,6 +19,9 @@ export interface NodeKeeperAdmissions {
   admit(request: unknown, approveUnknown?: true): Promise<Event>
   deny(request: unknown): Event
   authoriseKeeperDevice(credential: Event): Promise<GroupEvent>
+  /** Remember an active admission confirmed by the node, or renew it on
+   * this keeper's device. True asks the access controller to check again. */
+  maintainKeeperDevice(previous: Event, mode: 'remember' | 'renew', credential: (expired: boolean) => Promise<Event | undefined>): Promise<boolean>
   /** Existing-room migration only: the embedding must attest current admitted
    * membership from the source session, not from a self-signed credential. */
   authoriseExistingDevice(credential: Event): Promise<GroupEvent>
@@ -83,12 +87,24 @@ export function beginNodeJoin(opts: { node: NodeRoomRecord; deviceSk: Uint8Array
  * publishes bearer welcomes and never treats an HTTP failure as admission. */
 export async function openNodeKeeperAdmissions(opts: { node: NodeRoomRecord; authoritySk: Uint8Array; roomSecret: Uint8Array;
   keeperParticipant: string; initialMembers?: readonly string[]; initialRemoved?: readonly string[]; epochHint: () => number; acceptsExistingDevice?: (device: string, participant: string) => boolean; store: NodeKeeperStore; onGrant?: (event: GroupEvent) => Promise<void>
+  /** When set, this device's renewal goes through its own access check,
+   * never the sweep of grants this keeper issued to other devices. */
+  keeperGrant?: Event
   /** Removals the embedding's session knows of that this journal may not have recorded yet. */
   removed?: (participant: string) => boolean } & NodeClientOptions): Promise<NodeKeeperAdmissions> {
   const now = opts.now ?? (() => Math.floor(Date.now() / 1000)), node = readNodeRoom(opts.node.event, now(), getPublicKey(opts.authoritySk))
   const derived = deriveRoom(opts.roomSecret)
   const matches = derived.roomId === node?.room; derived.roomKey.fill(0)
   if (!node || !matches || !KEY.test(opts.keeperParticipant)) throw new KithmootNodeError(0, 'invalid')
+  let own: ParsedGrant | undefined
+  if (opts.keeperGrant) {
+    const grant = parseGroupEvent(opts.keeperGrant)
+    if (!grant.ok || grant.parsed.type !== 'grant'
+      || !verifyNodeRoomGrant(opts.keeperGrant, node, grant.parsed.device, Math.min(now(), grant.parsed.expiration - 1))) {
+      throw new KithmootNodeError(0, 'invalid')
+    }
+    own = grant.parsed
+  }
   const authoritySk = opts.authoritySk.slice(), secret = opts.roomSecret.slice(), authority = localIdentity(authoritySk), host = new URL(node.origin).hostname
   let stopped = false, failed = false, queue: Promise<unknown> = Promise.resolve()
   const live = () => !stopped && !failed && !opts.signal?.aborted && (opts.allowed?.() ?? true) && (node.endsAt === undefined || node.endsAt > now())
@@ -123,6 +139,11 @@ export async function openNodeKeeperAdmissions(opts: { node: NodeRoomRecord; aut
     const result = parseGroupEvent(record.event); if (!result.ok || result.parsed.type !== 'grant') throw new KithmootNodeError(0, 'invalid')
     return result.parsed
   }
+  const extend = (previous: ParsedGrant): GroupEvent => {
+    const createdAt = nextCreatedAt(now(), previous.createdAt)
+    return buildGrant({ authoritySk, roomId: node.room, device: previous.device, server: host, scopes: previous.scopes,
+      grantId: previous.grantId, createdAt, expiration: Math.min(createdAt + GRANT_LIFETIME_SECONDS, node.endsAt ?? Infinity) })
+  }
   // The node already holds a different grant for this device, signed by
   // another keeper of the room: another of the account's devices let it in
   // while this one's own grant went unacknowledged. This record never took
@@ -143,6 +164,19 @@ export async function openNodeKeeperAdmissions(opts: { node: NodeRoomRecord; aut
     if (stopped) throw new KithmootNodeError(403, 'refused')
     await opts.onGrant?.(structuredClone(record.event)); record.posted = true; await save()
     return true
+  }
+  // Two owner devices may extend the same id. A lost race must not prevent
+  // either keeper from opening. Leave the losing post unacknowledged and
+  // have the device query the node again. Never use this for a new admission
+  // or swallow a refusal to revoke a grant.
+  const postForMaintenance = async (record: DeviceGrant): Promise<boolean> => {
+    try { return await push(record) }
+    catch (error) {
+      if (own && record.participant === opts.keeperParticipant && parsed(record).status === 'active'
+        && error instanceof KithmootNodeError && error.status === 409
+        && (error.code === 'stale-grant' || error.code === 'renewal-must-extend')) return true
+      throw error
+    }
   }
   const inspect = (raw: unknown) => {
     if (!live()) return null
@@ -169,11 +203,9 @@ export async function openNodeKeeperAdmissions(opts: { node: NodeRoomRecord; aut
       state.grants.push(record)
       if (!state.members.includes(participant)) state.members.push(participant)
       await save()
-    } else if (parsed(record).expiration <= now() + GRANT_RENEW_WITHIN_SECONDS && parsed(record).expiration < (node.endsAt ?? Infinity)) {
-      const previous = parsed(record), createdAt = nextCreatedAt(now(), previous.createdAt)
+    } else if (nodeGrantDue(parsed(record), node, now())) {
       record.credential = structuredClone(credential)
-      record.event = buildGrant({ authoritySk, roomId: node.room, device: proof.device, server: host, scopes: previous.scopes,
-        grantId: previous.grantId, createdAt, expiration: Math.min(createdAt + GRANT_LIFETIME_SECONDS, node.endsAt ?? Infinity) })
+      record.event = extend(parsed(record))
       record.posted = false; await save()
     }
     // Repost even an acknowledged grant: a restarted child must ACK its
@@ -195,6 +227,51 @@ export async function openNodeKeeperAdmissions(opts: { node: NodeRoomRecord; aut
     }),
     deny(raw) { requireLive(); return encodeNodeJoinAnswer({ node, authoritySk, request: raw, now: now() }) },
     authoriseKeeperDevice: credential => enqueue(() => issue(credential, opts.keeperParticipant)),
+    maintainKeeperDevice: (event, mode, credential) => enqueue(async () => {
+      requireLive()
+      const device = own?.device, participant = opts.keeperParticipant, renew = mode === 'renew'
+      const result = parseGroupEvent(event)
+      if (!device || !result.ok || result.parsed.type !== 'grant' || result.parsed.grantId !== own?.grantId
+        || (renew ? !nodeGrantDue(result.parsed, node, now()) : result.parsed.expiration <= now())
+        || !verifyNodeRoomGrant(event, node, device, Math.min(now(), result.parsed.expiration - 1))
+        || opts.removed?.(participant) || state.removed.includes(participant)
+        || node.existing?.policy?.members && !node.existing.policy.members.includes(participant)) return false
+      const previous = result.parsed
+      let record = state.grants.find(r => {
+        const held = parsed(r)
+        return held.device === device || held.grantId === previous.grantId
+      })
+      if ((!record || parsed(record).expiration <= now()) && state.grants.filter(r => r !== record && r.participant === participant
+        && parsed(r).status === 'active' && parsed(r).expiration > now()).length >= MAX_DEVICES) return false
+      if (record) {
+        const local = parsed(record)
+        if (record.participant !== participant || local.status !== 'active' || local.device !== device || local.grantId !== previous.grantId) return false
+        // Retry an interrupted renewal with the committed event. A newer
+        // signed response from another keeper takes precedence over it.
+        if (local.createdAt > previous.createdAt && local.expiration > now()) return renew && postForMaintenance(record)
+        if (!renew && local.event.id === previous.event.id && record.posted) return false
+      } else {
+        if (state.grants.length >= MAX_RECORDS) return false
+        // The other keeper's participant list alone cannot bind this device.
+        // Require the account's own room pass before importing its grant.
+        const pass = await credential(previous.expiration <= now())
+        requireLive()
+        if (!pass || pass.created_at > now() + 30 || opts.removed?.(participant)) return false
+        // A still-live admission and the original account signature prove
+        // the same binding as a journal restored above. After lapse the
+        // account must supply a current pass to establish that binding.
+        const proof = verifyDeviceCredential(pass, { roomId: node.room, now: previous.expiration > now() ? pass.created_at : now() })
+        if (!proof.ok || proof.participant !== participant || proof.device !== device) return false
+        record = { participant, credential: structuredClone(pass), event: previous.event, posted: true }
+        state.grants.push(record)
+      }
+      record.event = renew ? extend(previous) : previous.event
+      record.posted = !renew
+      await save()
+      if (!renew) return false
+      requireLive()
+      return postForMaintenance(record)
+    }),
     authoriseExistingDevice: credential => enqueue(async () => {
       requireLive()
       const proof = verifyDeviceCredential(credential, { roomId: node.room, now: now() })
@@ -233,7 +310,13 @@ export async function openNodeKeeperAdmissions(opts: { node: NodeRoomRecord; aut
     }),
     retry: () => enqueue(async () => {
       requireLive(); let error: unknown
-      for (const record of state.grants.filter(r => !r.posted)) try { await push(record) } catch (cause) { error ??= cause }
+      for (const record of state.grants.filter(r => !r.posted)) {
+        const held = parsed(record)
+        // A different, unacknowledged id for this same device still needs
+        // the node's device-already-granted answer to retire it.
+        if (held.status === 'active' && (held.grantId === own?.grantId || opts.removed?.(record.participant))) continue
+        try { await postForMaintenance(record) } catch (cause) { error ??= cause }
+      }
       if (error) throw error
     }),
     renew: () => enqueue(async () => {
@@ -243,12 +326,10 @@ export async function openNodeKeeperAdmissions(opts: { node: NodeRoomRecord; aut
         const previous = parsed(record)
         // A grant already reaching the room end cannot be extended. Replacing
         // it at the same expiry is rejected by the node, including on return.
-        if (previous.status !== 'active' || state.removed.includes(record.participant) || previous.expiration > now() + GRANT_RENEW_WITHIN_SECONDS
-          || previous.expiration >= (node.endsAt ?? Infinity)) continue
-        const createdAt = nextCreatedAt(now(), previous.createdAt)
-        record.event = buildGrant({ authoritySk, roomId: node.room, device: previous.device, server: host, scopes: previous.scopes,
-          grantId: previous.grantId, createdAt, expiration: Math.min(createdAt + GRANT_LIFETIME_SECONDS, node.endsAt ?? Infinity) })
-        record.posted = false; await save(); await push(record)
+        if (previous.device === own?.device || state.removed.includes(record.participant) || opts.removed?.(record.participant)
+          || !nodeGrantDue(previous, node, now())) continue
+        record.event = extend(previous)
+        record.posted = false; await save(); await postForMaintenance(record)
       }
     }),
     close() {

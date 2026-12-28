@@ -144,6 +144,9 @@ export async function admitOwnBrowserNodeDevice(store: DeviceStore, node: NodeRo
 /** All node-only resources belong to one session, including a docked call.
  * None uses account relay pools, public ICE resolution or peer forwarding. */
 export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNodeRoom, options: NodeClientOptions & {
+  /** Used only if this device must take over renewing its own admission. */
+  owner?: ParticipantIdentity
+  ownerPass?: () => Event | undefined
   /** The signal aborts when this room's runtime closes, docked call and all. */
   ask: (request: NodeJoinRequest, signal: AbortSignal) => Promise<boolean>
   settled: (request: NodeJoinRequest, sent: boolean) => void
@@ -195,25 +198,57 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
       }
     }
   }
+  const clock = options.now ?? now
+  const canKeep = () => live() && !loadPendingNodeClose(store, state.participant, state.node.room, clock())
+  // A lapsed admission can need the keeper before the first successful
+  // access check. Do not run its inbox or renew anybody else until then.
+  const openKeeper = async () => {
+    if (keeper || !state.authoritySk || !canKeep()) return
+    // This open room keeps its own room; a closed-room keeper must not save the same journal.
+    releaseKeeper ??= claimNodeKeeper(state.node.room)
+    const backing = nodeKeeperStore(store, state.participant, state.node.room)
+    keeper = await openNodeKeeperAdmissions({ ...requestOptions, node: state.node, authoritySk: state.authoritySk, roomSecret: state.secret,
+      keeperParticipant: state.participant, keeperGrant: state.veil ? undefined : state.grant,
+      allowed: canKeep, epochHint: () => s?.epoch ?? state.epochHint, removed: participant => s?.removed.has(participant) === true || loadSharedOwner(store, state.participant, state.node.room)?.removed.includes(participant) === true,
+      store: { async load() { journal = await backing.load(); return journal }, async save(value) { await backing.save(value); journal = value } },
+      onGrant: async event => { if (s) await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'node-grant', event })) } })
+  }
+  const renewOwnGrant = async (previous: Event) => {
+    if (!state.authoritySk || state.veil || !canKeep() || options.owner && options.owner.pubkey !== state.participant) return false
+    await openKeeper()
+    if (!keeper || !canKeep()) return false
+    return keeper.maintainKeeperDevice(previous, 'renew', async expired => {
+      const pass = s?.credential ?? options.ownerPass?.()
+      // A live device can wait for its normal room session to supply a
+      // pass. Only a lapsed device needs a signature before it can join.
+      if (pass || !expired) return pass
+      const identity = options.owner
+      if (!identity || identity.pubkey !== state.participant || !canKeep()) return undefined
+      return createDeviceCredential({ identity, devicePubkey: device.pubkey, roomId: state.node.room, now: clock,
+        expiresAt: Math.min(clock() + 86400, state.node.endsAt ?? Infinity) })
+    })
+  }
   const notify = (value: NodeDeviceAccess) => {
     if (value.state === 'closed' || value.state === 'removed' || value.state === 'ended' || value.state === 'reset') options.withdrawn(value.state)
     return value
   }
   // In memory only, for diagnostics: the node's last answer about this
   // device's access, and the last coded failure to get one.
+  let confirmedGrant: Event | undefined
   let lastAccess: { state: NodeDeviceAccess['state']; at: number } | undefined
   let lastAccessFailure: { reason: string; status: number; at: number } | undefined
   const refresh = async () => {
     let next: NodeDeviceAccess
-    try { next = notify(await access!.refresh()) } catch (error) {
+    try { next = notify(await access!.refresh(renewOwnGrant)) } catch (error) {
       // The access controller has discarded its permission. Stop using the
       // old login now, even if no peer happens to request a repair this tick.
       if (error instanceof KithmootNodeError && error.reason === 'invalid') calls?.suspendForAccess()
-      if (error instanceof KithmootNodeError && error.reason === 'refused') calls?.close()
+      if (error instanceof KithmootNodeError && (error.reason === 'refused' || error.reason === 'expired')) calls?.close()
       lastAccessFailure = error instanceof KithmootNodeError ? { reason: error.reason, status: error.status, at: Math.floor(Date.now() / 1000) }
         : { reason: 'error', status: 0, at: Math.floor(Date.now() / 1000) }
       throw error
     }
+    confirmedGrant = next.state === 'active' ? next.grant.event : undefined
     lastAccess = { state: next.state, at: Math.floor(Date.now() / 1000) }
     if (next.state === 'active' && live()) {
       try { options.bellPolicy?.(next.secondBellWatch === true) } catch { /* A bell hint must not interrupt room access. */ }
@@ -223,22 +258,40 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
     if (full !== callsFull) { callsFull = full; callsChanged() }
     return next
   }
-  access = await openNodeDeviceAccess(state.node, device, state.grant, nodeAccessStore(store, state.participant, state.node.room), requestOptions)
-  const first = await startup(refresh).catch(error => { controller.abort(); access!.close(); throw error })
-  if (first.state !== 'active') { access.close(); throw Error('This device no longer has access to the room.') }
-  if (first.callForwarding && !state.callForwarding) {
-    state.callForwarding = true
-    try { storeNodeRoom(store, state, (options.now ?? now)()) } catch (error) { controller.abort(); access.close(); throw error }
+  const initial = state.grant
+  const openTransport = async () => {
+    // Stop any closed-room check before either side can save the access
+    // journal. The keeper itself is opened only when it is needed.
+    if (state.authoritySk) releaseKeeper = claimNodeKeeper(state.node.room)
+    access = await openNodeDeviceAccess(state.node, device, initial, nodeAccessStore(store, state.participant, state.node.room), requestOptions)
+    const first = await startup(refresh)
+    if (first.state !== 'active') throw Error('This device no longer has access to the room.')
+    if (first.callForwarding && !state.callForwarding) {
+      state.callForwarding = true
+      storeNodeRoom(store, state, clock())
+    }
+    // Its socket sends no call message but this room's own forwarded ones.
+    const relayOptions = { allowed: () => live() && access!.allowed() }
+    return state.callForwarding ? rtpRoomTransport(state.node, device, relayOptions) : nodeRoomTransport(state.node, device, 'room', relayOptions)
   }
-  // Its socket sends no call message but this room's own forwarded ones.
-  const relayOptions = { allowed: () => live() && access!.allowed() }
-  const pool = state.callForwarding ? rtpRoomTransport(state.node, device, relayOptions) : nodeRoomTransport(state.node, device, 'room', relayOptions)
+  const pool = await openTransport().catch(error => {
+    controller.abort(); access?.close(); keeper?.close(); releaseKeeper?.()
+    throw error
+  })
   const root = deriveRoom(state.secret)
   const close = () => {
     if (stopped) return
     stopped = true; controller.abort(); clearInterval(timer)
     unwatchNetwork?.()
     desk?.close(); inbox?.close(); keeper?.close(); releaseKeeper?.(); calls?.close(); access?.close(); pool.close(); root.roomKey.fill(0)
+  }
+  // Keep the account's signed binding while the room is open, so a
+  // background renewal need not depend on a short-lived session pass.
+  const rememberOwnGrant = async () => {
+    const grant = confirmedGrant
+    if (!keeper || state.veil || !grant || !access?.allowed()
+      || journal?.grants.some(r => r.posted && r.event.id === grant.id)) return
+    await keeper.maintainKeeperDevice(grant, 'remember', async () => s?.credential ?? options.ownerPass?.())
   }
   // Whoever this room already counts as a member stays known to its keeper
   // journal, so a device of theirs that missed a move is let in by any of
@@ -251,21 +304,17 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
     for (const person of new Set([...removed, ...shared?.removed ?? []])) {
       if (person !== state.participant && journal?.members.includes(person) && !journal.removed.includes(person)) await keeper.remove(person)
     }
+    await rememberOwnGrant()
     await keeper.learnMembers([...s.memberList(), ...s.chat.messages().map(message => message.participant), ...shared?.members ?? []]
       .filter(participant => /^[0-9a-f]{64}$/.test(participant) && !removed.has(participant) && !shared?.removed.includes(participant)))
   }
   // Starts once the room's owner key is here: at open, or when another of
   // the account's devices shares it while the room is open.
   const startKeeper = async () => {
-    if (!state.authoritySk || keeper || !live()) return
-    // This open room keeps its own room; a closed-room keeper must not save the same journal.
-    releaseKeeper = claimNodeKeeper(state.node.room)
-    const backing = nodeKeeperStore(store, state.participant, state.node.room)
-    keeper = await openNodeKeeperAdmissions({ ...requestOptions, node: state.node, authoritySk: state.authoritySk, roomSecret: state.secret,
-      keeperParticipant: state.participant, epochHint: () => s?.epoch ?? state.epochHint, removed: participant => s?.removed.has(participant) === true || loadSharedOwner(store, state.participant, state.node.room)?.removed.includes(participant) === true,
-      store: { async load() { journal = await backing.load(); return journal }, async save(value) { await backing.save(value); journal = value } },
-      onGrant: async event => { if (s) await s.channel(CONTROL_CHANNEL).send(encodeControl({ op: 'node-grant', event })) } })
-    await keeper.retry(); await keeper.renew()
+    if (!state.authoritySk || inbox || !live()) return
+    await openKeeper()
+    if (!keeper || !live()) return
+    await keeper.retry(); await rememberOwnGrant(); await keeper.renew()
     inbox = nodeKeeperInbox(state.node, localIdentity(state.authoritySk), { allowed: live })
     const seen = new Set<string>()
     inbox.subscribe([{ kinds: [1059], '#p': [state.node.authority] }], event => {

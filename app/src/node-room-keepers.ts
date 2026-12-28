@@ -1,9 +1,11 @@
 import { localIdentity } from '../../src/identity.js'
+import { getPublicKey, type Event } from 'nostr-tools/pure'
+import { nodeGrantDue, openNodeDeviceAccess, restoreNodeGrants } from '../../src/node-device-access.js'
 import { nodeKeeperInbox, type NodeClientOptions } from '../../src/kithmoot-node.js'
 import { openNodeKeeperAdmissions, type NodeKeeperAdmissions } from '../../src/node-admission.js'
 import type { DeviceStore } from './device-store.js'
 import type { NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
-import { adoptSharedNodeAuthority, listNodeRooms, loadPendingNodeClose, nodeKeeperStore } from './node-rooms.js'
+import { adoptSharedNodeAuthority, listNodeRooms, loadNodeRoom, loadPendingNodeClose, nodeAccessStore, nodeKeeperStore } from './node-rooms.js'
 import { loadSharedOwner } from './room-owner-share.js'
 
 /**
@@ -38,7 +40,9 @@ export function claimNodeKeeper(room: string): () => void {
   const release = new AbortController()
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
   // Holding the stolen lock until release keeps other tabs' closed-room keepers off this room.
-  void locks?.request(lockName(room), { steal: true }, () => new Promise<void>(resolve => release.signal.addEventListener('abort', () => resolve(), { once: true }))).catch(() => {})
+  void locks?.request(lockName(room), { steal: true }, () => {
+    if (!release.signal.aborted) return new Promise<void>(resolve => release.signal.addEventListener('abort', () => resolve(), { once: true }))
+  }).catch(() => {})
   let done = false
   return () => {
     if (done) return
@@ -54,6 +58,8 @@ export function keepClosedNodeRooms(opts: {
   store: DeviceStore
   /** The signed-in account whose rooms this device keeps, if any. */
   participant: () => string | undefined
+  /** A retained account signature only. Never ask a signer in the background. */
+  ownerPass?: (room: string) => Event | undefined
   blocked: (participant: string) => boolean
   /** A newcomer knocked on this room while it is closed here. The signal
    *  aborts when this keeper stops, as it does when the room opens here and
@@ -62,7 +68,7 @@ export function keepClosedNodeRooms(opts: {
   /** Checked minutes apart; a room that becomes due starts at the next refresh. */
   intervalMs?: number
 } & NodeClientOptions): ClosedRoomKeepers {
-  const { store, participant: account, blocked, knock, intervalMs, ...client } = opts
+  const { store, participant: account, ownerPass, blocked, knock, intervalMs, ...client } = opts
   const now = client.now ?? (() => Math.floor(Date.now() / 1000))
   const locks = typeof navigator === 'undefined' ? undefined : navigator.locks
   let owner: string | undefined, stopped = false
@@ -75,7 +81,8 @@ export function keepClosedNodeRooms(opts: {
     const abort = new AbortController()
     let keeper: NodeKeeperAdmissions | undefined, inbox: ReturnType<typeof nodeKeeperInbox> | undefined, timer: ReturnType<typeof setInterval> | undefined
     let authoritySk: Uint8Array | undefined
-    const live = () => !stopped && !abort.signal.aborted && owner === participant && account() === participant && !claimed.has(room)
+    const live = () => !stopped && !abort.signal.aborted && !client.signal?.aborted && (client.allowed?.() ?? true)
+      && owner === participant && account() === participant && !claimed.has(room) && !loadPendingNodeClose(store, participant, room, now())
     const stop = () => {
       if (abort.signal.aborted) return
       abort.abort(); clearInterval(timer); inbox?.close(); keeper?.close(); authoritySk?.fill(0)
@@ -86,14 +93,16 @@ export function keepClosedNodeRooms(opts: {
     // A Web Lock cannot combine ifAvailable with a signal; stop() ends the hold instead.
     void locks.request(lockName(room), { ifAvailable: true }, async lock => {
       if (!lock || !live()) { stop(); return }
-      const held = listNodeRooms(store, participant, now()).find(value => value.node.room === room)
+      const held = loadNodeRoom(store, participant, room, now())
       if (!held?.authoritySk || held.phase !== 'active' || held.source?.activated === false || loadPendingNodeClose(store, participant, room, now())) { stop(); return }
       const node = held.node
+      const keeperDevice = held.veil ? undefined : getPublicKey(held.deviceSk)
       authoritySk = held.authoritySk.slice()
       const shared = () => loadSharedOwner(store, participant, room)
       try {
         keeper = await openNodeKeeperAdmissions({ ...client, node, authoritySk: held.authoritySk, roomSecret: held.secret,
-          keeperParticipant: participant, epochHint: () => held.epochHint, store: nodeKeeperStore(store, participant, room), allowed: live,
+          keeperParticipant: participant, keeperGrant: keeperDevice ? held.grant : undefined,
+          epochHint: () => held.epochHint, store: nodeKeeperStore(store, participant, room), allowed: live,
           removed: person => shared()?.removed.includes(person) === true })
       } catch { stop(); return } finally { held.secret.fill(0); held.deviceSk.fill(0); held.authoritySk.fill(0) }
       if (!live()) { stop(); return }
@@ -115,11 +124,37 @@ export function keepClosedNodeRooms(opts: {
         if (!inspected.known) { knock?.(room, inspected.request, abort.signal); return }
         void keeper!.admit(event).then(answer => live() ? inbox!.publish(answer) : undefined).catch(() => {})
       })
+      // This device can have been admitted by a different keeper. Check its
+      // signed access journal before contacting the node, and only when due.
+      let checking = false
+      const renewOwn = async () => {
+        if (!keeperDevice || checking || !live()) return
+        const backing = nodeAccessStore(store, participant, room)
+        checking = true
+        try {
+          const snapshot = await backing.load()
+          if (!live() || snapshot?.closure !== undefined || !held.grant) return
+          const { receiver, initial } = restoreNodeGrants(node, keeperDevice, held.grant, snapshot, now())
+          const previous = receiver.latestOwn(new URL(node.origin).hostname) ?? initial
+          if (receiver.blocked(previous) || !nodeGrantDue(previous, node, now())) return
+          const current = loadNodeRoom(store, participant, room, now())
+          try {
+            if (!current?.authoritySk || current.phase !== 'active' || current.source?.activated === false
+              || current.node.event.id !== node.event.id || getPublicKey(current.deviceSk) !== keeperDevice) return
+            const access = await openNodeDeviceAccess(node, localIdentity(current.deviceSk), current.grant!, backing,
+              { ...client, allowed: live, signal: abort.signal })
+            try { await access.refresh(event => keeper!.maintainKeeperDevice(event, 'renew', async () => ownerPass?.(room))) }
+            finally { access.close() }
+          } finally { current?.secret.fill(0); current?.authoritySk?.fill(0); current?.deviceSk.fill(0) }
+        } finally { checking = false }
+      }
+      void renewOwn().catch(() => {})
       void keeper.retry().then(() => keeper!.renew()).catch(() => {})
       timer = setInterval(() => {
         if (!live()) { stop(); return }
         void inbox?.probe().catch(() => {})
         applyShared()
+        void renewOwn().catch(() => {})
         void keeper?.renew().catch(() => {})
       }, 60_000)
       // Hold the lock until stopped; a runtime's steal rejects this request.

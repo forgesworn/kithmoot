@@ -162,6 +162,23 @@ describe('nodeGrantHeld', () => {
     journal(f, [f.grant])
     expect(nodeGrantHeld(f.store, f.state, NOW)).toBe(true)
   })
+  it('can ring on a renewal after the original grant expires, until the renewal ends or is withdrawn', () => {
+    const f = fixture(), original = parsedGrant(f), at = original.expiration
+    const event = buildGrant({ authoritySk: f.authoritySk, roomId: f.room, device: original.device, server: original.server,
+      scopes: original.scopes, grantId: original.grantId, createdAt: at - 86400, expiration: at + 86400 })
+    const renewal = parseGroupEvent(event)
+    if (!renewal.ok || renewal.parsed.type !== 'grant') throw Error('fixture')
+    journal(f, [event])
+    expect(nodeGrantHeld(f.store, f.state, at)).toBe(true)
+    expect(nodeGrantHeld(f.store, f.state, at + 86400)).toBe(false)
+    expect(nodeGrantHeld(f.store, { ...f.state, grant: { ...f.grant, content: 'changed' } }, at)).toBe(false)
+    journal(f, [event, buildRevocation(renewal.parsed, f.authoritySk, at)])
+    expect(nodeGrantHeld(f.store, f.state, at)).toBe(false)
+    journal(f, [event, buildReset({ authoritySk: f.authoritySk, roomId: f.room, server: original.server, createdAt: at })])
+    expect(nodeGrantHeld(f.store, f.state, at)).toBe(false)
+    journal(f, [event], { closure: {} })
+    expect(nodeGrantHeld(f.store, f.state, at)).toBe(false)
+  })
   it('nothing is held before enrolment, after the grant ends, or after the node record ends', () => {
     const f = fixture()
     expect(nodeGrantHeld(f.store, { ...f.state, phase: 'creating' }, NOW)).toBe(false)
