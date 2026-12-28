@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.306",
+  "currentRelease": "0.1.307",
   "releases": [
     {
-      "version": "0.1.306",
+      "version": "0.1.307",
       "updateTo": {
-        "version": "0.1.306",
-        "name": "0.1.306",
-        "pub_date": "2026-12-28T10:58:28Z",
-        "notes": "“Leave and tidy up” used to stop before asking the file server to delete your files if one of the room’s relays didn’t answer. It now asks the others first, tells you which relay it couldn’t check, and lets you try again. Your keys for the room stay in this browser until then. If you’ve saved your own relay list for a room and it leaves out a relay the room now uses, the room’s relay settings offer to add it.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.306/KithMoot-0.1.306-mac-arm64.zip",
-        "sha256": "df7927fd3d6d02acd450a0e42f4b25713b04cd40390c1396de535098348966b7",
-        "size": 220020194
+        "version": "0.1.307",
+        "name": "0.1.307",
+        "pub_date": "2026-12-28T21:11:56Z",
+        "notes": "If you manage a room on a KithMoot node, each of your devices that holds the owner key can now renew its own access. You can reopen the room on that device even if you haven’t used the browser that moved it. A renewed device can keep ringing for incoming calls while you’re in another room. If access expires, diagnostics now explain what happened.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.307/KithMoot-0.1.307-mac-arm64.zip",
+        "sha256": "5545610172694759e66a2be2374f8fe6d3d6e092ea4b08063456db3a943b6e59",
+        "size": 220020507
       }
     }
   ]
