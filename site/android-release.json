@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.281",
-  "versionCode": 304,
+  "versionName": "0.6.282",
+  "versionCode": 305,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93535687,
-  "apkSha256": "71887968e7b9203250c3433c864674d5fe1789585b23a680069d3e5ffc661276",
+  "apkBytes": 93543879,
+  "apkSha256": "63d05d2575a28fa96ad456ae9833bf5f771a470bdb49a974b51f8d7561f139cc",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.281-production.apk",
+  "downloadFilename": "kithmoot-0.6.282-production.apk",
   "releaseNotes": [
-    "Retiring or replacing a link in a \"nearby + Internet\" room now tells the relays, even when somebody is nearby.",
-    "If you've done that before, open the room while you're online so this phone can tell them. A note shows until a relay has been told.",
-    "If somebody who shouldn't be there may have used the old link, use Change room key as well."
+    "If a \"nearby + Internet\" room ended while the relays couldn't be reached, its old link could still open earlier messages.",
+    "This phone now retires that link on the relays once it's online, even for rooms that ended before this update.",
+    "A room you had already removed from this phone can't be repaired."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-28T07:26:39Z"
+  "published": "2026-12-28T10:58:30Z"
 }

@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.305",
+  "currentRelease": "0.1.306",
   "releases": [
     {
-      "version": "0.1.305",
+      "version": "0.1.306",
       "updateTo": {
-        "version": "0.1.305",
-        "name": "0.1.305",
-        "pub_date": "2026-12-27T16:36:50Z",
-        "notes": "“Add for everyone”, in a room’s relay settings, now answers in a few seconds. It used to wait up to half a minute for the relay that had stopped answering. It says everyone will hear only once a relay the room already used has confirmed. Slower relays are still asked in the background, and KithMoot names any that didn’t confirm.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.305/KithMoot-0.1.305-mac-arm64.zip",
-        "sha256": "d2249d4dce949dedbced9d649f143525a02abce9f9842794e42d34fac2b25923",
-        "size": 220017702
+        "version": "0.1.306",
+        "name": "0.1.306",
+        "pub_date": "2026-12-28T10:58:28Z",
+        "notes": "“Leave and tidy up” used to stop before asking the file server to delete your files if one of the room’s relays didn’t answer. It now asks the others first, tells you which relay it couldn’t check, and lets you try again. Your keys for the room stay in this browser until then. If you’ve saved your own relay list for a room and it leaves out a relay the room now uses, the room’s relay settings offer to add it.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.306/KithMoot-0.1.306-mac-arm64.zip",
+        "sha256": "df7927fd3d6d02acd450a0e42f4b25713b04cd40390c1396de535098348966b7",
+        "size": 220020194
       }
     }
   ]
