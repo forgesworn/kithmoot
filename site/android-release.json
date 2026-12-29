@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.282",
-  "versionCode": 305,
+  "versionName": "0.6.284",
+  "versionCode": 307,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93543879,
-  "apkSha256": "63d05d2575a28fa96ad456ae9833bf5f771a470bdb49a974b51f8d7561f139cc",
+  "apkBytes": 93552071,
+  "apkSha256": "1dd721a307415f5aafe28fc0b72d8b905f1594d9277afcdc989542c684619dda",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.282-production.apk",
+  "downloadFilename": "kithmoot-0.6.284-production.apk",
   "releaseNotes": [
-    "If a \"nearby + Internet\" room ended while the relays couldn't be reached, its old link could still open earlier messages.",
-    "This phone now retires that link on the relays once it's online, even for rooms that ended before this update.",
-    "A room you had already removed from this phone can't be repaired."
+    "You can now send or copy the nearby code for a room your phone keeps. Joining over Bluetooth needs it as well as the link.",
+    "Joining over Bluetooth waits for the phones to connect, then gives the person keeping the room three minutes to let you in.",
+    "Both phones keep their screens on while somebody waits to be let in, and KithMoot says why if joining doesn't work."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-28T10:58:30Z"
+  "published": "2026-12-29T10:06:40Z"
 }
