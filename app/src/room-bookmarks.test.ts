@@ -38,10 +38,10 @@ function harness(identity = signer(), store = memoryDeviceStore(), admissions?: 
     subscribe: (_filters, callback, eose) => { incoming = callback; finished = eose; return () => { incoming = undefined; finished = undefined } },
     close: vi.fn(),
   }
-  const status = vi.fn()
-  const library = new RoomBookmarks(store, identity, relay, vi.fn(), status, admissions)
+  const status = vi.fn(), changed = vi.fn()
+  const library = new RoomBookmarks(store, identity, relay, changed, status, admissions)
   library.start()
-  return { library, store, events, relay, status, identity, incoming: (event: Event) => incoming?.(event), eose: () => finished?.() }
+  return { library, store, events, relay, status, changed, identity, incoming: (event: Event) => incoming?.(event), eose: () => finished?.() }
 }
 
 async function saved(h: ReturnType<typeof harness>, expected = 1) {
@@ -67,6 +67,67 @@ function roomWithSecret(name = 'Private chat') {
 }
 
 describe('private Nostr room bookmarks', () => {
+  it('syncs a second room even when the first signature fails while it is queued', async () => {
+    const a = harness(), phone = harness(a.identity)
+    const first = room('First'), second = room('Second')
+    let decline!: () => void
+    vi.mocked(a.identity.signEvent).mockImplementationOnce(() => new Promise((_, reject) => { decline = () => reject(Error('declined')) }))
+    try {
+      a.library.save(first)
+      await vi.waitFor(() => expect(decline).toBeDefined())
+      a.library.save(second)
+      decline()
+      await saved(a)
+      await phone.library.receive(a.events[0])
+      expect(knownRooms(phone.library.rooms).map(r => r.roomId)).toEqual([second.roomId])
+      expect(a.status).toHaveBeenLastCalledWith(expect.stringContaining('signer'))
+      expect(a.identity.signEvent).toHaveBeenCalledTimes(2)
+      await a.library.retry()
+      await phone.library.receive(a.events[1])
+      expect(knownRooms(phone.library.rooms).map(r => r.roomId).sort()).toEqual([first.roomId, second.roomId].sort())
+    } finally { a.library.close(); phone.library.close() }
+  })
+
+  it('does not send an unfinished node room from an earlier version, and resumes it once admitted', async () => {
+    const a = harness(), pending = room('Awaiting admission'), ready = room('Ready')
+    const storage = 'kithmoot.bookmarks.' + a.identity.pubkey + '.' + pending.roomId
+    a.store.set(storage, JSON.stringify({ pending: { d: 'kithmoot.rooms.v1.' + crypto.randomUUID(),
+      value: { room: pending, roomId: pending.roomId, at: Date.now() } } }))
+    a.library.close()
+    let creating = true
+    const restored = harness(a.identity, a.store, { ...kept().admissions, defer: r => creating && r.roomId === pending.roomId })
+    const phone = harness(a.identity)
+    try {
+      restored.library.save(ready)
+      await saved(restored)
+      await phone.library.receive(restored.events[0])
+      expect(knownRooms(phone.library.rooms).map(r => r.roomId)).toEqual([ready.roomId])
+      expect(a.identity.signEvent).toHaveBeenCalledTimes(1)
+      creating = false
+      restored.library.save(pending)
+      await saved(restored, 2)
+      await phone.library.receive(restored.events[1])
+      expect(knownRooms(phone.library.rooms)).toHaveLength(2)
+    } finally { restored.library.close(); phone.library.close() }
+  })
+
+  it('keeps a refused relay write pending without blocking the next room or re-signing the first', async () => {
+    const a = harness()
+    const first = room(), second = room()
+    let original!: Event
+    vi.mocked(a.relay.publish).mockImplementationOnce(async e => { original = e; throw new Error('lost reply') })
+    try {
+      a.library.save(first)
+      a.library.save(second)
+      await saved(a)
+      expect(a.events[0].id).not.toBe(original.id)
+      expect(a.status).toHaveBeenLastCalledWith(expect.stringContaining('not confirmed'))
+      await a.library.retry()
+      expect(a.events[1]).toEqual(original)
+      expect(a.identity.signEvent).toHaveBeenCalledTimes(2)
+    } finally { a.library.close() }
+  })
+
   it('syncs a personal chat label only to our own devices, including a reset', async () => {
     const a = harness(), second = harness(a.identity), other = harness()
     const r = { ...room('Legacy shared name'), chatLabel: 'Taylor at work' }
@@ -305,6 +366,92 @@ describe('private Nostr room bookmarks', () => {
     expect(JSON.stringify(restored.events[0])).toEqual(JSON.stringify(attempted[0]))
     expect(a.identity.signEvent).toHaveBeenCalledTimes(1)
     restored.library.close()
+  })
+
+  it('publishes a new room after the current repair, before the remaining backlog', async () => {
+    const a = harness()
+    try {
+      for (const name of ['Old one', 'Old two', 'Old three']) a.library.save(room(name))
+      await saved(a, 3)
+      const old = new Set(a.events.map(event => event.id))
+      let release!: () => void
+      vi.mocked(a.relay.publish).mockImplementationOnce(async event => {
+        a.events.push(event)
+        await new Promise<void>(resolve => { release = resolve })
+      })
+      await a.library.retry()
+      a.eose()
+      await saved(a, 4)
+      a.library.save(room('Just created'))
+      release()
+      await saved(a, 7)
+      expect(a.events.slice(3).map(event => old.has(event.id))).toEqual([true, false, true, true])
+      expect(a.identity.signEvent).toHaveBeenCalledTimes(4)
+    } finally { a.library.close() }
+  })
+
+  it('resumes only the signed journal after a restart, without re-prompting or looping on reconnect', async () => {
+    const a = harness()
+    let original!: Event
+    vi.mocked(a.relay.publish).mockImplementationOnce(async event => { original = event; throw Error('offline') })
+    a.library.save(room('Signed before disconnection'))
+    await vi.waitFor(() => expect(a.status).toHaveBeenLastCalledWith(expect.stringContaining('No relay confirmed')))
+    vi.mocked(a.identity.signEvent).mockRejectedValueOnce(Error('declined'))
+    a.library.save(room('Refused by the signer'))
+    await vi.waitFor(() => expect(a.status).toHaveBeenLastCalledWith(expect.stringContaining('could not sign')))
+    a.library.close()
+    const b = harness(a.identity, a.store)
+    try {
+      vi.mocked(b.relay.publish).mockImplementation(async event => { b.events.push(event); throw Error('offline') })
+      b.eose()
+      await saved(b)
+      b.eose()
+      // The signer attaches a non-serialised verification symbol in memory.
+      expect(JSON.stringify(b.events)).toEqual(JSON.stringify([original]))
+      expect(b.identity.signEvent).toHaveBeenCalledTimes(2)
+      expect(knownRooms(b.library.rooms)).toHaveLength(2)
+      await b.library.retry()
+      expect(b.identity.signEvent).toHaveBeenCalledTimes(3)
+      expect(JSON.stringify(b.events.slice(0, 2))).toEqual(JSON.stringify([original, original]))
+    } finally { b.library.close() }
+  })
+
+  it('keeps the signed journal when the final storage write fails and can retry without the signer', async () => {
+    const a = harness()
+    let fault = true
+    const write = a.store.set.bind(a.store)
+    vi.spyOn(a.store, 'set').mockImplementation((key, text) => {
+      if (fault && key.startsWith('kithmoot.bookmarks.') && JSON.parse(text).record) throw Error('quota')
+      write(key, text)
+    })
+    try {
+      a.library.save(room())
+      await saved(a)
+      expect(a.status).toHaveBeenLastCalledWith(expect.stringContaining('could not save'))
+      fault = false
+      await a.library.retry()
+      expect(a.events[1]).toEqual(a.events[0])
+      expect(a.identity.signEvent).toHaveBeenCalledTimes(1)
+      expect(a.status).toHaveBeenLastCalledWith(expect.stringContaining('accepted by a relay'))
+    } finally { a.library.close() }
+  })
+
+  it('applies a burst of incoming rooms immediately but rebuilds the list only once, never after close', async () => {
+    const a = harness(), b = harness(a.identity)
+    try {
+      for (let i = 0; i < 13; ++i) a.library.save(room('Room ' + i))
+      await saved(a, 13)
+      vi.useFakeTimers()
+      await Promise.all(a.events.slice(0, 12).map(event => b.library.receive(event)))
+      expect(knownRooms(b.library.rooms)).toHaveLength(12)
+      await vi.advanceTimersByTimeAsync(100)
+      expect(b.changed).toHaveBeenCalledTimes(1)
+      await b.library.receive(a.events[12]!)
+      expect(knownRooms(b.library.rooms)).toHaveLength(13)
+      b.library.close()
+      await vi.advanceTimersByTimeAsync(100)
+      expect(b.changed).toHaveBeenCalledTimes(1)
+    } finally { vi.useRealTimers(); a.library.close(); b.library.close() }
   })
 
   it('retains a denied signing request for an explicit retry', async () => {

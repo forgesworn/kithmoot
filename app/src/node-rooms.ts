@@ -178,6 +178,18 @@ export function loadNodeRoom(store: DeviceStore, participant: string, room: stri
   if (!raw || raw.length > 65536) return undefined
   try { return decodeRoom(JSON.parse(raw), store, participant, room, now) } catch { return undefined }
 }
+/** A list hint and publication hold only. Do not check signatures for every
+ * row on every redraw. Opening the room still goes through loadNodeRoom.
+ * A move of an existing room has its own recovery flow. */
+export function unfinishedNodeCreation(store: Pick<DeviceStore, 'get'>, participant: string, room: string): boolean {
+  if (!KEY.test(participant) || !KEY.test(room)) return false
+  try {
+    const raw = store.get(slot(NODE_ROOM_PREFIX, participant, room))
+    if (!raw || raw.length > 65536) return false
+    const saved = JSON.parse(raw) as StoredNodeRoom
+    return saved.phase === 'creating' && !saved.source && saved.participant === participant
+  } catch { return false }
+}
 /** Whether this device keeps a node record for `room` under any identity:
  *  the room was made on a node or moved to one. Read by key only, so no
  *  secret is decoded to answer. */

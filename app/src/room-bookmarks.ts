@@ -46,6 +46,8 @@ interface RecordValue { roomId: string; at: number; room?: KnownRoom; admission?
  *  `current` is what to attach when saving a room; `adopt` takes in a secret
  *  that arrived with a bookmark, and must not overwrite one already kept. */
 export interface BookmarkAdmissions {
+  /** A node reservation is local recovery state until the keeper is admitted. */
+  defer?(room: KnownRoom): boolean
   current(room: KnownRoom): string | undefined
   adopt(room: KnownRoom, secret: string): void
   /** A self-destructing room is about to go from the account's list,
@@ -101,8 +103,17 @@ export class RoomBookmarks {
   }
   #records = new Map<string, RecordEntry>()
   #pending = new Map<string, Pending>()
+  /** One attempt per change. A failure stays in the journal for an explicit
+   * retry, without holding up a different room or prompting again for it. */
+  #outgoing = new Set<string>()
+  /** Current edits take the next turn ahead of a backlog of older repairs. */
+  #maintenance = new Set<string>()
+  /** Only previously signed work may resume without asking the signer. */
+  #resume = new Map<string, Pending>()
+  #failures = new Map<string, 'encrypt' | 'sign' | 'publish' | 'save'>()
   #closed = false
   #busy = false
+  #roomListRefresh?: ReturnType<typeof setTimeout>
   /** Counts the outcomes a save has reported. A lookup carries the count it
    *  was armed with, so a relay that answers late cannot replace a newer
    *  save's outcome with news of a lookup that started before it. */
@@ -150,7 +161,12 @@ export class RoomBookmarks {
       try {
         const saved = JSON.parse(store.get(key)!) as { record?: RecordEntry; pending?: Pending }
         if (saved.record) this.#records.set(saved.record.roomId, saved.record)
-        if (saved.pending) this.#pending.set(saved.pending.value.roomId, saved.pending)
+        // Older clients queued a bookmark before the node accepted the room.
+        // Leave its local recovery data alone. Admission calls save again.
+        if (saved.pending && !(saved.pending.value.room && admissions?.defer?.(saved.pending.value.room))) {
+          this.#pending.set(saved.pending.value.roomId, saved.pending)
+          if (saved.pending.event) this.#resume.set(saved.pending.value.roomId, saved.pending)
+        }
       } catch { /* A broken cache must not stop sign-in. */ }
     }
   }
@@ -179,7 +195,7 @@ export class RoomBookmarks {
     }, () => {
       if (this.#closed) return
       this.#lookupEnded = true
-      if (repair) { this.#shareOwners(); this.#repair() }
+      if (repair) { this.#resumeJournal(); this.#shareOwners(); this.#repair() }
       // EOSE can arrive while the signer is still decrypting bookmarks.
       this.#settleLookup(armed)
     })
@@ -261,16 +277,27 @@ export class RoomBookmarks {
       if (value.room && admission) try { this.admissions?.adopt(value.room, admission.secret) } catch { /* The room still lists; only the way back in goes unwritten. */ }
       if (value.room && owner) try { this.admissions?.adoptOwner?.(value.room, owner) } catch { /* Only keeping the room from this device goes unwritten. */ }
       this.#persist(value.roomId)
-      this.changed()
+      // Storing a room and its admission is immediate. Rebuilding every list
+      // and watcher for each event in a relay replay makes sign-in stall.
+      // A removal still stops its watches synchronously.
+      const first = this.#roomListRefresh === undefined
+      if (!value.room) this.#refreshNow()
+      else if (first) this.#roomListRefresh = setTimeout(() => this.#refreshNow(), 40)
       // An older app saving this room drops the owner it does not know; a
       // device holding the key puts it back, with any removal it knows of.
       if (value.room && !this.#pending.has(value.roomId)) this.#shareOwner(value.room)
-      if (!this.#pending.size) this.status('Encrypted room bookmarks loaded. Opening a room may still need an online member to let this device in.')
+      if (first && !this.#pending.size) this.status('Encrypted room bookmarks loaded. Opening a room may still need an online member to let this device in.')
     } catch { /* Unreadable, malformed or foreign data never reaches the UI. */ }
     finally {
       this.#decrypting.delete(event.id)
       this.#settleLookup()
     }
+  }
+
+  #refreshNow(): void {
+    clearTimeout(this.#roomListRefresh)
+    this.#roomListRefresh = undefined
+    if (!this.#closed) this.changed()
   }
 
   /** One decryption, with a few at a time. Undefined when it was skipped
@@ -297,6 +324,7 @@ export class RoomBookmarks {
   }
 
   save(room: KnownRoom): void {
+    if (this.#closed || this.admissions?.defer?.(room)) return
     // Having joined, and as whom, is this device's own: a bookmark is read by
     // every device that holds the account, and a join on one is not a join on
     // another.
@@ -381,6 +409,10 @@ export class RoomBookmarks {
   dropLocalRecord(roomId: string): void {
     this.#records.delete(roomId)
     this.#pending.delete(roomId)
+    this.#outgoing.delete(roomId)
+    this.#maintenance.delete(roomId)
+    this.#resume.delete(roomId)
+    this.#failures.delete(roomId)
     this.store.remove(this.#prefix + roomId)
   }
 
@@ -404,8 +436,27 @@ export class RoomBookmarks {
     this.#pending.set(value.roomId, { value, d })
     this.#apply(value)
     this.#persist(value.roomId)
-    this.changed()
-    void this.retry()
+    this.#refreshNow()
+    this.#outgoing.add(value.roomId)
+    void this.#sendChanges()
+  }
+
+  /** A relay may have taken the write just before we went offline. Let
+   * lookup see it first. Send the unchanged, signed copy once if missing.
+   * Unsigned changes, including refusals, still need an explicit retry. */
+  #resumeJournal(): void {
+    if (!this.#resume.size || !this.networkEnabled()) return
+    for (const [roomId, pending] of this.#resume) {
+      const event = pending.event
+      if (this.#pending.get(roomId) !== pending || !event || (this.#seen.get(pending.d) ?? -1) >= event.created_at) continue
+      if (event.kind !== KIND || event.pubkey !== this.signer.pubkey ||
+          event.created_at !== Math.floor(pending.value.at / 1000) ||
+          JSON.stringify(event.tags) !== JSON.stringify([['d', pending.d], ['l', APP]]) ||
+          !verifyEventUncached(event)) continue
+      this.#maintenance.add(roomId)
+    }
+    this.#resume.clear()
+    if (this.#maintenance.size) void this.#sendChanges()
   }
 
   /**
@@ -432,32 +483,32 @@ export class RoomBookmarks {
     this.#forceRepair = false
     if (!this.signer.nip44 || (!this.#seen.size && !force)) return false
     let count = 0
-    const resend: Event[] = []
+    const resend: Array<{ roomId: string; event: Event }> = []
     for (const [roomId, record] of this.#records) {
-      if (this.#pending.has(roomId) || this.#repaired.has(record.d)) continue
+      if (this.#pending.has(roomId) || this.#repaired.has(record.d) || (record.room && this.admissions?.defer?.(record.room))) continue
       this.#repaired.add(record.d)
       const { d: _d, id: _id, event, ...value } = record
       if ((this.#seen.get(record.d) ?? -1) >= Math.floor(record.at / 1000)) {
-        if (event) resend.push(event)
+        if (event) resend.push({ roomId, event })
         continue
       }
       this.#pending.set(roomId, { value, d: record.d, ...(event ? { event } : {}) })
       this.#persist(roomId)
+      this.#maintenance.add(roomId)
       count++
     }
     void (async () => {
       // One at a time: a burst is what relays rate-limit.
-      for (const event of resend) {
-        if (this.#closed) return
+      for (const { roomId, event } of resend) {
+        if (this.#closed || !this.networkEnabled()) return
         // A record changed since the lookup has had its newer copy sent.
-        const record = [...this.#records.values()].find(record => record.id === event.id)
-        if (!record || this.#pending.has(record.roomId)) continue
+        if (this.#records.get(roomId)?.id !== event.id || this.#pending.has(roomId)) continue
         await this.relay.publish(event).catch(() => { /* Another relay, or the next sign-in. */ })
       }
     })()
     if (!count) return false
     this.#repairing += count
-    void this.retry()
+    void this.#sendChanges()
     return true
   }
 
@@ -497,50 +548,90 @@ export class RoomBookmarks {
       this.start()
       return
     }
+    this.#resume.clear()
+    for (const roomId of this.#pending.keys()) this.#maintenance.add(roomId)
+    await this.#sendChanges()
+  }
+
+  async #sendChanges(): Promise<void> {
+    if (this.#closed || this.#busy || !this.networkEnabled()) return
     if (!this.signer.nip44) {
       this.#report('Saved in this browser only. Use a signer with NIP-44 encryption to sync your rooms.')
       return
     }
     this.#busy = true
     try {
-      while (this.#pending.size && !this.#closed) {
-        const [roomId, pending] = this.#pending.entries().next().value!
-        this.status('Saving encrypted room bookmarks… Your signer may ask for approval.')
-        if (!pending.event) {
-          const content = await this.signer.nip44.encrypt(this.signer.pubkey, JSON.stringify(pending.value))
-          if (this.#closed) return
-          const template = { kind: KIND, created_at: Math.floor(pending.value.at / 1000), tags: [['d', pending.d], ['l', APP]], content }
-          const event = await this.signer.signEvent(template)
-          if (this.#closed) return
-          if (event.pubkey !== this.signer.pubkey || event.kind !== KIND || event.created_at !== template.created_at ||
-              event.content !== content || JSON.stringify(event.tags) !== JSON.stringify(template.tags) || !verifyEventUncached(event)) throw new Error('signer changed bookmark')
-          pending.event = event
+      while ((this.#outgoing.size || this.#maintenance.size) && !this.#closed && this.networkEnabled()) {
+        const roomId = this.#outgoing.values().next().value ?? this.#maintenance.values().next().value!
+        this.#outgoing.delete(roomId)
+        this.#maintenance.delete(roomId)
+        this.#resume.delete(roomId)
+        const pending = this.#pending.get(roomId)
+        if (!pending) continue
+        const current = () => !this.#closed && this.networkEnabled() && this.#pending.get(roomId) === pending
+        this.status(pending.event ? 'Syncing signed room bookmarks…' : 'Saving encrypted room bookmarks… Your signer may ask for approval.')
+        let stage: 'encrypt' | 'sign' | 'publish' | 'save' = 'encrypt'
+        try {
+          if (!pending.event) {
+            const content = await this.signer.nip44.encrypt(this.signer.pubkey, JSON.stringify(pending.value))
+            if (!current()) continue
+            stage = 'sign'
+            const template = { kind: KIND, created_at: Math.floor(pending.value.at / 1000), tags: [['d', pending.d], ['l', APP]], content }
+            const event = await this.signer.signEvent(template)
+            if (!current()) continue
+            if (event.pubkey !== this.signer.pubkey || event.kind !== KIND || event.created_at !== template.created_at ||
+                event.content !== content || JSON.stringify(event.tags) !== JSON.stringify(template.tags) || !verifyEventUncached(event)) throw new Error('signer changed bookmark')
+            pending.event = event
+          }
+          stage = 'save'
           this.#persist(roomId)
+          if (!current()) continue
+          stage = 'publish'
+          await this.relay.publish(pending.event)
+          if (!current()) continue
+          stage = 'save'
+          const latest = this.#records.get(roomId)
+          const published: RecordEntry = { ...pending.value, d: pending.d, id: pending.event.id, event: pending.event }
+          // A record put back unchanged, or re-signed at its own time, replaces
+          // the copy it restores.
+          if (!latest || newer(published, latest) || (latest.d === published.d && Math.floor(latest.at / 1000) === Math.floor(published.at / 1000))) this.#records.set(roomId, published)
+          this.#pending.delete(roomId)
+          try {
+            this.#apply(this.#records.get(roomId)!)
+            this.#persist(roomId)
+          } catch (error) {
+            // The signed journal is still the durable state. Keep exactly
+            // that event for recovery instead of declaring everything saved.
+            this.#pending.set(roomId, pending)
+            throw error
+          }
+          this.#failures.delete(roomId)
+          this.#refreshNow()
+        } catch {
+          if (current()) this.#failures.set(roomId, stage)
         }
-        if (this.#closed) return
-        await this.relay.publish(pending.event)
-        if (this.#closed) return
-        const latest = this.#records.get(roomId)
-        const published: RecordEntry = { ...pending.value, d: pending.d, id: pending.event.id, event: pending.event }
-        // A record put back unchanged, or re-signed at its own time, replaces
-        // the copy it restores.
-        if (!latest || newer(published, latest) || (latest.d === published.d && Math.floor(latest.at / 1000) === Math.floor(published.at / 1000))) this.#records.set(roomId, published)
-        if (this.#pending.get(roomId) === pending) this.#pending.delete(roomId)
-        if (!this.#pending.has(roomId)) this.#apply(this.#records.get(roomId)!)
-        this.#persist(roomId)
-        this.changed()
       }
-      if (!this.#closed) this.#report(this.#repairing
+      if (this.#closed || !this.networkEnabled()) return
+      if (this.#pending.size) {
+        const failed = [...this.#pending.keys()].map(id => this.#failures.get(id))
+        const why = failed.includes('encrypt') ? 'Your signer could not encrypt a room bookmark.'
+          : failed.includes('sign') ? 'Your signer could not sign a room bookmark.'
+          : failed.includes('save') ? 'This device could not save the latest sync status.'
+          : failed.includes('publish') ? 'No relay confirmed a room bookmark.'
+          : 'Some changes are still on this device only.'
+        this.#report(`Saved in this browser, but room sync was not confirmed. ${why} Retry room sync.`)
+        return
+      }
+      this.#report(this.#repairing
         ? `Put back ${this.#repairing === 1 ? '1 room change' : `${this.#repairing} room changes`} your relays had lost. ${this.#upToDate()}`
         : 'Room bookmarks accepted by a relay, encrypted to your Nostr key. Sign in with the same key on another device to find them.')
       this.#repairing = 0
-    } catch {
-      if (!this.#closed) this.#report('Saved in this browser, but sync was not confirmed. Retry room sync when your signer and relays are available.')
     } finally { this.#busy = false }
   }
 
   close(): void {
     this.#closed = true
+    clearTimeout(this.#roomListRefresh)
     this.#finishLookup?.()
     this.#off?.()
     this.relay.close()

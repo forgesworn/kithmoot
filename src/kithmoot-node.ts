@@ -22,8 +22,9 @@ import { CALL_ANSWER_BYTES, CALL_ROUTES } from './call-routes.js'
 
 export class KithmootNodeError extends Error {
   /** `code` is the node's own short reason for a refusal, when it gave one. */
-  constructor(readonly status: number, readonly reason: 'unavailable' | 'refused' | 'invalid' | 'expired', readonly code?: string) {
-    super(reason === 'unavailable' ? 'Your KithMoot node cannot be reached.' : reason === 'expired' ? 'Your access to this node has expired.' : reason === 'refused' ? 'Your KithMoot node refused this request.' : 'Your KithMoot node returned invalid information.')
+  constructor(readonly status: number, readonly reason: 'unavailable' | 'refused' | 'invalid' | 'expired' | 'signer', readonly code?: string) {
+    super(reason === 'signer' ? 'Your signer could not sign the request. It was not sent to your node. Check your signer and try again.'
+      : reason === 'unavailable' ? 'Your KithMoot node cannot be reached.' : reason === 'expired' ? 'Your access to this node has expired.' : reason === 'refused' ? 'Your KithMoot node refused this request.' : 'Your KithMoot node returned invalid information.')
   }
 }
 export interface NodeClientOptions { fetcher?: typeof fetch; now?: () => number; signal?: AbortSignal; allowed?: () => boolean; /** For one request. */ timeoutMs?: number }
@@ -121,7 +122,7 @@ async function request(origin: string, path: string, value: unknown, identity: P
   const expected = JSON.stringify(unsigned)
   let signed: Event
   try { signed = await identity.signEvent(unsigned) }
-  catch { throw new KithmootNodeError(403, 'refused') }
+  catch { throw new KithmootNodeError(0, 'signer') }
   if (!signed || typeof signed !== 'object') return invalid()
   const template: UnsignedEvent = JSON.parse(expected)
   const signedAt = (options.now ?? (() => Math.floor(Date.now() / 1000)))()
@@ -819,7 +820,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       if (failure.reason === 'unavailable') { retryCurrentRoute = true; pendingRoutes.clear() }
       notify(failure)
       if (stopped || awaitingAccess) return
-      if (failure.reason === 'refused') close()
+      if (failure.reason === 'refused' || failure.reason === 'signer') close()
       else if (expired || remaining() <= 0) expire()
       else {
         retry = {
@@ -1119,7 +1120,7 @@ export interface NodeCallDiagnostics {
   routes: number
   peers: number
   lastRenewedAt?: number
-  lastFailure?: { reason: 'unavailable' | 'refused' | 'invalid' | 'expired'; status: number; at: number }
+  lastFailure?: { reason: KithmootNodeError['reason']; status: number; at: number }
   /** Scheduled renewals proven on a retained connection, and those that fell
    *  back to replacing it. Counts only. */
   rotatedInPlace: number

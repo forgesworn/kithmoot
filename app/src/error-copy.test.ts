@@ -3,6 +3,11 @@ import { GENERIC_FAILURE_COPY, NETWORK_FAILURE_COPY, NODE_BUSY_COPY, NODE_CALLS_
 import { KithmootNodeError } from '../../src/kithmoot-node.js'
 
 describe('describeFailure', () => {
+  it('distinguishes a missing node room or wrong authority from ordinary refusals', () => {
+    expect(describeFailure(new KithmootNodeError(403, 'refused', 'room-authority-required'))).toContain('setup finished')
+    expect(describeFailure(new KithmootNodeError(403, 'refused', 'anything-else'))).toBe('Your KithMoot node refused this request.')
+    expect(describeFailure(new KithmootNodeError(0, 'signer'))).toContain('not sent')
+  })
   it('collapses "every relay rejected" into the network line, with no relay address in it', () => {
     const err = new Error('every relay rejected the event (wss://nos.lol/: connection failure: websocket closed)')
     expect(isNetworkFailure(err)).toBe(true)
