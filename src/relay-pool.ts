@@ -1354,21 +1354,24 @@ export class NostrRelayPool implements RelayTransport {
       }
       sub.eosed.delete(relay.url)
       sub.genuineEosed.delete(relay.url)
-      const prevTimer = sub.retryDeadlines.get(relay.url)
-      if (prevTimer) clearTimeout(prevTimer)
-      const timer = setTimeout(() => {
-        sub.retryDeadlines.delete(relay.url)
-        if (this.#closed || this.#paused || !this.#subscriptions.has(sub)) return
-        const binding = sub.bindings.get(relay.url)
-        if (!sub.genuineEosed.has(relay.url) && binding && binding.settledPhase === undefined) {
-          binding.settledPhase = 'timeout'
-          this.#emitRelay(sub, { url: relay.url, phase: 'timeout', eventsSeen: binding.eventsSeen, reason: 'timed out' })
-        }
-      }, SUBSCRIBE_EOSE_DEADLINE_MS)
-      ;(timer as unknown as { unref?: () => void }).unref?.()
-      sub.retryDeadlines.set(relay.url, timer)
+      this.#armRetryDeadline(sub, relay.url)
       this.#startRelay(sub, relay.url)
     }
+  }
+
+  #armRetryDeadline(sub: Subscription, url: string): void {
+    clearTimeout(sub.retryDeadlines.get(url))
+    const timer = setTimeout(() => {
+      sub.retryDeadlines.delete(url)
+      if (this.#closed || this.#paused || !this.#subscriptions.has(sub)) return
+      const binding = sub.bindings.get(url)
+      if (!sub.genuineEosed.has(url) && binding && binding.settledPhase === undefined) {
+        binding.settledPhase = 'timeout'
+        this.#emitRelay(sub, { url, phase: 'timeout', eventsSeen: binding.eventsSeen, reason: 'timed out' })
+      }
+    }, SUBSCRIBE_EOSE_DEADLINE_MS)
+    ;(timer as unknown as { unref?: () => void }).unref?.()
+    sub.retryDeadlines.set(url, timer)
   }
 
   #stop(sub: Subscription): void {
@@ -1434,7 +1437,13 @@ export class NostrRelayPool implements RelayTransport {
       })
       return
     }
-    if (!sub.genuineEosed.has(url)) this.#emitRelay(sub, { url, phase: 'checking', eventsSeen: 0 })
+    if (!sub.genuineEosed.has(url)) {
+      // The original aggregate deadline has already fired on a reconnect.
+      // A silent new socket still needs its own deadline. Stall resends
+      // must not move that deadline further into the future.
+      if (sub.monitor && sub.eoseSent && !sub.retryDeadlines.has(url)) this.#armRetryDeadline(sub, url)
+      this.#emitRelay(sub, { url, phase: 'checking', eventsSeen: 0 })
+    }
     if (!this.#pool.listConnectionStatus().get(url)) {
       if (this.#dialable(url)) this.#mark(url, { state: 'connecting' })
       this.#attempted.set(url, Date.now())
@@ -1516,12 +1525,15 @@ export class NostrRelayPool implements RelayTransport {
         // when the request went out has been sent. True even if it closes the
         // request next. Only nostr-tools' own timeout arrives this late.
         const withinHistoryWait = Date.now() - requestedAt < HISTORY_EOSE_WAIT_MS
-        if (closedBy === undefined && active() && withinHistoryWait) {
-          sub.caughtUp.set(url, Math.floor(requestedAt / 1000))
-          if (!narrowed) sub.wideAt.set(url, requestedAt)
-        }
         if (wasBeforeEose && withinHistoryWait) {
           const capped = filterCaps.some((cap, i) => cap !== undefined && filterCounts[i]! >= cap)
+          // Capture the history cursor synchronously. A subsequent CLOSED
+          // ends live delivery but cannot undo an uncapped EOSE. Never
+          // narrow the next read past a gap behind the page limit.
+          if (!capped && closedBy === undefined && active() && !this.#authError(url)) {
+            sub.caughtUp.set(url, Math.floor(requestedAt / 1000))
+            if (!narrowed) sub.wideAt.set(url, requestedAt)
+          }
           queueMicrotask(() => {
             if (closedBy !== undefined || !active() || this.#authError(url)) return
             if (Date.now() - requestedAt < SUBSCRIBE_EOSE_DEADLINE_MS) {
@@ -1599,6 +1611,12 @@ export class NostrRelayPool implements RelayTransport {
           if (evidence) binding.readEvidence = evidence
           const retryTimer = sub.retryDeadlines.get(url)
           if (retryTimer) { clearTimeout(retryTimer); sub.retryDeadlines.delete(url) }
+          // The cursor still covers past history, but a severed live
+          // subscription no longer proves that the current window is whole.
+          if (closedBy !== 'relay connection closed by us' && binding.settledPhase === 'complete') {
+            sub.genuineEosed.delete(url)
+            binding.settledPhase = undefined
+          }
           // The socket still up means the relay sent `CLOSED` itself; a dropped
           // socket is marked disconnected before its subscriptions close.
           // A deliberate local close fires before that flag changes.

@@ -25,6 +25,8 @@ export interface ConversationCatchUpView {
   state: CatchUpState
   label: 'Offline' | 'Catching up' | 'Partially synchronised' | 'Up to date'
   detail: string
+  /** Host names and safe failure reasons shown only when details are opened. */
+  relayDetail?: string
   /** True only when all required checks finished (or the conversation has no relays). */
   canShowEmptyChat: boolean
   /** True when the user can retry unfinished relays without disturbing working ones. */
@@ -38,9 +40,9 @@ export const AUTO_RETRY_DELAYS_MS = [3_000, 8_000, 20_000] as const
 
 export function relayHostLabel(url: string): string {
   try {
-    return new URL(url).host || url
+    return new URL(url).host || 'Unknown relay'
   } catch {
-    return url
+    return 'Unknown relay'
   }
 }
 
@@ -55,6 +57,7 @@ export interface CatchUpComputeInput {
   lastConfirmedAt?: number
   /** Non-relay transports (such as nearby Bluetooth) have no relay catch-up window. */
   relayBacked: boolean
+  nodeBacked?: boolean
 }
 
 export function computeCatchUpView(input: CatchUpComputeInput): ConversationCatchUpView {
@@ -77,16 +80,22 @@ export function computeCatchUpView(input: CatchUpComputeInput): ConversationCatc
   const unfinished = relays.filter(r => r.phase !== 'complete')
   const unfinishedRelays = unfinished.map(r => r.url)
   const failedNonChecking = unfinished.filter(r => r.phase !== 'checking')
-  const anyUsable = complete.length > 0 || relays.some(r => r.phase === 'capped' || r.phase === 'timeout' || r.phase === 'refused')
+  const node = input.nodeBacked
+  const missing = !node && online && failedNonChecking.length > 0 ? {
+    relayDetail: unfinished.map(r => `${relayHostLabel(r.url)} (${r.reason ?? (r.phase === 'checking' ? 'retrying' : r.phase)})`).join(', '),
+  } : {}
 
-  if (!online || (!anyUsable && checking.length === 0 && relays.every(r => r.phase === 'disconnected'))) {
+  if (!online || relays.every(r => r.phase === 'disconnected')) {
     const last = lastConfirmedAt ? ` Last confirmed check at ${formatCheckedTime(lastConfirmedAt)}.` : ''
+    const why = !online ? 'Waiting for a network connection.' : node
+      ? 'Lost contact with this room’s node.' : 'No relay is connected.'
     return {
       state: 'offline',
       label: 'Offline',
-      detail: `No usable relay connection. Showing saved messages.${last}`,
+      detail: `${why} Showing saved messages.${last}`,
+      ...missing,
       canShowEmptyChat: false,
-      canRetry: true,
+      canRetry: online,
       unfinishedRelays,
       ...(lastConfirmedAt !== undefined ? { lastConfirmedAt } : {}),
       relays: relays.map(r => ({ ...r })),
@@ -97,7 +106,7 @@ export function computeCatchUpView(input: CatchUpComputeInput): ConversationCatc
     return {
       state: 'up-to-date',
       label: 'Up to date',
-      detail: 'All configured relays checked for this window. Older history can still have gaps.',
+      detail: node ? 'Checked this room’s node for recent messages.' : 'All configured relays checked for this window. Older history can still have gaps.',
       canShowEmptyChat: true,
       canRetry: false,
       unfinishedRelays: [],
@@ -107,7 +116,7 @@ export function computeCatchUpView(input: CatchUpComputeInput): ConversationCatc
   }
 
   if (failedNonChecking.length === 0) {
-    const detail = complete.length > 0
+    const detail = !checking.length ? 'Loading saved messages.' : node ? 'Checking this room’s node for missed messages.' : complete.length > 0
       ? `Checked ${complete.length} of ${relays.length} relays. Checking remaining relays for missed messages.`
       : 'Checking relays for missed messages.'
     return {
@@ -122,34 +131,13 @@ export function computeCatchUpView(input: CatchUpComputeInput): ConversationCatc
     }
   }
 
-  // If no relay completed and every relay timed out or disconnected (none answered at all),
-  // keep Offline when all are disconnected, otherwise Partially synchronised with clear detail.
-  const allUnreachable = complete.length === 0 && checking.length === 0 &&
-    relays.every(r => r.phase === 'disconnected' || r.phase === 'timeout')
-  if (allUnreachable && relays.every(r => r.phase === 'disconnected')) {
-    const last = lastConfirmedAt ? ` Last confirmed check at ${formatCheckedTime(lastConfirmedAt)}.` : ''
-    return {
-      state: 'offline',
-      label: 'Offline',
-      detail: `No relay answered. Showing saved messages.${last}`,
-      canShowEmptyChat: false,
-      canRetry: true,
-      unfinishedRelays,
-      ...(lastConfirmedAt !== undefined ? { lastConfirmedAt } : {}),
-      relays: relays.map(r => ({ ...r })),
-    }
-  }
-
-  const missingSummary = unfinished
-    .map(r => `${relayHostLabel(r.url)}${r.reason ? ` (${r.reason})` : r.phase === 'checking' ? ' (retrying)' : ''}`)
-    .join(', ')
-  const prefix = complete.length > 0
-    ? `${complete.length} of ${relays.length} relays checked; still incomplete: `
-    : 'No relay finished checking: '
+  const prefix = node ? 'The check on this room’s node is incomplete.'
+    : complete.length > 0 ? `${complete.length} of ${relays.length} relays checked.` : 'No relay finished checking.'
   return {
     state: 'partially-synchronised',
     label: 'Partially synchronised',
-    detail: `${prefix}${missingSummary}.`,
+    detail: `${prefix} Some messages may be missing.`,
+    ...missing,
     canShowEmptyChat: false,
     canRetry: unfinishedRelays.length > 0,
     unfinishedRelays,
@@ -161,6 +149,7 @@ export function computeCatchUpView(input: CatchUpComputeInput): ConversationCatc
 export interface ChatCatchUpControllerOptions {
   relays: readonly string[]
   relayBacked?: boolean
+  nodeBacked?: boolean
   online?: boolean
   archiveReady?: boolean
   lastConfirmedAt?: number
@@ -185,6 +174,7 @@ export class ChatCatchUpController {
   readonly #onChange: (view: ConversationCatchUpView) => void
   readonly #onConfirmed?: (confirmedAt: number) => void
   #relayBacked: boolean
+  readonly #nodeBacked: boolean
   #online: boolean
   #archiveReady: boolean
   #lastConfirmedAt?: number
@@ -193,6 +183,7 @@ export class ChatCatchUpController {
 
   constructor(options: ChatCatchUpControllerOptions) {
     this.#relayBacked = options.relayBacked ?? options.relays.length > 0
+    this.#nodeBacked = options.nodeBacked ?? false
     this.#online = options.online ?? true
     this.#archiveReady = options.archiveReady ?? true
     this.#lastConfirmedAt = options.lastConfirmedAt
@@ -213,6 +204,7 @@ export class ChatCatchUpController {
       archiveReady: this.#archiveReady,
       lastConfirmedAt: this.#lastConfirmedAt,
       relayBacked: this.#relayBacked,
+      nodeBacked: this.#nodeBacked,
     })
   }
 
@@ -243,6 +235,9 @@ export class ChatCatchUpController {
     this.#online = online
     if (!online) {
       this.#clearTimers()
+      for (const entry of this.#relays.values()) {
+        if (!entry.permanent && entry.phase !== 'capped') entry.phase = 'disconnected'
+      }
     } else {
       const unfinished = this.view().unfinishedRelays.filter(url => {
         const entry = this.#relays.get(url)
@@ -274,8 +269,10 @@ export class ChatCatchUpController {
     }
 
     if (update.phase === 'complete') {
+      if (!this.#online) return
       this.#clearTimer(update.url)
       existing.phase = 'complete'
+      existing.autoRetries = 0
       existing.reason = undefined
       existing.permanent = false
       existing.eventsSeen = update.eventsSeen
@@ -286,6 +283,8 @@ export class ChatCatchUpController {
     }
 
     if (update.phase === 'checking') {
+      this.#clearTimer(update.url)
+      existing.permanent = false
       existing.phase = 'checking'
       existing.reason = undefined
       this.#emit()
@@ -351,7 +350,7 @@ export class ChatCatchUpController {
   }
 
   #checkConfirmed(): void {
-    if (!this.#relayBacked || this.#relays.size === 0 || !this.#archiveReady) return
+    if (!this.#online || !this.#relayBacked || this.#relays.size === 0 || !this.#archiveReady) return
     if ([...this.#relays.values()].every(r => r.phase === 'complete')) {
       const confirmedAt = this.#now()
       this.#lastConfirmedAt = confirmedAt

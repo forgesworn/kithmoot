@@ -160,8 +160,11 @@ test('independent per-relay recovery keeps working relays usable, preserves draf
     await expect(page.locator('#chatCatchUp')).toBeVisible()
     await expect(page.locator('#chatCatchUp')).toHaveAttribute('data-catch-up-state', 'partially-synchronised', { timeout: 20_000 })
     await expect(page.locator('#chatCatchUpLabel')).toHaveText('Partially synchronised')
-    await expect(page.locator('#chatCatchUpDetail')).toContainText('refused.example')
-    await expect(page.locator('#chatCatchUpDetail')).toContainText('held.example')
+    await expect(page.locator('#chatCatchUpDetail')).toContainText('Some messages may be missing')
+    await expect(page.locator('#chatCatchUpMissing')).toBeHidden()
+    await page.locator('#chatCatchUpRelays summary').click()
+    await expect(page.locator('#chatCatchUpMissing')).toContainText('refused.example')
+    await expect(page.locator('#chatCatchUpMissing')).toContainText('held.example')
     await expect(page.locator('#chatCatchUpRetry')).toBeVisible()
 
     // Type a draft and receive an unrelated live message on the working relay:

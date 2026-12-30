@@ -168,6 +168,58 @@ describe('detailed diagnostics', () => {
     expect(buildAgentDiagnostics({ ...fine, call: call(true, { phase: SECRET_HEX, trouble: NSEC }) })).not.toMatch(new RegExp(`${SECRET_HEX}|${NSEC}`))
   })
 
+  it('reports partial reads, authentication and past signer timeouts even when chat is online', () => {
+    const relays = [
+      { url: 'wss://private.example/room?ticket=secret', state: 'connected', readEvidence: 'authentication-required' },
+      ...['slow-one', 'slow-two'].map(name => ({ url: 'wss://' + name + '.example', state: 'disconnected', lastError: 'Connection failed' })),
+      ...['one', 'two', 'three'].map(name => ({ url: 'wss://' + name + '.example', state: 'connected', readEvidence: 'confirmed' })),
+    ]
+    const issue = { at: '2026-12-11T10:38:54Z', message: 'Your signer did not answer. Check it is on and online, or sign in another way.' }
+    const facts = input({
+      room: { id: ROOM, route: 'relays', open: true, relays },
+      connections: [], call: undefined, node: undefined, recentProblems: [issue, issue],
+    })
+    const text = buildAgentDiagnostics(facts)
+    const hints = text.split('What stands out:')[1]!.split('How to read it:')[0]!
+    expect(hints).toContain('3 of 6 room relays')
+    expect(hints).toContain('private.example')
+    expect(hints).toContain('authentication')
+    expect(hints).toContain('slow-one.example, slow-two.example')
+    expect(hints.match(/signer/gi)).toHaveLength(1)
+    expect(hints).toContain('10:38:54')
+    expect(hints).toContain('connected now')
+    expect(hints).not.toMatch(/Nothing stands out|ticket|secret|cannot pass/)
+  })
+
+  it('shares the existing authentication code without disclosing personal relays or assuming which operation failed', () => {
+    const relays = [
+      { url: 'wss://private.example/room?token=secret', state: 'connected', readEvidence: 'authentication-required', lastError: 'Read needs authentication' },
+      { url: 'wss://personal.example/', state: 'connected', readEvidence: 'authentication-required' },
+      { url: 'wss://down.example/', state: 'disconnected' },
+    ]
+    const local = input({ room: { id: ROOM, route: 'relays', open: true, relays }, connections: [], call: undefined, node: undefined })
+    const facts = sharedFactsFrom(local, 'room', new Set(['private.example', 'down.example']))
+    expect(facts.rel).toEqual([['private.example', 'connected', 'auth-required'], ['down.example', 'disconnected', null]])
+    const hints = diagnosticHints(inputFromShared(facts, DEVICE, local.app.now)).join(' ')
+    expect(hints).toContain('Authentication required on private.example')
+    expect(hints).toContain('Disconnected from down.example')
+    expect(hints).not.toMatch(/confirmed reads|Reads need|secret|personal/)
+  })
+
+  it('does not treat an authenticated socket or a past read as a live confirmed read', () => {
+    const relays = [
+      { url: 'wss://closed.example', state: 'disconnected', readEvidence: 'confirmed' },
+      { url: 'wss://denied.example', state: 'connected', readEvidence: 'refused' },
+    ]
+    const hints = diagnosticHints(input({
+      room: { id: ROOM, route: 'relays', open: true, relays }, connections: [], call: undefined, node: undefined,
+    })).join(' ')
+    expect(hints).toContain('0 of 2 room relays')
+    expect(hints).toContain('denied.example')
+    expect(hints).toContain('closed.example')
+    expect(hints).not.toMatch(/cannot pass/)
+  })
+
   it('says nothing stands out on a healthy device', () => {
     const base = input()
     const connection = { ...base.connections[0]!, connection: 'connected', ice: 'connected',

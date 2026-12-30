@@ -12680,6 +12680,10 @@ function renderChatCatchUp(view: ConversationCatchUpView | undefined): void {
   const bar = $('chatCatchUp')
   const label = $('chatCatchUpLabel')
   const detail = $('chatCatchUpDetail')
+  const reasons = $('chatCatchUpRelays') as HTMLDetailsElement
+  reasons.hidden = !view?.relayDetail
+  if (reasons.hidden) reasons.open = false
+  $('chatCatchUpMissing').textContent = view?.relayDetail ?? ''
   const retry = $('chatCatchUpRetry')
   const dismiss = $('chatCatchUpDismiss')
   if (!view || !session || savedReader) {
@@ -12738,6 +12742,9 @@ function disposeChatCatchUp(): void {
   delete bar.dataset.catchUpState
   $('chatCatchUpLabel').textContent = ''
   $('chatCatchUpDetail').textContent = ''
+  $('chatCatchUpRelays').removeAttribute('open')
+  $('chatCatchUpRelays').hidden = true
+  $('chatCatchUpMissing').textContent = ''
   $('chatCatchUpRetry').hidden = true
   $('chatCatchUpDismiss').hidden = true
 }
@@ -12760,6 +12767,7 @@ function bindChatCatchUp(log: ReturnType<RoomSession['channel']> | RoomSession['
   const relayBacked = log.relayBacked() || initialRelays.length > 0
   const controller = new ChatCatchUpController({
     relays: initialRelays,
+    nodeBacked: !!nodeRoom,
     relayBacked,
     online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
     archiveReady: false,
@@ -34846,7 +34854,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
       return {
         id: live.roomId, route: runtime ? 'node' : roomUsesBothy && live === session ? 'bothy' : 'relays', open: true, joining,
         epoch: live.epoch, people: live.participants().length,
-        relays: (transport?.health() ?? []).map(relay => ({ url: relay.url, state: relay.state, authentication: relay.authentication,
+        relays: (transport?.health() ?? []).map(relay => ({ url: relay.url, read: relay.read, state: relay.state, authentication: relay.authentication,
           readEvidence: relay.readEvidence, lastError: relay.lastError, lastConnectedAt: relay.lastConnectedAt, lastPublishedAt: relay.lastPublishedAt })),
       }
     }),
