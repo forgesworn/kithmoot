@@ -1,5 +1,15 @@
 [
   {
+    "desktopVersion": "0.1.308",
+    "date": "30 December 2026",
+    "title": "Open your rooms and join calls across devices",
+    "changes": [
+      "When someone requires Fleetwing, compatible devices now use signed audio and video with them automatically. Your own call preference stays the same.",
+      "New groups include your access in their first encrypted sync. An unfinished room stays on the device where you started setting it up.",
+      "If only some relays answer, you can see which ones still need attention. Detailed diagnostics also flag earlier signer timeouts."
+    ]
+  },
+  {
     "desktopVersion": "0.1.307",
     "date": "28 December 2026",
     "title": "Keep access to your rooms on each device",
