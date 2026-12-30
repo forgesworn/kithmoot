@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.307",
+  "currentRelease": "0.1.308",
   "releases": [
     {
-      "version": "0.1.307",
+      "version": "0.1.308",
       "updateTo": {
-        "version": "0.1.307",
-        "name": "0.1.307",
-        "pub_date": "2026-12-28T21:11:56Z",
-        "notes": "If you manage a room on a KithMoot node, each of your devices that holds the owner key can now renew its own access. You can reopen the room on that device even if you haven’t used the browser that moved it. A renewed device can keep ringing for incoming calls while you’re in another room. If access expires, diagnostics now explain what happened.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.307/KithMoot-0.1.307-mac-arm64.zip",
-        "sha256": "5545610172694759e66a2be2374f8fe6d3d6e092ea4b08063456db3a943b6e59",
-        "size": 220020507
+        "version": "0.1.308",
+        "name": "0.1.308",
+        "pub_date": "2026-12-30T19:45:20Z",
+        "notes": "When someone requires Fleetwing, compatible devices now use signed audio and video with them automatically. Your own call preference stays the same. New groups include your access in their first encrypted sync. An unfinished room stays on the device where you started setting it up. If only some relays answer, you can see which ones still need attention. Detailed diagnostics also flag earlier signer timeouts.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.308/KithMoot-0.1.308-mac-arm64.zip",
+        "sha256": "16e67792284bddcea0deeb302b9cacdef6bb025f1871490806c2facc21130544",
+        "size": 220024780
       }
     }
   ]
