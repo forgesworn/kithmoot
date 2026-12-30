@@ -7,6 +7,7 @@ import { encrypt, decrypt, getConversationKey } from 'nostr-tools/nip44'
 import { RoomAgent } from '../src/agent.js'
 import { generateRoomSecret } from '../src/room.js'
 import { encodeRoomLink, parseRoomLink } from '../src/link.js'
+import { parseNodeRoomLink } from '@forgesworn/fold-kit/node-room'
 import { NostrRelayPool } from '../src/relay-pool.js'
 import { createDeviceCredential } from '../src/credential.js'
 import { localIdentity } from '../src/identity.js'
@@ -144,6 +145,58 @@ test('joining waits for the saved Nostr identity before sending to a clerk', asy
     await expect.poll(() => clerk.chat.messages().find(m => m.text === 'Tally, check my signed identity')?.participant).toBe(getPublicKey(secret))
     expect(await page.evaluate(() => localStorage.getItem('kithmoot.participant'))).toBeNull()
   } finally { release(); await context.close(); await clerk.leave() }
+})
+
+test('a refused node creation stays local and the next group reaches a second owner device on its first save', async ({ browser, baseURL }) => {
+  const key = generateSecretKey(), owner = getPublicKey(key)
+  const signed: { hosted: boolean; hasAdmission: boolean; hasOwner: boolean }[] = []
+  const first = await device(browser, baseURL!, key, true, undefined, undefined, {
+    async encrypt(peer, text) { return encrypt(text, getConversationKey(key, peer)) },
+    async sign(template) {
+      if (template.kind === 30078 && template.tags.some(t => t[0] === 'l' && t[1] === 'kithmoot.rooms.v1')) {
+        const record = JSON.parse(decrypt(template.content, getConversationKey(key, owner)))
+        signed.push({ hosted: !!parseNodeRoomLink(record.room.link, record.room.openedAt),
+          hasAdmission: !!record.admission && deriveRoom(hexToBytes(record.admission.secret)).roomId === record.roomId,
+          hasOwner: !!record.owner })
+      }
+      return finalizeEvent(template, key)
+    },
+  })
+  const second = await device(browser, baseURL!, key)
+  try {
+    const page = await first.newPage()
+    await signIn(page, baseURL!)
+    await page.evaluate(pair => localStorage.setItem('kithmoot.node-pair.v1.' + pair.owner, JSON.stringify(pair)), {
+      v: 1, owner, origin: 'https://node.example', serviceKey: getPublicKey(generateSecretKey()),
+    })
+    await page.route('https://node.example/**', route => route.fulfill({
+      status: 403, json: { code: 'refused' }, headers: { 'access-control-allow-origin': new URL(baseURL!).origin },
+    }))
+    await openNewRoomForm(page)
+    await page.locator('#roomName').fill('The same name')
+    await nameCreator(page, 'Ada')
+    await expect(page.locator('#roomOnNode')).toBeChecked()
+    await page.locator('#create').click()
+    await expect(page.locator('#createError')).toBeVisible()
+    const pendingId = await page.evaluate(() => Object.keys(localStorage).find(k => k.startsWith('kithmoot.node-room.v1.'))?.split('.').at(-1))
+    expect(pendingId).toBeTruthy()
+    await page.locator('#roomOnNode').uncheck()
+    await page.locator('#create').click()
+    await expect(page.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+    await expect(page.locator('#roomSyncStatus')).toContainText('accepted by a relay')
+    expect(signed[0]).toEqual({ hosted: false, hasAdmission: true, hasOwner: true })
+    expect(signed).toHaveLength(1)
+    await leaveToChats(page)
+    await expect(page.locator(`#roomList [data-room="${pendingId}"]`)).toContainText('Finish setup on this device')
+    await first.close()
+    const phone = await second.newPage()
+    await signIn(phone, baseURL!)
+    await expect(phone.locator('#roomList .roomName')).toHaveText(['The same name'])
+    await expect(phone.locator(`#roomList [data-room="${pendingId}"]`)).toHaveCount(0)
+    await phone.locator('#roomList .open').click()
+    await expect(phone.locator('#chatInput')).toBeEditable({ timeout: 30_000 })
+    await expect(phone.locator('#nodeWaiting')).toBeHidden()
+  } finally { await first.close(); await second.close() }
 })
 
 test('Nostr rooms follow the identity across browsers; direct-link visitors need no sign-in', async ({ browser, baseURL }) => {

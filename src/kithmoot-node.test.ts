@@ -1073,6 +1073,17 @@ describe('pinned KithMoot node client', () => {
     const closure = signNodeClosure({ node: f.node, authoritySk: f.authority, operation: 'ab'.repeat(16), now: NOW })
     expect((await queryNodeAccess(f.node, '01'.repeat(16), f.identity, options({ state: 'closed', proof: readNodeClosure(closure, f.node, NOW) }))).state).toBe('closed')
   })
+  it('separates a failed local signature from an actual node refusal', async () => {
+    const f = fixture()
+    const fetcher = vi.fn(async () => new Response('Forbidden', { status: 403 }))
+    const identity = { pubkey: getPublicKey(f.authority), signEvent: async () => { throw Error('private signer detail') } }
+    await expect(postNodeGrant(f.node, f.grant, identity, { fetcher, now: () => NOW }))
+      .rejects.toMatchObject({ status: 0, reason: 'signer', message: expect.stringMatching(/signer.*not sent/i) })
+    expect(fetcher).not.toHaveBeenCalled()
+    await expect(postNodeGrant(f.node, f.grant, { ...identity, signEvent: async value => finalizeEvent(value, f.authority) }, { fetcher, now: () => NOW }))
+      .rejects.toMatchObject({ status: 403, reason: 'refused' })
+    expect(fetcher).toHaveBeenCalledOnce()
+  })
   it('cancels a late signer before sending and accepts only a fresh restamp on the same signed terms', async () => {
     const f = fixture(), fetcher = vi.fn(async () => response({ accepted: true })) as unknown as typeof fetch
     let allowed = true, release!: (event: Event) => void, template!: UnsignedEvent

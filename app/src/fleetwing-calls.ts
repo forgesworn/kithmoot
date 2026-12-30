@@ -19,7 +19,7 @@ export function saveFleetwing(store: DeviceStore, enabled: boolean): boolean {
 }
 
 /** Each room retains its own choice, including when its call is docked.
- * Calls with the setting off start no Fleetwing worker. */
+ * Two devices on the default setting start no Fleetwing worker. */
 export class FleetwingCalls {
   #factory?: FleetwingFactory
   #failed = false
@@ -56,9 +56,16 @@ export class FleetwingCalls {
   }
 }
 
-export function fleetwingNotice(mode: FleetwingCalls | undefined, views: ParticipantView[], call: string, local: string): string {
-  const mismatch = views.some(view => view.call?.id === call && view.call.devices.some(device =>
-    device !== local && !!view.fleetwingDevices?.includes(device) !== !!mode))
-  if (mismatch) return 'Some devices cannot exchange media with you. Match Fleetwing in Settings → Calls and reopen the room.'
+export function fleetwingNotice(mode: FleetwingCalls | undefined, views: ParticipantView[], call: string, local: string,
+  required = !!mode, preparation?: 'preparing' | 'failed' | 'ready'): string {
+  const remoteRequires = views.some(v => v.call?.id === call && v.fleetwingDevices?.some(d => d !== local))
+  if (!required && !remoteRequires) return ''
+  if (preparation === 'preparing') return 'Preparing signed media…'
+  const mismatch = required ? views.some(view => view.call?.id === call && view.call.devices.some(device =>
+    device !== local && !view.fleetwingDevices?.includes(device) && !view.fleetwingReadyDevices?.includes(device)))
+    : !mode || views.some(v => v.call?.id === call && v.fleetwingDevices?.some(d => d !== local && !v.fleetwingReadyDevices?.includes(d)))
+  if (mismatch) return preparation === 'failed'
+    ? 'Some devices cannot exchange media with you. This device could not start Fleetwing. Try an updated app or Chromium browser.'
+    : 'Some devices cannot exchange media yet. If this continues, update KithMoot on those devices to use signed media.'
   return mode?.status ?? ''
 }

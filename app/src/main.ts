@@ -34,7 +34,7 @@ import { copyNodeMigrationHistory, nodeMigrationHistoryTarget } from '../../src/
 import { prepareExistingBrowserNodeRoom, acceptExistingBrowserNodeRoom, matchesExistingBrowserRoom, type ExistingBrowserRoom } from './existing-node-room.js'
 import { parseNodeRoomLink, encodeNodeRoomLink, longNodeRoomLink, inspectNodeRoomLink, readNodeRoom, verifyNodeRoomGrant, type NodeRoomRecord, type NodeJoinRequest } from '@forgesworn/fold-kit/node-room'
 import { createBrowserNodeRoom, resumeBrowserNodeCreation, askBrowserNodeRoom, admitOwnBrowserNodeDevice, openBrowserNodeRoom, type BrowserNodeRuntime } from './node-room-runtime.js'
-import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, clearNodeRoomModeration, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, loadPendingNodeClose, nodeGrantHeld, NODE_ROOM_PREFIX, type BrowserNodeRoom } from './node-rooms.js'
+import { loadPairedNode, loadNodeRoom, listNodeRooms, storeNodeRoom, clearNodeRoomModeration, forgetNodeRoom, readNodeKeeperLists, adoptSharedNodeAuthority, loadPendingNodeClose, nodeGrantHeld, unfinishedNodeCreation, NODE_ROOM_PREFIX, type BrowserNodeRoom } from './node-rooms.js'
 import { NODE_BELL_CHANNEL, NODE_BELL_POLICY_PREFIX, NodeBellTabs, NodeBellWatch, pickNodeBellRooms, rememberNodeBellPolicy, secondNodeBellUntil } from './node-room-bells.js'
 import { keepSharedOwner, loadSharedOwner, mergeSharedOwner, type SharedOwner } from './room-owner-share.js'
 import { keepClosedNodeRooms } from './node-room-keepers.js'
@@ -299,7 +299,7 @@ import { describeShareError, isSystemRefusal } from './share-error.js'
 import { fourMemberPolicy, maySendNamedInvite } from './named-room.js'
 import { inviteLinks, shortLinkPageFor } from './share-link.js'
 import { describeFailure as describeFailureForPerson, isNetworkFailure, isRetryableNodeFailure, nodeCreateRetryDelay, nodeRetryCopy, NODE_CREATE_ATTEMPTS, PersonError,
-  NODE_CALLS_FULL_COPY, NODE_CALLS_FULL_GRACE_MS, refuseNodeCallStart, showNodeCallsFull } from './error-copy.js'
+  NODE_CALLS_FULL_COPY, NODE_CALLS_FULL_GRACE_MS, refuseNodeCallStart, showNodeCallsFull, nodeOwnerUnrecognised } from './error-copy.js'
 import { bindRoles, isReceiving, judgePicture, pictureAdvanced, kindOf, ROLES_BY_KIND, RTP_GRACE_MS, TileLiveness, tileDevice, tileKey, tileRole, type MediaKind, type ReceiverFacts } from './remote-tiles.js'
 import { RemoteVolume } from './remote-volume.js'
 import { AutoplayBannerState } from './autoplay-banner.js'
@@ -3012,6 +3012,18 @@ function groupAdmissions(account: string): BookmarkAdmissions {
   const groupInvitationOf = (link: string): RoomInvitation | undefined => {
     try { const { invitation } = parseRoomLink(link); return invitation?.persistent ? invitation : undefined } catch { return undefined }
   }
+  // A creator has no joiner's admission. Its first bookmark must already
+  // let the same account in, even if it never opens this group again.
+  const createdGroup = (room: KnownRoom) => {
+    const invitation = groupInvitationOf(room.link)
+    if (!invitation) return undefined
+    const made = loadInvitationOwner(invitation, roomAccess)
+    if (!made) return undefined
+    try {
+      if (deriveRoom(made.roomSecret).roomId !== room.roomId || getPublicKey(made.inviterSk) !== invitationAuthority(invitation)) return undefined
+      return { secret: bytesToHex(made.roomSecret), key: bytesToHex(made.inviterSk) }
+    } finally { made.roomSecret.fill(0); made.inviterSk.fill(0) }
+  }
   /** The key this device pins as a room's owner: a moved room's, else its link's. */
   const pinnedAuthority = (room: KnownRoom): string | undefined => {
     const node = loadNodeRoom(deviceStore, account, room.roomId, nowSeconds())
@@ -3022,6 +3034,7 @@ function groupAdmissions(account: string): BookmarkAdmissions {
     return invitation && invitationAuthority(invitation)
   }
   return {
+    defer: room => unfinishedNodeCreation(deviceStore, account, room.roomId),
     // The room's owner key, when this device holds it: as the room's maker,
     // as the device that keeps its node room, or because another of this
     // account's devices shared it. With it go the members and removals a
@@ -3035,11 +3048,8 @@ function groupAdmissions(account: string): BookmarkAdmissions {
           held = { key: bytesToHex(node.authoritySk), members: lists?.members ?? [], removed: lists?.removed ?? [] }
         }
       } finally { node?.secret.fill(0); node?.deviceSk.fill(0); node?.authoritySk?.fill(0) }
-      const invitation = held ? undefined : groupInvitationOf(room.link)
-      const made = invitation && loadInvitationOwner(invitation, roomAccess)
-      if (made) try {
-        if (deriveRoom(made.roomSecret).roomId === room.roomId && getPublicKey(made.inviterSk) === invitationAuthority(invitation!)) held = { key: bytesToHex(made.inviterSk), members: [], removed: [] }
-      } finally { made.roomSecret.fill(0); made.inviterSk.fill(0) }
+      const made = !held && createdGroup(room)
+      if (made) held = { key: made.key, members: [], removed: [] }
       return mergeSharedOwner(held, loadSharedOwner(deviceStore, account, room.roomId))
     },
     // A key from the account's record is kept only when it is the owner this
@@ -3072,7 +3082,7 @@ function groupAdmissions(account: string): BookmarkAdmissions {
       }
       const id = invitationIdOf(room.link)
       const kept = id && loadKeptAdmission(roomAccess, id, nowSeconds())
-      return kept && 'persistent' in kept && kept.persistent ? bytesToHex(kept.secret) : undefined
+      return kept && 'persistent' in kept && kept.persistent ? bytesToHex(kept.secret) : createdGroup(room)?.secret
     },
     adopt: (room, secret) => {
       const id = invitationIdOf(room.link)
@@ -7528,7 +7538,7 @@ function invitationFromLocation(url: string): RoomInvitation | undefined {
  * Open a room this account made on a node with the owner key and room
  * secret its other devices shared, without asking any of them. Undefined
  * when this device lacks either, someone has been removed from the room,
- * or the node refuses: the ask then goes to the room's keeper as before.
+ * or another keeper could help. An unrecognised owner cannot grant access.
  */
 async function admitOwnNodeDevice(node: NodeRoomRecord, participant: ParticipantIdentity, current: () => boolean): Promise<BrowserNodeRoom | undefined> {
   if (node.existing || !bookmarks || nostrSession?.pubkey !== participant.pubkey) return undefined
@@ -7541,6 +7551,7 @@ async function admitOwnNodeDevice(node: NodeRoomRecord, participant: Participant
       { allowed: current, authoriseVeil: confirmBrowserVeil })
   } catch (error) {
     if (error instanceof BrowserVeilCancelled) throw new AdmissionPreviewCancelled(true)
+    if (nodeOwnerUnrecognised(error)) throw error
     return undefined
   }
   finally { authoritySk.fill(0); roomSecret.fill(0) }
@@ -8125,6 +8136,7 @@ const standbyMicrophone = new StandbyMicrophone()
 const standbyRoute = new StandbyRoute()
 
 const fleetwingSessions = new WeakMap<RoomSession, FleetwingCalls>()
+const automaticFleetwing = new WeakMap<RoomSession, { join: string; mode: FleetwingCalls }>()
 /** New timed rooms have their node forward calls, if it offers to. Off while
  *  this is being qualified. A room made with it keeps it on every build that
  *  knows how. */
@@ -12137,7 +12149,10 @@ const convergingCalls = new WeakSet<RoomSession>()
 function renderCallMedia(views: ParticipantView[], me: string): void {
   const owner = mediaSession()
   const ownCall = owner?.call
-  const notice = owner && ownCall ? forwardedCalls.get(owner)?.notice() ?? fleetwingNotice(fleetwingSessions.get(owner), views, ownCall.id, owner.device) : ''
+  const automatic = owner && automaticFleetwing.get(owner)
+  const mode = owner && (fleetwingSessions.get(owner) ?? (automatic && automatic.join === owner.callJoin ? automatic.mode : undefined))
+  const notice = owner && ownCall ? forwardedCalls.get(owner)?.notice() ?? fleetwingNotice(mode, views, ownCall.id, owner.device,
+    owner.requiresFleetwing, owner.fleetwingPreparation) : ''
   setIfChanged($('fleetwingCall'), notice)
   $('fleetwingCall').hidden = !notice
   let declineNotice = ''
@@ -12669,6 +12684,10 @@ function renderChatCatchUp(view: ConversationCatchUpView | undefined): void {
   const bar = $('chatCatchUp')
   const label = $('chatCatchUpLabel')
   const detail = $('chatCatchUpDetail')
+  const reasons = $('chatCatchUpRelays') as HTMLDetailsElement
+  reasons.hidden = !view?.relayDetail
+  if (reasons.hidden) reasons.open = false
+  $('chatCatchUpMissing').textContent = view?.relayDetail ?? ''
   const retry = $('chatCatchUpRetry')
   const dismiss = $('chatCatchUpDismiss')
   if (!view || !session || savedReader) {
@@ -12727,6 +12746,9 @@ function disposeChatCatchUp(): void {
   delete bar.dataset.catchUpState
   $('chatCatchUpLabel').textContent = ''
   $('chatCatchUpDetail').textContent = ''
+  $('chatCatchUpRelays').removeAttribute('open')
+  $('chatCatchUpRelays').hidden = true
+  $('chatCatchUpMissing').textContent = ''
   $('chatCatchUpRetry').hidden = true
   $('chatCatchUpDismiss').hidden = true
 }
@@ -12749,6 +12771,7 @@ function bindChatCatchUp(log: ReturnType<RoomSession['channel']> | RoomSession['
   const relayBacked = log.relayBacked() || initialRelays.length > 0
   const controller = new ChatCatchUpController({
     relays: initialRelays,
+    nodeBacked: !!nodeRoom,
     relayBacked,
     online: typeof navigator === 'undefined' ? true : navigator.onLine !== false,
     archiveReady: false,
@@ -22528,6 +22551,17 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     const fleetwing = !forwarding && loadFleetwing(deviceStore) ? new FleetwingCalls(() => {
       if (created && created === mediaSession()) repaint()
     }) : undefined
+    const prepareFleetwing = !forwarding && !fleetwing ? async (join: string) => {
+      const owner = created
+      if (!owner || owner.closed || owner.callJoin !== join) throw Error('Call ended')
+      const mode = new FleetwingCalls(() => {
+        if (owner === mediaSession() && owner.callJoin === join) repaint()
+      })
+      await mode.prepare()
+      if (owner.closed || owner.callJoin !== join) throw Error('Call ended')
+      automaticFleetwing.set(owner, { join, mode })
+      return mode.create
+    } : undefined
     const spryRenewals = fleetwing && relayOnly && !roomNode && !deviceRelay ? new SpryRenewals() : undefined
     if (spryRenewals) factory.onIceRestartReady = spryRenewals.register
     const forwarderMedia = !roomNode && !fleetwing ? new BrowserForwarderMediaPipeline() : undefined
@@ -22565,6 +22599,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // Node rooms use fixed media slots and pair recovery. An explicit
           // off switch still wins; older peers negotiate their supported mode.
           callProfile: roomCallProfile,
+          prepareFleetwing,
           deferIdleLegacyPeers: true,
           recordingProfile: 4,
           trackRole: activeTrackRole,
@@ -22639,6 +22674,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // Node rooms use fixed media slots and pair recovery. An explicit
           // off switch still wins; older peers negotiate their supported mode.
           callProfile: roomCallProfile,
+          prepareFleetwing,
           deferIdleLegacyPeers: true,
           recordingProfile: 4,
           trackRole: activeTrackRole,
@@ -24300,6 +24336,8 @@ function roomRow(room: KnownRoom, project: string, label: string, duplicatePeer?
   const peerLabel = duplicatePeer ? shortNpub(duplicatePeer) : undefined
   const actionLabel = peerLabel ? `${label}, ${peerLabel}` : label
   const state = roomRowState(room)
+  const setup = nostrSession && !roomIsEnded(room) && unfinishedNodeCreation(deviceStore, nostrSession.pubkey, room.roomId)
+    ? 'Finish setup on this device' : ''
   const row = document.createElement('li')
   row.className = 'roomRow'
   row.dataset.room = room.roomId
@@ -24360,10 +24398,10 @@ function roomRow(room: KnownRoom, project: string, label: string, duplicatePeer?
   }
   // An empty room is one line: "No messages yet" under every quiet room was
   // most of what a long list said. The description below still says it.
-  if (state.preview !== NO_MESSAGES && state.preview !== CATCH_UP) {
+  if (setup || (state.preview !== NO_MESSAGES && state.preview !== CATCH_UP)) {
     const preview = document.createElement('span')
     preview.className = 'roomPreview'
-    preview.textContent = state.preview
+    preview.textContent = setup || state.preview
     text.append(preview)
   }
   // The countdown, for a room that ends and has not yet.
@@ -24429,7 +24467,7 @@ function roomRow(room: KnownRoom, project: string, label: string, duplicatePeer?
   // Each part loses its own full stop before they are joined, so no pair of
   // them reads "one.. 01:49".
   const unstopped = (part: string): string => part.replace(/([^.])\.$/, '$1')
-  const spoken = [pinned ? 'Pinned' : '', mute !== undefined ? mutedUntilText(mute, nowSeconds()) : '', spokenFuse ?? '', state.description].filter(Boolean).map(unstopped)
+  const spoken = [pinned ? 'Pinned' : '', mute !== undefined ? mutedUntilText(mute, nowSeconds()) : '', spokenFuse ?? '', setup || state.description].filter(Boolean).map(unstopped)
   description.textContent = spoken.join('. ') + (state.description || !spoken.length ? '' : '.')
 
   const [menuOpener, menu] = roomRowMenu(room, actionLabel)
@@ -34833,7 +34871,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
       return {
         id: live.roomId, route: runtime ? 'node' : roomUsesBothy && live === session ? 'bothy' : 'relays', open: true, joining,
         epoch: live.epoch, people: live.participants().length,
-        relays: (transport?.health() ?? []).map(relay => ({ url: relay.url, state: relay.state, authentication: relay.authentication,
+        relays: (transport?.health() ?? []).map(relay => ({ url: relay.url, read: relay.read, state: relay.state, authentication: relay.authentication,
           readEvidence: relay.readEvidence, lastError: relay.lastError, lastConnectedAt: relay.lastConnectedAt, lastPublishedAt: relay.lastPublishedAt })),
       }
     }),

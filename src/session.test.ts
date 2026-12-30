@@ -177,6 +177,42 @@ describe('RoomSession', () => {
     expect(observer.participants()).toHaveLength(1)
   })
 
+  it('never advertises an earlier call’s late media preparation or prepares for another call', async () => {
+    const relay = new SimRelay()
+    const factory = () => { throw new Error('No media engine in this test') }
+    const finishes: Array<() => void> = []
+    const prepareFleetwing = vi.fn(() => new Promise<typeof factory>(resolve => finishes.push(() => resolve(factory))))
+    const options = () => ({ transport: new SimTransport(relay), secret: secret(), identity: localIdentity(generateSecretKey()),
+      deviceSk: generateSecretKey(), now, announceJitterMs: 0 })
+    const strict = new RoomSession({ ...options(), fleetwing: factory })
+    const other = new RoomSession({ ...options(), prepareFleetwing })
+    await strict.join([], {})
+    await other.join([], {})
+    const call = { id: '1'.repeat(32), since: NOW }
+    await strict.setCall(call)
+    await other.setCall({ id: '2'.repeat(32), since: NOW })
+    await settle()
+    expect(prepareFleetwing).not.toHaveBeenCalled()
+    await other.setCall(call)
+    await settle()
+    expect(prepareFleetwing).toHaveBeenCalledTimes(1)
+    await other.setCall(null)
+    await other.setCall(call)
+    await settle()
+    expect(prepareFleetwing).toHaveBeenCalledTimes(2)
+    const remote = () => strict.participants().find(view => view.participant === other.participant)
+    finishes[0]!()
+    await settle()
+    expect(remote()?.fleetwingReadyDevices).toBeUndefined()
+    finishes[1]!()
+    await settle()
+    expect(remote()?.fleetwingReadyDevices).toEqual([other.device])
+    expect(remote()?.fleetwingDevices).toBeUndefined()
+    expect(other.requiresFleetwing).toBe(false)
+    await other.setCall(null)
+    expect(other.fleetwingPreparation).toBeUndefined()
+  })
+
   it('starts, joins, and drops a call through presence, and a farewell drops it too', async () => {
     const relay = new SimRelay()
     const make = () => new RoomSession({

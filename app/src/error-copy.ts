@@ -64,8 +64,13 @@ export function nodeRetryCopy(err: unknown): string {
   return busy ? 'Your node is busy. Trying again…' : 'Your node did not answer. Trying again…'
 }
 
+export function nodeOwnerUnrecognised(err: unknown): boolean {
+  return err instanceof KithmootNodeError && err.status === 403 && err.code === 'room-authority-required'
+}
+
 function nodeFailure(err: KithmootNodeError): string {
   if (nodeFull(err)) return NODE_FULL_COPY
+  if (nodeOwnerUnrecognised(err)) return 'The node does not recognise this room or its owner key. Check whether setup finished on the device that created it. If you see two rooms with this name, open the one with your messages.'
   if (err.reason !== 'unavailable') return err.message
   return err.status === 429 || err.status >= 500 ? NODE_BUSY_COPY : NODE_SILENT_COPY
 }

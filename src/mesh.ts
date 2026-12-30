@@ -112,8 +112,11 @@ function describeError(error: unknown): string {
 }
 
 export interface MeshOptions {
-  /** When set, a missing pair is a refusal. Never use legacy media. */
+  /** A missing pair for a device that requires signatures is a refusal. */
   fleetwing?: (device: string, view: ParticipantView) => FleetwingPair | undefined
+  /** Optional implementations can satisfy a remote requirement without
+   * requiring every other device to use signed media. */
+  requireFleetwing?: () => boolean
   session: MeshSession
   /** When supplied, only these room devices receive media connections.
    *  Room annotations and membership still use the whole roster. */
@@ -576,6 +579,7 @@ export class Mesh {
   /** The page session the roster currently names for each device. */
   readonly #deviceSids = new Map<string, string>()
   readonly #fleetwing = new Map<string, FleetwingPair>()
+  #remoteRequiresSignatures = false
   /** The call signalling profile each device's roster entry claims. See
    *  `RosterEntry.callProfile`; absent means profile 1. */
   readonly #deviceProfiles = new Map<string, number>()
@@ -935,6 +939,14 @@ export class Mesh {
     }
   }
 
+  #required(): boolean {
+    return this.#opts.requireFleetwing?.() ?? !!this.#opts.fleetwing
+  }
+
+  #signedRoutes(): boolean {
+    return this.#required() || this.#remoteRequiresSignatures
+  }
+
   /** Reconcile the peer set against a roster snapshot. Close departed peers
    *  and open eligible peers for remote devices, including our other devices. */
   #reconcile(views: ParticipantView[]): void {
@@ -946,7 +958,9 @@ export class Mesh {
     const annotationDevices = new Map<string, string>() // every other admitted room device
     this.#trackOwner.clear()
     this.#deviceSids.clear()
+    const previousBindings = new Map([...this.#fleetwing].map(([d, pair]) => [d, pair.binding]))
     this.#fleetwing.clear()
+    this.#remoteRequiresSignatures = false
     this.#deviceProfiles.clear()
     for (const view of views) {
       for (const [device, sid] of Object.entries(view.sids ?? {})) this.#deviceSids.set(device, sid)
@@ -960,13 +974,14 @@ export class Mesh {
         // ourselves either.
         if (device === this.#opts.localDevice) continue
         if (callDevices && !callDevices.has(device)) continue
-        if (this.#opts.fleetwing) {
-          const pair = this.#opts.fleetwing(device, view)
+        if (this.#required() || view.fleetwingDevices?.includes(device)) {
+          this.#remoteRequiresSignatures = true
+          const pair = this.#opts.fleetwing?.(device, view)
           if (!pair) continue
           this.#fleetwing.set(device, pair)
           // A leave/rejoin on the same page also requires a new peer.
           this.#deviceSids.set(device, (view.sids?.[device] ?? '') + '/' + pair.binding)
-        } else if (view.fleetwingDevices?.includes(device)) continue
+        }
         wantedDevices.set(device, view.participant)
       }
       // Track adverts are kept for every remote device whether or not it has
@@ -986,6 +1001,23 @@ export class Mesh {
     this.#deviceToParticipant.clear()
     for (const [device, participant] of wantedDevices) this.#deviceToParticipant.set(device, participant)
 
+    // Keep only early signalling bound to this exact join. Do not carry a
+    // previous join's frames or route through a make-before-break repair.
+    for (const device of new Set([...previousBindings.keys(), ...this.#fleetwing.keys()])) {
+      if (previousBindings.get(device) === this.#fleetwing.get(device)?.binding) continue
+      this.#closeRetiringPeer(device)
+      const peer = this.#peers.get(device)
+      if (peer) this.#closePeer(device, peer)
+      this.#stopRelayingFor(device)
+      const binding = this.#fleetwing.get(device)?.binding
+      const matching = binding ? this.#pendingSignals.get(device)?.filter(s => s.body.fleetwing === binding) : undefined
+      if (matching?.length) this.#pendingSignals.set(device, matching)
+      else this.#pendingSignals.delete(device)
+      this.#controllers.get(device)?.close()
+      this.#controllers.delete(device)
+      this.#clearRetryTimer(device)
+      this.#routes.delete(device)
+    }
     this.#collectVolunteers(views)
     this.#reconcileRoutes(wantedDevices)
 
@@ -1131,7 +1163,7 @@ export class Mesh {
    *  volunteering could not carry anything for us. */
   #collectVolunteers(views: ParticipantView[]): void {
     this.#volunteers.clear()
-    if (this.#opts.fleetwing || this.#opts.assist?.() === false) return
+    if (this.#signedRoutes() || this.#opts.assist?.() === false) return
     for (const view of views) {
       if (view.participant === this.#opts.localParticipant) continue
       for (const advert of view.assist ?? []) {
@@ -1675,7 +1707,7 @@ export class Mesh {
     // above the forwarder, which no capacity measurement will ever show -
     // so a room whose uplink is fine must not tear down the forwarder that
     // is the only thing connecting two of its members.
-    const want = (this.#needsForwarding(peers) || this.#routesWantForwarder()) && !this.#audienceNarrows()
+    const want = !this.#signedRoutes() && (this.#needsForwarding(peers) || this.#routesWantForwarder()) && !this.#audienceNarrows()
 
     if (!want) {
       // The room fits again - fewer people, or a screen share stopped. Give
@@ -1764,7 +1796,7 @@ export class Mesh {
    *  address a signal to, and letting one win the ordering would stall the
    *  room on a forwarder it can never reach. */
   #selectUsableForwarder(): ForwarderRef | null {
-    if (this.#opts.fleetwing) return null
+    if (this.#signedRoutes()) return null
     // The reference Node forwarder deliberately has no room key. Without an
     // encoded-frame transform at both browser endpoints, though, it still
     // terminates DTLS-SRTP and can read the media it moves. Do not let an
@@ -1882,7 +1914,7 @@ export class Mesh {
    * is the direction that cannot be guessed wrong safely.
    */
   #speaksProfile2(device: string): boolean {
-    if (this.#opts.fleetwing) return true
+    if (this.#required() || this.#fleetwing.has(device)) return true
     if (this.#opts.callProfile !== 2) return false
     if (this.#downgraded.has(device)) return false
     return this.#deviceProfiles.get(device) === 2 || this.#profile2Evidence.has(device)
@@ -2065,7 +2097,7 @@ export class Mesh {
     if (!this.#speaksProfile2(endpoint)) return this.#createPeer(endpoint, false, tier)
     const controller = this.#controllerFor(endpoint)
     const fleetwing = this.#fleetwing.get(endpoint)
-    if (this.#opts.fleetwing && !fleetwing) throw new Error('Fleetwing requires a matching call join')
+    if (this.#required() && !fleetwing) throw new Error('Fleetwing requires a matching call join')
     const peer: SlotPeer = new SlotPeer({
       fleetwing,
       factory: this.#opts.factory,
@@ -2118,7 +2150,7 @@ export class Mesh {
    * often than not and it is the only thing either side has to work with.
    */
   #downgradePeer(endpoint: string, body: SignalBody): void {
-    if (this.#closed || this.#opts.fleetwing) return
+    if (this.#closed || this.#required() || this.#fleetwing.has(endpoint)) return
     this.#downgraded.add(endpoint)
     this.#profile2Evidence.delete(endpoint)
     // The pair is profile 1 from here, so the route ladder is its watchdog
@@ -2400,7 +2432,7 @@ export class Mesh {
     this.#diagnose({ kind: 'signal-received', device: unwrapped.from, detail: unwrapped.body.type })
 
     if (unwrapped.body.type === 'assist') {
-      if (this.#opts.fleetwing) return
+      if (this.#signedRoutes()) return
       // Assist requests act immediately rather than waiting for a Peer, so
       // they need their own membership check. Ordinary SDP/ICE from an
       // unknown sender is only held in a bounded queue and can run solely if
@@ -2444,8 +2476,14 @@ export class Mesh {
     }
 
     // Do not let an incompatible offer move a route or select a legacy peer.
-    if (!!this.#opts.fleetwing !== (unwrapped.body.fleetwing !== undefined)) return
     const pair = this.#fleetwing.get(unwrapped.from)
+    if (!pair && unwrapped.body.fleetwing !== undefined) {
+      // An offer may beat the ready roster entry over a different relay.
+      // It cannot trigger negotiation and is only usable on an exact match.
+      if (!this.#quiet && this.#opts.fleetwing) this.#holdSignal(unwrapped.from, unwrapped.body, unwrapped.createdAt)
+      return
+    }
+    if ((this.#required() || !!pair) !== (unwrapped.body.fleetwing !== undefined)) return
     if (pair && unwrapped.body.fleetwing !== pair.binding) return
     if (unwrapped.body.type === 'offer' && unwrapped.body.tier === 'turn') this.#followRung(unwrapped.from)
 
@@ -2568,7 +2606,8 @@ export class Mesh {
     const held = this.#pendingSignals.get(device)
     if (!held) return false
     const now = this.#now()
-    return held.some(({ body, createdAt }) => body.type === 'offer' && Math.abs(now - createdAt) <= SIGNAL_MAX_AGE_SECONDS)
+    const binding = this.#fleetwing.get(device)?.binding
+    return held.some(({ body, createdAt }) => body.type === 'offer' && body.fleetwing === binding && Math.abs(now - createdAt) <= SIGNAL_MAX_AGE_SECONDS)
   }
 
   /** Hand a new peer whatever arrived for it before it existed, oldest
@@ -2581,6 +2620,7 @@ export class Mesh {
     const now = this.#now()
     let offered = false
     for (const { body, createdAt } of held) {
+      if (body.fleetwing !== this.#fleetwing.get(device)?.binding) continue
       if (Math.abs(now - createdAt) > SIGNAL_MAX_AGE_SECONDS) {
         this.#diagnose({ kind: 'signal-dropped-as-stale', device, detail: body.type })
         continue

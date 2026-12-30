@@ -18,6 +18,7 @@ export const AGENT_DIAGNOSTICS_FORMAT = 'kithmoot-diagnostics/1'
 export interface RelayFacts {
   url: string
   state: string
+  read?: boolean
   authentication?: string
   readEvidence?: string
   lastError?: string
@@ -390,6 +391,39 @@ export function diagnosticHints(input: AgentDiagnosticsInput, idleSource?: strin
   if (input.room?.open && input.room.relays.length && !input.room.relays.some(relay => relay.state === 'connected')) {
     hints.push('None of the room\'s relays is connected, so messages and call signals cannot pass.')
   }
+  if (input.room?.open && input.room.route === 'relays') {
+    const relays = input.room.relays.filter(relay => relay.read !== false)
+    const offline = relays.filter(r => r.state === 'disconnected' || r.state === 'closed')
+    const auth = relays.filter(r => r.readEvidence === 'authentication-required')
+    const denied = relays.filter(r => r.readEvidence === 'refused')
+    // A shared report has one error code per relay. It cannot tell us
+    // whether a read or a write triggered the authentication request.
+    const requested = relays.filter(r => !r.readEvidence && r.lastError === 'auth-required')
+    const hosts = (items: RelayFacts[]) => [...new Set(items.map(relay => hostOf(relay.url)))].join(', ')
+    if (requested.length) hints.push(`Authentication required on ${hosts(requested)}.`)
+    if (offline.length || auth.length || denied.length) {
+      // A socket can be up while its reads are refused. A past read is
+      // equally poor evidence on a lost socket. Older shared reports have
+      // connection states but no read evidence at all.
+      if (relays.some(r => r.readEvidence)) {
+        const confirmed = relays.filter(r => r.state === 'connected' && r.readEvidence === 'confirmed').length
+        hints.push(`${confirmed} of ${relays.length} room relays ${confirmed === 1 ? 'is' : 'are'} connected with confirmed reads. Some messages may be missing.`)
+      }
+      if (auth.length) hints.push(`Reads need authentication on ${hosts(auth)}.`)
+      if (denied.length) hints.push(`Reads were refused on ${hosts(denied)}.`)
+      if (offline.length) hints.push(`Disconnected from ${hosts(offline)}.`)
+    }
+  }
+  if (input.account.signedIn && input.account.signerConnected !== false) {
+    // These messages cover the whole app session. Report the last occurrence
+    // once without attributing it to this room or copying signer error text.
+    const timeout = [...input.recentProblems].reverse().find(problem => /^Your signer did not answer[.,]/.test(problem.message))
+    if (timeout) {
+      const time = /^\d{4}-\d\d-\d\dT(\d\d:\d\d:\d\d)(?:\.\d+)?Z$/.exec(timeout.at)?.[1]
+      const current = input.account.signerConnected ? ' It is connected now.' : ''
+      hints.push(`An account signer request timed out earlier in this session${time ? ' at ' + time + ' UTC' : ''}.${current}`)
+    }
+  }
   const refused = input.connections.flatMap(c => c.errors).filter(e => e.code === 401 || e.code === 403)
   if (refused.length) hints.push(`The call relay refused this device's login (${[...new Set(refused.map(e => e.code))].join(', ')}).`)
   const capacity = input.connections.flatMap(c => c.errors).filter(e => e.code === 486 || e.code === 508)
@@ -574,7 +608,7 @@ export function sharedFactsFrom(input: AgentDiagnosticsInput, scope: StatsScope,
   const browser = input.app.browser && /^((Electron|Firefox|Edg|Chrome|Safari)( \d{1,4})?|other)$/.test(input.app.browser) ? input.app.browser : undefined
   const relays: SharedRelay[] = (input.room?.relays ?? []).flatMap(relay => {
     const host = hostOf(relay.url).toLowerCase()
-    const error = relayErrorWords(relay.lastError)
+    const error = relay.readEvidence === 'authentication-required' ? 'auth-required' : relayErrorWords(relay.lastError)
     if (roomRelayHosts && !roomRelayHosts.has(host)) return []
     return SHARED_HOST.test(host) && !IPV4_HOST.test(host) ? [[host, sharedWord('relay', relay.state), error ? sharedWord('relayError', error) : null] as SharedRelay] : []
   })

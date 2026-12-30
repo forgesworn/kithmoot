@@ -389,7 +389,7 @@
           <p class="note" id="speechPriorityNote">On by default. KithMoot reduces or pauses your outgoing camera video to keep speech clear. It tries low quality first when the connection recovers. A busy device resumes when it catches up. Screen sharing continues. Show camera anyway turns off protection for this call.</p>
           <p class="note" id="speechPriorityStatus" role="status" hidden>Your camera is paused so you can be heard.</p>
           <label class="checkboxRow"><input id="fleetwing" type="checkbox" aria-describedby="fleetwingNote fleetwingStatus" /> <span>Require Fleetwing for calls (experimental)</span></label>
-          <p class="note" id="fleetwingNote">Adds encryption and a signature to each microphone, camera and screen share frame. Everyone needs to switch it on and reopen the room. Devices with different settings cannot exchange media. Chat and relay settings stay the same.</p>
+          <p class="note" id="fleetwingNote">Fleetwing encrypts and signs each microphone, camera and screen share frame. Compatible devices use it automatically when another caller requires it. Switch this on to accept only signed media.</p>
           <p class="note" id="fleetwingStatus" role="status" hidden></p>
           <div class="relayFacts">
             <p id="callsHead" class="relayHead" aria-live="polite"></p>
@@ -1171,6 +1171,10 @@
         <div id="chatCatchUp" class="chatCatchUp" role="status" aria-live="polite" hidden data-board-chat>
           <span id="chatCatchUpLabel" class="chatCatchUpLabel"></span>
           <span id="chatCatchUpDetail" class="chatCatchUpDetail"></span>
+          <details id="chatCatchUpRelays" hidden>
+            <summary>Relay details</summary>
+            <span id="chatCatchUpMissing"></span>
+          </details>
           <button id="chatCatchUpRetry" type="button" class="quiet" hidden>Retry</button>
           <button id="chatCatchUpDismiss" type="button" class="quiet" hidden aria-label="Dismiss sync status">Dismiss</button>
         </div>

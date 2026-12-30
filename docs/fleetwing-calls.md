@@ -1,29 +1,35 @@
 # Fleetwing in KithMoot web calls
 
-Open **Settings → Calls → Require Fleetwing for calls (experimental)**
-on every device, then leave and reopen the room. The choice starts off
-and belongs to this browser on this site. An open call keeps its mode.
-Use an up-to-date Chromium browser with WebRTC encoded transforms, Opus,
-VP8 and WebAssembly. The ordinary call buttons still work. There is no
-separate meeting service, invitation format or browser extension.
+Start or answer a call as usual. Two devices on the default setting use
+ordinary WebRTC. If someone requires Fleetwing, a compatible device prepares
+signed media automatically for that connection. Other ordinary connections
+can continue. Use an up-to-date Chromium browser with WebRTC encoded
+transforms, Opus, VP8 and WebAssembly.
 
-- **Waiting for signed media** means this device requires Fleetwing.
+To accept **only** signed media, enable **Settings → Calls → Require
+Fleetwing for calls (experimental)** and reopen the room. The choice starts
+off and belongs to this browser on this site. Responding to another caller
+does not change that preference. Older versions may need the requirement
+enabled on both devices before reopening the room.
+
+- **Waiting for signed media** means a signed connection is expected and
+  this device has yet to verify an incoming frame.
 - **Received signed media** means this device has verified at least one
   incoming frame in this call. It does not certify every person or track.
-- **Some devices cannot exchange media** means the settings or clients
-  differ. Compatible pairs can still communicate. A group can split into
-  subsets. The switch is a local requirement, not a room-wide policy.
-- If preparation fails, the call does not start. An unprotected connection
-  cannot replace a protected one automatically. Chat remains available.
-  To switch back, untick the option on every device and reopen the room.
+- **Some devices cannot exchange media** means a required connection
+  has no compatible peer yet. If it persists, check that both clients
+  support signed media. Compatible pairs can still communicate.
+- If this device requires Fleetwing and preparation fails, the call does
+  not start. If only the other end requires it, that connection stays
+  blocked. Chat remains available.
 
 ## Scope
 
 This uses the [Fleetwing signed frame draft](https://github.com/forgesworn/fleetwing/blob/v0.1.0/docs/signed-v1.md)
 over [RFC 9605](https://www.rfc-editor.org/rfc/rfc9605.html) inside WebRTC.
 The signed extension is experimental and has no independent security
-review. Current tests cover Chromium. Do not assume native clients, older
-browsers or other SFrame implementations support this profile.
+review. The cross-client tests cover Chromium and KithMoot’s native Android
+probe. Check support before using older clients or other SFrame implementations.
 
 The app keeps the room's existing admission, chat encryption and network
 settings. Use a private node and check the call relay and IP settings
@@ -98,10 +104,23 @@ drawing conclusions about the first capacity bottleneck.
 
 ## KithMoot wire profile, version 1
 
-The roster advertises `callProfile: 2`, `fleetwing: 1` and a fresh
-`callJoin` for this device in the current call. Each side computes the same
-`fleetwing` signal field from the current roster. Join tokens follow
-lexicographic order of the two device public keys.
+Both flags below apply only to `callProfile: 2` with a current `callJoin`.
+
+- `fleetwing: 1` requires signed media for this join. Older clients also
+  recognise this flag. A requiring client accepts a peer advertising either
+  the requirement or readiness.
+- `fleetwingReady: 1` means this device can honour a requirement. It does
+  not request signed media between two ordinary devices. A browser with
+  the default setting advertises readiness only after preparation succeeds.
+  A new join discards any result still pending for the previous one.
+
+When a peer requires Fleetwing but lacks the readiness flag, a compatible
+default client can adopt the requirement until it leaves the call, provided
+no current ordinary caller would lose media. Otherwise that older peer
+stays isolated. A required pair never retries with unsigned media.
+
+Each side computes the same `fleetwing` signal field from the current roster.
+Join tokens follow lexicographic order of the two device public keys.
 
 ```text
 fleetwing-signed-v1/<call ID>/<decimal room epoch>/<first join>/<second join>
@@ -143,7 +162,8 @@ and serves its notices at `/j/fleetwing-licences.txt`. Builds check the
 vendored files offline. To reproduce them, pass the official
 `fleetwing-web-0.1.0.tar.gz` to `node scripts/check-fleetwing.mjs`.
 The script checks the pinned archive digest before extraction. The app
-checks the Wasm digest and starts a probe worker before joining.
+checks the Wasm digest and starts a probe worker before joining when signed
+media is required locally, or on demand for a caller who requires it.
 
 ```sh
 npm run build:lib
@@ -159,3 +179,44 @@ PERF_FLEETWING=1 PERF_GATE=1 PERF_PAIRS=1 PERF_LISTENING=1 \
 Repeat with `PERF_FLEETWING=0` on the same host for the comparison. Use
 `E2E_NODE_FLEETWING=1` with the existing native node browser fixture to
 exercise guest admission, chat, media and room closure with the switch on.
+Use `owner` or `guest` in place of `1` to require signed media on one side
+only. Check increasing audio energy and decoded video in both directions.
+
+### Mixed settings on desktop and Android
+
+From `desktop/`, run `npm run build` and then
+`E2E_DESKTOP_FLEETWING=browser npx playwright test test/call.spec.ts`.
+Repeat with `desktop` as the value. The Electron test uses a fresh profile,
+synthetic media and an isolated relay. It interrupts the desktop’s signalling
+and checks signed transforms, audio energy, decoded video and two-way chat.
+
+For Android, prepare the disposable emulator described in KithMoot Android’s
+`docs/fleetwing-calls.md` under **Browser and emulator**. In this checkout
+run the following with its actual serial and the local relay fixture.
+
+```sh
+npm run build:lib
+E2E_FLEETWING_EMULATOR=emulator-5592 E2E_PORT=22173 npm run test:e2e -- \
+  --project=chromium --project=chromium-desktop test/fleetwing-android.spec.ts --workers=1
+```
+
+To run Electron against the same emulator, use a loopback Spry TURN
+binary and rebuild the desktop renderer after the browser tests.
+
+```sh
+cd desktop
+npm run build
+E2E_FLEETWING_EMULATOR=emulator-5592 E2E_SPRY_RELAY_BINARY=/absolute/path/to/spry-turn \
+  npx playwright test test/call.spec.ts --grep 'Electron and Android'
+```
+
+Electron keeps its local address policy. The test requires relay-only media
+with short-lived logins and checks the selected route at both ends. Three
+of six signalling connections share one local test relay. Two fail and
+one requires authentication. Android has one connection to the working
+relay. Chat and media must continue while history stays incomplete.
+
+Each test switches which side requires signatures. The Android tests check
+two-way chat, signed and verified frames, incoming audio packets and decoded
+video. They do not establish audible sound on a physical phone or connectivity
+across independent networks.

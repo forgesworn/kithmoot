@@ -592,6 +592,9 @@ section {
 .chatCatchUp[hidden] { display: none; }
 .chatCatchUpLabel { font-weight: 600; }
 .chatCatchUpDetail { color: var(--muted); flex: 1 1 12rem; }
+.chatCatchUp details { overflow-wrap: anywhere; min-width: 0; }
+.chatCatchUp summary { cursor: pointer; text-decoration: underline; padding-block: .4rem; }
+.chatCatchUp details[open] { flex-basis: 100%; }
 .chatCatchUp button { margin: 0; padding: .2rem .55rem; min-height: 2rem; font-size: var(--fs-1); }
 .chatCatchUp[data-catch-up-state="offline"],
 .chatCatchUp[data-catch-up-state="partially-synchronised"] {

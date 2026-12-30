@@ -17,8 +17,8 @@ function codecs(kind: 'audio' | 'video') {
   return chosen
 }
 
-/** Load only for an explicit opt-in. Prove the worker can instantiate the
- * pinned Wasm before asking for a microphone or declaring a call. */
+/** Prove the worker can instantiate the pinned Wasm before advertising
+ * support or starting a call with signed media required. */
 export async function prepareFleetwing(): Promise<WebAssembly.Module> {
   if (typeof RTCRtpScriptTransform !== 'function' || !('transform' in RTCRtpSender.prototype) ||
       !('transform' in RTCRtpReceiver.prototype) || !RTCRtpTransceiver.prototype.setCodecPreferences) {

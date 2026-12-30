@@ -162,6 +162,8 @@ export interface RosterEntry {
   callProfile?: number
   /** Requires signed Fleetwing frames for this call join. */
   fleetwing?: 1
+  /** Can use signed frames with a device that requires them, for this join. */
+  fleetwingReady?: 1
   /**
    * This device's Spry signing key for this room: the x-only public key of
    * `spryDeviceKey(deviceSk)`, 64 lowercase hex (`spry-key.ts`). A claim like

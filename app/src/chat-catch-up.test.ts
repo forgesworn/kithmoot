@@ -56,8 +56,9 @@ describe('ChatCatchUpController', () => {
     expect(partial.canShowEmptyChat).toBe(false)
     expect(partial.canRetry).toBe(true)
     expect(partial.unfinishedRelays).toEqual(['wss://silent.example/', 'wss://refusing.example/'])
-    expect(partial.detail).toContain('silent.example (timed out)')
-    expect(partial.detail).toContain('refusing.example (refused)')
+    expect(partial.detail).toBe('1 of 3 relays checked. Some messages may be missing.')
+    expect(partial.relayDetail).toContain('silent.example (timed out)')
+    expect(partial.relayDetail).toContain('refusing.example (refused)')
 
     // Automatic retries target only the transient silent relay, never the healthy or permanently refused relay.
     vi.advanceTimersByTime(1_000)
@@ -114,7 +115,7 @@ describe('ChatCatchUpController', () => {
     const view = controller.view()
     expect(view.state).toBe('partially-synchronised')
     expect(view.canShowEmptyChat).toBe(false)
-    expect(view.detail).toContain('reached page limit')
+    expect(view.relayDetail).toContain('reached page limit')
     controller.dispose()
   })
 
@@ -129,8 +130,54 @@ describe('ChatCatchUpController', () => {
     expect(view.state).toBe('offline')
     expect(view.label).toBe('Offline')
     expect(view.canShowEmptyChat).toBe(false)
-    expect(view.canRetry).toBe(true)
+    expect(view.canRetry).toBe(false)
     expect(view.detail).toContain('Last confirmed check')
+  })
+
+  it('requires fresh checks after returning online and leaves private relay refusals alone', () => {
+    const url = 'wss://fast.example/'
+    const privateUrl = 'wss://private.example/account-path'
+    const onRetry = vi.fn(), onConfirmed = vi.fn()
+    const controller = new ChatCatchUpController({
+      relays: [url, privateUrl], onRetry, onConfirmed, onChange: () => {},
+    })
+    controller.onRelayUpdate({ url, phase: 'complete', eventsSeen: 1 })
+    controller.onRelayUpdate({ url: privateUrl, phase: 'refused', reason: 'authentication required', permanent: true, eventsSeen: 0 })
+    expect(controller.view().relayDetail).toContain('private.example (authentication required)')
+    expect(controller.view().relayDetail).not.toContain('account-path')
+    controller.setOnline(false)
+    controller.onRelayUpdate({ url, phase: 'complete', eventsSeen: 2 })
+    controller.setOnline(true)
+    expect(onRetry).toHaveBeenCalledWith([url], { force: false })
+    expect(controller.view().unfinishedRelays).toEqual([url, privateUrl])
+    expect(onConfirmed).not.toHaveBeenCalled()
+    controller.dispose()
+  })
+
+  it('reports the node route and renews the retry budget after a real recovery', () => {
+    vi.useFakeTimers()
+    const url = 'wss://node.example/secret'
+    const onRetry = vi.fn(), onConfirmed = vi.fn()
+    const controller = new ChatCatchUpController({
+      relays: [url], nodeBacked: true, onRetry, onConfirmed, onChange: () => {}, retryDelaysMs: [100],
+    })
+    for (let i = 0; i < 2; i++) {
+      controller.onRelayUpdate({ url, phase: 'disconnected', eventsSeen: 0 })
+      const offline = controller.view()
+      expect(offline.detail).toContain('node')
+      expect(offline.detail).not.toContain('relay')
+      expect(offline.relayDetail).toBeUndefined()
+      vi.advanceTimersByTime(100)
+      expect(onRetry).toHaveBeenCalledTimes(i + 1)
+      expect(controller.view().state).toBe('catching-up')
+      controller.onRelayUpdate({ url, phase: 'complete', eventsSeen: 0 })
+    }
+    controller.setOnline(false)
+    controller.onRelayUpdate({ url, phase: 'complete', eventsSeen: 0 })
+    expect(onConfirmed).toHaveBeenCalledTimes(2)
+    controller.setOnline(true)
+    expect(controller.view().state).toBe('catching-up')
+    controller.dispose()
   })
 
   it('does not transition to Up to date until local archive read is also ready', () => {

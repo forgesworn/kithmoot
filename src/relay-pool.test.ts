@@ -1100,6 +1100,29 @@ describe('NostrRelayPool', () => {
     sub.unsubscribe()
   })
 
+  it('withdraws a complete check when a socket drops and times out a silent automatic reconnect', async () => {
+    vi.useFakeTimers()
+    pool.close()
+    pool = new NostrRelayPool([URL_A], undefined, { reconnectJitterMs: 0 })
+    const phases: string[] = []
+    const sub = pool.subscribeMonitored([{ kinds: [20461] }], () => {}, {
+      onRelay: update => phases.push(update.phase),
+    })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(phases.at(-1)).toBe('complete')
+    a.silent = true
+    a.disconnectAll()
+    await vi.advanceTimersByTimeAsync(10)
+    expect(phases.at(-1)).toBe('disconnected')
+    await vi.advanceTimersByTimeAsync(25_000)
+    expect(phases.at(-1)).toBe('timeout')
+    a.silent = false
+    sub.retry([URL_A], { force: false })
+    await vi.advanceTimersByTimeAsync(20)
+    expect(phases.at(-1)).toBe('complete')
+    sub.unsubscribe()
+  })
+
   it('marks a relay capped rather than complete when stored events hit the filter limit, including duplicate replays', async () => {
     vi.useFakeTimers()
     const now = Math.floor(Date.now() / 1000)
@@ -1117,6 +1140,11 @@ describe('NostrRelayPool', () => {
     await vi.advanceTimersByTimeAsync(50)
     expect(latest.get(`${URL_A}/`)).toBe('capped')
     expect(latest.get(`${URL_B}/`)).toBe('capped')
+    await vi.advanceTimersByTimeAsync(90_000)
+    sub.retry([URL_A], { force: true })
+    await vi.advanceTimersByTimeAsync(50)
+    expect(latest.get(`${URL_A}/`)).toBe('capped')
+    expect(a.requestedFilters().at(-1)?.[0]?.since).toBeUndefined()
     sub.unsubscribe()
   })
 })
