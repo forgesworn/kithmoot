@@ -356,6 +356,20 @@ describe('the page-session id', () => {
 })
 
 describe('callProfile', () => {
+  it('admits Fleetwing readiness only for the current profile 2 call join, separately from a requirement', async () => {
+    const { roomId, roomKey, deviceSk, entry } = await fixture()
+    const joined: RosterEntry = { ...entry, callProfile: 2, call: { id: 'a'.repeat(32), since: NOW },
+      callJoin: 'b'.repeat(32), fleetwingReady: 1 }
+    const read = (patch: Record<string, unknown>) => decodeRosterEvent(
+      encodeRosterEvent({ ...joined, ...patch }, { roomId, roomKey, deviceSk }),
+      { roomId, roomKey, now: NOW },
+    )
+    expect(read({})?.fleetwingReady).toBe(1)
+    expect(read({})?.fleetwing).toBeUndefined()
+    for (const invalid of [{ left: true }, { callProfile: 1 }, { callJoin: 'x' }, { call: undefined },
+      { fleetwingReady: '1' }, { fleetwingReady: true }]) expect(read(invalid)?.fleetwingReady).toBeUndefined()
+  })
+
   it('round-trips the exact number 2', async () => {
     const { roomId, roomKey, deviceSk, entry } = await fixture()
     const decoded = decodeRosterEvent(

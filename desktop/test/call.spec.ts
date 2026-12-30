@@ -1,25 +1,50 @@
-import { _electron as electron, test, expect } from '@playwright/test'
+import { _electron as electron, test, expect, type WebSocketRoute } from '@playwright/test'
 import { mkdtemp, rm, readFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join, extname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import WebSocket from 'ws'
 import {
-  chooseCallMore, createRoom, expectToSeeAndHear, inbound, INSTRUMENT, join as joinRoom,
-  open, openCall, roomMenuItem, SYNTHETIC_MIC, SYNTHETIC_SCREEN, turnOnMedia,
+  chooseCallMore, closeSettings, createRoom, expectToSeeAndHear, inbound, INSTRUMENT, join as joinRoom,
+  open, openCall, openSettings, roomMenuItem, SYNTHETIC_MIC, SYNTHETIC_SCREEN, turnOnMedia,
 } from '../../test/browser.js'
+import { callAndroid } from '../../test/call-android.js'
+import { rtpLab } from '../../test/rtp-stage.lab.mjs'
 import { localAsset, HOME } from '../policy.mjs'
 const desktop = fileURLToPath(new URL('../', import.meta.url))
 const relays = ['wss://call-relay.invalid']
 process.env.E2E_RELAYS = relays.join(',')
 
-test('Mac desktop and browser retain video, audio and chat through a desktop signalling interruption and leave independently', async ({ browser }, info) => {
-  const profile = await mkdtemp(join(tmpdir(), 'kithmoot-desktop-call-'))
-  const native = await electron.launch({
+function launchDesktop(profile: string) {
+  return electron.launch({
     executablePath: process.env.DESKTOP_EXECUTABLE ?? process.env.ELECTRON_EXECUTABLE ?? join(desktop, 'node_modules/electron/dist/Electron.app/Contents/MacOS/Electron'),
     args: [...(process.env.DESKTOP_EXECUTABLE ? [] : [desktop]), `--user-data-dir=${profile}`, '--disable-audio-output', '--use-fake-device-for-media-stream', '--use-fake-ui-for-media-stream', '--allow-loopback-in-peer-connection', '--autoplay-policy=no-user-gesture-required'],
     env: { ...process.env, KITHMOOT_DESKTOP_TEST_PROFILE: profile },
   })
+}
+
+function connectLocalRelay(socket: WebSocketRoute, sockets?: Set<WebSocket>, reachable = () => true) {
+  if (!reachable()) return socket.close()
+  const backend = new WebSocket('ws://127.0.0.1:17777')
+  const pending: Array<string | Buffer> = []
+  socket.onMessage(message => {
+    if (backend.readyState === WebSocket.OPEN) backend.send(message)
+    else if (backend.readyState === WebSocket.CONNECTING) pending.push(message)
+  })
+  backend.on('open', () => {
+    if (!reachable()) return backend.terminate()
+    sockets?.add(backend)
+    for (const message of pending.splice(0)) backend.send(message)
+  })
+  backend.on('message', message => socket.send(message.toString()))
+  backend.on('error', () => socket.close())
+  backend.on('close', () => { sockets?.delete(backend); socket.close() })
+  socket.onClose(() => backend.close())
+}
+
+test('Mac desktop and browser retain video, audio and chat through a desktop signalling interruption and leave independently', async ({ browser }, info) => {
+  const profile = await mkdtemp(join(tmpdir(), 'kithmoot-desktop-call-'))
+  const native = await launchDesktop(profile)
   const context = await browser.newContext({ permissions: ['camera', 'microphone', 'local-network-access'] })
   try {
     const desktopSockets = new Set<WebSocket>()
@@ -28,24 +53,7 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
     for (const isolated of [native.context(), context]) {
       await isolated.routeWebSocket(url => url.origin === relays[0], socket => {
         const isDesktop = isolated === native.context()
-        if (isDesktop && !desktopReachable) return socket.close()
-        const backend = new WebSocket('ws://127.0.0.1:17777')
-        const pending: Array<string | Buffer> = []
-        socket.onMessage(message => {
-          if (backend.readyState === WebSocket.OPEN) backend.send(message)
-          else pending.push(message)
-        })
-        backend.on('open', () => {
-          if (isDesktop) {
-            if (!desktopReachable) return backend.terminate()
-            desktopSockets.add(backend)
-          }
-          for (const message of pending.splice(0)) backend.send(message)
-        })
-        backend.on('message', message => socket.send(message.toString()))
-        backend.on('error', () => socket.close())
-        backend.on('close', () => { desktopSockets.delete(backend); socket.close() })
-        socket.onClose(() => backend.close())
+        return connectLocalRelay(socket, isDesktop ? desktopSockets : undefined, () => !isDesktop || desktopReachable)
       })
     }
     await context.route('https://kithmoot.forgesworn.dev/**', async route => {
@@ -67,6 +75,17 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
     }
     mac.on('console', message => { if (message.type() === 'error') console.log('MAC:', message.text()) })
     web.on('console', message => { if (message.type() === 'error') console.log('WEB:', message.text()) })
+    // Exercise the Electron renderer and its real worker policy with only
+    // one end requiring signed media. The other end keeps its defaults.
+    const required = process.env.E2E_DESKTOP_FLEETWING
+    if (required) {
+      expect(['desktop', 'browser']).toContain(required)
+      const page = required === 'desktop' ? mac : web
+      await page.goto(HOME)
+      await openSettings(page, 'Calls')
+      await page.getByRole('checkbox', { name: /Require Fleetwing/ }).check()
+      await closeSettings(page)
+    }
     console.log('Creating room')
     const url = await createRoom(mac, HOME, relays, 'Desktop test')
     for (const [page, name] of [[mac, 'Desktop test'], [web, 'Browser test']] as const) {
@@ -80,6 +99,20 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
     console.log('Checking media')
     await expectToSeeAndHear(mac, 'Mac desktop')
     await expectToSeeAndHear(web, 'Browser')
+    const checkSigned = async () => {
+      if (!required) return
+      for (const page of [mac, web]) {
+        await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+        const signed = await page.evaluate(() => {
+          const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
+          return __pcs.filter(pc => pc.connectionState === 'connected')
+            .flatMap(pc => pc.getTransceivers().map(t => !!t.sender.transform && !!t.receiver.transform))
+        })
+        expect(signed.length).toBeGreaterThan(0)
+        expect(signed.every(Boolean)).toBe(true)
+      }
+    }
+    await checkSigned()
     for (const [page, peer] of [[mac, 'Browser test'], [web, 'Desktop test']] as const) {
       const gallery = page.locator('#room')
       await expect(gallery.getByRole('heading', { name: /[(]you[)]/ })).toBeVisible()
@@ -118,6 +151,7 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
         return now.framesDecoded > before.framesDecoded && now.audioEnergy > before.audioEnergy
       }, { message: 'Both participants must receive fresh camera frames and microphone audio' }).toBe(true)
     }))
+    await checkSigned()
     for (const [page, remote, label] of [[mac, web, 'Browser'], [web, mac, 'Mac desktop']] as const) {
       const camera = page.locator('#toggleCamera')
       await camera.click()
@@ -175,12 +209,21 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
     // Dragging the bar follows the real cursor, which synthetic mouse events
     // do not move, so stand in for it in the main process.
     const beforeDrag = await areaBounds()
-    const cursorAt = (x: number, y: number) => native.evaluate(({ screen }, point) => { screen.getCursorScreenPoint = () => point }, { x, y })
     const grip = (await moved.boundingBox())!
-    await cursorAt(beforeDrag.x + 40, beforeDrag.y + 20)
+    // The renderer sends move-start asynchronously. Advance the fake
+    // cursor only after the main process has read the starting position.
+    await native.evaluate(({ screen, ipcMain }, { x, y }) => {
+      let point = { x: x + 40, y: y + 20 }
+      screen.getCursorScreenPoint = () => point
+      const advance = (_event: unknown, action: string) => {
+        if (action !== 'move-start') return
+        ipcMain.off('desktop:area-action', advance)
+        point = { x: x + 80, y: y + 50 }
+      }
+      ipcMain.on('desktop:area-action', advance)
+    }, beforeDrag)
     await area.mouse.move(grip.x + 20, grip.y + 10)
     await area.mouse.down()
-    await cursorAt(beforeDrag.x + 80, beforeDrag.y + 50)
     await area.mouse.move(grip.x + 30, grip.y + 15)
     await area.mouse.up()
     await expect.poll(async () => (await areaBounds()).x).toBe(beforeDrag.x + 40)
@@ -266,6 +309,52 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
     await native.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.destroy() }).catch(() => {})
     await native.close().catch(() => {})
     await context.close()
+    await rm(profile, { recursive: true, force: true })
+  }
+})
+
+for (const required of ['browser', 'android'] as const) test(`Electron and Android keep chat and signed calls on partial relays with only ${required} requiring signatures`, async () => {
+  const serial = process.env.E2E_FLEETWING_EMULATOR
+  test.skip(!serial, 'Opt in with a disposable Android call probe emulator')
+  test.setTimeout(150_000)
+  const profile = await mkdtemp(join(tmpdir(), 'kithmoot-desktop-android-'))
+  const native = await launchDesktop(profile)
+  const children: Array<() => Promise<void>> = []
+  try {
+    const { spry } = rtpLab({ binary: process.env.E2E_SPRY_RELAY_BINARY ?? '', children, maxWait: 18_000 })
+    const issue = await spry()
+    const turn = { desktop: await issue('desktop'), android: await issue('android') }
+    // One relay asks for authentication, two are unreachable. The three
+    // working sockets share a fixture. Android has just one path to it.
+    const urls = ['private', 'down1', 'shared', 'down2', 'spare1', 'spare2'].map(name => `wss://${name}.invalid/`)
+    await native.context().routeWebSocket(() => true, socket => {
+      const host = new URL(socket.url()).hostname
+      if (host === 'private.invalid') {
+        socket.onMessage(raw => {
+          const [op, value] = JSON.parse(String(raw))
+          if (op === 'REQ') socket.send(JSON.stringify(['CLOSED', value, 'auth-required: private']))
+          if (op === 'EVENT') socket.send(JSON.stringify(['OK', value.id, false, 'auth-required: private']))
+        })
+        return
+      }
+      if (['shared.invalid', 'spare1.invalid', 'spare2.invalid'].includes(host)) return connectLocalRelay(socket)
+      return socket.close()
+    })
+    const mac = await native.firstWindow()
+    await native.evaluate(({ BrowserWindow }) => BrowserWindow.getAllWindows()[0]!.show())
+    await mac.addInitScript(INSTRUMENT)
+    const checkHistory = async () => {
+      await expect(mac.locator('#chatCatchUpDetail')).toContainText('3 of 6 relays checked')
+      await expect(mac.locator('#chatCatchUpMissing')).toContainText('private.invalid (authentication required)')
+      for (const down of ['down1.invalid', 'down2.invalid']) await expect(mac.locator('#chatCatchUpMissing')).toContainText(down)
+      await expect(mac.locator('#chatInput')).toBeEditable()
+    }
+    await callAndroid(mac, HOME, required, serial!, '17777', urls, { checkHistory, turn })
+    await expect(mac.locator('#chatCatchUpDetail')).toContainText('3 of 6 relays checked')
+  } finally {
+    await Promise.allSettled(children.map(stop => stop()))
+    await native.evaluate(({ BrowserWindow }) => { for (const window of BrowserWindow.getAllWindows()) window.destroy() }).catch(() => {})
+    await native.close().catch(() => {})
     await rm(profile, { recursive: true, force: true })
   }
 })

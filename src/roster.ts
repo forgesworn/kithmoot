@@ -142,6 +142,7 @@ export function encodeRosterEvent(entry: RosterEntry, opts: EncodeRosterOptions)
     callJoin: entry.call ? sanitiseCallJoin(entry.callJoin) : undefined,
     callProfile: sanitiseCallProfile(entry.callProfile),
     fleetwing: entry.call && entry.callProfile === 2 && entry.fleetwing === 1 ? 1 : undefined,
+    fleetwingReady: !entry.left && entry.call && sanitiseCallJoin(entry.callJoin) && entry.callProfile === 2 && entry.fleetwingReady === 1 ? 1 : undefined,
     spryKey: sanitiseSpryKey(entry.spryKey),
     recordingProfile: recordingProfile(entry.recordingProfile),
     liveRecording: entry.recordingProfile === 3 || entry.recordingProfile === 4 ? readLiveRecordingState(entry.liveRecording) : undefined,
@@ -301,6 +302,7 @@ export function decodeRosterEvent(event: Event, opts: DecodeRosterOptions): Rost
     else entry.callDeclined = callDeclined
     const callJoin = call && sanitiseCallJoin(entry.callJoin)
     if (!callJoin || callProfile !== 2 || entry.fleetwing !== 1) delete entry.fleetwing
+    if (entry.left || !callJoin || callProfile !== 2 || entry.fleetwingReady !== 1) delete entry.fleetwingReady
     if (callJoin === undefined) delete entry.callJoin
     else entry.callJoin = callJoin
     // A farewell removes somebody from the room, so only an honest `true`

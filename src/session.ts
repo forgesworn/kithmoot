@@ -157,6 +157,8 @@ export interface ParticipantView {
   callJoins?: Record<string, string>
   /** Current devices requiring Fleetwing for this call. */
   fleetwingDevices?: string[]
+  /** Devices that can meet a requirement without imposing it on other pairs. */
+  fleetwingReadyDevices?: string[]
   callAway?: boolean
   declinedCalls?: string[]
   tracks: Array<TrackAdvert & { device: string }>
@@ -311,6 +313,8 @@ export interface RoomSessionBaseOptions {
   callProfile?: 1 | 2
   /** Require signed frames on every media path for this room session. */
   fleetwing?: FleetwingFactory
+  /** Load the signed frame implementation when a device in my call requires it. */
+  prepareFleetwing?: (join: string) => Promise<FleetwingFactory>
   /** Defer creating idle profile-1 connections. See `MeshOptions.deferIdleLegacyPeers`. */
   deferIdleLegacyPeers?: boolean
   recordingProfile?: 2 | 3 | 4
@@ -1717,19 +1721,23 @@ export class RoomSession {
     // its sub-millisecond round trip, never shows it; the regression test in
     // session.test.ts acknowledges late the way a real relay pool does.
     if (this.#opts.factory) {
+      const session = this
       this.#mesh = new Mesh({
         session: this,
-        // Profile 2 is off unless the embedding turns it on, and a pair only
-        // speaks it when the far end's roster entry says so too. See
-        // `RoomSessionBaseOptions.callProfile`.
-        callProfile: this.#opts.fleetwing ? 2 : this.#opts.callProfile,
-        fleetwing: this.#opts.fleetwing && ((device, view) => {
+        // Read the same capability that is on our current roster entry.
+        // Loading the signed media implementation can change it mid-call.
+        get callProfile() { return session.#mediaProfile() },
+        requireFleetwing: () => this.requiresFleetwing,
+        fleetwing: (this.#opts.fleetwing || this.#opts.prepareFleetwing) && ((device, view) => {
           const call = this.call
           const own = this.callJoin, other = view.callJoins?.[device]
-          if (!call || !own || !other || view.call?.id !== call.id || !view.fleetwingDevices?.includes(device)) return
+          const factory = this.#opts.fleetwing ?? this.#autoFleetwing?.factory
+          if (!factory || !call || !own || !other || view.call?.id !== call.id) return
+          if (!view.fleetwingDevices?.includes(device) && !(this.requiresFleetwing && view.fleetwingReadyDevices?.includes(device))) return
+          if (!this.requiresFleetwing && !view.fleetwingReadyDevices?.includes(device)) return
           const epoch = this.epoch
           const binding = pairBinding(call.id, epoch, this.device, own, device, other)
-          return { binding, create: stop => this.#opts.fleetwing!({ binding, epoch, local: this.device, remote: device, stop }) }
+          return { binding, create: stop => factory({ binding, epoch, local: this.device, remote: device, stop }) }
         }),
         deferIdleLegacyPeers: this.#opts.deferIdleLegacyPeers,
         trackRole: this.#opts.trackRole,
@@ -3618,8 +3626,9 @@ export class RoomSession {
       updatedAt: now,
       ...(this.#name !== undefined ? { name: this.#name, nameAt: this.#nameAt } : {}),
       ...(ownProfile ? { profile: ownProfile, profileAt: this.#profileAt } : {}),
-      ...(this.#opts.callProfile === 2 || this.#opts.fleetwing ? { callProfile: 2 as const } : {}),
-      ...(this.#opts.fleetwing && self.call && !left ? { fleetwing: 1 as const } : {}),
+      ...(this.#mediaProfile() === 2 ? { callProfile: 2 as const } : {}),
+      ...(this.requiresFleetwing && self.call && !left ? { fleetwing: 1 as const } : {}),
+      ...((this.#opts.fleetwing || this.#autoFleetwing?.factory) && self.call && !left ? { fleetwingReady: 1 as const } : {}),
       // Announced in every room, used there or not, so that an admitted
       // device without one reliably means an older client: the seal rule
       // in app/src/spry-room.ts depends on it.
@@ -3921,7 +3930,7 @@ export class RoomSession {
       else if (this.#callMayBeRinging(next.id)) bells.push(['answer', next])
     }
     // Local call membership takes effect before a slow relay echoes it.
-    if (this.#opts.node || this.#opts.fleetwing) this.#notify()
+    if (this.#opts.node || this.#opts.fleetwing || this.#opts.prepareFleetwing) this.#notify()
     try {
       await this.#publishEntry(true)
     } catch (error) {
@@ -4071,6 +4080,57 @@ export class RoomSession {
 
   get callJoin(): string | undefined {
     return this.#self?.call ? this.#self.callJoin : undefined
+  }
+
+  #autoFleetwing?: { join: string; factory?: FleetwingFactory; legacy: boolean; failed: boolean }
+
+  #mediaProfile(): 1 | 2 {
+    return this.#opts.fleetwing || this.#autoFleetwing?.factory || this.#opts.callProfile === 2 ? 2 : 1
+  }
+
+  get requiresFleetwing(): boolean {
+    return !!this.#opts.fleetwing || !!this.#autoFleetwing?.legacy
+  }
+
+  get fleetwingPreparation(): 'preparing' | 'failed' | 'ready' | undefined {
+    const state = this.#autoFleetwing
+    return !state ? undefined : state.failed ? 'failed' : state.factory ? 'ready' : 'preparing'
+  }
+
+  /** Only a verified requirement for this very call starts preparation. Old
+   * required clients recognise only the requirement bit. We can commit to
+   * that stronger mode for the rest of this join if it would displace no
+   * ordinary caller. A late worker can never opt a new join into either mode. */
+  #matchFleetwing(views: ParticipantView[]): void {
+    const join = this.callJoin, prepare = this.#opts.prepareFleetwing
+    if (this.#autoFleetwing?.join !== join) this.#autoFleetwing = undefined
+    if (!join || !prepare || this.#opts.fleetwing || this.#left) return
+    const current = this.#autoFleetwing
+    if (current) {
+      if (!current.factory || current.legacy) return
+      // A legacy caller can arrive after preparation, or the last ordinary
+      // caller can leave. Reconsider only while we have made no commitment.
+      const others = views.filter(v => v.call?.id === this.call?.id)
+      if (others.some(v => v.fleetwingDevices?.some(d => d !== this.device && !v.fleetwingReadyDevices?.includes(d))) &&
+          others.every(v => v.call?.devices.every(d => d === this.device || v.fleetwingDevices?.includes(d)))) {
+        current.legacy = true
+        void this.#publishEntry(true).catch(() => { /* The next presence carries the requirement too. */ })
+      }
+      return
+    }
+    if (!views.some(v => v.call?.id === this.call?.id && v.fleetwingDevices?.some(d => d !== this.device))) return
+    this.#autoFleetwing = { join, legacy: false, failed: false }
+    const state = this.#autoFleetwing
+    void prepare(join).then(factory => {
+      if (this.#left || this.#autoFleetwing !== state || this.callJoin !== join) return
+      state.factory = factory
+      this.#notify()
+      if (!state.legacy) void this.#publishEntry(true).catch(() => { /* The next presence carries readiness too. */ })
+    }, () => {
+      if (this.#left || this.#autoFleetwing !== state || this.callJoin !== join) return
+      state.failed = true
+      this.#notify()
+    })
   }
 
   /**
@@ -4573,6 +4633,7 @@ export class RoomSession {
    *  that, so listeners are guarded here too. */
   #notify(): void {
     const views = this.participants()
+    this.#matchFleetwing(views)
     this.#pendingRosterNotification = false
     for (const listener of this.#listeners) {
       try {
@@ -4856,6 +4917,7 @@ export class RoomSession {
           view.callJoins ??= {}
           view.callJoins[device] = endpoint.callJoin
           if (endpoint.fleetwing === 1) (view.fleetwingDevices ??= []).push(device)
+          if (endpoint.fleetwingReady === 1) (view.fleetwingReadyDevices ??= []).push(device)
         }
       }
     }

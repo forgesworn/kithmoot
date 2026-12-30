@@ -8136,6 +8136,7 @@ const standbyMicrophone = new StandbyMicrophone()
 const standbyRoute = new StandbyRoute()
 
 const fleetwingSessions = new WeakMap<RoomSession, FleetwingCalls>()
+const automaticFleetwing = new WeakMap<RoomSession, { join: string; mode: FleetwingCalls }>()
 /** New timed rooms have their node forward calls, if it offers to. Off while
  *  this is being qualified. A room made with it keeps it on every build that
  *  knows how. */
@@ -12148,7 +12149,10 @@ const convergingCalls = new WeakSet<RoomSession>()
 function renderCallMedia(views: ParticipantView[], me: string): void {
   const owner = mediaSession()
   const ownCall = owner?.call
-  const notice = owner && ownCall ? forwardedCalls.get(owner)?.notice() ?? fleetwingNotice(fleetwingSessions.get(owner), views, ownCall.id, owner.device) : ''
+  const automatic = owner && automaticFleetwing.get(owner)
+  const mode = owner && (fleetwingSessions.get(owner) ?? (automatic && automatic.join === owner.callJoin ? automatic.mode : undefined))
+  const notice = owner && ownCall ? forwardedCalls.get(owner)?.notice() ?? fleetwingNotice(mode, views, ownCall.id, owner.device,
+    owner.requiresFleetwing, owner.fleetwingPreparation) : ''
   setIfChanged($('fleetwingCall'), notice)
   $('fleetwingCall').hidden = !notice
   let declineNotice = ''
@@ -22547,6 +22551,17 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     const fleetwing = !forwarding && loadFleetwing(deviceStore) ? new FleetwingCalls(() => {
       if (created && created === mediaSession()) repaint()
     }) : undefined
+    const prepareFleetwing = !forwarding && !fleetwing ? async (join: string) => {
+      const owner = created
+      if (!owner || owner.closed || owner.callJoin !== join) throw Error('Call ended')
+      const mode = new FleetwingCalls(() => {
+        if (owner === mediaSession() && owner.callJoin === join) repaint()
+      })
+      await mode.prepare()
+      if (owner.closed || owner.callJoin !== join) throw Error('Call ended')
+      automaticFleetwing.set(owner, { join, mode })
+      return mode.create
+    } : undefined
     const spryRenewals = fleetwing && relayOnly && !roomNode && !deviceRelay ? new SpryRenewals() : undefined
     if (spryRenewals) factory.onIceRestartReady = spryRenewals.register
     const forwarderMedia = !roomNode && !fleetwing ? new BrowserForwarderMediaPipeline() : undefined
@@ -22584,6 +22599,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // Node rooms use fixed media slots and pair recovery. An explicit
           // off switch still wins; older peers negotiate their supported mode.
           callProfile: roomCallProfile,
+          prepareFleetwing,
           deferIdleLegacyPeers: true,
           recordingProfile: 4,
           trackRole: activeTrackRole,
@@ -22658,6 +22674,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // Node rooms use fixed media slots and pair recovery. An explicit
           // off switch still wins; older peers negotiate their supported mode.
           callProfile: roomCallProfile,
+          prepareFleetwing,
           deferIdleLegacyPeers: true,
           recordingProfile: 4,
           trackRole: activeTrackRole,

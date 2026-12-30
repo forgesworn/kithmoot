@@ -66,10 +66,80 @@ test('ordinary rooms use signed media in both directions, keep it through a shar
   } finally { await Promise.all(devices.map(d => d.close())) }
 })
 
-test('a mixed call explains the mismatch and sends no media', async ({ browser, baseURL }) => {
+for (const strictFirst of [true, false]) test(`a default device exchanges signed audio and video when the required device joins ${strictFirst ? 'first' : 'last'}`, async ({ browser, baseURL }) => {
   test.skip(!testRelays()?.length, 'offline relay only')
   const devices = await Promise.all([0, 1].map(() => newDeviceContext(browser, baseURL!)))
   try {
+    for (const device of devices) await device.addInitScript(SYNTHETIC_MIC)
+    const [a, b] = await Promise.all(devices.map(d => d.newPage()))
+    await a.goto(baseURL!)
+    await choose(a, true)
+    const url = await createRoom(a, baseURL!)
+    await open(b, url, 'Bo')
+    await join(b)
+    for (const p of strictFirst ? [a, b] : [b, a]) await turnOnMedia(p)
+    await Promise.all([expectToSeeAndHear(a, 'Ada'), expectToSeeAndHear(b, 'Bo')])
+    for (const page of [a, b]) {
+      await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+      await expect.poll(() => page.evaluate(transports)).toEqual([true, true, true, true])
+      expect((await page.evaluate(inbound)).audioEnergy).toBeGreaterThan(0)
+    }
+    await openSettings(b, 'Calls')
+    await expect(b.getByRole('checkbox', { name: /Require Fleetwing/ })).not.toBeChecked()
+  } finally { await Promise.all(devices.map(d => d.close())) }
+})
+
+test('two default callers keep their link while a third caller requires signatures', async ({ browser, baseURL }) => {
+  test.skip(!testRelays()?.length, 'offline relay only')
+  const devices = await Promise.all([0, 1, 2].map(() => newDeviceContext(browser, baseURL!)))
+  try {
+    for (const device of devices) await device.addInitScript(SYNTHETIC_MIC)
+    const [a, b, c] = await Promise.all(devices.map(d => d.newPage()))
+    const url = await createRoom(a, baseURL!)
+    await open(b, url, 'Bo')
+    await join(b)
+    await turnOnMedia(a)
+    await turnOnMedia(b)
+    await Promise.all([expectToSeeAndHear(a, 'Ada'), expectToSeeAndHear(b, 'Bo')])
+    const links = async (page: Page) => page.evaluate(async () => {
+      const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
+      const working: string[] = []
+      for (const pc of __pcs.filter(pc => pc.connectionState === 'connected')) {
+        let video = false, sound = false
+        ;(await pc.getStats()).forEach(row => {
+          if (row.type !== 'inbound-rtp') return
+          if (row.kind === 'video' && row.framesDecoded > 2) video = true
+          if (row.kind === 'audio' && row.totalAudioEnergy > 0) sound = true
+        })
+        if (!video || !sound) continue
+        const slots = pc.getTransceivers()
+        if (slots.every(t => !t.sender.transform && !t.receiver.transform)) working.push('ordinary')
+        else if (slots.length === 4 && slots.every(t => t.sender.transform && t.receiver.transform)) working.push('signed')
+        else working.push('partial')
+      }
+      return working.sort()
+    })
+    await expect.poll(() => links(a)).toEqual(['ordinary'])
+    await c.goto(baseURL!)
+    await choose(c, true)
+    await open(c, url, 'Cy')
+    await join(c)
+    await turnOnMedia(c)
+    for (const page of [a, b]) await expect.poll(() => links(page), { timeout: 25_000 }).toEqual(['ordinary', 'signed'])
+    await expect.poll(() => links(c), { timeout: 25_000 }).toEqual(['signed', 'signed'])
+    await c.locator('#leaveCall').click()
+    for (const page of [a, b]) {
+      await expect.poll(() => links(page)).toEqual(['ordinary'])
+      await expect(page.locator('#fleetwingCall')).toBeHidden()
+    }
+  } finally { await Promise.all(devices.map(d => d.close())) }
+})
+
+test('an incapable device cannot cause a required device to send ordinary media', async ({ browser, baseURL }) => {
+  test.skip(!testRelays()?.length, 'offline relay only')
+  const devices = await Promise.all([0, 1].map(() => newDeviceContext(browser, baseURL!)))
+  try {
+    await devices[1].addInitScript(() => Object.defineProperty(window, 'RTCRtpScriptTransform', { value: undefined }))
     const [a, b] = await Promise.all(devices.map(d => d.newPage()))
     await a.goto(baseURL!)
     await choose(a, true)
