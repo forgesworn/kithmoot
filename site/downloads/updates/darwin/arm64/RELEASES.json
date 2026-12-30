@@ -6,11 +6,11 @@
       "updateTo": {
         "version": "0.1.308",
         "name": "0.1.308",
-        "pub_date": "2026-12-30T22:45:08Z",
+        "pub_date": "2026-12-30T23:40:48Z",
         "notes": "Compatible devices use Fleetwing automatically when a caller requires it. Fixed a silent microphone when a third person joined a call. New groups include your access in their first encrypted sync. An unfinished room stays on the device where you started setting it up. If only some relays answer, you can see which ones still need attention. Detailed diagnostics also flag earlier signer timeouts.",
         "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.308/KithMoot-0.1.308-mac-arm64.zip",
-        "sha256": "1cd808c3acea015fd007ec27bc12f6b1804749d9ca41d8cb04e916c34a2f2997",
-        "size": 220025494
+        "sha256": "8e86f184799a3517b20c2e11d2f1ec035ea31a4dff47e8c86732cd19b056d7cf",
+        "size": 220025564
       }
     }
   ]
