@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.284",
-  "versionCode": 307,
+  "versionName": "0.6.285",
+  "versionCode": 308,
   "minSdk": 33,
   "targetSdk": 35,
   "apkBytes": 93552071,
-  "apkSha256": "1dd721a307415f5aafe28fc0b72d8b905f1594d9277afcdc989542c684619dda",
+  "apkSha256": "1dac2211428a62fdf0681e09d8c7514f28279809541432c8291c22548eb04991",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.284-production.apk",
+  "downloadFilename": "kithmoot-0.6.285-production.apk",
   "releaseNotes": [
-    "You can now send or copy the nearby code for a room your phone keeps. Joining over Bluetooth needs it as well as the link.",
-    "Joining over Bluetooth waits for the phones to connect, then gives the person keeping the room three minutes to let you in.",
-    "Both phones keep their screens on while somebody waits to be let in, and KithMoot says why if joining doesn't work."
+    "Changing the key, removing somebody or ending a room over Bluetooth now reaches the other phones, and no longer crashes KithMoot.",
+    "After you end a room you started nearby, KithMoot asks you to stay until the others' phones say it was closed.",
+    "A room no longer shows an old Bluetooth error once the phones have reconnected."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-29T10:06:40Z"
+  "published": "2026-12-30T13:58:38Z"
 }
