@@ -101,35 +101,66 @@ test('two default callers keep their link while a third caller requires signatur
     await turnOnMedia(a)
     await turnOnMedia(b)
     await Promise.all([expectToSeeAndHear(a, 'Ada'), expectToSeeAndHear(b, 'Bo')])
-    const links = async (page: Page) => page.evaluate(async () => {
+    const links = (page: Page) => page.evaluate(async () => {
       const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
-      const working: string[] = []
-      for (const pc of __pcs.filter(pc => pc.connectionState === 'connected')) {
-        let video = false, sound = false
+      // Keep the source clock and packet counts in the trace so a stalled
+      // test microphone can be distinguished from a stalled connection.
+      const mic = (window as unknown as { __syntheticMic?: { ctx: AudioContext } }).__syntheticMic
+      const samples = []
+      for (const [id, pc] of __pcs.entries()) {
+        if (pc.connectionState !== 'connected') continue
+        let frames = 0, energy = 0, sent = 0, received = 0, sourceEnergy = 0
         ;(await pc.getStats()).forEach(row => {
-          if (row.type !== 'inbound-rtp') return
-          if (row.kind === 'video' && row.framesDecoded > 2) video = true
-          if (row.kind === 'audio' && row.totalAudioEnergy > 0) sound = true
+          if (row.kind === 'audio') {
+            if (row.type === 'outbound-rtp') sent += row.packetsSent ?? 0
+            if (row.type === 'media-source') sourceEnergy += row.totalAudioEnergy ?? 0
+            if (row.type === 'inbound-rtp') {
+              received += row.packetsReceived ?? 0
+              energy += row.totalAudioEnergy ?? 0
+            }
+          }
+          if (row.type === 'inbound-rtp' && row.kind === 'video') frames += row.framesDecoded ?? 0
         })
-        if (!video || !sound) continue
         const slots = pc.getTransceivers()
-        if (slots.every(t => !t.sender.transform && !t.receiver.transform)) working.push('ordinary')
-        else if (slots.length === 4 && slots.every(t => t.sender.transform && t.receiver.transform)) working.push('signed')
-        else working.push('partial')
+        let mode = 'partial'
+        if (slots.every(t => !t.sender.transform && !t.receiver.transform)) mode = 'ordinary'
+        else if (slots.length === 4 && slots.every(t => t.sender.transform && t.receiver.transform)) mode = 'signed'
+        samples.push({ id, mode, frames, energy, sent, received, sourceEnergy, clock: mic?.ctx.currentTime, state: mic?.ctx.state })
       }
-      return working.sort()
+      return samples
     })
-    await expect.poll(() => links(a)).toEqual(['ordinary'])
+    const working = async (page: Page, before: Awaited<ReturnType<typeof links>> = []) =>
+      (await links(page)).filter(({ id, frames, energy }) => {
+        const previous = before.find(link => link.id === id)
+        return frames > (previous?.frames ?? 0) + 2 && energy > (previous?.energy ?? 0)
+      }).map(link => link.mode).sort()
+    for (const page of [a, b]) await expect.poll(() => working(page)).toEqual(['ordinary'])
+    const original = await Promise.all([links(a), links(b)])
     await c.goto(baseURL!)
     await choose(c, true)
     await open(c, url, 'Cy')
     await join(c)
     await turnOnMedia(c)
-    for (const page of [a, b]) await expect.poll(() => links(page), { timeout: 25_000 }).toEqual(['ordinary', 'signed'])
-    await expect.poll(() => links(c), { timeout: 25_000 }).toEqual(['signed', 'signed'])
+    const pages = [a, b, c]
+    let before = await Promise.all(pages.map(links))
+    // Speech priority can pause a busy sender for longer than this check
+    // allows. Resume it through the same control a caller would use. All six
+    // directions must deliver fresh audio and video after the third joins.
+    await expect.poll(async () => {
+      const resumed = await Promise.all(pages.map(async page => {
+        const resume = page.getByRole('button', { name: 'Show camera anyway' })
+        if (!await resume.isVisible()) return false
+        await resume.click({ timeout: 2_000 })
+        return true
+      }))
+      if (resumed.some(Boolean)) before = await Promise.all(pages.map(links))
+      return Promise.all(pages.map((page, i) => working(page, before[i])))
+    }, { timeout: 25_000 }).toEqual([['ordinary', 'signed'], ['ordinary', 'signed'], ['signed', 'signed']])
+    const together = await Promise.all([links(a), links(b)])
     await c.locator('#leaveCall').click()
-    for (const page of [a, b]) {
-      await expect.poll(() => links(page)).toEqual(['ordinary'])
+    for (const [i, page] of [a, b].entries()) {
+      await expect.poll(() => working(page, together[i])).toEqual(['ordinary'])
+      expect((await links(page)).map(link => link.id)).toEqual(original[i].map(link => link.id))
       await expect(page.locator('#fleetwingCall')).toBeHidden()
     }
   } finally { await Promise.all(devices.map(d => d.close())) }
