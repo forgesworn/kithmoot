@@ -1,4 +1,5 @@
 import { SpeakingSet, rmsFromByteTimeDomain, SPEAKING, type SpeakingThresholds } from '../../src/index.js'
+import { processingAudioContext } from './processing-audio.js'
 
 /**
  * Taps every audio track in the room and says who is talking.
@@ -60,7 +61,7 @@ export class SpeakingMonitor {
 
   constructor(options: SpeakingMonitorOptions = {}) {
     this.#set = new SpeakingSet(options.thresholds ?? SPEAKING)
-    this.#createContext = options.createContext ?? (() => new AudioContext())
+    this.#createContext = options.createContext ?? processingAudioContext
     this.#intervalMs = options.intervalMs ?? 50
     this.#onChange = options.onChange
     this.#onLevels = options.onLevels

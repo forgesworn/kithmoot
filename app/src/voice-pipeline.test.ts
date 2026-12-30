@@ -40,6 +40,64 @@ function setup() {
 afterEach(() => { vi.unstubAllGlobals(); vi.useRealTimers() })
 
 describe('microphone interruption recovery', () => {
+  it('restores a graph suspended at sample zero without reopening the mic', async () => {
+    vi.useFakeTimers()
+    const fake = setup()
+    const pipeline = new MicPipeline({ preset: 'deep' })
+    const track = await pipeline.start()
+    fake.context.state = 'suspended'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(fake.context.resume).toHaveBeenCalledOnce()
+    fake.context.currentTime = 1
+    fake.nodes[0]!.port.onmessage?.({ data: { type: 'rendered', frames: 48000 } })
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(pipeline.track).toBe(track)
+    expect(pipeline.state).toMatchObject({ status: 'ready', preset: 'deep', blocked: false })
+    expect(fake.capture).toHaveBeenCalledOnce()
+    pipeline.stop()
+  })
+
+  it.each(['off', 'deep'] as const)('bounds a permanently suspended first render with %s selected', async preset => {
+    vi.useFakeTimers()
+    const fake = setup()
+    const pipeline = new MicPipeline({ preset })
+    await pipeline.start()
+    fake.context.state = 'suspended'
+    fake.context.resume.mockImplementation(() => new Promise(() => {}))
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(fake.context.resume).toHaveBeenCalledOnce()
+    expect(fake.capture).toHaveBeenCalledOnce()
+    expect(pipeline.state).toMatchObject({ status: 'degraded', preset, blocked: preset !== 'off' })
+    if (preset === 'off') {
+      expect(pipeline.track).toBe(fake.raw)
+      expect(fake.raw.enabled).toBe(true)
+    } else {
+      expect(pipeline.track).toBe(fake.output)
+      expect(fake.output.enabled).toBe(false)
+      expect(fake.raw.enabled).toBe(false)
+    }
+    pipeline.stop()
+  })
+
+  it('leaves a hidden graph alone and keeps mute through a suspended startup fallback', async () => {
+    vi.useFakeTimers()
+    const fake = setup()
+    const pipeline = new MicPipeline({ preset: 'off' })
+    await pipeline.start()
+    pipeline.setMuted(true)
+    fake.context.state = 'suspended'
+    fake.context.resume.mockRejectedValue(new Error('device unavailable'))
+    vi.stubGlobal('document', { hidden: true })
+    await vi.advanceTimersByTimeAsync(5000)
+    expect(fake.context.resume).not.toHaveBeenCalled()
+    expect(pipeline.track).toBe(fake.output)
+    vi.stubGlobal('document', { hidden: false })
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(pipeline.track).toBe(fake.raw)
+    expect(fake.raw.enabled).toBe(false)
+    pipeline.stop()
+  })
+
   it('drops buffered input and mask state on unmute without changing the device or sender', async () => {
     const fake = setup()
     const pipeline = new MicPipeline({ preset: 'off' })

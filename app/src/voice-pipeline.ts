@@ -1,4 +1,5 @@
 import { isNoiseGateThreshold } from '../../src/noise-gate.js'
+import { processingAudioContext } from './processing-audio.js'
 import {
   DEFAULT_VOICE_PRESET,
   VOICE_PRESETS,
@@ -181,7 +182,7 @@ export class MicPipeline {
 
     try {
       this.#setStatus('loading')
-      const context = new AudioContext()
+      const context = processingAudioContext()
       this.#context = context
       // An unavailable output device must not change the selected preset.
       if (context.state !== 'running' && context.state !== 'closed') await withinMs(context.resume(), START_BOUND_MS, 'the audio device did not start')
@@ -208,7 +209,7 @@ export class MicPipeline {
    * Notice a stopped clock or processor. A selected mask fails silently;
    * only an explicitly selected Off can bypass the failed graph.
    *
-   * An AudioContext is clocked by the machine's audio OUTPUT device. When
+   * On browsers without a silent sink the machine's output clocks the graph. When
    * that device is asleep, absent or stalled - measured on a Mac mini whose
    * output had wedged: `currentTime` advanced ten milliseconds in a second
    * and a half - the context still reports `running`, the worklet still
@@ -225,7 +226,8 @@ export class MicPipeline {
       if (this.#context !== context) return
       // An OS interruption is temporary. Do not discard voice masking while
       // the page is hidden or the audio session belongs to another app.
-      if (document.hidden || context.state !== 'running' || this.#recovery) {
+      const neverStarted = context.state === 'suspended' && context.currentTime === 0 && this.#rendered === 0
+      if (document.hidden || (context.state !== 'running' && !neverStarted) || this.#recovery) {
         last = context.currentTime
         rendered = this.#rendered
         stalls = 0
@@ -240,7 +242,12 @@ export class MicPipeline {
         stalls = 0
         return
       }
-      if (++stalls < STALLED_CHECKS) return
+      if (++stalls < STALLED_CHECKS) {
+        // A visible graph can suspend after startup reported success. Give
+        // it one chance without waiting indefinitely for resume() to settle.
+        if (neverStarted) void context.resume().catch(() => {})
+        return
+      }
       this.#fail(advanced < MIN_CLOCK_ADVANCE_S ? 'the audio device stopped rendering' : 'the voice processor stopped rendering')
     }, CLOCK_CHECK_MS)
   }

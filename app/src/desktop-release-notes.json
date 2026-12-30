@@ -4,7 +4,7 @@
     "date": "30 December 2026",
     "title": "Open your rooms and join calls across devices",
     "changes": [
-      "When someone requires Fleetwing, compatible devices now use signed audio and video with them automatically. Your own call preference stays the same.",
+      "Compatible devices use Fleetwing automatically when a caller requires it. Fixed a silent microphone when a third person joined a call.",
       "New groups include your access in their first encrypted sync. An unfinished room stays on the device where you started setting it up.",
       "If only some relays answer, you can see which ones still need attention. Detailed diagnostics also flag earlier signer timeouts."
     ]

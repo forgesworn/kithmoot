@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { SYNTHETIC_MIC, closeSettings, createRoom, expectToSeeAndHear, inbound, join, newDeviceContext, open, openCall, openSettings, remotePictures, turnOnMedia } from './browser.js'
+import { SYNTHETIC_MIC, closeSettings, createRoom, expectToSeeAndHear, inbound, join, newDeviceContext, open, openCall, openSettings, remotePictures, turnOnMedia, turnOnMicrophone } from './browser.js'
 import { testRelays } from './relays.js'
 
 async function choose(page: Page, enabled: boolean) {
@@ -89,7 +89,7 @@ for (const strictFirst of [true, false]) test(`a default device exchanges signed
   } finally { await Promise.all(devices.map(d => d.close())) }
 })
 
-test('two default callers keep their link while a third caller requires signatures', async ({ browser, baseURL }) => {
+for (const first of ['camera', 'microphone']) test(`two default callers keep their link while a third caller requires signatures (${first} first)`, async ({ browser, baseURL }) => {
   test.skip(!testRelays()?.length, 'offline relay only')
   const devices = await Promise.all([0, 1, 2].map(() => newDeviceContext(browser, baseURL!)))
   try {
@@ -140,27 +140,22 @@ test('two default callers keep their link while a third caller requires signatur
     await choose(c, true)
     await open(c, url, 'Cy')
     await join(c)
+    if (first === 'microphone') {
+      await openCall(c)
+      await turnOnMicrophone(c)
+    }
     await turnOnMedia(c)
     const pages = [a, b, c]
-    let before = await Promise.all(pages.map(links))
-    // Speech priority can pause a busy sender for longer than this check
-    // allows. Resume it through the same control a caller would use. All six
-    // directions must deliver fresh audio and video after the third joins.
-    await expect.poll(async () => {
-      const resumed = await Promise.all(pages.map(async page => {
-        const resume = page.getByRole('button', { name: 'Show camera anyway' })
-        if (!await resume.isVisible()) return false
-        await resume.click({ timeout: 2_000 })
-        return true
-      }))
-      if (resumed.some(Boolean)) before = await Promise.all(pages.map(links))
-      return Promise.all(pages.map((page, i) => working(page, before[i])))
-    }, { timeout: 25_000 }).toEqual([['ordinary', 'signed'], ['ordinary', 'signed'], ['signed', 'signed']])
+    // Require fresh sound and pictures in all six directions without
+    // manually resuming a microphone or overriding speech priority.
+    const before = await Promise.all(pages.map(links))
+    await expect.poll(() => Promise.all(pages.map((page, i) => working(page, before[i]))),
+      { timeout: 25_000 }).toEqual([['ordinary', 'signed'], ['ordinary', 'signed'], ['signed', 'signed']])
     const together = await Promise.all([links(a), links(b)])
     await c.locator('#leaveCall').click()
     for (const [i, page] of [a, b].entries()) {
+      await expect.poll(async () => (await links(page)).map(link => link.id)).toEqual(original[i].map(link => link.id))
       await expect.poll(() => working(page, together[i])).toEqual(['ordinary'])
-      expect((await links(page)).map(link => link.id)).toEqual(original[i].map(link => link.id))
       await expect(page.locator('#fleetwingCall')).toBeHidden()
     }
   } finally { await Promise.all(devices.map(d => d.close())) }
