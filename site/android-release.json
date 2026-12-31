@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.284",
-  "versionCode": 307,
+  "versionName": "0.6.286",
+  "versionCode": 309,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93552071,
-  "apkSha256": "1dd721a307415f5aafe28fc0b72d8b905f1594d9277afcdc989542c684619dda",
+  "apkBytes": 93560263,
+  "apkSha256": "0668155b0d906b267099ea2709b5e5fd0600b82d2d0171b1b2d698b76a1b480f",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.284-production.apk",
+  "downloadFilename": "kithmoot-0.6.286-production.apk",
   "releaseNotes": [
-    "You can now send or copy the nearby code for a room your phone keeps. Joining over Bluetooth needs it as well as the link.",
-    "Joining over Bluetooth waits for the phones to connect, then gives the person keeping the room three minutes to let you in.",
-    "Both phones keep their screens on while somebody waits to be let in, and KithMoot says why if joining doesn't work."
+    "If one caller requires Fleetwing, compatible devices sign audio and video automatically. Your call setting stays the same.",
+    "Android stops sending a second copy of the microphone. Calls move to a renewed relay login before the old one expires.",
+    "New rooms sync first. KithMoot explains how to finish room setup and checks for missed messages when a relay reconnects."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-29T10:06:40Z"
+  "published": "2026-12-31T01:11:20Z"
 }
