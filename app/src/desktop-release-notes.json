@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.309",
+    "date": "31 December 2026",
+    "title": "Keep signed calls connected",
+    "changes": [
+      "Fixed a drop about five minutes into some audio and video calls. KithMoot now switches to the new relay login before the old one expires.",
+      "This also works when only one caller requires Fleetwing or when the network needs a relay even with Hide my IP turned off."
+    ]
+  },
+  {
     "desktopVersion": "0.1.308",
     "date": "30 December 2026",
     "title": "Open your rooms and join calls across devices",
