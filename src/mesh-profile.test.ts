@@ -567,6 +567,37 @@ describe('the per-pair controller owns the direct and turn rungs (§3.4)', () =>
     }
   })
 
+  it('ends a signed pair\'s rest when a relay login arrives', async () => {
+    vi.useFakeTimers()
+    try {
+      const seen: { kind?: string; detail?: string }[] = []
+      const h = harness({ callProfile: 2, exhaustedRetryMs: 60_000, onDiagnostic: (e) => seen.push(e as never) })
+      h.roster(2)
+      h.mesh.publish([track('mic-1')])
+      await vi.advanceTimersByTimeAsync(0)
+      for (let rung = 0; rung < 4; rung++) {
+        const pc = h.factory.to(h.remote.pub)
+        if (!pc) break
+        pc.connectionState = 'failed'
+        pc.onconnectionstatechange?.()
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      expect(h.mesh.routes.get(h.remote.pub)?.exhausted).toBe(true)
+      expect(h.factory.to(h.remote.pub)).toBeUndefined()
+
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.mesh.routes.get(h.remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      expect(h.factory.to(h.remote.pub)?.closed).toBe(false)
+      expect(seen.some((e) => e.kind === 'pair-ladder' && /rest cut short/.test(e.detail ?? ''))).toBe(true)
+      // Nothing is resting now, so a second login has nothing to start.
+      expect(h.mesh.retryExhausted()).toBe(false)
+      h.mesh.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('reports the pair\'s generation and unacked depth for a bug report', async () => {
     const h = harness({ callProfile: 2 })
     h.roster(2)

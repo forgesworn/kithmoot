@@ -314,6 +314,24 @@ export class PairController {
   }
 
   /**
+   * What the pair was waiting on has changed, so the rest ends now.
+   *
+   * The rest was chosen when nothing could have worked: a relay login that
+   * arrives during it is a reason to walk the ladder again at once. The
+   * attempt is not counted, so a pair that fails again rests as long as it
+   * would have and no longer. False when the pair was not resting.
+   */
+  endRest(): boolean {
+    if (this.#closed || this.#suspended || this.#restTimer === undefined) return false
+    this.#clearRest()
+    this.#restAttempt = Math.max(0, this.#restAttempt - 1)
+    this.#ladder = 'healthy'
+    this.#diagnose('rest cut short; trying this pair from the top rung')
+    this.#onRestOver()
+    return true
+  }
+
+  /**
    * A forwarder is carrying the room.
    *
    * Nothing is measured and nothing is rebuilt while it is: the pair has no

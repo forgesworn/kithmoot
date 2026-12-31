@@ -911,6 +911,51 @@ describe('after the ladder runs out', () => {
     }
   })
 
+  it('BUG: starts a resting pair again when a relay login arrives, without lengthening its next rest', async () => {
+    // Measured on a loaded machine: a call with no relay ran out of rungs,
+    // then its owner paired a relay in the open room. The login was installed
+    // on connections the ladder had already closed, so nothing moved until
+    // the rest ended half a minute later.
+    vi.useFakeTimers()
+    try {
+      const remote = device(), other = device()
+      const h = harness({ exhaustedRetryMs: 30_000 })
+      h.session.setViews([person(remote.pub), person(other.pub)])
+      await vi.advanceTimersByTimeAsync(0)
+      const climbing = h.factory.to(other.pub)!
+      const exhaust = async () => {
+        for (let rung = 0; rung < 2; rung++) {
+          h.state(remote.pub, 'failed')
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: true })
+      }
+      await exhaust()
+      const before = h.factory.instances.length
+
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false, connected: false })
+      expect(h.factory.instances.length).toBe(before + 1)
+      expect(h.factory.to(remote.pub)?.context?.tier).toBe('direct')
+      // A pair that is still climbing keeps the connection it has.
+      expect(climbing.closed).toBe(false)
+      expect(h.factory.to(other.pub)).toBe(climbing)
+      // The rest that was cut short does not start the pair a second time.
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(h.factory.instances.length).toBe(before + 1)
+      expect(h.mesh.retryExhausted()).toBe(false)
+
+      // Failing again costs the first rest, not a doubled one.
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('does not retry a device that left while it was resting', async () => {
     vi.useFakeTimers()
     try {

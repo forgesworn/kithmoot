@@ -22875,6 +22875,9 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         try { installRelay(pc, resolvedIceServers) }
         catch { failed = true /* Existing media keeps its current allocation until reconnect. */ }
       }
+      // A pair that ran out of routes before the login arrived has no
+      // connection left to install it on, and would rest out its retry.
+      if (turnRelayConfigured) s.retryExhaustedCallRoutes()
       return !failed
     }
     if (deviceRelay) sessionHasRelayServer.add(s)
@@ -22887,7 +22890,12 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       const saved = loadSavedSpryOffer(localStorage, s.participant, s.roomId)
       const relay = new SpryRoom(s, spryPairing, servers => {
         if (!alive()) return
-        if (deviceRelay) { savedFallback?.update(servers); return }
+        if (deviceRelay) {
+          savedFallback?.update(servers)
+          // A pair resting between attempts has no connection to take it.
+          if (hasRelay(servers)) s.retryExhaustedCallRoutes()
+          return
+        }
         spryActive = true
         // The room's Spry offer outranks a discovered relay.
         if (publicCall) { publicCall.end(); publicCall = undefined; publicRelayInUse = false; beforePublicRelay = undefined; callRelayLostNotice = undefined }
@@ -22959,7 +22967,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // reports peer descriptors just before the room descriptor.
           s.onPeerDescriptors(() => queueMicrotask(() => {
             const join = s.callJoin
-            if (session === s && join && join === fallbackJoin && relay.blocked()?.host) savedFallback?.offerArrived(join)
+            if (session === s && join && join === fallbackJoin && relay.blocked()?.host && savedFallback?.offerArrived(join)) s.retryExhaustedCallRoutes()
           }))
         }
       }

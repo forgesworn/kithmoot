@@ -108,16 +108,19 @@ export class SavedRelayFallback {
 
   /** A host began sharing after the first attempt found no relay.
    * Ask only for pairs still waiting. Repeated announcements cannot
-   * reopen the question after an explicit refusal. */
-  offerArrived(join: string): void {
-    if (this.#join !== join) return
-    if (this.#permission !== 'unnamed' && (this.#permission !== 'allowed' || this.#servers.length)) return
+   * reopen the question after an explicit refusal. A pair that gave up
+   * has no connection to ask for: its next attempt asks, and the answer
+   * says the caller may start that attempt now. */
+  offerArrived(join: string): boolean {
+    if (this.#join !== join) return false
+    if (this.#permission !== 'unnamed' && (this.#permission !== 'allowed' || this.#servers.length)) return false
+    this.#permission = 'unchecked'
     for (const pc of this.connections()) {
       if (!this.#waiting.has(pc) || pc.connectionState === 'connected' || pc.signalingState === 'closed') continue
-      this.#permission = 'unchecked'
       this.#consider(pc)
-      return
+      return false
     }
+    return true
   }
 
   /** Called only by this room's broker on a new login, renewal or expiry. */

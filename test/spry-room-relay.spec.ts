@@ -167,6 +167,28 @@ async function movingRelayedMedia(page: Page, peers: number, startMs = 60_000) {
   return rows
 }
 
+/** What each connection was sending and receiving when a media check failed. */
+async function reportCallMedia(pages: Page[]) {
+  const snapshot = await Promise.all(pages.map(page => page.evaluate(async () => {
+    const pcs = (window as unknown as { __pcs?: RTCPeerConnection[] }).__pcs ?? []
+    return Promise.all(pcs.map(async pc => {
+      if (pc.signalingState === 'closed') return 'closed'
+      const stats: string[] = []
+      ;(await pc.getStats()).forEach(stat => {
+        if (stat.type === 'inbound-rtp') stats.push(`in ${stat.kind} ${stat.bytesReceived ?? 0}b ${stat.kind === 'video' ? `${stat.framesDecoded ?? 0}f` : `${stat.totalAudioEnergy ?? 0}e`}`)
+        if (stat.type === 'outbound-rtp') stats.push(`out ${stat.kind} ${stat.bytesSent ?? 0}b${stat.kind === 'video' ? ` ${stat.framesEncoded ?? 0}f active=${stat.active} ${stat.qualityLimitationReason ?? ''}` : ''}`)
+        if (stat.type === 'media-source' && stat.kind === 'video') stats.push(`source video ${stat.frames ?? 0}f`)
+      })
+      return {
+        state: `${pc.connectionState}/${pc.iceConnectionState}/${pc.signalingState}`,
+        lines: pc.getTransceivers().map(t => `${t.mid} ${t.currentDirection ?? 'none'} ${t.sender.track ? `${t.sender.track.kind}:${t.sender.track.readyState}${t.sender.track.enabled ? '' : ':off'}${t.sender.track.muted ? ':muted' : ''}` : 'empty'} ${t.sender.getParameters().encodings.map(e => e.active ? 'on' : 'paused').join('+')}`),
+        stats,
+      }
+    }))
+  }).catch(() => undefined)))
+  console.log('Call media', JSON.stringify(snapshot))
+}
+
 const fixtureStats = async (request: APIRequestContext) => (await request.get(`${FACADE}/fixture/stats`)).json()
 const registeredOnNode = async (request: APIRequestContext, key: string) =>
   (await (await request.get(`${FACADE}/fixture/registered?k=${key}`)).json()).registered as boolean
@@ -722,7 +744,10 @@ test('a Spry node that does not answer is reported on Settings > Calls for that 
 })
 
 async function pairInOpenRoom(page: Page, request: APIRequestContext) {
+  // One node issues a limited number of pairings. Fail at once, not on a
+  // pairing dialog that can never appear.
   const { hash } = await (await request.post(`${FACADE}/fixture/pairing`)).json()
+  expect(hash, 'the fixture node issued no pairing link').toMatch(/^#/)
   await openCallSettings(page, 'Your Spry node')
   await page.locator('#spryPairingInput').fill('kithmoot://join' + hash)
   await page.locator('#spryPairingAdd').click()
@@ -732,7 +757,10 @@ async function pairInOpenRoom(page: Page, request: APIRequestContext) {
   await closeSettings(page)
 }
 
-for (const signed of [false, true]) test(`pairing Spry rescues an existing call with no working route (${signed ? 'signed' : 'default'})`, async ({ browser, baseURL, request }) => {
+// A person takes longer to find a pairing code than the default route ladder
+// takes to run out, so the late login is also tried after both ends gave up.
+// A signed pair rests for seconds and wakes on the far end's offer.
+for (const [signed, slow] of [[false, false], [false, true], [true, false]]) test(`pairing Spry rescues an existing call with no working route (${signed ? 'signed' : 'default'}${slow ? ', after the call gave up' : ''})`, async ({ browser, baseURL, request }) => {
   const owner = await device(browser, baseURL!, false, signed ? SIGNED : {})
   const guest = await device(browser, baseURL!, false)
   const people = [owner, guest]
@@ -747,6 +775,13 @@ for (const signed of [false, true]) test(`pairing Spry rescues an existing call 
     await expect(guest.page.locator('#relayFindAfterCall')).toBeVisible({ timeout: 50_000 })
     expect(guest.spryPosts.size).toBe(0)
     expect(await sample(guest.page)).toEqual([])
+    if (slow) {
+      // Both ladders have run out and are resting, with no connection open
+      // for a late login to be installed on.
+      await Promise.all(people.map(d => expect(d.page.locator('.track', { hasText: 'could not connect, trying again' }).first())
+        .toBeAttached({ timeout: 90_000 })))
+      expect(await sample(owner.page)).toEqual([])
+    }
     // The owner has learnt why the call stalled and pairs in the open
     // room. Neither caller should have to leave or look for a public node.
     await pairInOpenRoom(owner.page, request)
@@ -759,17 +794,21 @@ for (const signed of [false, true]) test(`pairing Spry rescues an existing call 
     }))
     expect(await stored(guest.page, 'kithmoot.spry-pairing.v1')).toBeNull()
     expect(await stored(guest.page, 'kithmoot.call-relay.v1')).toBeNull()
+    if (process.env.E2E_CALL_TRACE) await reportCallRoutes(people.map(d => d.page))
   } catch (error) {
     await reportCallRoutes(people.map(d => d.page))
+    await reportCallMedia(people.map(d => d.page))
     throw error
   } finally { await Promise.all(people.map(d => d.context.close())) }
 })
 
-for (const standby of [false, true]) test(`a relay paired during a stalled call needs a named choice after both saved servers fail (standby ${standby})`, async ({ browser, baseURL, request }) => {
+// The last case pairs while the call is resting between attempts, with no
+// connection open to carry the question. Unsigned, for its 30-second rest.
+for (const [standby, resting] of [[false, false], [true, false], [false, true]]) test(`a relay paired during a stalled call needs a named choice after both saved servers fail (standby ${standby}${resting ? ', between attempts' : ''})`, async ({ browser, baseURL, request }) => {
   const store = standby ? { 'kithmoot.call-relay.v1': JSON.stringify({ ...OWN_SERVER,
     standby: { ...OWN_SERVER, urls: ['turn:standby.example:3478'], username: 'standby' },
   }) } : OWN_SERVER_STORE
-  const owner = await device(browser, baseURL!, true, { ...SIGNED, ...store })
+  const owner = await device(browser, baseURL!, true, resting ? store : { ...SIGNED, ...store })
   const guest = await device(browser, baseURL!, true, store)
   try {
     expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
@@ -778,7 +817,10 @@ for (const standby of [false, true]) test(`a relay paired during a stalled call 
     await join(guest.page)
     await turnOnMedia(owner.page)
     await turnOnMedia(guest.page)
-    await expect.poll(() => guest.page.evaluate(() =>
+    if (resting) for (const d of [owner, guest]) {
+      await expect(d.page.locator('.track', { hasText: 'could not connect, trying again' }).first()).toBeAttached({ timeout: 90_000 })
+    }
+    else await expect.poll(() => guest.page.evaluate(() =>
       (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.some(pc =>
         pc.signalingState === 'stable' && !!pc.currentLocalDescription && !!pc.currentRemoteDescription
       )), { timeout: 25_000 }).toBe(true)
@@ -787,7 +829,7 @@ for (const standby of [false, true]) test(`a relay paired during a stalled call 
     }
     // Let the initial saved server checks (3 s) and offer wait (2.5 s)
     // finish. This login arrives after both, during the same call.
-    await new Promise(resolve => setTimeout(resolve, 6500))
+    if (!resting) await new Promise(resolve => setTimeout(resolve, 6500))
     expect(await sample(guest.page)).toEqual([])
     await pairInOpenRoom(owner.page, request)
     await expect(relayChoice(guest.page)).toBeVisible({ timeout: 20_000 })
@@ -1075,8 +1117,14 @@ for (const scenario of ['new', 'saved', 'stalled', 'group']) test(`Android guest
       if (other) await expect(other.page.locator('video.screenPreview').first()).toBeVisible()
       await send('Browser received')
     })()
-    const results = await Promise.allSettled([native, web])
-    for (const result of results) if (result.status === 'rejected') throw result.reason
+    const [nativeResult, webResult] = await Promise.allSettled([native, web])
+    // Android waits for the browser's last message, so a browser failure
+    // also times Android out. Report the browser's own failure first.
+    if (webResult.status === 'rejected') {
+      if (nativeResult.status === 'rejected') console.log('Android also failed:', String(nativeResult.reason).slice(0, 2000))
+      throw webResult.reason
+    }
+    if (nativeResult.status === 'rejected') throw nativeResult.reason
     const stats = await fixtureStats(request)
     expect(stats.distinctCredentialSigners).toBe(participants.length + 1)
     expect(stats.sealed).toBe(true)

@@ -1566,7 +1566,7 @@ export class Mesh {
    * ours, the path between - may not be wrong now, and the worst a stale
    * exclusion can do is skip the one member who could have carried them.
    */
-  #retryRoute(device: string): void {
+  #retryRoute(device: string, counted = true): void {
     if (this.#closed) return
     const route = this.#routes.get(device)
     if (!route || !route.exhausted) return
@@ -1576,7 +1576,7 @@ export class Mesh {
     route.connected = false
     route.exhausted = false
     route.failed = []
-    route.retries += 1
+    if (counted) route.retries += 1
     this.#announceRoute(device, route)
     this.#reconcile(this.#opts.session.participants())
   }
@@ -2109,6 +2109,32 @@ export class Mesh {
       }
     }
     return true
+  }
+
+  /**
+   * A relay login has arrived for pairs that ran out of rungs without one.
+   *
+   * Their connections were closed when the ladder ran out, so there is
+   * nothing left to install the login on, and the rest they are sitting out
+   * was chosen when no rung could have worked. They start again from the top
+   * now. Pairs that are connected or still climbing are not touched, and the
+   * early start is not counted against the pair's backoff. Returns whether
+   * any pair was started.
+   */
+  retryExhausted(): boolean {
+    if (this.#closed || this.#quiet) return false
+    let retried = false
+    for (const [device, route] of [...this.#routes]) {
+      const controller = this.#controllers.get(device)
+      if (controller?.active) {
+        if (controller.endRest()) retried = true
+        continue
+      }
+      if (!route.exhausted) continue
+      this.#retryRoute(device, false)
+      retried = true
+    }
+    return retried
   }
 
   /** The peer for an ordinary room device, on whichever profile the pair

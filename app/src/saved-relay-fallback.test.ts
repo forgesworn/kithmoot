@@ -180,6 +180,22 @@ it('rechecks a late named offer for a waiting pair, once and only in the request
   expect(apply).toHaveBeenCalledExactlyOnceWith(stalled, login)
 })
 
+it('asks on the next attempt when a named offer arrives between attempts', async () => {
+  const { peer, fallback, request } = setup()
+  const gaveUp = peer()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(request).toHaveBeenCalledTimes(1)
+  // Nothing was on offer, and the pair ran out of routes and closed.
+  Object.assign(gaveUp, { signalingState: 'closed' })
+  expect(fallback.offerArrived('active')).toBe(true)
+  // A repeated announcement starts no further attempt.
+  expect(fallback.offerArrived('active')).toBe(false)
+  expect(request).toHaveBeenCalledTimes(1)
+  peer()
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(request).toHaveBeenCalledTimes(2)
+})
+
 it('does not ask about a late host if the saved route started working', async () => {
   const { peer, fallback, request } = setup()
   const recovered = peer()
