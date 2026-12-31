@@ -18,8 +18,8 @@ function fixture() {
     ],
   })
   const restart = vi.fn(), settled = vi.fn(), rebuild = vi.fn()
-  renewals.register(pc as unknown as RTCPeerConnectionLike, restart, settled, rebuild)
-  const renew = (defer = false) => renewals.renew(pc as unknown as RTCPeerConnection, defer)
+  renewals.register(pc as unknown as RTCPeerConnectionLike, restart, settled, rebuild, true)
+  const renew = (defer = false, relayOnly = true) => renewals.renew(pc as unknown as RTCPeerConnection, defer, relayOnly)
   const signal = (state: string) => {
     pc.signalingState = state
     pc.dispatchEvent(new Event('signalingstatechange'))
@@ -75,4 +75,61 @@ it('replaces a stranded connection once and cancels superseded or closed work', 
   await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
   expect(f.rebuild).toHaveBeenCalledOnce()
   expect(vi.getTimerCount()).toBe(0)
+})
+
+it('moves a relayed call that may also go direct', async () => {
+  const f = fixture()
+  expect(f.renew(false, false)).toBe(true)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(f.restart).toHaveBeenCalledOnce()
+  f.pc.localDescription.sdp = 'a=ice-ufrag:new'
+  f.signal('stable')
+  f.selected.usernameFragment = 'new'
+  await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
+  expect(f.settled).toHaveBeenCalledOnce()
+  expect(f.rebuild).not.toHaveBeenCalled()
+})
+
+it('leaves a direct call alone', async () => {
+  const f = fixture()
+  f.selected.candidateType = 'host'
+  f.renew(false, false)
+  await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
+  expect(f.restart).not.toHaveBeenCalled()
+  expect(f.settled).not.toHaveBeenCalled()
+  expect(f.rebuild).not.toHaveBeenCalled()
+  expect(vi.getTimerCount()).toBe(0)
+})
+
+it('accepts a move from the relay to a direct route, and never rebuilds on a route it cannot see', async () => {
+  const f = fixture()
+  f.renew(false, false)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(f.restart).toHaveBeenCalledOnce()
+  f.selected.candidateType = 'srflx'
+  await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
+  expect(f.settled).toHaveBeenCalledOnce()
+  expect(f.rebuild).not.toHaveBeenCalled()
+
+  const blind = fixture()
+  blind.pc.getStats = async () => []
+  blind.renew(false, false)
+  await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
+  expect(blind.restart).toHaveBeenCalledOnce()
+  expect(blind.rebuild).not.toHaveBeenCalled()
+})
+
+it('rebuilds a call still on the old login when it may also go direct', async () => {
+  const f = fixture()
+  f.renew(false, false)
+  await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
+  expect(f.restart).toHaveBeenCalledOnce()
+  expect(f.rebuild).toHaveBeenCalledOnce()
+})
+
+it('leaves an ordinary connection to offer by itself', () => {
+  const renewals = new SpryRenewals()
+  const pc = new EventTarget()
+  renewals.register(pc as unknown as RTCPeerConnectionLike, vi.fn(), vi.fn(), vi.fn())
+  expect(renewals.renew(pc as unknown as RTCPeerConnection, false, false)).toBe(false)
 })

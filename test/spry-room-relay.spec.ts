@@ -143,9 +143,9 @@ async function sample(page: Page): Promise<Row[]> {
 }
 
 /** Decoded video and audio energy advance on every remote leg, over the relay. */
-async function movingRelayedMedia(page: Page, peers: number) {
+async function movingRelayedMedia(page: Page, peers: number, startMs = 60_000) {
   await expect.poll(async () => (await sample(page)).filter(row => row.frames > 5 && row.energy > 0 && row.audioBytes > 0 && row.videoBytes > 0).length,
-    { timeout: 60_000, message: 'every remote participant must supply decoded video, audio energy and received bytes' }).toBe(peers)
+    { timeout: startMs, message: 'every remote participant must supply decoded video, audio energy and received bytes' }).toBe(peers)
   const baseline = new Map((await sample(page)).map(row => [row.peer, row]))
   await expect.poll(async () => (await sample(page)).filter(row => {
     const before = baseline.get(row.peer)
@@ -265,12 +265,27 @@ test('an unpaired guest joins by link and calls through the creator\'s Spry node
   } finally { await Promise.all([a, b].map(d => d.context.close())) }
 })
 
-test('Fleetwing negotiates renewed Spry logins on both relay-only connections', async ({ browser, baseURL, request }) => {
+const SIGNED = { 'kithmoot.call.fleetwing.v1': 'on' }
+/** From now on, every time this connection stops being connected. A login that
+ *  ends under a live call shows here even when the repair is quick. */
+const watchForDrops = (page: Page, peer: number) => page.evaluate(index => {
+  const drops: string[] = []
+  ;(window as unknown as { __drops: string[] }).__drops = drops
+  const pc = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs[index]!
+  pc.addEventListener('connectionstatechange', () => { if (pc.connectionState !== 'connected') drops.push(pc.connectionState) })
+}, peer)
+const drops = (page: Page) => page.evaluate(() => (window as unknown as { __drops: string[] }).__drops)
+
+for (const { title, hide, b: other } of [
+  { title: 'on both relay-only connections', hide: true, b: SIGNED },
+  // This config lets no media leave except through a relay, as some networks do.
+  { title: 'without Hide my IP when only a relay gets through', hide: false, b: SIGNED },
+  { title: 'when only one caller requires signatures', hide: true, b: {} },
+]) test(`Fleetwing negotiates renewed Spry logins ${title}`, async ({ browser, baseURL, request }) => {
   // Exercise the real five-minute TURN lifetime on the local node. A login
   // in getConfiguration alone does not mean a restart reached the other end.
-  test.setTimeout(450_000)
-  const settings = { 'kithmoot.call.fleetwing.v1': 'on' }
-  const [a, b] = await Promise.all([device(browser, baseURL!, true, settings), device(browser, baseURL!, true, settings)])
+  test.setTimeout(510_000)
+  const [a, b] = await Promise.all([device(browser, baseURL!, hide, SIGNED), device(browser, baseURL!, hide, other)])
   try {
     expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
     await pairThisBrowser(a.page, baseURL!, request)
@@ -278,10 +293,12 @@ test('Fleetwing negotiates renewed Spry logins on both relay-only connections', 
     await turnOnMedia(a.page)
     await open(b.page, link, 'Rowan')
     await join(b.page)
-    await Promise.all([answerRelayChoice(b.page, 'Ada'), turnOnMedia(b.page)])
+    await Promise.all([hide ? answerRelayChoice(b.page, 'Ada') : undefined, turnOnMedia(b.page)])
 
     await Promise.all([a, b].map(async ({ page, denied }) => {
-      const [first] = await movingRelayedMedia(page, 1)
+      // Without Hide my IP the call tries to go direct before it asks for a relay.
+      const [first] = await movingRelayedMedia(page, 1, hide ? undefined : 120_000)
+      await watchForDrops(page, first!.peer)
       const username = first!.servers[0]!.username!
       expect(username).toMatch(SPRY_USERNAME)
       const transport = () => page.evaluate(async peer => {
@@ -313,8 +330,9 @@ test('Fleetwing negotiates renewed Spry logins on both relay-only connections', 
       await page.waitForTimeout(Math.max(0, Number(username.split(':')[0]) * 1000 + 5000 - Date.now()))
       const [after] = await movingRelayedMedia(page, 1)
       expect(after!.peer).toBe(first!.peer)
-      expect([after!.policy, after!.local, after!.remote]).toEqual(['relay', 'relay', 'relay'])
+      expect([after!.policy, after!.local, after!.remote]).toEqual([hide ? 'relay' : 'all', 'relay', 'relay'])
       expect(after!.url).toMatch(TURN_URL)
+      expect(await drops(page), 'the call must not drop when a login ends').toEqual([])
       await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
       expect(denied).toEqual([])
     }))

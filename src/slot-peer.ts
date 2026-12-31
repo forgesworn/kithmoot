@@ -553,7 +553,7 @@ export class SlotPeer implements NegotiatingPeer {
         if (this.#closed || this.#pc !== pc || pc.signalingState === 'closed') return
         await this.#openGeneration(nextGeneration(this.#gen, this.#lastRemoteGen))
       }).catch(() => {})
-    })
+    }, true)
     return pc
   }
 
