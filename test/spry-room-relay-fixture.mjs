@@ -220,6 +220,12 @@ async function handle(req, res) {
       return reply(res, { removed: pairings.length })
     }
     if (url.pathname === '/fixture/reset') {
+      // A node keeps at most 16 pairings. Each test starts here with fresh
+      // browsers, so the earlier tests' pairings go.
+      if (nodeChild) {
+        const { pairings } = await ownerRequest('/v1/pairings/list', {})
+        for (const { id } of pairings) await ownerRequest('/v1/pairings/remove', { id })
+      }
       for (const key of ['tunnels', 'credentialRequests', 'grantRequests', 'claimRequests', 'pairingRequests', 'deviceRequests', 'vouchRequests', 'removeRequests', 'leakRefused']) observed[key] = 0
       for (const key of ['cookies', 'referrer', 'query', 'sealed']) observed[key] = false
       for (const set of [...Object.values(signers), usernames, registered]) set.clear()
