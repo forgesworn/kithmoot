@@ -214,12 +214,12 @@ async function handle(req, res) {
       const issued = await ownerRequest('/v1/pairings', {})
       return reply(res, { hash: new URL(issued.url).hash, expiresAt: issued.expiresAt })
     }
-    if (url.pathname === '/fixture/revoke') {
+    if (url.pathname === '/fixture/revoke' || url.pathname === '/fixture/reset') {
+      // Each case starts with fresh devices. Retire the last case's pairings
+      // before clearing the counters so a full run cannot exhaust all 16 slots.
       const { pairings } = await ownerRequest('/v1/pairings/list', {})
       for (const { id } of pairings) await ownerRequest('/v1/pairings/remove', { id })
-      return reply(res, { removed: pairings.length })
-    }
-    if (url.pathname === '/fixture/reset') {
+      if (url.pathname === '/fixture/revoke') return reply(res, { removed: pairings.length })
       for (const key of ['tunnels', 'credentialRequests', 'grantRequests', 'claimRequests', 'pairingRequests', 'deviceRequests', 'vouchRequests', 'removeRequests', 'leakRefused']) observed[key] = 0
       for (const key of ['cookies', 'referrer', 'query', 'sealed']) observed[key] = false
       for (const set of [...Object.values(signers), usernames, registered]) set.clear()
