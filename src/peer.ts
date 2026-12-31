@@ -630,10 +630,10 @@ export class Peer implements NegotiatingPeer {
   #audioSenderStartTimer?: ReturnType<typeof setTimeout>
   #audioSenderConfirmTimer?: ReturnType<typeof setTimeout>
   readonly #reboundAudioSenders = new WeakSet<object>()
-  /** Owed by a rollback on a connection whose audio was already negotiated,
-   *  and paid once the next exchange completes. See
-   *  `#rebindAudioAfterRollback`. */
-  #audioRebindOwed = false
+  /** Owed by a rollback on a connection whose microphone or camera was
+   *  already negotiated, and paid once the next exchange completes. See
+   *  `#rebindAfterRollback`. */
+  readonly #rebindOwed = new Set<string>()
   /** The group-call camera rung, if any. See `setCameraRung`. */
   readonly #cameraBudget = new CameraBudget()
   readonly #retryMs: number
@@ -912,7 +912,7 @@ export class Peer implements NegotiatingPeer {
         if (samples <= before.samples || energy <= before.energy) continue
       }
       this.#reboundAudioSenders.add(sender)
-      if (!await this.#rebindAudioSender(sender, track)) return
+      if (!await this.#rebindSender(sender, track)) return
     }
     // Release the signalling queue during the observation window. Mute,
     // removal and replacement must take effect before any repair.
@@ -924,11 +924,14 @@ export class Peer implements NegotiatingPeer {
     }
   }
 
-  /** Whether a microphone here is already negotiated to send, which is when
-   *  a rollback costs it. Rolling back a connection's first offer does not. */
-  #sendsNegotiatedAudio(): boolean {
-    return (this.#pc.getTransceivers?.() ?? []).some(t =>
-      t.sender.track?.kind === 'audio' && (t.currentDirection === 'sendrecv' || t.currentDirection === 'sendonly'))
+  /** Note which kinds of media here are already negotiated to send, which
+   *  is when a rollback costs them. Rolling back a connection's first offer
+   *  does not. Call just before the rollback. */
+  #oweRebinds(): void {
+    for (const t of this.#pc.getTransceivers?.() ?? []) {
+      const kind = t.sender.track?.kind
+      if (kind && (t.currentDirection === 'sendrecv' || t.currentDirection === 'sendonly')) this.#rebindOwed.add(kind)
+    }
   }
 
   /**
@@ -950,23 +953,32 @@ export class Peer implements NegotiatingPeer {
    * So every rollback that could have cost a negotiated microphone is paid
    * for here, when signalling is stable again, whether or not this engine
    * has the fault.
+   *
+   * A camera can go the same way. Two ends given a relay login at the same
+   * moment both restart ICE, and the polite one rolls back on a connection
+   * that is already carrying its picture. About one such call in ten then
+   * sent no camera frames at all for the rest of the call while its sound
+   * was fine: the sender still held a live track, the encoder was active,
+   * and the source counted no frames. Measured on Chromium over TURN TLS.
+   * So a negotiated camera or screen is rebound here on the same terms.
    */
-  async #rebindAudioAfterRollback(): Promise<void> {
-    if (!this.#audioRebindOwed || this.#closed || this.#pc.signalingState !== 'stable') return
-    this.#audioRebindOwed = false
+  async #rebindAfterRollback(): Promise<void> {
+    if (!this.#rebindOwed.size || this.#closed || this.#pc.signalingState !== 'stable') return
+    const owed = new Set(this.#rebindOwed)
+    this.#rebindOwed.clear()
     for (const sender of this.#pc.getSenders?.() ?? []) {
       const track = sender.track
-      if (track?.kind !== 'audio' || track.readyState !== 'live' || !this.#addedTracks.has(track) || !sender.replaceTrack) continue
+      if (!track || !owed.has(track.kind) || track.readyState !== 'live' || !this.#addedTracks.has(track) || !sender.replaceTrack) continue
       const direction = this.#pc.getTransceivers?.().find(t => t.sender === sender)?.currentDirection
       if (direction !== 'sendrecv' && direction !== 'sendonly') continue
-      if (!await this.#rebindAudioSender(sender, track)) return
+      if (!await this.#rebindSender(sender, track)) return
     }
   }
 
   /** Detach `track` from `sender` and attach it again. False when that left
    *  the sender empty and this pair was closed for the route recovery to
    *  replace. */
-  async #rebindAudioSender(
+  async #rebindSender(
     sender: { readonly track: MediaStreamTrack | null; replaceTrack?(track: MediaStreamTrack | null): Promise<void> },
     track: MediaStreamTrack,
   ): Promise<boolean> {
@@ -1370,7 +1382,7 @@ export class Peer implements NegotiatingPeer {
       this.#armWedgeBreaker()
       return
     }
-    if (this.#sendsNegotiatedAudio()) this.#audioRebindOwed = true
+    this.#oweRebinds()
     await this.#pc.setLocalDescription({ type: 'rollback' })
     this.#outstandingOfferSeq = undefined
     this.#clearNegotiationTimers()
@@ -1511,7 +1523,7 @@ export class Peer implements NegotiatingPeer {
       this.#hasRemoteDescription = true
       this.#preferShareEncoding()
       await this.#drainCandidates()
-      await this.#rebindAudioAfterRollback()
+      await this.#rebindAfterRollback()
       this.#armAudioSenderStartCheck()
     } else if (body.type === 'ice') {
       await this.#handleIce(body.candidate)
@@ -1660,7 +1672,7 @@ export class Peer implements NegotiatingPeer {
     if (collision) {
       // Only the polite side reaches here: give up its own pending offer so
       // the incoming one can be answered instead.
-      if (this.#sendsNegotiatedAudio()) this.#audioRebindOwed = true
+      this.#oweRebinds()
       await this.#pc.setLocalDescription({ type: 'rollback' })
       this.#outstandingOfferSeq = undefined
       // The offer we gave up on must not come back from a timer.
@@ -1719,7 +1731,7 @@ export class Peer implements NegotiatingPeer {
     this.#opts.onDirectCheck?.(gatheredNothing(this.#pc))
     this.#preferShareEncoding()
     await this.#drainCandidates()
-    await this.#rebindAudioAfterRollback()
+    await this.#rebindAfterRollback()
     this.#armAudioSenderStartCheck()
 
     /**

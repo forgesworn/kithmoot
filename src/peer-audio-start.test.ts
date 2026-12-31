@@ -229,6 +229,32 @@ describe('Peer audio after a rollback', () => {
     })
   }
 
+  // BUG: two ends given a relay login at once both restart ICE. The polite
+  // one rolls back on a connection already carrying its camera, and about one
+  // such call in ten then sent no picture for the rest of the call.
+  it('rebinds a negotiated camera too, after the answer to the crossing offer', async () => {
+    const camera = fakeTrack('video')
+    const h = await negotiatedAudio(LOW, settle)
+    try {
+      void h.peer.start([h.mic, camera]); await settle()
+      await answerLatestOffer(h.peer, h.remote, h.signals, settle, () => h.remote.addTrack(fakeTrack('video')))
+      const video = h.pc.getTransceivers().find(t => t.sender.track === camera)!
+      expect(video.currentDirection).toBe('sendrecv')
+
+      void h.peer.start([h.mic, camera, fakeTrack('video')]); await settle()
+      expect(h.pc.signalingState).toBe('have-local-offer')
+      await crossingOffer(h.peer, h.remote, 60, settle)
+
+      const rollback = callIndex(h.pc, 'setLocalDescription', 'rollback')
+      const answer = callIndex(h.pc, 'setLocalDescription', 'answer', rollback)
+      expect(rollback).toBeGreaterThanOrEqual(0)
+      expect(rebindsAfter(h.pc, video.mid, rollback).length).toBe(rebindsAfter(h.pc, video.mid, answer).length)
+      expect(rebindsAfter(h.pc, video.mid, answer)).toEqual([null, camera])
+      expect(rebindsAfter(h.pc, h.audio.mid, answer)).toEqual([null, h.mic])
+      expect(video.sender.track).toBe(camera)
+    } finally { h.peer.close() }
+  })
+
   it('leaves the microphone alone when the rolled-back offer was the first', async () => {
     const factory = createFakeFactory({ structuredSdp: true })
     const peer = new Peer({ factory, localDevice: LOW, remoteDevice: HIGH, candidateGatherMs: 0, onSignal: () => {}, onTrack: () => {} })
