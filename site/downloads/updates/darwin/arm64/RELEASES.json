@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.308",
+  "currentRelease": "0.1.309",
   "releases": [
     {
-      "version": "0.1.308",
+      "version": "0.1.309",
       "updateTo": {
-        "version": "0.1.308",
-        "name": "0.1.308",
-        "pub_date": "2026-12-30T23:40:48Z",
-        "notes": "Compatible devices use Fleetwing automatically when a caller requires it. Fixed a silent microphone when a third person joined a call. New groups include your access in their first encrypted sync. An unfinished room stays on the device where you started setting it up. If only some relays answer, you can see which ones still need attention. Detailed diagnostics also flag earlier signer timeouts.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.308/KithMoot-0.1.308-mac-arm64.zip",
-        "sha256": "8e86f184799a3517b20c2e11d2f1ec035ea31a4dff47e8c86732cd19b056d7cf",
-        "size": 220025564
+        "version": "0.1.309",
+        "name": "0.1.309",
+        "pub_date": "2026-12-31T08:06:11Z",
+        "notes": "Fixed a drop about five minutes into some audio and video calls. KithMoot now switches to the new relay login before the old one expires. This also works when only one caller requires Fleetwing or when the network needs a relay even with Hide my IP turned off.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.309/KithMoot-0.1.309-mac-arm64.zip",
+        "sha256": "733fe999f46dc15aca5417f0cdfc64851d7040a0f96863dc209899c284935867",
+        "size": 220025159
       }
     }
   ]
