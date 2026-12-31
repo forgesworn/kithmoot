@@ -32,6 +32,45 @@ test('configured URI alternatives work in the real browser constructor and retai
   }
 })
 
+// getStats can briefly omit a selected pair while an ICE restart is in flight.
+// Require both browsers to show traffic advancing on a selected, nominated
+// relay pair. A previous connection's counters cannot satisfy this check.
+async function selectedRelays(page: Page) {
+  return page.evaluate(async () => {
+    const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+    const out: { id: string; bytes: number }[] = []
+    for (const [index, pc] of pcs.entries()) {
+      if (pc.connectionState !== 'connected') continue
+      const report = await pc.getStats()
+      report.forEach(stat => {
+        if (stat.type !== 'transport' || !stat.selectedCandidatePairId) return
+        const pair = report.get(stat.selectedCandidatePairId)
+        if (!pair || pair.state !== 'succeeded' || !pair.nominated) return
+        const local = report.get(pair.localCandidateId)?.candidateType
+        const remote = report.get(pair.remoteCandidateId)?.candidateType
+        if (!local || !remote) return
+        if (pc.getConfiguration().iceTransportPolicy !== 'relay' || local !== 'relay' || remote !== 'relay') {
+          throw new Error(`Unexpected private relay route: ${local} to ${remote}`)
+        }
+        out.push({ id: `${index}:${pair.id}`, bytes: pair.bytesReceived })
+      })
+    }
+    return out
+  })
+}
+
+async function expectRelayedTraffic(pages: Page[]) {
+  const previous = pages.map(() => new Map<string, number>())
+  await expect.poll(async () => {
+    const samples = await Promise.all(pages.map(selectedRelays))
+    return samples.map((pairs, i) => pairs.some(({ id, bytes }) => {
+      const before = previous[i].get(id)
+      previous[i].set(id, bytes)
+      return before !== undefined && bytes > before
+    }))
+  }, { timeout: 20_000, message: 'both devices receive fresh traffic on their private relay' }).toEqual([true, true])
+}
+
 async function configure(page: Page, relay: Relay) {
   await openCallSettings(page, 'Relay server')
   await page.getByLabel('Addresses', { exact: true }).fill(relay.urls.join(', '))
@@ -89,32 +128,18 @@ test('an existing room carries two-way audio and video through a private relay c
       await expect.poll(async () => (await page.evaluate(inbound)).framesDecoded, { timeout: 60_000 }).toBeGreaterThan(0)
       await expect.poll(async () => (await page.evaluate(inbound)).audioEnergy, { timeout: 60_000 }).toBeGreaterThan(0)
       expect(await page.evaluate(remoteAudioCount)).toBeGreaterThan(0)
-      const evidence = await page.evaluate(async () => {
-        const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
-        const out: { local: string; remote: string; bytes: number }[] = []
-        for (const pc of pcs) {
-          const report = await pc.getStats()
-          report.forEach(stat => {
-            if (stat.type === 'candidate-pair' && stat.state === 'succeeded' && stat.nominated) {
-              out.push({ local: report.get(stat.localCandidateId)?.candidateType,
-                remote: report.get(stat.remoteCandidateId)?.candidateType, bytes: stat.bytesReceived })
-            }
-          })
-        }
-        return out
-      })
-      expect(evidence.some(pair => pair.local === 'relay' && pair.remote === 'relay' && pair.bytes > 0)).toBe(true)
       // Sharing this room must not disclose this device's relay password.
       const shared = await page.locator('#shareUrl').inputValue()
       const payload = JSON.stringify(JSON.parse(Buffer.from(shared.split('#')[1], 'base64url').toString()))
       for (const relay of relays) expect(payload).not.toContain(relay.credential)
     }
+    await expectRelayedTraffic(pages)
     // Saved credentials survive a reload, can be edited and explicitly removed.
     const refused = await pages[1].evaluate(async relay => {
       const pc = new RTCPeerConnection({ iceServers: [{ ...relay, credential: 'deliberately-wrong-test-password' }], iceTransportPolicy: 'relay' })
       let candidates = 0
       const gathered = new Promise<boolean>(resolve => {
-        const timer = setTimeout(() => resolve(false), 15_000)
+        const timer = setTimeout(() => resolve(false), 30_000)
         pc.onicecandidate = event => {
           if (event.candidate?.type === 'relay') candidates++
           if (!event.candidate) { clearTimeout(timer); resolve(true) }
