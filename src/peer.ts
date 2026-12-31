@@ -295,8 +295,10 @@ export interface PeerFactory {
    * `settled` ends a restart episode the owner has proven complete on a
    * connection that never left `connected`, so the next disconnection gets
    * its usual grace restart. Mesh endpoints pass the same optional
-   * silent-sender repair callback as for a browser-triggered restart. */
-  onIceRestartReady?: (peer: RTCPeerConnectionLike, restart: () => void, settled?: () => void, rebuild?: () => void) => void
+   * silent-sender repair callback as for a browser-triggered restart.
+   * `fixedSlots` marks a connection that ignores `negotiationneeded`, so
+   * calling `restartIce()` on it directly never reaches the other end. */
+  onIceRestartReady?: (peer: RTCPeerConnectionLike, restart: () => void, settled?: () => void, rebuild?: () => void, fixedSlots?: boolean) => void
 }
 
 /**

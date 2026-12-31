@@ -22562,7 +22562,9 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       automaticFleetwing.set(owner, { join, mode })
       return mode.create
     } : undefined
-    const spryRenewals = fleetwing && relayOnly && !roomNode && !deviceRelay ? new SpryRenewals() : undefined
+    // Signed links need it whether this device asked for them or another
+    // caller did, and with or without Hide my IP.
+    const spryRenewals = !forwarding && !roomNode && !deviceRelay ? new SpryRenewals() : undefined
     if (spryRenewals) factory.onIceRestartReady = spryRenewals.register
     const forwarderMedia = !roomNode && !fleetwing ? new BrowserForwarderMediaPipeline() : undefined
     const forwarderMediaOptions = forwarderMedia?.available
@@ -22834,10 +22836,11 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         if (!pc || pc.signalingState === 'closed') continue
         try {
           const config = pc.getConfiguration()
-          const serversForLink = relayOnly || key.startsWith('turn:') ? resolvedIceServers : stunOnly
+          const mayRelay = relayOnly || key.startsWith('turn:')
+          const serversForLink = mayRelay ? resolvedIceServers : stunOnly
           callRelaySetConfiguration(pc, relayOnly ? { ...config, ...relayOnlyIceConfiguration(serversForLink) } : { ...config, iceServers: serversForLink })
           const defer = deviceId < (connectionDevices.get(pc) ?? '')
-          if (!spryActive || !turnRelayConfigured || !spryRenewals?.renew(pc, defer)) pc.restartIce()
+          if (!mayRelay || !turnRelayConfigured || !spryRenewals?.renew(pc, defer, relayOnly)) pc.restartIce()
         } catch { failed = true /* Existing media keeps its current allocation until reconnect. */ }
       }
       return !failed
