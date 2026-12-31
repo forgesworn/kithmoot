@@ -23,7 +23,7 @@ test('reading call relay settings does not create a visitor identity', async ({ 
 test('a pairing link opened in this tab keeps the open room and its draft when cancelled', async ({ page, baseURL }) => {
   let claims = 0
   await page.route('https://relay.example:3744/**', route => { claims++; return route.abort() })
-  await createRoom(page, baseURL!)
+  await createRoom(page, baseURL!, testRelaysFor(baseURL!))
   const address = page.url()
   const input = page.locator('#chatInput')
   await input.fill('Still in this room')

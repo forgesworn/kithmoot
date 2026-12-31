@@ -236,12 +236,15 @@ test('a saved relay server names itself, outranks public relays, and is removed 
     await expect(page.locator('#callsSubServer')).toHaveText('Set up · relay.example.org')
     await expect(page.locator('#settingsSubcalls')).toHaveText('Direct, or through your relay server')
 
-    // Public relays on, with a relay of your own: not used.
+    // A saved private server prevents turning on public discovery.
     await page.locator('#callsRowPublic').click()
-    await page.getByLabel('Find public call relays on my Nostr relays').check()
-    await expect(page.locator('#publicRelaysBlocked')).toHaveText("You have your own relay, so public call relays aren't looked up.")
+    const toggle = page.getByLabel('Find public call relays on my Nostr relays')
+    await expect(toggle).toBeDisabled()
+    await expect(toggle).not.toBeChecked()
+    await expect(page.locator('#publicRelaysBlocked')).toHaveText('Your device or this room has its own connection settings. Public call relays won’t be looked up.')
+    await expect(page.locator('#publicRelaysPicker')).toBeHidden()
     await page.locator('#settingsBack').click()
-    await expect(page.locator('#callsSubPublic')).toHaveText('On · not used: you have your own relay')
+    await expect(page.locator('#callsSubPublic')).toHaveText('Off')
 
     await page.locator('#callsRowServer').click()
     await page.getByRole('button', { name: 'Remove…', exact: true }).click()
@@ -253,6 +256,30 @@ test('a saved relay server names itself, outranks public relays, and is removed 
     await expect.poll(() => page.evaluate(() => localStorage.getItem('kithmoot.call-relay.v1'))).toBeNull()
     await page.locator('#settingsBack').click()
     await expect(page.locator('#callsSubServer')).toHaveText('Not set up')
+    await page.locator('#callsRowPublic').click()
+    await expect(toggle).toBeEnabled()
+    await expect(toggle).not.toBeChecked()
+    await expect(page.locator('#publicRelaysBlocked')).toBeHidden()
+  } finally { await close() }
+})
+
+test('a saved server takes priority over earlier public discovery and still lets the user turn it off', async ({ browser, baseURL }) => {
+  const { page, close } = await visit(browser, baseURL!, {
+    ...SERVER, 'kithmoot.public-call-relays.v1': JSON.stringify({ v: 1, on: true }),
+  })
+  try {
+    await openSettings(page, 'Calls')
+    await expect(page.locator('#callsSubPublic')).toHaveText('On · not used: you have your own relay')
+    await page.locator('#callsRowPublic').click()
+    const toggle = page.getByLabel('Find public call relays on my Nostr relays')
+    await expect(toggle).toBeChecked()
+    await expect(page.locator('#publicRelaysBlocked')).toBeVisible()
+    await expect(page.locator('#publicRelaysPicker')).toBeHidden()
+    await toggle.uncheck()
+    await expect(toggle).toBeDisabled()
+    await page.locator('#settingsBack').click()
+    await expect(page.locator('#callsSubPublic')).toHaveText('Off')
+    await expect(page.locator('#callsSubServer')).toHaveText('Set up · relay.example.org')
   } finally { await close() }
 })
 
