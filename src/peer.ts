@@ -1,4 +1,5 @@
 import { CameraBudget, capCameraSender, type CameraControl, type CameraRung } from './camera-budget.js'
+import { gatheredNothing, noteLocalCandidate } from './ice-gathering.js'
 import { normaliseHex } from './hex.js'
 import { hideLocalAddressesInSignal, HIDE_HOST_CANDIDATES } from './local-address-filter.js'
 import { isSessionMismatch, replacesSession, sameShape, sdpSession, sdpShape, type SdpSession } from './sdp-shape.js'
@@ -279,6 +280,12 @@ export interface PeerFactory {
   /** A relay-only call can answer crossed first audio offers on a new
    * connection on the same route before any media is established. */
   freshRelayAnswer?: boolean
+  /** Whether switching from direct to TURN now would give a stalled pair
+   * a usable, authorised relay. Checked at the time of the switch. */
+  relayAvailable?: () => boolean
+  /** Direct checks stalled without a usable relay. The caller can
+   * explain the problem without starting discovery during a call. */
+  onRelayUnavailable?: () => void
   /** Override the disconnection grace for a connection with a known recovery path. */
   iceRestartGraceMs?: (peer: RTCPeerConnectionLike) => number | undefined
   /** Own ICE recovery when credentials must be refreshed first. Either
@@ -504,6 +511,9 @@ export interface PeerOptions {
    * signal for that. Optional, because most callers never care.
    */
   onConnectionState?: (state: RTCPeerConnectionState) => void
+  /** The descriptions crossed, or ICE finished with no local path at all.
+   * In the latter case even a timely answer cannot connect this offer. */
+  onDirectCheck?: (empty: boolean) => void
   /** Replace this endpoint on the current route after an unsuccessful media recovery. */
   onRebuild?: () => void
   /**
@@ -781,8 +791,10 @@ export class Peer implements NegotiatingPeer {
     this.#pc.onicecandidate = (event) => {
       if (!event.candidate) {
         this.#gatherDone?.()
+        if (gatheredNothing(this.#pc)) opts.onDirectCheck?.(true)
         return
       }
+      noteLocalCandidate(this.#pc, event.candidate)
       if (this.#heldCandidates) {
         this.#heldCandidates.push(event.candidate)
         return
@@ -1493,6 +1505,7 @@ export class Peer implements NegotiatingPeer {
       this.#outstandingOfferSeq = undefined
       this.#remoteSession = sdpSession(body.sdp)
       this.#accountForAnswer(body.sdp)
+      this.#opts.onDirectCheck?.(gatheredNothing(this.#pc))
       // The offer has been answered, so it is no longer anything to re-send.
       this.#clearNegotiationTimers()
       this.#hasRemoteDescription = true
@@ -1703,6 +1716,7 @@ export class Peer implements NegotiatingPeer {
         ...(seq !== undefined ? { re: seq } : {}) })
     })
 
+    this.#opts.onDirectCheck?.(gatheredNothing(this.#pc))
     this.#preferShareEncoding()
     await this.#drainCandidates()
     await this.#rebindAudioAfterRollback()

@@ -402,6 +402,45 @@ describe('the capability gate (§2.3)', () => {
     h.mesh.close()
   })
 
+  it('keeps the negotiated profile through a relay repair when a third caller changes the roster', async () => {
+    vi.useFakeTimers()
+    const h = harness({ callProfile: 2, routeTimeoutMs: 500 })
+    try {
+      h.roster(1)
+      h.mesh.publish([track('mic-1')])
+      await vi.advanceTimersByTimeAsync(0)
+      const direct = h.factory.to(h.remote.pub)!
+      h.roster(2)
+      // Both ends can learn fixed slots while preparing for a signed host.
+      // Their outstanding ordinary offers and answers still need a peer
+      // that understands them when they move to a relay.
+      await vi.advanceTimersByTimeAsync(501)
+      expect(direct.closed).toBe(true)
+      expect(h.mesh.routes.get(h.remote.pub)?.tier).toBe('turn')
+      expect(h.mesh.pairDiagnostics()).toEqual([])
+      expect(slotted(h.factory.to(h.remote.pub)!)).toBe(false)
+    } finally { h.mesh.close(); vi.useRealTimers() }
+  })
+
+  it.each(['direct', 'turn'] as const)('upgrades an open legacy peer when the roster caught up before the first slotted %s offer', async tier => {
+    const h = harness({ callProfile: 2 })
+    try {
+      h.roster(1)
+      h.mesh.publish([track('mic-1')])
+      await settle()
+      const direct = h.factory.to(h.remote.pub)!
+      h.roster(2)
+      expect(direct.closed).toBe(false)
+      h.fromRemote({ type: 'offer', sdp: 'their-offer', gen: 1, tier, conn: 'aaaaaaaaaaaaaaaa', seq: 1,
+        slots: { 0: 'mic', 1: 'camera', 2: 'screen', 3: 'screen-audio' } })
+      await settle()
+      expect(direct.closed).toBe(true)
+      expect(h.mesh.pairDiagnostics().map(p => p.device)).toEqual([h.remote.pub])
+      expect(h.mesh.routes.get(h.remote.pub)?.tier).toBe(tier)
+      expect(h.factory.to(h.remote.pub)?.context?.tier).toBe(tier)
+    } finally { h.mesh.close() }
+  })
+
   it('downgrades a pair whose far end answers in profile-1 shape, and never upgrades it again', async () => {
     const h = harness({ callProfile: 2 })
     h.roster(2)
@@ -443,6 +482,29 @@ describe('the capability gate (§2.3)', () => {
 })
 
 describe('the per-pair controller owns the direct and turn rungs (§3.4)', () => {
+  it('changes to an available relay above the negotiated generation, ignoring stale offers', async () => {
+    vi.useFakeTimers()
+    const h = harness({ callProfile: 2 })
+    try {
+      Object.assign(h.factory, { relayAvailable: () => true })
+      h.roster(2, ['mic'])
+      const offer = { type: 'offer' as const, sdp: 'their-offer', gen: 7, conn: 'bbbbbbbbbbbbbbbb', seq: 1,
+        slots: { 0: 'mic', 1: 'camera', 2: 'screen', 3: 'screen-audio' } as const }
+      h.fromRemote(offer)
+      await vi.advanceTimersByTimeAsync(0)
+      const direct = h.factory.to(h.remote.pub)!
+      expect(direct.localDescription?.type).toBe('answer')
+      h.fromRemote({ ...offer, gen: 2, tier: 'turn' })
+      await vi.advanceTimersByTimeAsync(0)
+      expect(direct.closed, 'an old relay offer cannot replace a newer direct attempt').toBe(false)
+      expect(h.mesh.routes.get(h.remote.pub)?.tier).toBe('direct')
+      await vi.advanceTimersByTimeAsync(8900)
+      expect(direct.closed).toBe(true)
+      expect(h.mesh.routes.get(h.remote.pub)?.tier).toBe('turn')
+      expect(h.toRemote().find(body => body.type === 'offer' && body.tier === 'turn')?.gen).toBe(8)
+    } finally { h.mesh.close(); vi.useRealTimers() }
+  })
+
   it('arms no route timer for a profile-2 pair, and still arms one for a profile-1 pair', async () => {
     vi.useFakeTimers()
     try {

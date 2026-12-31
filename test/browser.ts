@@ -740,10 +740,10 @@ export async function nameCreator(page: Page, name: string): Promise<void> {
 }
 
 /** Start a room and return its link. The creator is inside it as `name`. */
-export async function createRoom(page: Page, baseURL: string, relays = testRelays(), name = 'Ada', { moderated = false } = {}): Promise<string> {
+export async function createRoom(page: Page, baseURL: string, relays = testRelays(), name = 'Ada', { moderated = false, ask = false } = {}): Promise<string> {
   if (relays) await page.addInitScript(urls => localStorage.setItem('kithmoot.relays.v1', JSON.stringify({ default: urls.map(url => ({ url, read: true, write: true })) })), relays)
   await openRoomCreationPage(page, baseURL)
-  await startRoom(page, { name, moderated })
+  await startRoom(page, { name, moderated, ask })
   // The link exists as soon as the room does, but the drawer around it stays
   // hidden until somebody opens it: wait for the value rather than for it to
   // be on screen.

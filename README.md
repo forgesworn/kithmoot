@@ -146,6 +146,13 @@ end-to-end encrypted conversation that service cannot read the link; in a
 cloud-hosted group it can. Treat the messaging group's confidentiality as part
 of the invitation's threat model.
 
+## Invite people to a call
+
+Pair a standard Spry node once to give guests temporary call logins in
+new and existing rooms you own. Send the room invitation
+and keep the pairing link private. See [private calls by invitation](docs/invited-calls.md)
+for screen sharing, private chat hosting and networks that block UDP.
+
 ## Encryption and local storage
 
 In the web app, **Settings → Calls → Require Fleetwing for calls** adds
@@ -170,30 +177,23 @@ preview; production MLS and authenticated preview joining remain unavailable.
 See [security and privacy boundaries](docs/security-model.md) for the source,
 transport defaults, upload consent and remaining acceptance limits.
 
-## No operator, not no infrastructure
+## How calls connect
 
-**No operator is mandated**, which is not the same as no infrastructure.
-Signalling rides Nostr relays that already exist, and media goes device to
-device with nothing in the middle. But NAT is a fact: two people behind
-symmetric NAT or carrier-grade NAT cannot reach each other directly, and a call
-has no origin to fall back to the way a stream does. Roughly one connection in
-five cannot be made directly.
+Ordinary rooms use Nostr relays for signalling. Devices normally try a
+direct media connection first. A restrictive NAT, firewall or VPN can
+block it, even if chat works. Each pair can use a different path, so
+two people who can reach each other directly can still talk to a third
+person through a relay. **Hide my IP address on calls** requires a
+working relay and skips direct connections.
 
-What a symmetric-NAT client *can* always do is connect outbound to a peer with
-a public address. So a pair that cannot reach each other is offered, in order:
-a member of the room who volunteered to carry them, then a forwarder the room
-names, then TURN. Most of that one-in-five is somebody in the room being
-publicly reachable and willing, and only what is left over reaches a server
-anybody pays for.
-
-A room still names its own STUN and TURN servers, the way it names its relays:
-a plural, swappable list. Self-host coturn, point at somebody else's, or name
-none. A room that names none is not left with nothing: the app it was opened
-from derives its own STUN from that origin rather than naming any third
-party, so a name in the address bar is the only name in play - never
-Google's, never any other operator's by default. Nobody is required, and no
-single party can be removed to take the system down. That is the claim, and it
-is narrower than "nothing to run".
+A room can name STUN and TURN servers. Without custom settings the web and
+desktop clients can ask Cloudflare for STUN. Stock Android can ask Google
+and Cloudflare. STUN can help a direct connection, but some networks need
+a relay. The public app has no default TURN service. A deployment can supply
+its own, the host can share a paired relay, or a caller can choose a public
+operator. Where UDP is blocked, the relay needs a reachable TCP or TLS
+listener. Some networks also block those connections. See [private calls
+by invitation](docs/invited-calls.md).
 
 Whoever runs any of these servers for other people is the operator of that
 deployment and answers for it under their own law, not the people who wrote

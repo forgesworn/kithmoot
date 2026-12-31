@@ -51,15 +51,23 @@ identity and lifecycle adapters are unchanged by account sync.
 
 ## Which rooms share your relay
 
-A paired device always holds its own grant for each room it opens, so its
-own calls go through its own relay everywhere. It shares that relay (puts
-the offer, with a private node's card, in the room) automatically only in
-rooms it made: it holds the room's root inviter key, so `isRoomAuthority()`
-is true when the room's session starts. A room made on another of your
-devices does not count on this one. In any other room, **Privacy and
-connection** shows **Share my call relay here**, for public and private
-(`spry:`) pairings alike; the choice is kept per person and room on this
-device (`kithmoot.spry-share.v1`) and is never synced or put in a link.
+When you pair a standard Spry node, the device offers guests temporary
+call logins in new and existing ordinary rooms where it holds the root
+inviter key. A device that only received the account pairing can offer
+access in another room under **Privacy and connection → Share my call
+relay here**. The choice is kept per person and room on this device
+(`kithmoot.spry-share.v1`) and is never synced or put in a link.
+
+A saved personal relay still comes first on this device. Guests receive
+the room offer even if you use your saved server. If that server cannot
+connect a pair, the app can request a room login for that connection.
+On web and desktop, a saved standby under Hide my IP takes priority
+over a borrowed relay for this device's own calls.
+Private Spry meshes restrict access to their own paired devices.
+KithMoot node rooms have their own admission and call settings.
+See [private calls by invitation](invited-calls.md).
+
+In a room where you chose to share, the switch controls the room grant.
 Turning it off stops publishing the offer and keeps a request on this
 device that the node remove that grant. Access already handed out ends only
 once the node confirms the removal; until then KithMoot asks again while the
@@ -77,5 +85,6 @@ access (spry-turn
 `docs/design/2026-10-28-room-grant-seal-and-advert-privacy.md`). Where it
 does not share, it registers only its own key. Members with a fresh
 redemption vouch for devices admitted to the room after them, so the room's
-relay keeps working for newcomers, relay-only ones included, while the owner
-is away.
+relay can still accept newcomers while the owner is away. With Hide my IP
+enabled, a newcomer needs a named host they can approve. A forwarded copy
+of an offer alone cannot provide that.

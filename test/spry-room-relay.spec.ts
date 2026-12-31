@@ -1,5 +1,11 @@
 import { test, expect, type APIRequestContext, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { createRoom, join, open, newDeviceContext, openRoomInfoPage, openSettings, turnOnMedia, SYNTHETIC_MIC } from './browser.js'
+import { observeCallRoutes, reportCallRoutes } from './call-route-observer.js'
+import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
+import { Relay } from 'nostr-tools/relay'
+import { execFile, execFileSync } from 'node:child_process'
+import { promisify } from 'node:util'
+import { TEST_RELAY_WS, testRelays } from './relays.js'
+import { closeSettings, openCallSettings, createRoom, join, open, newDeviceContext, openRoomInfoPage, openSettings, requestAdmission, turnOnMedia, SYNTHETIC_MIC } from './browser.js'
 import { RELAY_ONLY_NO_RELAY } from '../app/src/relay-only.js'
 import { SHARED_RELAY_UNAVAILABLE } from '../src/spry.js'
 
@@ -18,11 +24,12 @@ import { SHARED_RELAY_UNAVAILABLE } from '../src/spry.js'
 
 const FACADE = `https://localhost:${process.env.E2E_SPRY_FACADE_PORT ?? 7795}`
 const HOST = process.env.E2E_SPRY_HOST ?? 'spry-node.example'
-const ENDPOINT = `https://${HOST}:${process.env.E2E_SPRY_FACADE_PORT ?? 7795}`
+const ENDPOINT = process.env.E2E_SPRY_PUBLIC === '1' || process.env.E2E_SPRY_EMULATOR ? `https://${HOST}` : FACADE.replace('localhost', HOST)
 const LOOPBACK = ['localhost', '127.0.0.1', '[::1]']
-// What a standard-profile node advertises, and the only TURN URLs the client
-// accepts from an https: offer (src/spry.ts, spryCredentials).
-const TURN_URL = new RegExp(`^turn:${HOST.replaceAll('.', '\\.')}:3478\\?transport=(udp|tcp)$`)
+const tlsOnly = process.env.E2E_SPRY_TLS_ONLY === '1'
+const TURN_URL = tlsOnly
+  ? new RegExp(`^turns:turn\\.${HOST.replaceAll('.', '\\.')}:443\\?transport=tcp$`)
+  : new RegExp(`^turn:${HOST.replaceAll('.', '\\.')}:3478\\?transport=(udp|tcp)$`)
 const SPRY_USERNAME = /^\d{1,12}:[a-f0-9]{24}$/
 // With Hide my IP on and no usable relay, the client refuses to call. A guest
 // whose shared relay fails is told so, never pointed at a pairing it does not
@@ -44,9 +51,11 @@ async function device(browser: Browser, baseURL: string, hideIp = true, storage:
     if (!allowed.includes(url.hostname)) { denied.push(url.origin); return route.abort('blockedbyclient') }
     return route.continue()
   })
-  await context.routeWebSocket(/.*/, socket => {
-    if (!LOOPBACK.includes(new URL(socket.url()).hostname)) { denied.push(new URL(socket.url()).origin); socket.close(); return }
-    socket.connectToServer()
+  // Let Chromium carry local signalling directly. Sending each frame
+  // through the test driver can starve a three-person negotiation.
+  await context.routeWebSocket(url => !LOOPBACK.includes(url.hostname), socket => {
+    denied.push(new URL(socket.url()).origin)
+    socket.close()
   })
   await context.addInitScript(SYNTHETIC_MIC)
   await context.addInitScript(({ hide, extra }) => {
@@ -204,13 +213,14 @@ test('an unpaired guest joins by link and calls through the creator\'s Spry node
         expect(row.servers.length, `${who} ICE servers`).toBeGreaterThan(0)
         for (const server of row.servers) {
           expect(server.urls.length).toBeGreaterThan(0)
-          for (const url of server.urls) expect(url, `${who} ICE URL`).toMatch(TURN_URL)
+          if (process.env.E2E_SPRY_CONNECT_PORT) expect(server.urls).toContain(`turns:turn.${HOST}:443?transport=tcp`)
+          else for (const url of server.urls) expect(url, `${who} ICE URL`).toMatch(TURN_URL)
           expect(server.username, `${who} username`).toMatch(SPRY_USERNAME)
         }
         // The selected candidate pair is relay/relay through the node.
         expect([row.local, row.remote], `${who} selected pair`).toEqual(['relay', 'relay'])
         // The browser flag blocks non-proxied UDP, so the allocation is TCP.
-        expect(row.protocol, `${who} relay protocol`).toBe('tcp')
+        expect(row.protocol, `${who} relay protocol`).toBe(tlsOnly ? 'tls' : 'tcp')
         expect(row.url, `${who} relay candidate server`).toMatch(TURN_URL)
         expect(row.sentBytes, `${who} sent bytes`).toBeGreaterThan(0)
         expect(row.audioBytes + row.videoBytes, `${who} received bytes`).toBeGreaterThan(0)
@@ -266,15 +276,93 @@ test('an unpaired guest joins by link and calls through the creator\'s Spry node
 })
 
 const SIGNED = { 'kithmoot.call.fleetwing.v1': 'on' }
+
+test('a forwarded invitation cannot get a room login before the owner lets the person in', async ({ browser, baseURL, request }) => {
+  const [owner, admitted, refused] = await Promise.all([0, 1, 2].map(i => device(browser, baseURL!, false, i === 0 ? SIGNED : {})))
+  try {
+    expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
+    await pairThisBrowser(owner.page, baseURL!, request)
+    const link = await createRoom(owner.page, baseURL!, undefined, 'Ada', { ask: true })
+    await turnOnMedia(owner.page)
+    for (const [visitor, name] of [[refused, 'Cleo'], [admitted, 'Rowan']] as const) {
+      await visitor.page.addInitScript(value => localStorage.setItem('kithmoot.name', value), name)
+      await visitor.page.goto(link)
+      await requestAdmission(visitor.page)
+      const card = owner.page.locator('#approvals .approvalCard.knock').filter({ hasText: name })
+      await expect(card).toBeVisible({ timeout: 25_000 })
+      await expect(visitor.page.locator('#roomArea')).toBeHidden()
+      expect(await savedToken(visitor.page)).toBeUndefined()
+      expect(visitor.spryPosts.size).toBe(0)
+      await card.getByRole('button', { name: visitor === refused ? 'Decline' : 'Let in', exact: true }).click()
+      if (visitor === refused) await expect(visitor.page.locator('#arrivalTitle')).toHaveText('Your request was declined')
+    }
+    await join(admitted.page)
+    await turnOnMedia(admitted.page)
+    await Promise.all([owner, admitted].map(d => movingRelayedMedia(d.page, 1)))
+    expect(await registeredOnNode(request, credentialSigner(admitted)!)).toBe(true)
+    expect((await fixtureStats(request)).distinctCredentialSigners).toBe(2)
+    expect(refused.spryPosts.size).toBe(0)
+    expect(await savedToken(refused.page)).toBeUndefined()
+    await expect(refused.page.locator('#roomArea')).toBeHidden()
+    for (const d of [owner, admitted, refused]) expect(d.denied).toEqual([])
+  } finally { await Promise.all([owner, admitted, refused].map(d => d.context.close())) }
+})
 /** From now on, every time this connection stops being connected. A login that
  *  ends under a live call shows here even when the repair is quick. */
-const watchForDrops = (page: Page, peer: number) => page.evaluate(index => {
+const watchForDrops = (page: Page, ...peers: number[]) => page.evaluate(indices => {
+  const start = performance.now()
   const drops: string[] = []
   ;(window as unknown as { __drops: string[] }).__drops = drops
-  const pc = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs[index]!
-  pc.addEventListener('connectionstatechange', () => { if (pc.connectionState !== 'connected') drops.push(pc.connectionState) })
-}, peer)
+  for (const index of indices) {
+    const pc = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs[index]!
+    pc.addEventListener('connectionstatechange', () => {
+      if (pc.connectionState !== 'connected') drops.push(`peer ${index} ${pc.connectionState} after ${Math.round(performance.now() - start)}ms`)
+    })
+  }
+}, peers)
 const drops = (page: Page) => page.evaluate(() => (window as unknown as { __drops: string[] }).__drops)
+
+if (process.env.E2E_SPRY_LIVE_REVOCATION === '1') test('the relay owner can end an active allocation while the ordinary room keeps its chat', async ({ browser, baseURL, request }) => {
+  const [owner, guest] = await Promise.all([device(browser, baseURL!, true, SIGNED), device(browser, baseURL!)])
+  const people = [owner, guest]
+  try {
+    expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
+    await pairThisBrowser(owner.page, baseURL!, request)
+    const link = await createRoom(owner.page, baseURL!)
+    await open(guest.page, link, 'Rowan')
+    await join(guest.page)
+    await turnOnMedia(owner.page)
+    const asked = answerRelayChoice(guest.page, 'Ada')
+    await turnOnMedia(guest.page)
+    await asked
+    await Promise.all(people.map(async d => {
+      const [row] = await movingRelayedMedia(d.page, 1)
+      expect([row!.local, row!.remote, row!.policy]).toEqual(['relay', 'relay', 'relay'])
+      // A disconnect must occur well before the issued login's expiry.
+      const expiry = Number(row!.servers[0]!.username!.split(':')[0])
+      expect(expiry - Date.now() / 1000).toBeGreaterThan(90)
+      await watchForDrops(d.page, row!.peer)
+    }))
+    expect((await fixtureStats(request)).sealed).toBe(true)
+    // Revoke from the server, without touching either endpoint. Even a
+    // copied, still-current login cannot keep this existing call alive.
+    const revoke = await request.post(`${FACADE}/fixture/revoke`)
+    expect(revoke.ok()).toBe(true)
+    expect((await revoke.json()).removed).toBeGreaterThan(0)
+    await Promise.all(people.map(async d => {
+      await expect.poll(async () => (await drops(d.page)).length, { timeout: 30_000 }).toBeGreaterThan(0)
+      expect(await sample(d.page)).toHaveLength(0)
+      expect(await d.page.evaluate(() =>
+        (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.every(pc => pc.getConfiguration().iceTransportPolicy === 'relay')
+      )).toBe(true)
+      expect(d.denied).toEqual([])
+    }))
+    await guest.page.locator('#chatInput').fill('The call has ended')
+    await guest.page.locator('#chatInput').press('Enter')
+    await expect(owner.page.locator('#chatLog')).toContainText('The call has ended')
+    for (const { page } of people) expect(await sample(page)).toHaveLength(0)
+  } finally { await Promise.all(people.map(d => d.context.close())) }
+})
 
 for (const { title, hide, b: other } of [
   { title: 'on both relay-only connections', hide: true, b: SIGNED },
@@ -549,8 +637,27 @@ const iceServersOf = (page: Page) => page.evaluate(() => (window as unknown as {
 const OWN_SERVER = { urls: ['turn:own-relay.example:3478'], username: 'own-user', credential: 'own-password' }
 const OWN_SERVER_STORE = { 'kithmoot.call-relay.v1': JSON.stringify(OWN_SERVER) }
 
-test('with a relay server saved beside Spry, a member\'s own calls use the relay server and the pairing is still shared in rooms they make', async ({ browser, baseURL, request }) => {
+// The example server deliberately cannot connect. Capture the first
+// attempt at construction before the stalled pair changes configuration.
+async function watchPrimary(page: Page) {
+  await page.addInitScript(() => {
+    const attempted: boolean[] = []
+    Object.assign(window, {
+      __attempted: attempted,
+      __observePeer(pc: RTCPeerConnection) {
+        const relays = (pc.getConfiguration().iceServers ?? []).filter(server =>
+          [server.urls].flat().some(url => /^turns?:/.test(url)))
+        if (relays.length) attempted.push(relays.length === 1 && relays[0]?.username === 'own-user' &&
+          [relays[0].urls].flat().includes('turn:own-relay.example:3478'))
+      },
+    })
+  })
+}
+const triedPrimary = (page: Page) => page.evaluate(() => (window as unknown as { __attempted: boolean[] }).__attempted[0])
+
+test('with a saved relay and Spry, the creator tries the saved server first and shares only the pairing’s room grant', async ({ browser, baseURL, request }) => {
   const a = await device(browser, baseURL!, false, OWN_SERVER_STORE), b = await device(browser, baseURL!, false)
+  await watchPrimary(a.page)
   expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
   try {
     await pairThisBrowser(a.page, baseURL!, request)
@@ -561,20 +668,15 @@ test('with a relay server saved beside Spry, a member\'s own calls use the relay
     await turnOnMedia(b.page)
     // The guest redeems the creator's published Spry offer: the pairing is still shared.
     await expect.poll(async () => (await iceServersOf(b.page)).some(server => server.urls.some(url => TURN_URL.test(url))), { timeout: 60_000 }).toBe(true)
-    // The creator's own calls are built from the relay server, never from the Spry credential.
-    await expect.poll(async () => (await iceServersOf(a.page)).length, { timeout: 60_000 }).toBeGreaterThan(0)
-    const own = await iceServersOf(a.page)
-    expect(own.flatMap(server => server.urls)).toContain('turn:own-relay.example:3478')
-    for (const server of own) {
-      for (const url of server.urls) expect(url).not.toMatch(TURN_URL)
-      expect(server.username ?? '').not.toMatch(SPRY_USERNAME)
-    }
-    expect(own.some(server => server.username === 'own-user')).toBe(true)
+    await expect.poll(() => triedPrimary(a.page)).toBe(true)
+    expect((await iceServersOf(b.page)).some(server => server.username === 'own-user')).toBe(false)
+    expect(await stored(b.page, 'kithmoot.call-relay.v1')).toBeNull()
   } finally { await Promise.all([a, b].map(d => d.context.close())) }
 })
 
 test('with a relay server saved beside Spry, a room made by someone else still gets the pairing once Share my call relay here is on', async ({ browser, baseURL, request }) => {
   const [maker, paired, guest] = await Promise.all([0, 1, 2].map(i => device(browser, baseURL!, false, i === 1 ? OWN_SERVER_STORE : {})))
+  await watchPrimary(paired.page)
   expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
   try {
     await pairThisBrowser(paired.page, baseURL!, request)
@@ -584,14 +686,15 @@ test('with a relay server saved beside Spry, a room made by someone else still g
     await paired.page.locator('#privacyRoomDetails > summary').click()
     const toggle = paired.page.locator('#spryShareRow').getByRole('button', { name: 'Share my call relay here' })
     await expect(toggle).toBeVisible()
+    await expect(paired.page.locator('#spryShareNote')).toContainText('Your saved relay password stays on this device')
     await toggle.click()
     await expect(toggle).toHaveAttribute('aria-pressed', 'true')
     await open(guest.page, link, 'Sam'); await join(guest.page)
     await Promise.all([turnOnMedia(paired.page), turnOnMedia(guest.page)])
     await expect.poll(async () => (await iceServersOf(guest.page)).some(server => server.urls.some(url => TURN_URL.test(url))), { timeout: 60_000 }).toBe(true)
-    const own = await iceServersOf(paired.page)
-    expect(own.flatMap(server => server.urls)).toContain('turn:own-relay.example:3478')
-    for (const server of own) for (const url of server.urls) expect(url).not.toMatch(TURN_URL)
+    await expect.poll(() => triedPrimary(paired.page)).toBe(true)
+    expect((await iceServersOf(guest.page)).some(server => server.username === 'own-user')).toBe(false)
+    expect(await stored(guest.page, 'kithmoot.call-relay.v1')).toBeNull()
   } finally { await Promise.all([maker, paired, guest].map(d => d.context.close())) }
 })
 
@@ -615,5 +718,458 @@ test('a Spry node that does not answer is reported on Settings > Calls for that 
   } finally {
     await request.post(`${FACADE}/fixture/start-node`)
     await a.context.close()
+  }
+})
+
+async function pairInOpenRoom(page: Page, request: APIRequestContext) {
+  const { hash } = await (await request.post(`${FACADE}/fixture/pairing`)).json()
+  await openCallSettings(page, 'Your Spry node')
+  await page.locator('#spryPairingInput').fill('kithmoot://join' + hash)
+  await page.locator('#spryPairingAdd').click()
+  const dialog = page.getByRole('alertdialog', { name: 'Pair Spry with KithMoot?' })
+  await dialog.getByRole('button', { name: 'Pair Spry', exact: true }).click()
+  await expect(page.locator('#spryOnHead')).toContainText('Paired with')
+  await closeSettings(page)
+}
+
+for (const signed of [false, true]) test(`pairing Spry rescues an existing call with no working route (${signed ? 'signed' : 'default'})`, async ({ browser, baseURL, request }) => {
+  const owner = await device(browser, baseURL!, false, signed ? SIGNED : {})
+  const guest = await device(browser, baseURL!, false)
+  const people = [owner, guest]
+  try {
+    await Promise.all(people.map(d => d.page.addInitScript(observeCallRoutes)))
+    expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
+    const link = await createRoom(owner.page, baseURL!)
+    await open(guest.page, link, 'Rowan')
+    await join(guest.page)
+    await turnOnMedia(owner.page)
+    await turnOnMedia(guest.page)
+    await expect(guest.page.locator('#relayFindAfterCall')).toBeVisible({ timeout: 50_000 })
+    expect(guest.spryPosts.size).toBe(0)
+    expect(await sample(guest.page)).toEqual([])
+    // The owner has learnt why the call stalled and pairs in the open
+    // room. Neither caller should have to leave or look for a public node.
+    await pairInOpenRoom(owner.page, request)
+    await Promise.all(people.map(async d => {
+      const [row] = await movingRelayedMedia(d.page, 1, 20_000)
+      expect([row!.local, row!.remote, row!.protocol]).toEqual(['relay', 'relay', tlsOnly ? 'tls' : 'tcp'])
+      await expect(d.page.locator('#relayFindAfterCall')).toBeHidden()
+      if (signed) await expect(d.page.locator('#fleetwingCall')).toContainText('Received signed media')
+      expect(d.denied).toEqual([])
+    }))
+    expect(await stored(guest.page, 'kithmoot.spry-pairing.v1')).toBeNull()
+    expect(await stored(guest.page, 'kithmoot.call-relay.v1')).toBeNull()
+  } catch (error) {
+    await reportCallRoutes(people.map(d => d.page))
+    throw error
+  } finally { await Promise.all(people.map(d => d.context.close())) }
+})
+
+for (const standby of [false, true]) test(`a relay paired during a stalled call needs a named choice after both saved servers fail (standby ${standby})`, async ({ browser, baseURL, request }) => {
+  const store = standby ? { 'kithmoot.call-relay.v1': JSON.stringify({ ...OWN_SERVER,
+    standby: { ...OWN_SERVER, urls: ['turn:standby.example:3478'], username: 'standby' },
+  }) } : OWN_SERVER_STORE
+  const owner = await device(browser, baseURL!, true, { ...SIGNED, ...store })
+  const guest = await device(browser, baseURL!, true, store)
+  try {
+    expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
+    const link = await createRoom(owner.page, baseURL!)
+    await open(guest.page, link, 'Rowan')
+    await join(guest.page)
+    await turnOnMedia(owner.page)
+    await turnOnMedia(guest.page)
+    await expect.poll(() => guest.page.evaluate(() =>
+      (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.some(pc =>
+        pc.signalingState === 'stable' && !!pc.currentLocalDescription && !!pc.currentRemoteDescription
+      )), { timeout: 25_000 }).toBe(true)
+    if (standby) for (const d of [owner, guest]) {
+      await expect.poll(async () => (await iceServersOf(d.page)).some(s => s.username === 'standby'), { timeout: 15_000 }).toBe(true)
+    }
+    // Let the initial saved server checks (3 s) and offer wait (2.5 s)
+    // finish. This login arrives after both, during the same call.
+    await new Promise(resolve => setTimeout(resolve, 6500))
+    expect(await sample(guest.page)).toEqual([])
+    await pairInOpenRoom(owner.page, request)
+    await expect(relayChoice(guest.page)).toBeVisible({ timeout: 20_000 })
+    expect(guest.spryPosts.get('/v1/credentials') ?? 0).toBe(0)
+    await answerRelayChoice(guest.page, 'Ada')
+    for (const d of [owner, guest]) {
+      const [row] = await movingRelayedMedia(d.page, 1, 25_000)
+      expect([row!.local, row!.remote, row!.policy]).toEqual(['relay', 'relay', 'relay'])
+      expect(d.denied).toEqual([])
+      expect(await stored(d.page, 'kithmoot.call-relay.v1')).toBe(store['kithmoot.call-relay.v1'])
+    }
+  } finally { await Promise.all([owner.context.close(), guest.context.close()]) }
+})
+
+// Keep the presentation on across several real five-minute login lifetimes.
+// Collect counts only. Neither TURN logins nor candidate addresses belong in
+// the test report. A repair must not disguise a connection that dropped.
+async function sustainGroup(participants: Device[], minutes: number) {
+  const initial = await Promise.all(participants.map(d => sample(d.page)))
+  const logins = initial.flatMap(rows => rows.map(() => new Set<string>()))
+  // The camera can keep advancing while a screen freezes. Count presented
+  // screen frames separately on each recipient for the whole call.
+  const presentationFrames = (page: Page) => page.locator('video.screenPreview').first().evaluate(
+    (video: HTMLVideoElement) => {
+      const { totalVideoFrames, droppedVideoFrames } = video.getVideoPlaybackQuality()
+      return totalVideoFrames - droppedVideoFrames
+    })
+  const first = await Promise.all(participants.slice(1).map(d => presentationFrames(d.page)))
+  const screenFrames = [...first]
+  await Promise.all(participants.map(({ page }, i) => watchForDrops(page, ...initial[i]!.map(row => row.peer))))
+  const start = Date.now()
+  let last = start, longest = 0, probes = 0
+  do {
+    await new Promise(resolve => setTimeout(resolve, 10_000))
+    await Promise.all(participants.map(async ({ page }, i) => {
+      const rows = await movingRelayedMedia(page, 2, 10_000)
+      expect(rows.map(row => row.peer)).toEqual(initial[i]!.map(row => row.peer))
+      expect(await drops(page), `participant ${i}, probe ${probes + 1}, last interval ${Date.now() - last}ms`).toEqual([])
+      for (const [j, row] of rows.entries()) {
+        expect([row.local, row.remote, row.protocol]).toEqual(['relay', 'relay', tlsOnly ? 'tls' : 'tcp'])
+        const login = row.servers.find(server => server.urls.some(url => TURN_URL.test(url)))?.username
+        expect(SPRY_USERNAME.test(login ?? '')).toBe(true)
+        logins[i * 2 + j]!.add(login!)
+      }
+      if (i !== 0) {
+        await expect(page.locator('video.screenPreview').first()).toBeVisible()
+        const frames = await presentationFrames(page)
+        expect(frames, 'the presentation must keep playing on each recipient').toBeGreaterThan(screenFrames[i - 1]!)
+        screenFrames[i - 1] = frames
+      }
+    }))
+    probes++
+    const now = Date.now()
+    longest = Math.max(longest, now - last)
+    if (probes % 6 === 0 || now - last > 20_000) {
+      console.log(`Group call ${now - start}ms, probe ${probes}, longest interval ${longest}ms, logins per leg ${logins.map(s => s.size).join(',')}`)
+    }
+    last = now
+  } while (last - start < minutes * 60_000)
+  const distinct = logins.map(s => s.size)
+  expect(Math.min(...distinct)).toBeGreaterThanOrEqual(Math.ceil(minutes / 5))
+  const report = { ms: last - start, probes, longestIntervalMs: longest, loginsPerLeg: distinct,
+    presentationFrames: screenFrames.map((n, i) => n - first[i]!) }
+  await test.info().attach('sustained-group', { contentType: 'application/json', body: JSON.stringify(report) })
+}
+
+const groupMinutes = Number(process.env.E2E_SPRY_GROUP_MINUTES ?? 0)
+if (groupMinutes !== 0 && (!Number.isInteger(groupMinutes) || groupMinutes < 6 || groupMinutes > 60)) throw Error('Group duration must be 6..60 minutes')
+const groupModes = ['default', 'signed host']
+if (groupMinutes) groupModes.push('all signed')
+
+// The browser launch policy blocks direct UDP for every participant. Leave
+// Hide my IP at its ordinary default so this also exercises direct-to-relay
+// recovery, including the signed fixed-slot call path.
+for (const mode of groupModes) for (const existing of [false, true]) test(`private group call in a ${existing ? 'saved' : 'new'} room works on restricted networks (${mode})`, async ({ browser, baseURL, request }) => {
+  const signed = mode !== 'default'
+  const all = mode === 'all signed'
+  if (all) test.setTimeout(240_000 + groupMinutes * 60_000)
+  const [owner, guest, third] = await Promise.all([
+    device(browser, baseURL!, false, { ...(signed ? SIGNED : {}), ...(existing ? OWN_SERVER_STORE : {}) }),
+    device(browser, baseURL!, false, all ? SIGNED : {}),
+    device(browser, baseURL!, false, { ...(all ? SIGNED : {}), ...(existing ? OWN_SERVER_STORE : {}) }),
+  ])
+  const participants = [owner, guest, third]
+  await Promise.all(participants.map(d => d.page.addInitScript(observeCallRoutes)))
+  const send = async (sender: Page, text: string) => {
+    await sender.locator('#chatInput').fill(text)
+    await sender.locator('#chatInput').press('Enter')
+  }
+  try {
+    expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
+    if (!existing) await pairThisBrowser(owner.page, baseURL!, request)
+    const link = await createRoom(owner.page, baseURL!)
+    await open(guest.page, link, 'Rowan')
+    await join(guest.page)
+    if (existing) {
+      await send(guest.page, 'Before pairing')
+      await expect(owner.page.locator('#chatLog')).toContainText('Before pairing')
+      if (signed) {
+        // Adopt the pairing in a running session, keeping this visit.
+        await pairInOpenRoom(owner.page, request)
+      } else {
+        // Pair elsewhere, then return through the original invitation.
+        await owner.page.goto('about:blank')
+        await pairThisBrowser(owner.page, baseURL!, request)
+        await open(owner.page, link, 'Ada')
+        await join(owner.page)
+      }
+      await expect(owner.page.locator('#chatLog')).toContainText('Before pairing')
+    }
+    // A new participant uses the original invitation even after the room
+    // gained a relay. A saved device login must stay entirely local.
+    await open(third.page, link, 'Cleo')
+    await join(third.page)
+    const start = Date.now()
+    await turnOnMedia(owner.page)
+    await turnOnMedia(guest.page)
+    await turnOnMedia(third.page)
+    const paths = await Promise.all(participants.map(d => movingRelayedMedia(d.page, 2, 20_000)))
+    const elapsed = Date.now() - start
+    for (const d of participants) {
+      expect(await d.page.evaluate(() => (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+        .filter(pc => pc.connectionState === 'connected').map(pc => pc.getConfiguration().bundlePolicy))).toEqual(['max-bundle', 'max-bundle'])
+    }
+    for (const row of paths.flat()) {
+      expect([row.local, row.remote, row.protocol]).toEqual(['relay', 'relay', tlsOnly ? 'tls' : 'tcp'])
+      expect(row.url).toMatch(TURN_URL)
+      if (process.env.E2E_SPRY_CONNECT_PORT) {
+        // The same answer includes options which a restrictive network refuses.
+        const urls = row.servers.flatMap(server => server.urls)
+        expect(urls).toContain(`turn:${HOST}:3478?transport=tcp`)
+        expect(urls).toContain(`turn:${HOST}:3478?transport=udp`)
+      }
+    }
+    await send(third.page, 'During the call')
+    for (const { page } of [owner, guest]) await expect(page.locator('#chatLog')).toContainText('During the call')
+    await owner.page.locator('#toggleScreen').click()
+    await Promise.all([guest, third].map(async ({ page }) => {
+      const screen = page.locator('video.screenPreview').first()
+      await expect(screen).toBeVisible({ timeout: 20_000 })
+      // Read the green stripe in the received test presentation.
+      await expect.poll(() => screen.evaluate((video: HTMLVideoElement) => {
+        const canvas = document.createElement('canvas')
+        const ctx = canvas.getContext('2d')!
+        ctx.drawImage(video, 0, 0, 64, 36)
+        const [red, green] = ctx.getImageData(62, 18, 1, 1).data
+        return green! - red!
+      }), { timeout: 15_000 }).toBeGreaterThan(65)
+    }))
+    await Promise.all(participants.map(d => movingRelayedMedia(d.page, 2, 15_000)))
+    if (all) await sustainGroup(participants, groupMinutes)
+    if (signed) for (const d of participants) {
+      // Both host links have to keep protection on all four slots,
+      // including the screen. Guests can still use ordinary media together.
+      const protectedLinks = await d.page.evaluate(() =>
+        (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.filter(pc => {
+          const slots = pc.getTransceivers()
+          return pc.connectionState === 'connected' && slots.length === 4 &&
+            slots.every(t => t.sender.transform && t.receiver.transform)
+        }).length)
+      expect(protectedLinks).toBeGreaterThanOrEqual(all || d === owner ? 2 : 1)
+      await expect(d.page.locator('#fleetwingCall')).toContainText('Received signed media')
+    }
+    await owner.page.locator('#toggleScreen').click()
+    for (const d of participants) {
+      expect(await registeredOnNode(request, credentialSigner(d)!)).toBe(true)
+      expect(d.denied).toEqual([])
+    }
+    for (const { page, spryPosts } of [guest, third]) {
+      expect(await stored(page, 'kithmoot.spry-pairing.v1')).toBeNull()
+      expect(spryPosts.get('/v1/grants') ?? 0).toBe(0)
+    }
+    expect(await stored(guest.page, 'kithmoot.call-relay.v1')).toBeNull()
+    if (existing) for (const { page } of [owner, third]) expect(await stored(page, 'kithmoot.call-relay.v1')).toBe(OWN_SERVER_STORE['kithmoot.call-relay.v1'])
+    const stats = await fixtureStats(request)
+    expect(stats.distinctCredentialSigners).toBe(3)
+    if (process.env.E2E_SPRY_CONNECT_PORT) expect(stats.tunnels).toBeGreaterThanOrEqual(6)
+    expect(stats.sealed).toBe(true)
+    const token = await savedToken(guest.page)
+    expect(token).toBeTruthy()
+    const before = guest.spryPosts.get('/v1/credentials')
+    // Close this visit and create another room from the very same profile.
+    await guest.page.goto('about:blank')
+    const unrelated = await createRoom(guest.page, baseURL!, undefined, 'Rowan')
+    expect(unrelated).not.toBe(link)
+    const newcomer = await device(browser, baseURL!, false)
+    try {
+      await open(newcomer.page, unrelated, 'Sam')
+      await join(newcomer.page)
+      await turnOnMedia(guest.page)
+      await send(newcomer.page, 'Another room')
+      await expect(guest.page.locator('#chatLog')).toContainText('Another room', { timeout: 20_000 })
+      expect(guest.spryPosts.get('/v1/credentials')).toBe(before)
+      expect(await savedToken(newcomer.page)).toBeUndefined()
+      expect((await iceServersOf(guest.page)).flatMap(s => s.urls).some(url => TURN_URL.test(url))).toBe(false)
+      expect(Buffer.from(unrelated.split('#')[1]!, 'base64url').toString()).not.toContain(token)
+    } finally { await newcomer.context.close() }
+    await test.info().attach('private-group', { contentType: 'application/json', body: JSON.stringify({
+      existing, signed, all, elapsed, paths: paths.flat().length, devices: stats.distinctCredentialSigners,
+      transport: tlsOnly ? 'tls' : 'tcp', screenReceivers: 2, independentNetworks: false,
+    }) })
+  } catch (error) {
+    await reportCallRoutes(participants.map(d => d.page))
+    throw error
+  } finally { await Promise.all(participants.map(d => d.context.close())) }
+})
+
+// This opt-in test uses the Android app's invitation reader and room relay
+// broker. The test certificate pins the local operator. The emulator
+// starts from the ordinary invitation without a pairing, grant or login.
+for (const scenario of ['new', 'saved', 'stalled', 'group']) test(`Android guest uses the original invitation in a ${scenario} room`, async ({ browser, baseURL, request }) => {
+  const existing = scenario !== 'new'
+  const late = scenario === 'stalled'
+  const serial = process.env.E2E_SPRY_EMULATOR
+  test.skip(!serial, 'needs an isolated AOSP emulator with synthetic cameras')
+  test.setTimeout(280_000)
+  expect(serial).toMatch(/^emulator-\d+$/)
+  expect(process.env.E2E_SPRY_PUBLIC).toBeUndefined()
+  expect(ENDPOINT).toBe('https://node.example')
+  expect(testRelays()).toEqual([TEST_RELAY_WS])
+  const app = 'dev.forgesworn.kithmoot'
+  const target = ['-s', serial!]
+  const adb = (...args: string[]) => execFileSync('adb', [...target, ...args], { encoding: 'utf8', timeout: 30_000 }).trim()
+  expect(adb('shell', 'getprop', 'ro.kernel.qemu')).toBe('1')
+  expect(adb('shell', 'pm', 'list', 'packages', 'com.google.android.gms')).toBe('')
+  expect(adb('shell', 'pm', 'path', app + '.test')).toMatch(/^package:/)
+  const owner = await device(browser, baseURL!, late, { ...SIGNED, ...(late ? OWN_SERVER_STORE : {}) })
+  const other = scenario === 'group' ? await device(browser, baseURL!, false, SIGNED) : undefined
+  const participants = other ? [owner, other] : [owner]
+  const page = owner.page
+  let port: string | undefined
+  try {
+    expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
+    if (!existing) await pairThisBrowser(page, baseURL!, request)
+    const link = await createRoom(page, baseURL!)
+    if (existing && !late) {
+      const address = page.url()
+      await pairThisBrowser(page, baseURL!, request)
+      expect(page.url()).toBe(address)
+    }
+    await turnOnMedia(page)
+    if (other) {
+      await open(other.page, link, 'Cleo')
+      await join(other.page)
+      await turnOnMedia(other.page)
+      await Promise.all(participants.map(d => movingRelayedMedia(d.page, 1)))
+    }
+    const { certificate } = await (await request.post(`${FACADE}/fixture/certificate`)).json()
+    port = adb('reverse', '--no-rebind', 'tcp:0', 'tcp:' + new URL(TEST_RELAY_WS).port)
+    expect(port).toMatch(/^\d+$/)
+    const input = JSON.stringify({ link, certificate, relayPort: Number(port), httpsPort: Number(new URL(FACADE).port),
+      savedFirst: existing, late, peerCount: participants.length })
+    execFileSync('adb', [...target, 'shell', '-T', `run-as ${app} sh -c 'mkdir -p files && cat > files/invited-spry.json'`], { input, timeout: 20_000 })
+    const native = promisify(execFile)('adb', [...target, 'shell', 'am', 'instrument', '-w', '-e', 'invitedSpry', 'true',
+      '-e', 'class', app + '.media.InvitedSpryCallTest', app + '.test/androidx.test.runner.AndroidJUnitRunner'], { timeout: 180_000 }).then(({ stdout }) => {
+      const progress = stdout.split(/\r?\n/).filter(line => /Invited call|Exception|Error|Failure|OK \(|InvitedSpryCallTest\.kt/.test(line)).join('\n')
+      expect(progress).toContain('Invited call verified media')
+      expect(progress).toContain('OK (1 test)')
+    })
+    const web = (async () => {
+      const send = async (body: string) => {
+        await page.locator('#chatInput').fill(body)
+        await page.locator('#chatInput').press('Enter')
+      }
+      if (late) {
+        await expect(page.locator('#chatLog')).toContainText('Android waiting for the host', { timeout: 75_000 })
+        await pairInOpenRoom(page, request)
+      }
+      await expect(page.locator('#chatLog')).toContainText('Android joined through the room relay', { timeout: 100_000 })
+      await page.locator('#toggleScreen').click()
+      await send('Sharing now')
+      await Promise.all(participants.map(async ({ page }) => {
+        const initial = new Map((await sample(page)).map(row => [row.peer, row]))
+        // AOSP has a silent microphone. Check incoming audio traffic and
+        // decoded video independently for every browser and native leg.
+        await expect.poll(async () => (await sample(page)).filter(row => {
+          const before = initial.get(row.peer)
+          if (!before) { initial.set(row.peer, row); return false }
+          return row.local === 'relay' && row.remote === 'relay' && row.protocol === 'tcp' &&
+            row.audioBytes > before.audioBytes && row.frames > before.frames + 5
+        }).length, { timeout: 20_000 }).toBe(participants.length)
+        await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+        await expect(page.locator('#chatLog')).toContainText('Android receives voice, camera and screen', { timeout: 30_000 })
+      }))
+      if (other) await expect(other.page.locator('video.screenPreview').first()).toBeVisible()
+      await send('Browser received')
+    })()
+    const results = await Promise.allSettled([native, web])
+    for (const result of results) if (result.status === 'rejected') throw result.reason
+    const stats = await fixtureStats(request)
+    expect(stats.distinctCredentialSigners).toBe(participants.length + 1)
+    expect(stats.sealed).toBe(true)
+    for (const d of participants) expect(d.denied).toEqual([])
+  } finally {
+    if (port && /^\d+$/.test(port)) adb('reverse', '--remove', 'tcp:' + port)
+    adb('shell', 'run-as', app, 'rm', '-f', 'files/invited-spry.json')
+    for (const d of participants) await d.context.close()
+  }
+})
+
+// A separate, unlisted local operator. No pairing, no default mint and no
+// outside service. The signed advert goes to the test relay alone.
+const publicFixtureKey = generateSecretKey()
+for (const signed of [false, true]) test(`an ordinary room can choose a public relay before joining or after leaving a stalled call (${signed ? 'signed' : 'default'})`, async ({ browser, baseURL }) => {
+  test.skip(process.env.E2E_SPRY_PUBLIC !== '1', 'uses the unlisted public fixture on loopback')
+  expect(LOOPBACK).toContain(new URL(TEST_RELAY_WS).hostname)
+  const now = Math.floor(Date.now() / 1000)
+  const key = publicFixtureKey
+  const loginPath = '/v1/public/credentials'
+  const advert = finalizeEvent({
+    kind: 31478, created_at: now,
+    tags: [['d', 'spry-turn'], ['v', '1'], ['status', 'open'], ['auth', 'public'], ['expiration', String(now + 7200)]],
+    content: JSON.stringify({ credentials: `https://${HOST}${loginPath}`, urls: [`turn:${HOST}:3478?transport=udp`, `turn:${HOST}:3478?transport=tcp`] }),
+  }, key)
+  const relay = await Relay.connect(TEST_RELAY_WS)
+  try { await relay.publish(advert) } finally { relay.close() }
+  const [first, second] = await Promise.all([device(browser, baseURL!), device(browser, baseURL!, false, signed ? SIGNED : {})])
+  const before = first.page, after = second.page
+  const choose = async (d: Device) => {
+    const { page } = d
+    await expect(page.locator('#publicRelaysOn')).not.toBeChecked()
+    await expect(page.locator('#publicRelaysNote')).toContainText('IP address')
+    await page.locator('#publicRelaysOn').check()
+    const item = page.locator('#publicRelaysList li', { hasText: HOST })
+    await item.getByRole('radio').check({ timeout: 20_000 })
+    expect(d.spryPosts.size, 'no operator contact until the user calls').toBe(0)
+    await closeSettings(page)
+    await turnOnMedia(page)
+  }
+  try {
+    const link = await createRoom(before, baseURL!)
+    await open(after, link, 'Rowan')
+    await join(after)
+    await before.locator('#callToggle').click()
+    await expect(before.locator('#status')).toContainText('no usable TURN relay')
+    await before.locator('#relayFindBeforeCall').click()
+    await choose(first)
+    await turnOnMedia(after)
+    await expect(after.locator('#relayFindAfterCall')).toBeVisible({ timeout: 60_000 })
+    expect(second.spryPosts.size).toBe(0)
+    await after.locator('#relayFindAfterCall').click()
+    await choose(second)
+    for (const d of [first, second]) {
+      const [row] = await movingRelayedMedia(d.page, 1)
+      expect([row!.local, row!.remote, row!.protocol]).toEqual(['relay', 'relay', 'tcp'])
+      expect(row!.url).toMatch(TURN_URL)
+      expect([...d.spryPosts.keys()]).toEqual([loginPath])
+      expect(d.denied).toEqual([])
+      const selection = JSON.parse((await stored(d.page, 'kithmoot.public-call-relays.v1'))!)
+      expect(selection.lastGood).toMatchObject({ key: getPublicKey(key), host: HOST })
+      expect(JSON.stringify(selection)).not.toMatch(/credential|username|pub-/)
+      if (signed) await expect(d.page.locator('#fleetwingCall')).toContainText('Received signed media')
+    }
+    await openCallSettings(before, 'Public call relays')
+    await expect(before.locator('#publicRelaysPicker')).toBeHidden()
+    await expect(before.locator('#publicRelaysBlocked')).toContainText('Leave the call')
+    await closeSettings(before)
+    const counts = [first, second].map(d => d.spryPosts.get(loginPath) ?? 0)
+    for (const page of [before, after]) await page.locator('#leaveCall').click()
+    if (signed) {
+      // Model the operator reaching its source-address limit. Shared VPN
+      // exits can reach this limit even when no individual device has.
+      await before.route(`https://${HOST}${loginPath}`, route => route.fulfill({
+        status: 429, headers: { 'Access-Control-Allow-Origin': '*' }, body: '{}',
+      }))
+      await before.locator('#callToggle').click()
+      await expect(before.locator('#status')).toContainText('public call relay you chose is unavailable', { timeout: 15_000 })
+      await expect(before.locator('#status')).toContainText('“Hide my IP address on calls” stays on')
+      await expect(before.locator('#relayFindBeforeCall')).toBeVisible()
+      await expect(before.locator('#deviceControls')).toBeHidden()
+      await before.locator('#chatInput').fill('Still here')
+      await before.locator('#chatInput').press('Enter')
+      await expect(after.locator('#chatLog')).toContainText('Still here')
+      return
+    }
+    for (const page of [before, after]) await turnOnMedia(page)
+    for (const [i, d] of [first, second].entries()) {
+      await movingRelayedMedia(d.page, 1)
+      expect(d.spryPosts.get(loginPath)).toBeGreaterThan(counts[i]!)
+      expect(d.denied).toEqual([])
+    }
+  } finally {
+    await Promise.all([first, second].map(d => d.context.close()))
   }
 })

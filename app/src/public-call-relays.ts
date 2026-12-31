@@ -31,7 +31,7 @@ export const PUBLIC_RELAY_CALL_OPERATORS = 3
 /** A login with less than this left is not reused. */
 const LOGIN_REUSE_MARGIN_SECONDS = 120
 
-export const PUBLIC_RELAY_START_FAILED = 'The public call relay you chose did not answer, so this call uses the room’s usual connection.'
+export const PUBLIC_RELAY_START_FAILED = 'The public call relay you chose is unavailable. Try again later or choose another operator.'
 export const PUBLIC_RELAY_RENEW_FAILED = 'The public call relay did not renew its login. The call may lose its relay when the current login ends.'
 export const PUBLIC_RELAY_LOST = 'Call relay lost: the public call relay’s login ended and could not be renewed. The call carries on without it where a direct connection works.'
 export const PUBLIC_RELAY_LOST_RELAY_ONLY = 'Call relay lost: the public call relay’s login ended and could not be renewed. You chose to hide your IP address, so this call will not switch to a direct connection.'

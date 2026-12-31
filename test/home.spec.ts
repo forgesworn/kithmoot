@@ -157,6 +157,11 @@ test('relay-only network privacy joins the room without a TURN allocation and re
       for (const server of config?.iceServers ?? []) for (const url of [server.urls].flat()) expect(url).toMatch(/^turns?:/i)
     }
     await expect(other.locator('#micIndicator')).not.toContainText('connected')
+    await other.locator('#relayFindBeforeCall').click()
+    await expect(other.locator('#publicRelaysOn')).toBeVisible()
+    await expect(other.locator('#publicRelaysOn')).not.toBeChecked()
+    await expect(other.locator('#publicRelaysNote')).toContainText('IP address')
+    await expect(other.locator('#publicRelaysPicker')).toBeHidden()
   } finally { await context.close(); await guest.context.close() }
 })
 

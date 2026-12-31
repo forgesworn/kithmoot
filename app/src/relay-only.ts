@@ -9,7 +9,7 @@
  * this mode contacts.
  */
 
-export const RELAY_ONLY_NO_RELAY = 'This room has no usable TURN relay. Turn off “Hide my IP address on calls” to join the call.'
+export const RELAY_ONLY_NO_RELAY = 'This room has no usable TURN relay. Chat is available and “Hide my IP address on calls” stays on.'
 
 /** Whether relay-only mode has a relay to use. When false the room can still
  *  be joined for chat, but a call must be refused, never made direct. */

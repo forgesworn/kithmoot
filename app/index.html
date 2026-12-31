@@ -499,7 +499,7 @@
           <p class="note">Calls in hosted rooms always use that node, so people in the room don’t see each other’s IP addresses. Files are off in these rooms.</p>
         </section>
         <section class="settingsPage callsPage" data-settings-page="callSpry" data-settings-title="Your Spry node" hidden>
-          <p class="note">Spry runs a call relay on your Archipelago node. Pair it once and your calls use it everywhere. Rooms you make share it with everyone in them.</p>
+          <p class="note">Pair a standard Spry node once so guests can get temporary call logins from it. Send guests the room invitation. Keep the pairing link private.</p>
           <div id="spryUnpaired">
             <label for="spryPairingInput">Pairing link from Spry</label>
             <input id="spryPairingInput" type="text" autocomplete="off" autocapitalize="off" spellcheck="false" maxlength="4096" enterkeyhint="done" aria-describedby="spryPairingHint spryPairingStatus" />
@@ -527,7 +527,7 @@
             <p id="callRelayHead" class="relayHead"></p>
             <p class="relayFact">Your calls use it when they can't connect directly.</p>
           </div>
-          <p class="note">A call relay you run or rent, for calls that can't connect directly. Set it on each device that needs it.</p>
+          <p class="note">This device tries your saved relay first. Its password stays on this device. To offer a relay to guests, pair a standard Spry node under Your Spry node.</p>
           <div class="relayActions"><button id="callRelayImport" type="button">Import a connection file…</button></div>
           <input id="callRelayFile" type="file" accept=".json,application/json" aria-label="Connection file" hidden />
           <p class="note">The file holds a password. Keep it private.</p>
@@ -563,7 +563,7 @@
           <label class="checkboxRow"><input id="publicRelaysOn" type="checkbox" aria-describedby="publicRelaysNote publicRelaysLooking" /> <span>Find public call relays on my Nostr relays</span></label>
           <p class="note" id="publicRelaysNote">Public call relays are run by strangers. KithMoot keeps no list of them and doesn't check, rank or vouch for any. A relay you use sees your IP address and your call's timing and volume, not what's said.</p>
           <p class="note" id="publicRelaysLooking">Looking asks your Nostr relays for adverts that operators publish. Each of those relays learns your IP address, the time and that you looked.</p>
-          <p id="publicRelaysBlocked" class="note" hidden>You have your own relay, so public call relays aren't looked up.</p>
+          <p id="publicRelaysBlocked" class="note" hidden></p>
           <div id="publicRelays">
           <div id="publicRelaysPicker" hidden>
             <div class="relayActions"><button id="publicRelaysFind" type="button">Look again</button></div>
@@ -783,6 +783,7 @@
             <!-- No TURN relay is configured, or the credential mint failed. Set by
                  `noteRelayMissing` in app/src/main.ts. Calls still try peer to peer. -->
             <p id="relayMissingNote" class="indicator" role="status" hidden></p>
+            <button id="relayFindAfterCall" type="button" hidden>Leave call and choose a public relay</button>
             <button id="relayDiagnostics" type="button" aria-haspopup="dialog" hidden>Run diagnostics</button>
             <!-- The node's call relay has no ports left for this call. Set by
                  `renderNodeCallsFull` in app/src/main.ts. -->
@@ -1429,6 +1430,7 @@
         <h2 id="arrivalTitle">Open your room</h2>
         <p id="arrivalLead" class="lead" hidden></p>
         <p id="status" role="status"></p>
+        <button id="relayFindBeforeCall" type="button" hidden>Choose a public call relay</button>
         <button id="failureDiagnostics" type="button" aria-haspopup="dialog" hidden>Run diagnostics</button>
         <!-- A room that will not open must never be a reason to quit the
              app. Offered after a few seconds of waiting; see

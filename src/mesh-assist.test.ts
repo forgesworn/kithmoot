@@ -747,6 +747,50 @@ describe('the route timeout', () => {
     return { h, remote, direct: h.factory.to(remote.pub)! }
   }
 
+  it.each([true, false])('skips the empty direct offer only with a usable relay (ready %s)', async ready => {
+    vi.useFakeTimers()
+    try {
+      const { h, remote, direct } = await checking()
+      Object.assign(h.factory, { relayAvailable: () => ready })
+      Object.assign(direct, { iceGatheringState: 'complete' })
+      direct.onicecandidate?.({ candidate: null })
+      await vi.advanceTimersByTimeAsync(10)
+      expect(direct.closed).toBe(ready)
+      expect(h.mesh.routes.get(remote.pub)?.tier).toBe(ready ? 'turn' : 'direct')
+      h.close()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('keeps checking a direct offer that did gather candidates', async () => {
+    vi.useFakeTimers()
+    try {
+      const { h, direct } = await checking()
+      Object.assign(h.factory, { relayAvailable: () => true })
+      direct.emitCandidate()
+      Object.assign(direct, { iceGatheringState: 'complete' })
+      direct.onicecandidate?.({ candidate: null })
+      await vi.advanceTimersByTimeAsync(10)
+      expect(direct.closed).toBe(false)
+      h.close()
+    } finally { vi.useRealTimers() }
+  })
+
+  it.each([true, false])('budgets a negotiated pair stuck in new only when a relay is ready (%s)', async ready => {
+    vi.useFakeTimers()
+    try {
+      const { h, remote, direct } = await checking()
+      Object.assign(h.factory, { relayAvailable: () => ready })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(direct.closed, 'no answer yet').toBe(false)
+      h.relay.publish(wrapSignal({ type: 'answer', roomId: ROOM_ID, sdp: 'v=0 answer' },
+        { senderSk: remote.sk, recipientPubkey: h.local.pub }))
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(direct.closed).toBe(ready)
+      expect(h.mesh.routes.get(remote.pub)?.tier).toBe(ready ? 'turn' : 'direct')
+      h.mesh.close()
+    } finally { vi.useRealTimers() }
+  })
+
   it('BUG: moves to TURN soon after direct checks start and find nothing, not ten seconds after the offer', async () => {
     // Measured in an emulated NAT matrix: a pair behind a symmetric NAT sat
     // in `checking` on the direct rung until the route timeout, so every

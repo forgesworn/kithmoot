@@ -7,6 +7,9 @@ Calls → Relay server**, saves, then leaves and reopens the room.
 These are the current web and desktop settings names; Android opens its
 call-relay dialog from Settings → Calls.
 
+For a group, pair a [standard Spry node](invited-calls.md) once to give
+guests temporary logins through the room invitation.
+
 Each device keeps its own login. It is never added to a room invitation or
 published to Nostr. On Android it is encrypted using the Android Keystore
 and excluded from backups. The web app keeps it in this browser's local
@@ -19,8 +22,9 @@ unrelated relay when the saved configuration cannot be read.
 Under **Settings → Calls → Relay server**, open **Standby relay** and enter
 the second operator's TURN addresses and this device's login. Save and
 reopen the room with **Hide my IP** selected. The call starts on the
-primary. If an established peer connection loses that route, KithMoot
-restarts ICE using the saved standby login and keeps relay-only mode. Clear
+primary. If a pair cannot connect, the app tries the standby before a
+room relay. If an established peer connection loses its primary route,
+KithMoot restarts ICE with the standby and keeps relay-only mode. Clear
 the standby fields and save to remove just the backup.
 
 A connection file can include an optional `standby` object with its own

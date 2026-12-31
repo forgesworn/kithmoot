@@ -11,9 +11,10 @@ export function spryAppLink(hash: string): string {
 
 export function confirmSpryPairingTarget(hash: string, host: string,
   options: { desktop: boolean; syncAccount?: boolean; isCurrent: () => boolean }): Promise<boolean> {
+  const effect = `${host} can help connect your calls. KithMoot shares this relay automatically in new and existing rooms you own. In other rooms, you choose under Privacy and connection. Rooms hosted on a KithMoot node use that node. Your room and media keys stay in KithMoot.`
   if (options.desktop) return confirmAction({
     title: 'Pair Spry with KithMoot?',
-    message: `${host} will help connect your calls in every room. It is shared with other people automatically only in rooms you make; in other rooms, you choose in Privacy and connection. Your room and media keys stay in KithMoot. ${options.syncAccount ? 'The pairing is encrypted to your Nostr account and shared with your other signed-in devices.' : 'This pairing stays on this device.'}`,
+    message: `${effect} ${options.syncAccount ? 'The pairing is encrypted to your Nostr account and shared with your other signed-in devices.' : 'This pairing stays on this device.'}`,
     confirmLabel: 'Pair Spry', isCurrent: options.isCurrent,
   })
 
@@ -82,7 +83,7 @@ export function confirmSpryPairingTarget(hash: string, host: string,
   content.append(linkLabel, copy, phone, qr, message)
   return confirmAction({
     title: 'Where do you want to pair Spry?',
-    message: `${host} will help connect your calls. ${options.syncAccount ? 'Pairing here shares the pairing, encrypted, with your other devices signed into this Nostr account.' : 'Open the KithMoot app or pair this browser. Sign in with Nostr before pairing to share it with your other devices.'}`,
+    message: `${effect} ${options.syncAccount ? 'Pairing here shares the pairing, encrypted, with your other devices signed into this Nostr account.' : 'Open the KithMoot app or pair this browser. Sign in with Nostr before pairing to share it with your other devices.'}`,
     confirmLabel: options.syncAccount ? 'Pair this Nostr account' : 'Pair this browser', content, isCurrent: options.isCurrent,
   })
 }

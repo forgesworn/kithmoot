@@ -27,6 +27,7 @@
  */
 
 import { CameraBudget, capCameraSender, hasCameraPause, type CameraRung } from './camera-budget.js'
+import { noteLocalCandidate } from './ice-gathering.js'
 import { normaliseHex } from './hex.js'
 import { hideLocalAddressesInSignal, hideLocalCandidateJson, type AddressCarryingSignal, HIDE_HOST_CANDIDATES } from './local-address-filter.js'
 import { SignalChannel } from './signal-channel.js'
@@ -88,6 +89,8 @@ export interface SlotPeerOptions {
    *  generation-opening offer's `slots` map, so the app never guesses. */
   onTrack: (track: MediaStreamTrack, receiver?: unknown, role?: TrackRole) => void
   onConnectionState?: (state: RTCPeerConnectionState) => void
+  /** Only an accepted opening offer can change the pair's route. */
+  onAdoptTier?: (tier: RouteTier) => void
   /** Whether the remote roster currently advertises any unmuted media. */
   remotePublishing?: () => boolean
   /**
@@ -438,7 +441,10 @@ export class SlotPeer implements NegotiatingPeer {
     this.#conn = this.#newConnectionId()
     // The far end said which rung it is on; meeting it there is what stops
     // the two of them chasing each other round the ladder.
-    if (body.tier) this.#tier = body.tier
+    if (body.tier) {
+      this.#tier = body.tier
+      this.#opts.onAdoptTier?.(body.tier)
+    }
     this.#build()
     this.#channel = this.#openChannel({ peerConn: body.conn, expectedSeq: body.seq })
     // Fed through the channel rather than handled directly, so its seq is
@@ -512,6 +518,7 @@ export class SlotPeer implements NegotiatingPeer {
 
     pc.onicecandidate = (event) => {
       if (!event.candidate) return
+      noteLocalCandidate(pc, event.candidate)
       // Filtered here, before the channel numbers it: a candidate dropped
       // after it had a sequence number would leave a gap the far end reads
       // as loss. See src/local-address-filter.ts.
