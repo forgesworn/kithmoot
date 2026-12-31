@@ -200,8 +200,12 @@ test('with the node down, stopping leaves a pending request and no grants call, 
     // The worker retries on a timer and on the browser coming online.
     await s.paired.page.evaluate(() => window.dispatchEvent(new Event('online')))
     await expect.poll(async () => (await withdrawals(s.paired.page)).length, { timeout: 120_000, message: 'the retried removal settles the request' }).toBe(0)
-    const confirmed = s.paired.wire.filter(entry => entry.path === '/v1/grants/remove')
-    expect(confirmed.at(-1), 'the node confirmed the removal').toMatchObject({ status: 200, removed: true })
+    // The page can clear its queue before Playwright finishes reading the
+    // response body. Require the node's confirmation independently of the UI.
+    const removals = () => s.paired.wire.filter(entry => entry.path === '/v1/grants/remove')
+    await expect.poll(() => removals().at(-1), { message: 'the node confirmed the removal' })
+      .toMatchObject({ status: 200, removed: true })
+    const confirmed = removals()
     await expect(s.paired.page.locator('#spryShareNote')).not.toHaveText(SPRY_TEXT.rowPending)
 
     const after = await m.credentials()
