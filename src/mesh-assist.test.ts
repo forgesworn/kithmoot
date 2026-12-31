@@ -747,6 +747,50 @@ describe('the route timeout', () => {
     return { h, remote, direct: h.factory.to(remote.pub)! }
   }
 
+  it.each([true, false])('skips the empty direct offer only with a usable relay (ready %s)', async ready => {
+    vi.useFakeTimers()
+    try {
+      const { h, remote, direct } = await checking()
+      Object.assign(h.factory, { relayAvailable: () => ready })
+      Object.assign(direct, { iceGatheringState: 'complete' })
+      direct.onicecandidate?.({ candidate: null })
+      await vi.advanceTimersByTimeAsync(10)
+      expect(direct.closed).toBe(ready)
+      expect(h.mesh.routes.get(remote.pub)?.tier).toBe(ready ? 'turn' : 'direct')
+      h.close()
+    } finally { vi.useRealTimers() }
+  })
+
+  it('keeps checking a direct offer that did gather candidates', async () => {
+    vi.useFakeTimers()
+    try {
+      const { h, direct } = await checking()
+      Object.assign(h.factory, { relayAvailable: () => true })
+      direct.emitCandidate()
+      Object.assign(direct, { iceGatheringState: 'complete' })
+      direct.onicecandidate?.({ candidate: null })
+      await vi.advanceTimersByTimeAsync(10)
+      expect(direct.closed).toBe(false)
+      h.close()
+    } finally { vi.useRealTimers() }
+  })
+
+  it.each([true, false])('budgets a negotiated pair stuck in new only when a relay is ready (%s)', async ready => {
+    vi.useFakeTimers()
+    try {
+      const { h, remote, direct } = await checking()
+      Object.assign(h.factory, { relayAvailable: () => ready })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(direct.closed, 'no answer yet').toBe(false)
+      h.relay.publish(wrapSignal({ type: 'answer', roomId: ROOM_ID, sdp: 'v=0 answer' },
+        { senderSk: remote.sk, recipientPubkey: h.local.pub }))
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(direct.closed).toBe(ready)
+      expect(h.mesh.routes.get(remote.pub)?.tier).toBe(ready ? 'turn' : 'direct')
+      h.mesh.close()
+    } finally { vi.useRealTimers() }
+  })
+
   it('BUG: moves to TURN soon after direct checks start and find nothing, not ten seconds after the offer', async () => {
     // Measured in an emulated NAT matrix: a pair behind a symmetric NAT sat
     // in `checking` on the direct rung until the route timeout, so every
@@ -861,6 +905,51 @@ describe('after the ladder runs out', () => {
       // A fresh connection, on the first rung, not a revival of the dead one.
       expect(h.factory.instances.length).toBe(before + 1)
       expect(h.factory.to(remote.pub)?.context?.tier).toBe('direct')
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('BUG: starts a resting pair again when a relay login arrives, without lengthening its next rest', async () => {
+    // Measured on a loaded machine: a call with no relay ran out of rungs,
+    // then its owner paired a relay in the open room. The login was installed
+    // on connections the ladder had already closed, so nothing moved until
+    // the rest ended half a minute later.
+    vi.useFakeTimers()
+    try {
+      const remote = device(), other = device()
+      const h = harness({ exhaustedRetryMs: 30_000 })
+      h.session.setViews([person(remote.pub), person(other.pub)])
+      await vi.advanceTimersByTimeAsync(0)
+      const climbing = h.factory.to(other.pub)!
+      const exhaust = async () => {
+        for (let rung = 0; rung < 2; rung++) {
+          h.state(remote.pub, 'failed')
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: true })
+      }
+      await exhaust()
+      const before = h.factory.instances.length
+
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false, connected: false })
+      expect(h.factory.instances.length).toBe(before + 1)
+      expect(h.factory.to(remote.pub)?.context?.tier).toBe('direct')
+      // A pair that is still climbing keeps the connection it has.
+      expect(climbing.closed).toBe(false)
+      expect(h.factory.to(other.pub)).toBe(climbing)
+      // The rest that was cut short does not start the pair a second time.
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(h.factory.instances.length).toBe(before + 1)
+      expect(h.mesh.retryExhausted()).toBe(false)
+
+      // Failing again costs the first rest, not a doubled one.
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(31_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
       h.close()
     } finally {
       vi.useRealTimers()

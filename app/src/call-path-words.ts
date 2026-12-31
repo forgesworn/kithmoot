@@ -108,7 +108,7 @@ export function callPathView(input: CallPathInput): CallPathView {
       body = "Hide my IP address is on, so calls never connect directly. People on the call don't see your IP address."
     } else {
       head = 'No relay for calls'
-      body = 'Hide my IP address is on, so a call can only start in a room that brings its own relay. Set up a relay below, or turn off Hide my IP address.'
+      body = 'Hide my IP address is on. Calls need a relay from the room or one you set up below. You can still chat.'
     }
   } else if (!winner) {
     head = 'Direct only'

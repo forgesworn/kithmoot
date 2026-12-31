@@ -3311,6 +3311,12 @@ export class RoomSession {
     assertNodeRoomTransport(this.#admissionTransport, this.#opts.node, this.device)
   }
 
+  /** A relay login arrived mid-call: pairs resting after running out of
+   * routes start again now. See `Mesh.retryExhausted`. */
+  retryExhaustedCallRoutes(): boolean {
+    return this.#mesh?.retryExhausted() ?? false
+  }
+
   /** Renew node allocations, or repair only the named participant. Node
    * rooms have endpoint pairs and no forwarding routes. */
   refreshNodeCallConnections(remoteDevice?: string, recovery?: { rearmExhausted: true }, keep?: ReadonlySet<string>): boolean {

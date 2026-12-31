@@ -1,6 +1,20 @@
 import { localUfrag, movedToNewLogin, ROTATION_POLL_MS, ROTATION_PROOF_MAX_MS, selectedLocal } from '../../src/node-call-rotation.js'
 import type { PeerFactory } from '../../src/peer.js'
 
+// Both devices can receive fresh logins a few seconds apart. Delaying
+// from receipt on only one side can line their restart offers up exactly.
+// Give each side a different turn on the same eight-second clock, spread
+// across pairs. This only paces voluntary renewals. Glare handling and
+// proof of a selected relay still apply with skewed clocks or late timers.
+// Keep this calculation in step with Android's relayLoginDelayMs.
+export function relayLoginDelayMs(local: string, remote: string, connected: boolean, now: number): number {
+  if (!connected || !remote) return local < remote ? 2 * ROTATION_POLL_MS : 0
+  const half = 4_000
+  const prefix = (key: string) => Number.parseInt(key.slice(0, 4), 16) || 0
+  const offset = (prefix(local) + prefix(remote)) % half + (local < remote ? half : 0)
+  return (offset + 2 * half - now % (2 * half)) % (2 * half)
+}
+
 /** A slot peer ignores negotiationneeded. A new relay login needs its signed
  * restart offer and a selected relay candidate from the new ICE generation.
  * Leave the normal network-loss repair armed after an in-place renewal.
@@ -22,7 +36,7 @@ export class SpryRenewals {
    * of simultaneous renewals usually needs only one offer per pair.
    * Unless the call is `relayOnly`, it may be going direct. Such a call does
    * not depend on the login, so it is neither restarted nor replaced. */
-  renew(pc: RTCPeerConnection, defer: boolean, relayOnly: boolean): boolean {
+  renew(pc: RTCPeerConnection, waitMs: number, relayOnly: boolean): boolean {
     const owner = this.#peers.get(pc)
     if (!owner) return false
     owner.cancel?.()
@@ -79,7 +93,7 @@ export class SpryRenewals {
     }, ROTATION_PROOF_MAX_MS)
     owner.cancel = stop
     pc.addEventListener('signalingstatechange', note)
-    timer = setTimeout(check, defer ? 2 * ROTATION_POLL_MS : 0)
+    timer = setTimeout(check, waitMs)
     return true
   }
 }

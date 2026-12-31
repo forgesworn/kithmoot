@@ -94,10 +94,10 @@ interface Harness {
   ladder(): LadderState
 }
 
-function harness(opts: { rungLeft?: boolean } = {}): Harness {
+function harness(opts: { rungLeft?: boolean; opening?: FakeRTCPeerConnection; relayReady?: () => boolean; unavailable?: () => void } = {}): Harness {
   const clock = testClock()
   const log: string[] = []
-  const pc = deadConnection()
+  const pc = opts.opening ?? deadConnection()
   const h: Harness = {
     tier: 'direct',
     nextTierAsked: 0,
@@ -118,6 +118,7 @@ function harness(opts: { rungLeft?: boolean } = {}): Harness {
   h.controller = new PairController({
     device: 'ab'.repeat(32),
     advertised: () => ['mic', 'camera'],
+    initialRelay: opts.relayReady && { available: opts.relayReady, afterMs: 1000, unavailable: opts.unavailable },
     onNextTier: () => {
       h.nextTierAsked += 1
       log.push('next-tier')
@@ -131,14 +132,80 @@ function harness(opts: { rungLeft?: boolean } = {}): Harness {
       log.push('rest-over')
     },
     rest: { baseMs: 4_000 },
-    health: FAST,
+    health: opts.opening ? { ...FAST, graceMs: 8000 } : FAST,
     random: () => 0.5,
     clock,
   })
   h.controller.attach(stubPeer(pc, () => h.tier, log))
-  h.controller.connected()
+  if (!opts.opening) h.controller.connected()
   return h
 }
+
+describe('first connection on a restricted network', () => {
+  it('tries authorised TURN once a negotiated pair has had time to check, even if ICE stayed new', async () => {
+    const pc = deadConnection()
+    pc.connectionState = 'new'
+    let ready = false
+    const h = harness({ opening: pc, relayReady: () => ready })
+    await h.run(1500)
+    expect(h.log).toEqual([])
+    pc.localDescription = { type: 'answer', sdp: 'answer' }
+    await h.run(1000)
+    expect(h.log).toEqual([])
+    ready = true
+    await h.run(500)
+    expect(h.log).toEqual(['next-tier'])
+    expect(h.tier).toBe('turn')
+    h.controller.close()
+  })
+
+  it.each(['stable', 'have-local-offer'] as const)('can move immediately with no direct candidates (%s)', async state => {
+    const pc = deadConnection()
+    pc.connectionState = 'new'
+    pc.signalingState = state
+    pc.localDescription = { type: state === 'stable' ? 'answer' : 'offer', sdp: 'v=0\r\n' }
+    Object.assign(pc, { iceGatheringState: 'complete' })
+    const h = harness({ opening: pc, relayReady: () => true })
+    await h.run(500)
+    expect(h.tier).toBe('turn')
+    h.controller.close()
+  })
+
+  it('reports the absence of a relay once and keeps listening for a late private login', async () => {
+    const pc = deadConnection()
+    pc.connectionState = 'new'
+    pc.localDescription = { type: 'answer', sdp: 'v=0\r\n' }
+    Object.assign(pc, { iceGatheringState: 'complete' })
+    let ready = false, reports = 0
+    const h = harness({ opening: pc, relayReady: () => ready, unavailable: () => reports++ })
+    await h.run(2000)
+    expect(reports).toBe(1)
+    expect(h.nextTierAsked).toBe(0)
+    ready = true
+    await h.run(500)
+    expect(h.tier).toBe('turn')
+    h.controller.close()
+  })
+
+  it('leaves established connections and unanswered offers with the normal recovery ladder', async () => {
+    for (const connected of [true, false]) {
+      const pc = deadConnection()
+      pc.connectionState = 'connecting'
+      pc.localDescription = { type: 'offer', sdp: 'offer' }
+      pc.signalingState = connected ? 'stable' : 'have-local-offer'
+      const h = harness({ opening: pc, relayReady: () => true })
+      await h.run(1000)
+      expect(h.log).toEqual([])
+      if (connected) {
+        pc.connectionState = 'connected'
+        h.controller.connected()
+      }
+      await h.run(2000)
+      expect(h.nextTierAsked).toBe(0)
+      h.controller.close()
+    }
+  })
+})
 
 describe('a pair that delivers nothing', () => {
   it('BUG: escalates instead of rebuilding for ever', async () => {

@@ -1,7 +1,7 @@
 import { test, expect, type BrowserContext } from '@playwright/test'
 import { finalizeEvent, generateSecretKey, getPublicKey, type EventTemplate } from 'nostr-tools/pure'
 import { encrypt, decrypt, getConversationKey } from 'nostr-tools/nip44'
-import { openCallSettings, closeSettings } from './browser.js'
+import { createRoom, openCallSettings, closeSettings } from './browser.js'
 import { testRelaysFor } from './relays.js'
 
 function pairingHash() {
@@ -18,6 +18,24 @@ test('reading call relay settings does not create a visitor identity', async ({ 
     expect(await page.evaluate(() => localStorage.getItem('kithmoot.participant'))).toBeNull()
     await closeSettings(page)
   }
+})
+
+test('a pairing link opened in this tab keeps the open room and its draft when cancelled', async ({ page, baseURL }) => {
+  let claims = 0
+  await page.route('https://relay.example:3744/**', route => { claims++; return route.abort() })
+  await createRoom(page, baseURL!, testRelaysFor(baseURL!))
+  const address = page.url()
+  const input = page.locator('#chatInput')
+  await input.fill('Still in this room')
+  await page.goto(baseURL! + pairingHash())
+  const dialog = page.getByRole('dialog', { name: 'Where do you want to pair Spry?' })
+  await expect(dialog).toBeVisible()
+  expect(page.url()).toBe(address)
+  await dialog.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(dialog).toBeHidden()
+  await expect(input).toHaveValue('Still in this room')
+  expect(await page.evaluate(() => localStorage.getItem('kithmoot.spry-pairing.v1'))).toBeNull()
+  expect(claims).toBe(0)
 })
 
 test('a browser retains an unclaimed native pairing and offers a local phone QR', async ({ page, context, baseURL, browserName }) => {
@@ -123,7 +141,7 @@ test('pairing one signed-in browser follows the account and unpairing reaches an
     await a.locator('#spryPairingAdd').click()
     const confirm = a.getByRole('alertdialog', { name: 'Pair Spry with KithMoot?' })
     // What pairing does to other people: shared only in rooms you make, or by choice.
-    await expect(confirm).toContainText('will help connect your calls in every room. It is shared with other people automatically only in rooms you make; in other rooms, you choose in Privacy and connection.')
+    await expect(confirm).toContainText('shares this relay automatically in new and existing rooms you own. In other rooms, you choose under Privacy and connection.')
     await expect(confirm).not.toContainText('temporary relay access')
     await confirm.getByRole('button', { name: 'Pair Spry', exact: true }).click()
     await expect(a.locator('#spryPairingInput')).toHaveValue('')
@@ -156,6 +174,8 @@ test('pairing this browser requires the explicit browser choice', async ({ page,
   await page.goto(baseURL! + pairingHash())
   const dialog = page.getByRole('dialog', { name: 'Where do you want to pair Spry?' })
   await expect(dialog).toBeVisible()
+  await expect(dialog).toContainText('automatically in new and existing rooms you own')
+  await expect(dialog).toContainText('Rooms hosted on a KithMoot node use that node')
   expect(claims).toBe(0)
   await dialog.getByRole('button', { name: 'Pair this browser', exact: true }).click()
   await expect.poll(() => claims).toBe(1)

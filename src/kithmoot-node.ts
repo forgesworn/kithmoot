@@ -633,6 +633,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   const pendingRoutes = new Map<RTCPeerConnection, { from: string; to: string }>()
   let retryCurrentRoute = false
   const stopGathering = new WeakMap<RTCPeerConnection, () => void>()
+  const fullLogin = new WeakSet<RTCPeerConnection>()
   const prepareRepair = new WeakMap<RTCPeerConnection, () => void>()
   // In-place rotation: the protocol's end of a restart episode, the factory's
   // own recovery flags, and each connection still proving or awaiting its
@@ -669,9 +670,12 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   // BUNDLE shares media, but each TURN URL can still create allocations.
   // Prefer UDP, then TLS 443, then the remaining pinned routes. Remember the
   // usable client route for new peers; existing healthy peers keep theirs.
-  const rank = (url: string) => url.endsWith('transport=udp') ? 0 : /^turns:.*:443\?/.test(url) ? 1 : url.startsWith('turns:') ? 2 : 3
+  let firstRoute: string | undefined
+  const rank = (url: string) => url === firstRoute ? -1 : url.endsWith('transport=udp') ? 0 : /^turns:.*:443\?/.test(url) ? 1 : url.startsWith('turns:') ? 2 : 3
   const routes = () => [...credential.urls].sort((a, b) => rank(a) - rank(b))
   let preferredRoute: string | undefined
+  const preferredConnected = () => [...peers].some(peer => !retiring.has(peer) &&
+    peer.connectionState === 'connected' && selectedRoutes.get(peer) === preferredRoute)
   const configuration = (): RTCConfiguration => {
     if (!preferredRoute || !credential.urls.includes(preferredRoute)) preferredRoute = routes()[0]!
     return { bundlePolicy: 'max-bundle', iceTransportPolicy: 'relay',
@@ -776,8 +780,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       // An offline gathering round cannot select the post-outage route. First
       // retry the current URL with the newly authorised login. Otherwise commit
       // at most one shared advance after access succeeds, coalescing old peers.
-      const routeIsLive = [...peers].some(peer => peer.connectionState === 'connected' && selectedRoutes.get(peer) === preferredRoute)
-      if (!retryCurrentRoute && !routeIsLive) for (const { from, to } of pendingRoutes.values()) {
+      if (!retryCurrentRoute && !preferredConnected()) for (const { from, to } of pendingRoutes.values()) {
         if (from === preferredRoute && to !== preferredRoute && credential.urls.includes(to)) { preferredRoute = to; break }
       }
       pendingRoutes.clear(); retryCurrentRoute = false
@@ -982,7 +985,8 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       const cancelGathering = () => { clearTimeout(gatheringTimer); gatheringTimer = undefined }
       stopGathering.set(peer, cancelGathering)
       prepareRepair.set(peer, () => {
-        cancelGathering(); gathered = false; gotRelay = false; refused = false; switching = false; connected = false; recovering = false
+        cancelGathering(); fullLogin.delete(peer)
+        gathered = false; gotRelay = false; refused = false; switching = false; connected = false; recovering = false
       })
       peer.close = () => { cancelGathering(); clearTimeout(retiringTimers.get(peer)); retiringTimers.delete(peer); peers.delete(peer); pendingRestarts.delete(peer); rotations.get(peer)?.(); cancelHardClose(peer); end() }
       markMoved.set(peer, () => { connected = true; recovering = false })
@@ -1022,6 +1026,7 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
         // Capacity/authentication refusals are not evidence of a blocked
         // transport. Do not route around a quota by minting another login.
         if ([401, 403, 486, 508].includes(event.errorCode)) { refused = true; cancelGathering() }
+        if (event.errorCode === 486) fullLogin.add(peer)
         if ((event.errorCode === 486 || event.errorCode === 508) && allowed()) {
           try { options.onCallRefused?.(event.errorCode) } catch { /* An observer cannot change the call's routing. */ }
         }
@@ -1053,7 +1058,15 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
       retiring.add(peer); pendingRestarts.delete(peer); stopGathering.get(peer)?.()
       // Only a connected transport can preserve media during a handoff. Free
       // the other handles before their replacements request TURN allocations.
-      if (peer.connectionState !== 'connected') { peer.close(); return }
+      // A multi-interface browser can spend the entire login on this
+      // connection. Once signalling has retired it, release its allocations
+      // before a replacement using that same login gathers. A new login
+      // still gets the overlapping handover. A refusal never starts a retry.
+      if (peer.connectionState !== 'connected' || (fullLogin.has(peer) &&
+          peer.getConfiguration().iceServers?.some(server => server.username === credential.username))) {
+        peer.close()
+        return
+      }
       const remaining = Math.max(0, Math.min(20_000, (peerDeadlines.get(peer) ?? monotonic()) - monotonic()))
       retiringTimers.set(peer, setTimeout(() => peer.close(), remaining))
     }
@@ -1076,7 +1089,15 @@ export async function nodeCallFactory(record: NodeRoomRecord, device: Participan
   const recoverExpired = () => expired && !stopped ? renew() : Promise.resolve()
   return {
     factory,
-    reconnect: () => { preferredRoute = undefined; pendingRoutes.clear(); return renew(true) },
+    reconnect: () => {
+      // Returning online may leave a TLS-only network unchanged. Start with
+      // the route that is carrying the call, still with fresh permission.
+      // A new network can then try every other approved URL once, even UDP.
+      firstRoute = preferredConnected() ? preferredRoute : undefined
+      preferredRoute = firstRoute
+      pendingRoutes.clear()
+      return renew(true)
+    },
     recoverExpired, suspendForAccess,
     currentIceServers: () => allowed() && !expired && monotonic() < credentialDeadline
       ? [{ urls: routes(), username: credential.username, credential: credential.credential }] : [],

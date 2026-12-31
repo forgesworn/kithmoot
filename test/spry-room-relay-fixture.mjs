@@ -27,8 +27,8 @@ import { spawn, execFileSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { createServer as createHttpsServer } from 'node:https'
-import { request as httpRequest } from 'node:http'
-import { createServer as createNetServer } from 'node:net'
+import { request as httpRequest, createServer as createHttpServer } from 'node:http'
+import { connect, createServer as createNetServer } from 'node:net'
 import { tmpdir } from 'node:os'
 import { dirname, isAbsolute, join } from 'node:path'
 import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure'
@@ -36,7 +36,11 @@ import { finalizeEvent, generateSecretKey, getPublicKey } from 'nostr-tools/pure
 const FACADE_PORT = Number(process.env.E2E_SPRY_FACADE_PORT ?? 7795)
 const APP_PORT = Number(process.env.E2E_PORT ?? 5595)
 const HOST = process.env.E2E_SPRY_HOST ?? 'spry-node.example'
-const ENDPOINT = `https://${HOST}:${FACADE_PORT}`
+const tlsOnly = process.env.E2E_SPRY_TLS_ONLY === '1'
+const live = process.env.E2E_SPRY_LIVE_REVOCATION === '1'
+const connectPort = Number(process.env.E2E_SPRY_CONNECT_PORT ?? 0)
+const tlsPort = Number(process.env.E2E_SPRY_TLS_PORT ?? (connectPort ? 5349 : 443))
+const ENDPOINT = process.env.E2E_SPRY_PUBLIC === '1' || process.env.E2E_SPRY_EMULATOR ? `https://${HOST}` : new URL(`https://${HOST}:${FACADE_PORT}`).origin
 const APP_URL = `https://localhost:${APP_PORT}/j/`
 
 const binary = process.env.E2E_SPRY_NODE_BINARY ?? ''
@@ -53,13 +57,13 @@ const ownerSecret = generateSecretKey()
 const nodeSecret = randomBytes(32).toString('hex')
 let nodeChild
 let nodePort
-let facade
+let facade, proxy
 let stopping = false
 
 const observed = {
   nodeBinarySha256: sha256(readFileSync(binary)),
   relayBinarySha256: sha256(readFileSync(relayBinary)),
-  credentialRequests: 0, grantRequests: 0, claimRequests: 0, pairingRequests: 0,
+  tunnels: 0, credentialRequests: 0, grantRequests: 0, claimRequests: 0, pairingRequests: 0,
   deviceRequests: 0, vouchRequests: 0, removeRequests: 0, sealed: false, leakRefused: 0,
   cookies: false, referrer: false, query: false,
 }
@@ -122,6 +126,9 @@ async function startNode() {
       SPRY_PUBLIC_URL: ENDPOINT,
       SPRY_KITHMOOT_URL: APP_URL,
       SPRY_OWNER_KEYS: getPublicKey(ownerSecret),
+      // Unlisted and loopback only. No public advert relays are configured.
+      ...(process.env.E2E_SPRY_PUBLIC === '1' ? { SPRY_PUBLIC: 'true' } : {}),
+      ...(live ? { SPRY_LIVE_REVOCATION: 'true', SPRY_ROOM_SEAL: 'required' } : {}),
       SPRY_TURN_SECRET: nodeSecret,
       SPRY_STATE_FILE: join(root, 'pairings.json'),
       SPRY_HTTP_PORT: String(nodePort),
@@ -129,6 +136,13 @@ async function startNode() {
       SPRY_RELAY_IP: '127.0.0.1',
       SPRY_LOCAL_TEST: 'true',
       SPRY_RELAY_BINARY: relayBinary,
+      ...(tlsOnly ? {
+        SPRY_TLS_CERT_FILE: join(root, 'cert.pem'),
+        SPRY_TLS_KEY_FILE: join(root, 'key.pem'),
+        SPRY_TLS_PORT: String(tlsPort),
+        SPRY_TLS_ADVERTISE_DIRECT: 'false',
+        SPRY_TLS_443: 'true',
+      } : {}),
     },
     stdio: 'ignore',
   })
@@ -138,11 +152,15 @@ async function startNode() {
     if (!nodeChild) throw new Error('spry-node exited before it was ready')
     try {
       const status = JSON.parse((await nodeRequest('GET', '/v1/status')).body.toString())
-      if (status.ready === true) return
+      if (status.ready === true) {
+        if (live && status.liveRevocation !== true) break
+        return
+      }
     } catch { /* not listening yet */ }
     await new Promise((resolve) => setTimeout(resolve, 50))
   }
-  throw new Error('spry-node did not become ready')
+  await stopNode()
+  throw new Error(live ? 'Live revocation needs a supporting standard node (Spry 0.5.9 or later)' : 'spry-node did not become ready')
 }
 
 async function stopNode() {
@@ -189,17 +207,20 @@ async function handle(req, res) {
   if (url.pathname === '/fixture/stats' && req.method === 'GET') return reply(res, fixtureStats())
   if (url.pathname.startsWith('/fixture/')) {
     if (req.method !== 'POST' && !['/fixture/username-seen', '/fixture/registered'].includes(url.pathname)) return reply(res, { error: 'Not found' }, 404)
+    if (url.pathname === '/fixture/certificate' && process.env.E2E_SPRY_EMULATOR) {
+      return reply(res, { certificate: readFileSync(join(root, 'cert.pem'), 'utf8') })
+    }
     if (url.pathname === '/fixture/pairing') {
       const issued = await ownerRequest('/v1/pairings', {})
       return reply(res, { hash: new URL(issued.url).hash, expiresAt: issued.expiresAt })
     }
-    if (url.pathname === '/fixture/revoke') {
+    if (url.pathname === '/fixture/revoke' || url.pathname === '/fixture/reset') {
+      // Each case starts with fresh devices. Retire the last case's pairings
+      // before clearing the counters so a full run cannot exhaust all 16 slots.
       const { pairings } = await ownerRequest('/v1/pairings/list', {})
       for (const { id } of pairings) await ownerRequest('/v1/pairings/remove', { id })
-      return reply(res, { removed: pairings.length })
-    }
-    if (url.pathname === '/fixture/reset') {
-      for (const key of ['credentialRequests', 'grantRequests', 'claimRequests', 'pairingRequests', 'deviceRequests', 'vouchRequests', 'removeRequests', 'leakRefused']) observed[key] = 0
+      if (url.pathname === '/fixture/revoke') return reply(res, { removed: pairings.length })
+      for (const key of ['tunnels', 'credentialRequests', 'grantRequests', 'claimRequests', 'pairingRequests', 'deviceRequests', 'vouchRequests', 'removeRequests', 'leakRefused']) observed[key] = 0
       for (const key of ['cookies', 'referrer', 'query', 'sealed']) observed[key] = false
       for (const set of [...Object.values(signers), usernames, registered]) set.clear()
       return reply(res, { reset: true })
@@ -262,7 +283,16 @@ async function handle(req, res) {
   try { answer = await nodeRequest(req.method ?? 'GET', url.pathname + url.search, headers, Buffer.concat(chunks)) }
   catch { return reply(res, { error: 'unavailable' }, 503) }
   if (req.method === 'POST' && url.pathname === '/v1/credentials' && answer.status === 200) {
-    try { usernames.add(sha256(JSON.parse(answer.body.toString()).username)) } catch { /* not a credential answer */ }
+    const login = JSON.parse(answer.body.toString())
+    usernames.add(sha256(login.username))
+    if (tlsOnly && !connectPort) {
+      // A dedicated TLS-only deployment. In CONNECT mode the real node
+      // response goes through unchanged and the proxy enforces the policy.
+      login.urls = login.urls.filter(url => url === `turns:turn.${HOST}:443?transport=tcp`)
+      if (login.urls.length !== 1) return reply(res, { error: 'Node did not advertise TURN TLS 443' }, 503)
+      answer.body = Buffer.from(JSON.stringify(login))
+      answer.headers['content-length'] = String(answer.body.length)
+    }
   }
   if (req.method === 'POST' && answer.status === 200 && ['/v1/grants/devices', '/v1/grants/vouch'].includes(url.pathname)) {
     try {
@@ -278,9 +308,34 @@ async function handle(req, res) {
   res.end(answer.body)
 }
 
+// A restrictive network, with no general-purpose proxy. The browser must
+// ask for the advertised TLS hostname and port. Only the loopback Spry
+// listener can receive the tunnel, regardless of the supplied authority.
+async function startProxy() {
+  proxy = createHttpServer((_req, res) => res.writeHead(403).end())
+  proxy.on('connect', (req, client, head) => {
+    client.on('error', () => client.destroy())
+    if (req.url !== `turn.${HOST}:443`) { client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return }
+    const relay = connect(tlsPort, '127.0.0.1', () => {
+      observed.tunnels++
+      client.write('HTTP/1.1 200 Connection established\r\n\r\n')
+      if (head.length) relay.write(head)
+      client.pipe(relay).pipe(client)
+    })
+    relay.on('error', () => relay.destroy())
+    relay.on('close', () => client.destroy())
+    client.on('close', () => relay.destroy())
+  })
+  await new Promise((resolve, reject) => {
+    proxy.once('error', reject)
+    proxy.listen(connectPort, '127.0.0.1', resolve)
+  })
+}
+
 async function shutdown() {
   if (stopping) return
   stopping = true
+  proxy?.close()
   try { facade?.close(); facade?.closeAllConnections?.() } catch { /* already closed */ }
   await stopNode().catch(() => {})
   rmSync(root, { recursive: true, force: true })
@@ -292,9 +347,10 @@ process.on('SIGTERM', shutdown)
 try {
   const key = join(root, 'key.pem'), cert = join(root, 'cert.pem')
   execFileSync('openssl', ['req', '-x509', '-newkey', 'rsa:2048', '-nodes', '-keyout', key, '-out', cert, '-days', '1',
-    '-subj', `/CN=${HOST}`, '-addext', `subjectAltName=DNS:${HOST},DNS:localhost,IP:127.0.0.1`], { stdio: 'ignore' })
+    '-subj', `/CN=${HOST}`, '-addext', `subjectAltName=DNS:${HOST},DNS:turn.${HOST},DNS:localhost,IP:127.0.0.1`], { stdio: 'ignore' })
   chmodSync(key, 0o600)
   await startNode()
+  if (tlsOnly && connectPort) await startProxy()
   facade = createHttpsServer({ key: readFileSync(key), cert: readFileSync(cert) }, (req, res) => {
     handle(req, res).catch(() => { try { reply(res, { error: 'unavailable' }, 503) } catch { /* connection gone */ } })
   })

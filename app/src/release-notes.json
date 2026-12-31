@@ -1,9 +1,10 @@
 {
-  "id": "2026-12-31-signed-call-renewal",
+  "id": "2026-12-31-invited-calls",
   "date": "31 December 2026",
-  "title": "Keep signed calls connected",
+  "title": "Invite people to calls in new and saved rooms",
   "changes": [
-    "Fixed a drop about five minutes into some audio and video calls. KithMoot now switches to the new relay login before the old one expires.",
-    "This also works when only one caller requires Fleetwing or when the network needs a relay even with Hide my IP turned off."
+    "Pair a standard Spry node to let guests in ordinary rooms you created on this device request temporary call logins. Keep using the same invitation and chat history.",
+    "If your saved relay can’t connect you to someone, KithMoot can try the room’s relay for that connection. With Hide my IP address on, you choose whether to trust the host.",
+    "A stalled call can recover when a relay becomes available. Fixed a camera freeze when both ends tried to reconnect together."
   ]
 }

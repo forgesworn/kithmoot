@@ -49,7 +49,7 @@ describe('how calls connect (section 6.1)', () => {
   it('CS5: Hide my IP and nothing to carry the call', () => {
     const v = view({ hideIp: true })
     expect(v.head).toBe('No relay for calls')
-    expect(v.body).toBe('Hide my IP address is on, so a call can only start in a room that brings its own relay. Set up a relay below, or turn off Hide my IP address.')
+    expect(v.body).toBe('Hide my IP address is on. Calls need a relay from the room or one you set up below. You can still chat.')
     expect(v.rootSub).toBe('Hide my IP is on · no relay')
   })
   it('the order is relay server, Spry, the built-in relay, public', () => {

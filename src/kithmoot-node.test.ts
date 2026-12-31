@@ -144,6 +144,7 @@ describe('node TURN route gathering', () => {
       restartIce = vi.fn()
       setConfiguration = vi.fn((configuration: RTCConfiguration) => { this.configuration = configuration })
       constructor(public configuration: RTCConfiguration) { super() }
+      getConfiguration() { return this.configuration }
       fire(type: string, fields: object = {}) { this.dispatchEvent(Object.assign(new globalThis.Event(type), fields)) }
       gather() { this.iceGatheringState = 'gathering'; this.fire('icegatheringstatechange') }
       exhausted() { this.iceGatheringState = 'complete'; this.fire('icegatheringstatechange') }
@@ -186,6 +187,43 @@ describe('node TURN route gathering', () => {
       f.managed.factory.onRetiring!(old as unknown as ReturnType<typeof f.managed.factory>)
       expect(old.signalingState).toBe('closed')
       expect(f.fetcher).toHaveBeenCalledTimes(1)
+    } finally { f.managed.close() }
+  })
+  it('releases a retiring allocation if that login already reached its quota, without asking for another', async () => {
+    vi.useFakeTimers(); const f = await setup()
+    try {
+      const old = f.create(), sibling = f.create(1)
+      for (const peer of [old, sibling]) {
+        peer.gather(); peer.fire('icecandidate', { candidate: { type: 'relay' } })
+        peer.connectionState = 'connected'; peer.fire('connectionstatechange')
+      }
+      // A VPN and several other interfaces can fill a login before
+      // gathering finishes, even though one candidate carries the call.
+      old.fire('icecandidateerror', { errorCode: 486 })
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(old.signalingState).toBe('stable')
+      const login = old.configuration.iceServers![0]!.username
+      f.managed.factory.onRetiring!(old as unknown as ReturnType<typeof f.managed.factory>)
+      expect(old.signalingState).toBe('closed')
+      expect(sibling.signalingState).toBe('stable')
+      const next = f.create()
+      expect(next.configuration.iceServers![0]!.username).toBe(login)
+      expect(f.fetcher).toHaveBeenCalledTimes(1)
+      expect(f.reopenSignalling).not.toHaveBeenCalled()
+    } finally { f.managed.close() }
+  })
+  it('keeps the handover when a replacement already has its own login budget', async () => {
+    vi.useFakeTimers(); const f = await setup(undefined, () => true)
+    try {
+      const old = f.create()
+      old.gather(); old.fire('icecandidate', { candidate: { type: 'relay' } })
+      old.connectionState = 'connected'; old.fire('connectionstatechange')
+      old.fire('icecandidateerror', { errorCode: 486 })
+      await f.managed.reconnect()
+      f.managed.factory.onRetiring!(old as unknown as ReturnType<typeof f.managed.factory>)
+      expect(old.signalingState).toBe('stable')
+      expect(f.create().configuration.iceServers![0]!.username).not.toBe(old.configuration.iceServers![0]!.username)
+      expect(f.fetcher).toHaveBeenCalledTimes(2)
     } finally { f.managed.close() }
   })
   it('keeps a failed three-peer rebuild inside the replacement connection budget', async () => {
@@ -317,6 +355,33 @@ describe('node TURN route gathering', () => {
       expect(f.urls(f.create(1))).toEqual(f.urls(peer))
       await f.managed.reconnect()
       expect(f.urls(peer)).toEqual(udp)
+    } finally { f.managed.close() }
+  })
+  it('reuses a connected TLS route on reconnect and probes every other pinned route if the new network blocks it', async () => {
+    vi.useFakeTimers(); const f = await setup()
+    try {
+      const old = f.create(), udp = f.urls(old)
+      old.gather(); old.exhausted(); await vi.advanceTimersByTimeAsync(4000)
+      const tls443 = f.urls(old), login = old.configuration.iceServers![0]!.username
+      expect(tls443).toEqual([f.node.turnUrls.find(url => /^turns:.*:443\?/.test(url))])
+      old.gather(); old.fire('icecandidate', { candidate: { type: 'relay' } })
+      old.connectionState = 'connected'; old.fire('connectionstatechange')
+      await f.managed.reconnect()
+      expect(f.urls(old)).toEqual(tls443)
+      expect(old.configuration.iceServers![0]!.username).not.toBe(login)
+      f.managed.factory.onRetiring!(old as unknown as ReturnType<typeof f.managed.factory>)
+      const next = f.create()
+      expect(f.urls(next)).toEqual(tls443)
+      // An old transport can keep playing through handover without proving
+      // the route is usable for a new allocation.
+      for (const urls of [udp, [f.node.turnUrls.find(url => /^turns:.*:53499\?/.test(url))],
+        [f.node.turnUrls.find(url => /^turn:.*transport=tcp$/.test(url))]]) {
+        next.gather(); next.exhausted(); await vi.advanceTimersByTimeAsync(4000)
+        expect(f.urls(next)).toEqual(urls)
+        expect(next.configuration.iceTransportPolicy).toBe('relay')
+      }
+      next.gather(); next.exhausted(); await vi.advanceTimersByTimeAsync(5000)
+      expect(next.restartIce).toHaveBeenCalledTimes(3)
     } finally { f.managed.close() }
   })
   it('keeps a connected route through an empty later gathering round', async () => {

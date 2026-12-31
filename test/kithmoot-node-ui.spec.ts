@@ -1,4 +1,5 @@
 import { test, expect, chromium, _electron as electron, type Browser, type BrowserContext, type Page } from '@playwright/test'
+import { observeCallRoutes, reportCallRoutes } from './call-route-observer.js'
 import { execFileSync, spawn, type ChildProcess } from 'node:child_process'
 import { mkdtempSync, readFileSync, writeFileSync, rmSync } from 'node:fs'
 import { join as joinPath } from 'node:path'
@@ -361,6 +362,7 @@ test('a paired owner admits a guest without typing, exchanges chat and moving ca
       '--autoplay-policy=no-user-gesture-required', '--host-resolver-rules=MAP node.example 127.0.0.1,MAP turn.node.example 127.0.0.1', '--ignore-certificate-errors'] })
     async function device(owner = false) {
       const context = await newDeviceContext(mediaBrowser, baseURL!, { ignoreHTTPSErrors: true, serviceWorkers: 'block', viewport: { width: 1280, height: 860 } }); contexts.push(context)
+      await context.addInitScript(observeCallRoutes)
       if (process.env.E2E_NODE_FLEETWING === '1' || process.env.E2E_NODE_FLEETWING === (owner ? 'owner' : 'guest')) {
         await context.addInitScript(() => localStorage.setItem('kithmoot.call.fleetwing.v1', 'on'))
       }
@@ -571,6 +573,9 @@ test('a paired owner admits a guest without typing, exchanges chat and moving ca
     await expect(keeper.locator('#nodeOperations')).toContainText('Node confirmed: room access revoked and stored messages purged.')
     expect(await keeper.evaluate(() => Object.keys(localStorage).filter(k => k.startsWith('kithmoot.node-operation.v1.')).length)).toBe(0)
     expect(requests).not.toContain('/turn')
+  } catch (error) {
+    await reportCallRoutes(contexts.flatMap(context => context.pages()))
+    throw error
   } finally { for (const context of contexts) await context.close(); await browser?.close(); await fixture.close() }
 })
 
@@ -600,14 +605,25 @@ test('node peer replacements retain primary TURN candidates within the existing 
       managed.push(await nodeCallFactory(node, identity, () => queryNodeAccess(node, grantId, identity, { fetcher }),
         { fetcher, PeerConnection: ConfigurationPeer as unknown as typeof RTCPeerConnection }))
     }
-    browser = await chromium.launch({ args: ['--host-resolver-rules=MAP node.example 127.0.0.1,MAP turn.node.example 127.0.0.1', '--allow-loopback-in-peer-connection'] })
+    // Chromium on macOS resolves TURN/UDP outside its host-resolver rules.
+    // On that platform supply the fixture's loopback address at the socket
+    // boundary and use the desktop's single-interface policy. A Mac with
+    // several active VPNs may otherwise request many allocations per peer.
+    const mac = process.platform === 'darwin'
+    browser = await chromium.launch({ args: ['--host-resolver-rules=MAP node.example 127.0.0.1,MAP turn.node.example 127.0.0.1', '--allow-loopback-in-peer-connection',
+      ...(mac ? ['--force-webrtc-ip-handling-policy=default_public_interface_only'] : [])] })
     const page = await browser.newPage()
     const batches = []
     for (let batch = 0; batch < 2; batch++) {
       if (batch) await Promise.all(managed.map(call => call.reconnect()))
       const configurations = managed.map(call => {
         const peer = call.factory() as unknown as ConfigurationPeer
-        const configuration = structuredClone(peer.configuration); peer.close(); return configuration
+        const configuration = structuredClone(peer.configuration)
+        peer.close()
+        if (mac) for (const server of configuration.iceServers!) {
+          server.urls = [server.urls].flat().map(url => url.replace(/^turn:node\.example:/, 'turn:127.0.0.1:'))
+        }
+        return configuration
       })
       // Keep the first allocations alive to represent leases that have not
       // timed out on the old route. The fixture's quotas are unchanged.

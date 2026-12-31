@@ -36,10 +36,12 @@ describe('relayOnlyIceConfiguration', () => {
     expect(relayOnlyAvailable([{ urls: 'turn:r.example:3478', username: 'u', credential: 'c' }])).toBe(true)
   })
 
-  it('refuses a call with the existing message and never offers non-relay servers', () => {
+  it('keeps chat available without asking callers to expose their IP address', () => {
     const servers: RTCIceServer[] = [{ urls: 'stun:room.example:3478' }, { urls: 'turn:room.example:3478' }]
     expect(() => relayOnlyIceConfiguration(servers)).toThrow(RELAY_ONLY_NO_RELAY)
-    expect(RELAY_ONLY_NO_RELAY).toContain('Turn off \u201cHide my IP address on calls\u201d')
+    expect(RELAY_ONLY_NO_RELAY).toContain('Chat is available')
+    expect(RELAY_ONLY_NO_RELAY).toContain('“Hide my IP address on calls” stays on')
+    expect(RELAY_ONLY_NO_RELAY).not.toContain('Turn off')
     // A link carries no relay login, so no room owner can send one that works.
     expect(RELAY_ONLY_NO_RELAY).not.toContain('relay-enabled link')
     const ok = relayOnlyIceConfiguration([...servers, { urls: ['stun:x:1', 'turn:x:1'], username: 'u', credential: 'c' }])

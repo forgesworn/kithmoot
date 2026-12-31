@@ -25,6 +25,7 @@
  * from a call.
  */
 
+import { gatheredNothing } from './ice-gathering.js'
 import { PairHealth, PairLadder } from './pair-health.js'
 import type { LadderAction, PairHealthSample, SlotVerdict } from './pair-health.js'
 import type { ChannelClock } from './signal-channel.js'
@@ -114,6 +115,9 @@ export interface PairControllerOptions {
    * instead. The mesh owns the route table, so it is the mesh that answers.
    */
   onNextTier: () => boolean
+  /** Bound the first direct checks once both descriptions have arrived,
+   * only where a different configuration is actually available. */
+  initialRelay?: { available: () => boolean; afterMs: number; unavailable?: () => void }
   /**
    * Start this pair's route ladder again from the top rung.
    *
@@ -175,6 +179,9 @@ export class PairController {
    *  rebuilt, and everything measured about the old connection is about a
    *  connection that no longer exists. */
   #watchedGeneration = 0
+  #checkingSince?: number
+  #everConnected = false
+  #reportedMissingRelay = false
   /**
    * Whether the generation about to change is one this controller asked for.
    *
@@ -244,6 +251,9 @@ export class PairController {
       this.#ladder = 'healthy'
     }
     this.#peer = peer
+    this.#checkingSince = undefined
+    this.#everConnected = false
+    this.#reportedMissingRelay = false
     // A fresh connection has delivered nothing yet, so every grace starts
     // again; carrying the last one's silence across would condemn this one on
     // its first sample.
@@ -266,6 +276,7 @@ export class PairController {
   connected(): void {
     if (this.#closed) return
     this.#restAttempt = 0
+    this.#everConnected = true
     this.#ladder = 'healthy'
     this.#clearRest()
     // The grace runs from here, not from when the connection object was
@@ -300,6 +311,24 @@ export class PairController {
       this.#diagnose('rest over; trying this pair from the top rung')
       this.#onRestOver()
     })
+  }
+
+  /**
+   * What the pair was waiting on has changed, so the rest ends now.
+   *
+   * The rest was chosen when nothing could have worked: a relay login that
+   * arrives during it is a reason to walk the ladder again at once. The
+   * attempt is not counted, so a pair that fails again rests as long as it
+   * would have and no longer. False when the pair was not resting.
+   */
+  endRest(): boolean {
+    if (this.#closed || this.#suspended || this.#restTimer === undefined) return false
+    this.#clearRest()
+    this.#restAttempt = Math.max(0, this.#restAttempt - 1)
+    this.#ladder = 'healthy'
+    this.#diagnose('rest cut short; trying this pair from the top rung')
+    this.#onRestOver()
+    return true
   }
 
   /**
@@ -385,8 +414,10 @@ export class PairController {
   #observe(sample: PairHealthSample): void {
     if (this.#closed || this.#suspended) return
     const generation = this.#peer?.generation ?? 0
-    if (generation !== this.#watchedGeneration) {
+    const replaced = generation !== this.#watchedGeneration
+    if (replaced) {
       this.#watchedGeneration = generation
+      this.#checkingSince = undefined
       // A fresh connection has delivered nothing yet, so the grace starts
       // again whoever asked for it.
       this.#health.reset(sample.at)
@@ -398,8 +429,32 @@ export class PairController {
       }
       this.#steps.reset()
       this.#ladder = 'healthy'
-      return
     }
+    // On networks with no usable UDP candidates ICE can stay 'new'
+    // indefinitely. If there are none at all an answer cannot help,
+    // otherwise the checking budget starts only after negotiation.
+    const relay = this.#opts.initialRelay
+    const pc = this.#peer?.connection
+    if (relay && !this.#everConnected && this.#peer?.tier === 'direct' &&
+        pc?.localDescription && (pc.connectionState === 'new' || pc.connectionState === 'connecting')) {
+      const negotiated = pc.signalingState === 'stable'
+      if (negotiated) this.#checkingSince ??= sample.at
+      const stalled = negotiated && this.#checkingSince !== undefined && sample.at - this.#checkingSince >= relay.afterMs
+      const empty = (negotiated || pc.signalingState === 'have-local-offer') && gatheredNothing(pc)
+      if (empty || stalled) {
+        if (!relay.available()) {
+          if (!this.#reportedMissingRelay) {
+            this.#reportedMissingRelay = true
+            relay.unavailable?.()
+          }
+        } else if (this.#opts.onNextTier()) {
+          this.#diagnose('initial direct checks did not connect; trying the available relay')
+          return
+        }
+      }
+    }
+    // The sample itself still belongs to the previous generation.
+    if (replaced) return
     this.#steps.observe(sample)
     if (this.#steps.state !== 'resting') this.#ladder = this.#steps.state
   }

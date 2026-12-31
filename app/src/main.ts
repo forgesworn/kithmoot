@@ -476,14 +476,15 @@ import {
 import { diagnosticConnections, recordConnection } from './connection-recorder.js'
 import { installDiagnosticsPanel, type DiagnosticsPanel, type DiagnosticsScope } from './diagnostics-panel.js'
 import { CALL_RELAY_KEY, CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
-import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts } from './public-call-relays.js'
+import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, PUBLIC_RELAY_START_FAILED, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts } from './public-call-relays.js'
 import type { PublicRelayLogin } from '../../src/public-call-relays.js'
 import { completeSpryPairing, parseSpryPairingInput, loadSpryPairing, saveSpryPairing, removeSpryPairing, loadSavedSpryOffer, saveSpryOffer, loadSpryShare, saveSpryShare, loadSpryConsent, saveSpryConsent, parseAccountSpryPairing, adoptAccountSpryPairing } from './spry-pairing.js'
 import { SpryWithdrawals, SPRY_TEXT, spryRemedy, closedRoomWithdrawal, unpairSpryHere, finishSpryUnpair } from './spry-withdrawals.js'
 import { confirmSpryPairingTarget } from './spry-pairing-prompt.js'
 import { SpryAccountSync } from './spry-account-sync.js'
 import { SpryRoom } from './spry-room.js'
-import { SpryRenewals } from './spry-renewal.js'
+import { relayLoginDelayMs, SpryRenewals } from './spry-renewal.js'
+import { SavedRelayFallback } from './saved-relay-fallback.js'
 import { RelayOutsideTests } from './relay-outside-test.js'
 import { addressHost, callPathView, spryFailureLine, type CallPathInput } from './call-path-words.js'
 import { createRelayPage, type RelayCheckCandidate, type RelayCheckRoom } from './relay-settings-page.js'
@@ -1257,7 +1258,7 @@ const publicCallRelays = new PublicCallRelays({
   },
 })
 /** Each session's use of a discovered relay for its call, if any. */
-const publicRelayRoutes = new WeakMap<RoomSession, { start(): Promise<void>; end(): void }>()
+const publicRelayRoutes = new WeakMap<RoomSession, { canChoose(): boolean; start(): Promise<string | undefined>; end(): void }>()
 /** Said in place of the generic notice once a discovered relay is lost. */
 let callRelayLostNotice: string | undefined
 const browserLink = new BrowserLink(startBrowserLink)
@@ -1415,6 +1416,9 @@ function noteRelayMissing(missing: boolean): void {
   const note = $('relayMissingNote')
   note.textContent = callRelayLostNotice ?? RELAY_MISSING_NOTICE
   note.hidden = !missing
+  const canChoose = missing && !dockedCall && session && publicRelayRoutes.get(session)?.canChoose()
+  $('relayFindBeforeCall').hidden = !canChoose || !!session?.call
+  $('relayFindAfterCall').hidden = !canChoose || !session?.call
   renderCallDiagnosticsEntry()
 }
 
@@ -4716,6 +4720,8 @@ function renderSpryShareChoice(): void {
   const waiting = relay!.withdrawal
   $('spryShareNote').textContent = waiting === 'pending' ? SPRY_TEXT.rowPending
     : waiting ? SPRY_TEXT.rowWithheld
+    : sessionHasRelayServer.has(s!)
+    ? 'Sharing lets guests request temporary logins from a standard Spry node. Your saved relay password stays on this device.'
     : on
     ? 'Everyone in this room can make calls through your call relay.'
     : 'Rooms you make use your call relay automatically. Turn this on to let everyone here use it too.'
@@ -8652,7 +8658,7 @@ function showRoomUi(): void {
   $('identity').hidden = false
   $('joinRoomForm').hidden = false
   $('arrivalActions').hidden = true
-  $('arrivalActions').before($('status'), $('failureDiagnostics'))
+  $('arrivalActions').before($('status'), $('relayFindBeforeCall'), $('failureDiagnostics'))
   $('notify').hidden = true
   hideRoomsList()
   // A room, or its door, is the main pane: below 900 px it sits over the list.
@@ -8792,7 +8798,7 @@ function showRoomTools(): void {
   // the rooms list; in a room it moves under the box to write in, because
   // the room takes the whole screen and anything after it is below the
   // fold. Moved rather than duplicated, and leaving a room reloads.
-  $('roomArea').append($('status'), $('failureDiagnostics'))
+  $('roomArea').append($('status'), $('relayFindBeforeCall'), $('failureDiagnostics'))
 }
 
 /**
@@ -9295,7 +9301,7 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack }, 
   }
   // Below the room's own TURN or Spry offer, above the default: a relay
   // the person chose from public adverts, asked for a login now.
-  await progress.wait('relay', Promise.resolve(publicRelayRoutes.get(s)?.start())).catch(() => {})
+  const publicProblem = await progress.wait('relay', Promise.resolve(publicRelayRoutes.get(s)?.start())).catch(() => undefined)
   if (moved()) return stopped()
   await progress.wait('servers', Promise.resolve(sessionIcePrepare.get(s)?.()))
   if (moved()) return stopped()
@@ -9305,7 +9311,7 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack }, 
   if (sessionRelayBlocked.get(s) === true) {
     noteRelayMissing(true)
     // The call screen is not open, so the status line carries both.
-    throw new Error(`${RELAY_ONLY_NO_RELAY} ${RELAY_MISSING_NOTICE}`)
+    throw new Error(`${RELAY_ONLY_NO_RELAY} ${publicProblem ?? RELAY_MISSING_NOTICE}`)
   }
   // The user gesture the gain path needs to open an AudioContext that is
   // not born suspended - see remote-volume.ts. Harmless to call whether or
@@ -16363,7 +16369,7 @@ function mayUseMemberRelay(s: RoomSession, relayOnly: boolean, host: string | un
 
 /** Ask once whether to use the member relay this room offers; true when the
  *  person said yes and the choice is now remembered. */
-async function chooseMemberRelay(s: RoomSession): Promise<boolean> {
+async function chooseMemberRelay(s: RoomSession, current = () => session === s): Promise<boolean> {
   const blockedHost = () => spryRooms.get(s)?.blocked()?.host
   // A member's copy of the offer can arrive before the host's own, and only
   // the host's own names them: give it a few seconds before refusing.
@@ -16375,7 +16381,7 @@ async function chooseMemberRelay(s: RoomSession): Promise<boolean> {
       off = s.onPeerDescriptors(() => { if (blockedHost()) finish() })
       if (done) off()
     })
-    if (session !== s) return false
+    if (!current()) return false
   }
   const host = blockedHost()
   if (!host || host === s.participant) return false
@@ -16388,7 +16394,7 @@ async function chooseMemberRelay(s: RoomSession): Promise<boolean> {
       const timer = setTimeout(finish, 3000)
       off = s.onChange(() => { if (view()?.name) finish() })
     })
-    if (session !== s) return false
+    if (!current()) return false
   }
   const name = shownAs(host, view()?.name).name ?? shortKey(host)
   if (!await confirmRoomAction({
@@ -16396,7 +16402,7 @@ async function chooseMemberRelay(s: RoomSession): Promise<boolean> {
     message: `${name} will see your address; others won't.`,
     confirmLabel: 'Use relay',
     cancelLabel: 'Not now',
-  }) || session !== s) return false
+  }) || !current()) return false
   try { saveSpryConsent(localStorage, s.participant, host) } catch { return false }
   return true
 }
@@ -22237,6 +22243,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     const deviceId = getPublicKey(deviceSk)
     if (!chatOnly) myDeviceId = deviceId
     const roomNode = nodeRoom
+    const allowsPublicRelay = !roomNode && !chatOnly && !isQuietPolicy(roomPolicy)
     const ownConnections = new Set<string>()
     const latestConnections = new Map<string, RTCPeerConnection>()
     // Receiver binding, video recovery and uplink sampling share this
@@ -22278,6 +22285,9 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       })
     }
     let created: RoomSession | undefined
+    const reportMissingRelay = () => {
+      if (created?.call && mediaSession() === created && !turnRelayConfigured) noteRelayMissing(true)
+    }
     let nodeRuntime: BrowserNodeRuntime | undefined
     if (roomNode) {
       // Never two connections to the node for one room: the bell listener
@@ -22391,9 +22401,24 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     let beforePublicRelay: RTCIceServer[] | undefined
     const roomTurn = !isDefaultIceUrls(roomIceUrls) && roomIceUrls.some(url => /^turns?:/i.test(url))
     const alive = (): boolean => created ? session === created || dockedCall?.session === created : generation === roomGeneration
+    // A fixed-slot link needs an explicit offer for a new login, whether
+    // the local user required signed media or their caller did.
+    const spryRenewals = !nodeRuntime?.forwarding && !roomNode ? new SpryRenewals() : undefined
+    const installRelay = (pc: RTCPeerConnection, servers: RTCIceServer[], restart = true) => {
+      const config = pc.getConfiguration()
+      // An explicit withdrawal clears the old login. A relay-only call
+      // stays relay-only even while it has no usable server.
+      const next = relayOnly
+        ? hasRelay(servers) ? relayOnlyIceConfiguration(servers) : { iceServers: [], iceTransportPolicy: 'relay' as const }
+        : { iceServers: servers }
+      callRelaySetConfiguration(pc, { ...config, ...next })
+      if (!restart) return
+      const wait = relayLoginDelayMs(deviceId, connectionDevices.get(pc) ?? '', pc.connectionState === 'connected', Date.now())
+      if (!hasRelay(servers) || !spryRenewals?.renew(pc, wait, relayOnly)) pc.restartIce()
+    }
     let pendingIceRefresh: Promise<void> | undefined
     const refreshIce = (): Promise<void> => {
-      if (roomNode || standbyIce) return Promise.resolve()
+      if (roomNode || deviceRelay) return Promise.resolve()
       if (spryActive) return Promise.resolve()
       if (publicCall) {
         // Renewal runs only while this session has a call.
@@ -22422,15 +22447,10 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // A retry may finish after the TURN rung was created without a
           // login. Give that rung the newly available relay and restart its
           // gathering; healthy direct media is left alone.
-          for (const key of ownConnections) {
-            if (!relayOnly && !key.startsWith('turn:')) continue
-            const pc = openConnections.get(key)
-            if (!pc || pc.signalingState === 'closed') continue
-            try {
-              const config = pc.getConfiguration()
-              callRelaySetConfiguration(pc, relayOnly ? { ...config, ...relayOnlyIceConfiguration(fresh) } : { ...config, iceServers: fresh })
-              if (pc.connectionState !== 'connected') pc.restartIce()
-            } catch { /* A later route attempt uses the fresh list. */ }
+          for (const [key, pc] of latestConnections) {
+            if ((!relayOnly && !key.startsWith('turn:')) || pc.signalingState === 'closed') continue
+            try { installRelay(pc, fresh, pc.connectionState !== 'connected') }
+            catch { /* A later route attempt uses the fresh list. */ }
           }
         })
         .catch(() => {})
@@ -22438,13 +22458,19 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       return pendingIceRefresh
     }
     if (!chatOnly && !relayOnly && isDefaultIceUrls(roomIceUrls)) void refreshIce()
+    let savedFallback: SavedRelayFallback | undefined
     const factory: PeerFactory = nodeRuntime?.factory ?? ((context?: PeerContext) => {
-      const available = liveIceServers(resolvedIceServers)
+      const mayRelay = relayOnly || context?.tier === 'turn'
+      const backup = mayRelay ? savedFallback?.forPeer(created?.callJoin, context?.remoteDevice) : undefined
+      const available = backup ? withDeviceStun(backup, deviceStun) : liveIceServers(resolvedIceServers)
       const standby = context?.remoteDevice && standbyDevices.has(context.remoteDevice) ? standbyIce : undefined
       const configuration = relayOnly
-        ? standby ?? relayOnlyIceConfiguration(available)
+        ? standby && !backup ? standby : relayOnlyIceConfiguration(available)
         : { iceServers: context?.tier === 'turn' ? available : stunOnly }
-      const pc = callRelayPeerConnection(configuration)
+      // One transport per peer for audio, video and screen sharing, as on
+      // Android and in node rooms. Gathering separate relay allocations for
+      // each slot can spend the whole login on the first person.
+      const pc = callRelayPeerConnection({ ...configuration, bundlePolicy: 'max-bundle' })
       if (standby) standbyConnections.add(pc)
       // Every connection contributes to the reachability measurement. It
       // costs nothing - these candidates were gathered anyway - and it is the
@@ -22457,8 +22483,13 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       // fresh connection when it escalates, and the one being replaced lives
       // on until it closes itself.
       registerConnection(pc, context)
+      if (mayRelay) savedFallback?.watch(pc, context?.remoteDevice, !!backup)
       return pc as unknown as RTCPeerConnectionLike
     })
+    if (!relayOnly) {
+      factory.relayAvailable = () => hasRelay(liveIceServers(resolvedIceServers))
+      factory.onRelayUnavailable = reportMissingRelay
+    }
     factory.onCameraBudgetReady = speechPriority.register
     if (standbyIce) {
       factory.freshRelayAnswer = true
@@ -22562,10 +22593,13 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       automaticFleetwing.set(owner, { join, mode })
       return mode.create
     } : undefined
-    // Signed links need it whether this device asked for them or another
-    // caller did, and with or without Hide my IP.
-    const spryRenewals = !forwarding && !roomNode && !deviceRelay ? new SpryRenewals() : undefined
-    if (spryRenewals) factory.onIceRestartReady = spryRenewals.register
+    if (spryRenewals) {
+      const watchStandby = factory.onIceRestartReady
+      factory.onIceRestartReady = (...args) => {
+        watchStandby?.(...args)
+        spryRenewals.register(...args)
+      }
+    }
     const forwarderMedia = !roomNode && !fleetwing ? new BrowserForwarderMediaPipeline() : undefined
     const forwarderMediaOptions = forwarderMedia?.available
       ? { forwarderMedia: () => forwarderMedia.ready, forwarderMediaPipeline: forwarderMedia }
@@ -22642,6 +22676,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // The chips say which rung a connection is on, so they move when it does.
           onRoute: (device, route) => {
             callTimeline.record('route-tier-change', short(device), route.tier)
+            if (route.tier === 'turn' && !route.connected) reportMissingRelay()
             repaint()
           },
           onDiagnostic: (event) => callTimeline.record(event.kind, short(event.device), event.detail),
@@ -22717,6 +22752,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // The chips say which rung a connection is on, so they move when it does.
           onRoute: (device, route) => {
             callTimeline.record('route-tier-change', short(device), route.tier)
+            if (route.tier === 'turn' && !route.connected) reportMissingRelay()
             repaint()
           },
           onDiagnostic: (event) => callTimeline.record(event.kind, short(event.device), event.detail),
@@ -22774,6 +22810,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     s.onChange((views) => {
       const isDocked = dockedCall?.session === s
       if (session !== s && !isDocked) return
+      savedFallback?.setJoin(s.callJoin)
       ingestLiveRecordings(s)
       if (s === mediaSession()) {
         const byDevice = new Map<string, string[]>()
@@ -22831,29 +22868,34 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       sessionRelayBlocked.set(s, relayOnly && !turnRelayConfigured)
       if (turnRelayConfigured) noteRelayMissing(false)
       let failed = false
-      for (const key of ownConnections) {
-        const pc = openConnections.get(key)
-        if (!pc || pc.signalingState === 'closed') continue
-        try {
-          const config = pc.getConfiguration()
-          const mayRelay = relayOnly || key.startsWith('turn:')
-          const serversForLink = mayRelay ? resolvedIceServers : stunOnly
-          callRelaySetConfiguration(pc, relayOnly ? { ...config, ...relayOnlyIceConfiguration(serversForLink) } : { ...config, iceServers: serversForLink })
-          const defer = deviceId < (connectionDevices.get(pc) ?? '')
-          if (!mayRelay || !turnRelayConfigured || !spryRenewals?.renew(pc, defer, relayOnly)) pc.restartIce()
-        } catch { failed = true /* Existing media keeps its current allocation until reconnect. */ }
+      // Failed transports leave the media registry before a late login
+      // arrives. They can still restart until this room replaces them.
+      for (const [key, pc] of latestConnections) {
+        if (pc.signalingState === 'closed' || (!relayOnly && !key.startsWith('turn:'))) continue
+        try { installRelay(pc, resolvedIceServers) }
+        catch { failed = true /* Existing media keeps its current allocation until reconnect. */ }
       }
+      // A pair that ran out of routes before the login arrived has no
+      // connection left to install it on, and would rest out its retry.
+      if (turnRelayConfigured) s.retryExhaustedCallRoutes()
       return !failed
     }
     if (deviceRelay) sessionHasRelayServer.add(s)
-    if (!roomNode && !roomUsesBothy && (!deviceRelay || spryPairing)) {
+    // A pairing can arrive while this room is open. Even a device with
+    // its own primary and standby can share a paired relay with guests.
+    if (!roomNode && !roomUsesBothy) {
+      let fallbackJoin: string | undefined
       let chosen = false
       try { chosen = loadSpryShare(localStorage, s.participant, s.roomId) } catch { /* Storage blocked: not shared. */ }
       const saved = loadSavedSpryOffer(localStorage, s.participant, s.roomId)
       const relay = new SpryRoom(s, spryPairing, servers => {
         if (!alive()) return
-        // The relay server outranks Spry for this device's own calls.
-        if (deviceRelay) return
+        if (deviceRelay) {
+          savedFallback?.update(servers)
+          // A pair resting between attempts has no connection to take it.
+          if (hasRelay(servers)) s.retryExhaustedCallRoutes()
+          return
+        }
         spryActive = true
         // The room's Spry offer outranks a discovered relay.
         if (publicCall) { publicCall.end(); publicCall = undefined; publicRelayInUse = false; beforePublicRelay = undefined; callRelayLostNotice = undefined }
@@ -22872,9 +22914,63 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         saveShare: on => { try { saveSpryShare(localStorage, s.participant, s.roomId, on) } catch { /* Kept for this visit only. */ } },
         changed: () => { if (session === s) renderSpryShareChoice() },
         ownFailure: at => { if (spryPairing && loadSpryPairing(localStorage, s.participant)) { spryFailedAt = at; renderSpryPage(); renderCalls() } },
-        mayUse: host => mayUseMemberRelay(s, relayOnly, host),
+        mayUse: host => (!deviceRelay || !!s.callJoin && fallbackJoin === s.callJoin) && mayUseMemberRelay(s, relayOnly, host),
         loopbackTurn: import.meta.env.VITE_E2E_SPRY_LOOPBACK_TURN === 'true',
         localTurn: endpoint => { const own = builtInSpryPairing(s.participant); return own?.endpoint === endpoint ? own.local : undefined } })
+      // No public discovery and no change of device settings.
+      if (deviceRelay && !forwarding) {
+        const request = async (join: string) => {
+          const current = () => alive() && s.callJoin === join
+          if (!current()) return false
+          fallbackJoin = join
+          // The server may be offered between the first press and the
+          // relay attempt. A cached login must wait for the same consent.
+          if (relayOnly && !relay.blocked()) await relay.prepare(true).catch(() => {})
+          if (!current()) return false
+          if (relayOnly) {
+            const blocked = relay.blocked()
+            if (!blocked) return true
+            if (!blocked.host) return 'unnamed' as const
+            if (session !== s || !await chooseMemberRelay(s, () => session === s && current())) return false
+          }
+          if (!current()) return false
+          await relay.prepare().catch(() => { /* A late grant can still arrive. */ })
+          return current() && (!relayOnly || !relay.blocked())
+        }
+        // Established calls already use the standby on loss. A primary
+        // that never connected cannot signal a loss. Give its standby the
+        // same priority before asking about another person's server.
+        const tryStandby = standbyIce && ((pc: RTCPeerConnection) => {
+          if (!alive() || standbyConnections.has(pc)) return false
+          try { installRelay(pc, standbyIce.iceServers!) } catch { return false }
+          standbyRoute.restarting(pc)
+          standbyConnections.add(pc)
+          const device = connectionDevices.get(pc)
+          if (device) standbyDevices.add(device)
+          return true
+        })
+        savedFallback = new SavedRelayFallback(request, (pc, servers) => {
+          if (!alive()) return
+          const savedRoute = standbyIce && standbyConnections.has(pc) ? standbyIce.iceServers! : resolvedIceServers
+          try {
+            if (!s.callJoin || fallbackJoin !== s.callJoin) {
+              // Leaving a call keeps the chat open. Forget its borrowed
+              // login without starting a negotiation on the way out.
+              if (!servers.length) installRelay(pc, savedRoute, false)
+              return
+            }
+            installRelay(pc, servers.length ? withDeviceStun(servers, deviceStun) : savedRoute)
+          } catch { /* A future renewal can still repair this connection. */ }
+        }, () => latestConnections.values(), tryStandby)
+        if (relayOnly) {
+          // The host can pair while this call is waiting. RoomSession
+          // reports peer descriptors just before the room descriptor.
+          s.onPeerDescriptors(() => queueMicrotask(() => {
+            const join = s.callJoin
+            if (session === s && join && join === fallbackJoin && relay.blocked()?.host && savedFallback?.offerArrived(join)) s.retryExhaustedCallRoutes()
+          }))
+        }
+      }
       spryRooms.set(s, relay)
       relayOutsideTests.set(s, new RelayOutsideTests(s, relay))
       spryRoomMadeHere.set(s, madeHere)
@@ -22901,22 +22997,28 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         sessionRelayBlocked.set(s, true)
       } else applyCallServers(base)
     }
+    const canChoose = () => alive() && accountNetwork.nostr && allowsPublicRelay &&
+      !spryActive && !roomTurn && !ownCallRelayConfigured() &&
+      publicRelaysMayRun({ enabled: true, spryPairing: !!spryPairing, handEntered: !!deviceRelay })
     publicRelayRoutes.set(s, {
+      canChoose,
       start: async () => {
-        if (roomNode || chatOnly || roomUsesBothy || spryActive || roomTurn || publicCall ||
-            !publicRelaysMayRun({ enabled: publicCallRelays.enabled, spryPairing: !!spryPairing, handEntered: !!deviceRelay })) return
+        if (!canChoose() || publicCall || !publicCallRelays.enabled) return
+        let problem: string | undefined
         const call = new PublicRelayCall(publicCallRelays, {
           apply: applyPublicRelay,
           relayOnly,
-          superseded: () => spryActive || !alive(),
+          superseded: () => !canChoose(),
           notice: text => {
             if (!alive()) return
+            if (text === PUBLIC_RELAY_START_FAILED) problem = text
             if (text === PUBLIC_RELAY_LOST || text === PUBLIC_RELAY_LOST_RELAY_ONLY) { callRelayLostNotice = text; noteRelayMissing(true) }
             else setStatus(text)
           },
         })
         publicCall = call
         if (!await call.start() && publicCall === call) publicCall = undefined
+        return problem
       },
       end: () => {
         const call = publicCall
@@ -23813,7 +23915,7 @@ function showRoomsList(): void {
   $('home').hidden = false
   $('identity').hidden = true
   $('identityMore').hidden = true
-  $('homeStatus').append($('status'), $('failureDiagnostics'))
+  $('homeStatus').append($('status'), $('relayFindBeforeCall'), $('failureDiagnostics'))
   // Notifications & sound lives in Settings now, not loose on the page -
   // see enterSettings, which is the only thing that ever unhides it here.
   $('notify').hidden = true
@@ -28950,7 +29052,7 @@ function renderSpryPage(): void {
     if (pairing) {
       state = 'paired'
       head = `Paired with ${pairing.endpoint.startsWith('spry:') ? 'your Spry node' : new URL(pairing.endpoint).hostname}`
-      fact = "Your calls use it everywhere. Rooms you make share it. In other rooms, turn on Share my call relay here in the room's Privacy and connection."
+      fact = "New and existing rooms you own share it automatically. In other rooms, turn on Share my call relay here under Privacy and connection. Rooms hosted on a KithMoot node use that node."
     }
   } catch {
     state = 'unreadable'
@@ -29229,17 +29331,39 @@ function cancelPublicRelayCheck(): void {
 }
 /** Whether a Spry pairing or a hand-entered relay is set, in which case no
  *  discovery query or login request is made. */
-function publicRelaysOutranked(): boolean {
+function ownCallRelayConfigured(): boolean {
   try {
     const participant = currentParticipant()
     return !!(participant && ownSpryPairing(participant)) || !!loadCallRelay(localStorage)
   } catch { return true }
 }
+// Discovery belongs between calls, including when a call is docked in
+// another room. Recheck the room after leaving before opening Settings.
+function publicRelaysOutranked(): boolean {
+  return !!mediaSession()?.call || !!joinUnderWay || ownCallRelayConfigured() ||
+    !!session && !publicRelayRoutes.get(session)?.canChoose()
+}
+async function choosePublicRelay(leave: boolean): Promise<void> {
+  const owner = session
+  if (!owner || dockedCall || joinUnderWay || !publicRelayRoutes.get(owner)?.canChoose()) return
+  if (leave && owner.call) await leaveCall()
+  if (owner !== session || publicRelaysOutranked()) return
+  openDestination('settings')
+  showSettingsPage('callPublic')
+}
+$('relayFindBeforeCall').onclick = () => { void choosePublicRelay(false) }
+$('relayFindAfterCall').onclick = () => { void choosePublicRelay(true) }
+
 function renderPublicRelays(): void {
   const on = publicCallRelays.enabled
   const outranked = publicRelaysOutranked()
-  ;($('publicRelaysOn') as HTMLInputElement).checked = on
-  $('publicRelaysBlocked').hidden = !on || !outranked
+  const toggle = $('publicRelaysOn') as HTMLInputElement
+  toggle.checked = on
+  toggle.disabled = !on && outranked
+  $('publicRelaysBlocked').hidden = !outranked
+  $('publicRelaysBlocked').textContent = mediaSession()?.call || joinUnderWay
+    ? 'Leave the call before looking for a public relay.'
+    : 'Your device or this room has its own connection settings. Public call relays won’t be looked up.'
   $('publicRelaysPicker').hidden = !on || outranked
   const list = $('publicRelaysList')
   const listed = on && !outranked ? publicCallRelays.listing() : []
@@ -35281,7 +35405,7 @@ async function pairSpryOnThisDevice(hash: string, pasted = false): Promise<void>
       if (currentIdentity().pubkey !== participant) return
       setStatus(synced === true ? 'Spry paired for your Nostr account. Your other signed-in devices can load it.'
         : synced === false ? 'Spry paired on this device. Account sync needs your signer and relays. To retry, choose Sync to my other devices in Settings › Calls › Your Spry node.'
-        : 'Spry paired on this device. Your calls use it, and it is shared automatically in rooms you make.')
+        : 'Spry paired on this device. Spry is offered automatically in your new and existing rooms outside a KithMoot node.')
     }
   } catch {
     const message = 'Spry could not be paired. Copy a fresh pairing link from Spry and try again.'
@@ -35290,6 +35414,17 @@ async function pairSpryOnThisDevice(hash: string, pasted = false): Promise<void>
   }
   finally { spryPairingInFlight = false; button.disabled = false }
 }
+// Opening a pairing link in the current room's tab only changes the
+// fragment. Clear the one-use code and keep the room address, even when
+// the person declines or chooses to pair their phone instead.
+window.addEventListener('hashchange', event => {
+  const hash = location.hash
+  if (!event.isTrusted || event.newURL !== location.href || !hash.startsWith('#spry=')) return
+  const previous = new URL(event.oldURL)
+  if (previous.hash.startsWith('#spry=')) previous.hash = ''
+  history.replaceState(null, '', previous.href)
+  void pairSpryOnThisDevice(hash)
+})
 if (spryPairingHash) void pairSpryOnThisDevice(spryPairingHash)
 window.kithmootDesktop?.onSpryPairing?.(hash => { void pairSpryOnThisDevice(hash) })
 if (nodePairingHash) void identityReady.finally(() => {

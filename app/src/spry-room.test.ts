@@ -24,6 +24,8 @@ it('uses a pairing loaded from the account after the room has already opened', a
     expect(paths).toContain(endpoint + '/v1/grants')
     expect(paths).toContain(endpoint + '/v1/credentials')
     expect(apply).toHaveBeenCalled()
+    broker.setPairing(undefined)
+    expect(apply).toHaveBeenLastCalledWith([])
   } finally { broker.close() }
 })
 
@@ -269,6 +271,80 @@ it('removes a removed participant\'s keys in a request of its own, never a devic
   } finally { broker.close() }
 })
 
+it.each([200, 409])('does not retry or seal a grant after disconnecting during registration (%s)', async status => {
+  const r = room([me, { device: 'g', participant: 'guest', spryKey: key(1), agent: false }])
+  const { state, fetcher } = node()
+  if (status !== 200) state.status['/v1/grants/devices'] = [status]
+  const broker = new SpryRoom(r.session, pair, vi.fn(), async (url, options) => {
+    const result = await fetcher(url, options)
+    if (String(url).endsWith('/v1/grants/devices')) broker.setPairing(undefined)
+    return result
+  }, deviceSk)
+  try {
+    await broker.refresh()
+    expect(devices(state)).toHaveLength(1)
+    expect(state.sealed).toBe(false)
+  } finally { broker.close() }
+})
+
+it.each(['/v1/grants', '/v1/credentials'])('ignores a denial from a disconnected pairing at %s', async path => {
+  const r = room([me])
+  const { state, fetcher } = node()
+  state.status[path] = [403]
+  const ownFailure = vi.fn()
+  const broker = new SpryRoom(r.session, pair, vi.fn(), async (url, options) => {
+    const result = await fetcher(url, options)
+    if (String(url).endsWith(path)) broker.setPairing(undefined)
+    return result
+  }, deviceSk, undefined, () => {}, { ownFailure })
+  try {
+    await broker.refresh()
+    expect(state.posts.some(post => post.path === path)).toBe(true)
+    expect(ownFailure).not.toHaveBeenCalled()
+  } finally { broker.close() }
+})
+
+it('registers a returning device when its next announcement gains a Spry key, then removes it even if offline', async () => {
+  vi.useFakeTimers()
+  const guest: SpryRosterEntry = { device: 'guest-device', participant: 'guest', agent: false }
+  const r = room([me, guest])
+  const { state, fetcher } = node()
+  const broker = new SpryRoom(r.session, pair, vi.fn(), fetcher, deviceSk)
+  try {
+    await broker.prepare()
+    r.change()
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(state.sealed).toBe(false)
+    r.rows[1] = { ...guest, spryKey: key(3) }
+    r.change()
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(devices(state).flatMap(body => body.add)).toContain(key(3))
+    expect(state.sealed).toBe(true)
+    r.rows.pop()
+    r.change()
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(devices(state).flatMap(body => body.remove)).not.toContain(key(3))
+    r.removed.add('guest')
+    r.change()
+    await vi.advanceTimersByTimeAsync(1100)
+    expect(devices(state).flatMap(body => body.remove)).toContain(key(3))
+  } finally { broker.close() }
+})
+
+it('keeps a removed member’s keys until the node acknowledges their removal', async () => {
+  const r = room([me, { device: 'g', participant: 'guest', spryKey: key(1), agent: false }])
+  const { state, fetcher } = node()
+  const broker = new SpryRoom(r.session, pair, vi.fn(), fetcher, deviceSk)
+  try {
+    await broker.prepare()
+    state.status['/v1/grants/devices'] = [503]
+    r.removed.add('guest')
+    for (let i = 0; i < 3; i++) await broker.refresh()
+    const removals = devices(state).map(body => body.remove as string[]).filter(keys => keys.length)
+    expect(removals).toEqual([[key(1)], [key(1)]])
+  } finally { broker.close() }
+})
+
 it('registers at most two keys per participant and stops adding others near the grant\'s limit', async () => {
   const churn = Array.from({ length: 5 }, (_, i) => ({ device: `c${i}`, participant: 'churner', spryKey: key(10 + i), agent: false }))
   const r = room([me, ...churn])
@@ -407,7 +483,8 @@ it('holds its own grant where it does not share, registering only itself and pub
 it('turns sharing on with one tap, and off again withdraws the shared grant while keeping a fresh one for itself', async () => {
   const r = room([me, { device: 'g', participant: 'guest', spryKey: key(1), agent: false }])
   const { state, fetcher } = node()
-  const broker = new SpryRoom(r.session, pair, vi.fn(), fetcher, deviceSk, undefined, () => {}, { share: false })
+  const apply = vi.fn()
+  const broker = new SpryRoom(r.session, pair, apply, fetcher, deviceSk, undefined, () => {}, { share: false })
   try {
     await broker.prepare()
     expect(r.published).toEqual([])
@@ -422,11 +499,36 @@ it('turns sharing on with one tap, and off again withdraws the shared grant whil
     expect(paths.lastIndexOf('/v1/grants')).toBeGreaterThan(paths.indexOf('/v1/grants/remove'))
     expect(state.posts.find(post => post.path === '/v1/grants/remove')!.body).toMatchObject({ pairing: pair.id, grant: TOKEN })
     expect(devices(state).at(-1)?.grant, 'its own key on the fresh grant').toBe('n'.repeat(43))
+    expect(apply.mock.lastCall?.[0], 'the withdrawn login was dropped').toHaveLength(1)
     await broker.publish()
     expect(r.published.length, 'neither grant is published once it stops sharing').toBe(count)
     r.descriptor({ spry: { v: 1, endpoint: ENDPOINT, token: TOKEN, expiresAt: Math.floor(Date.now() / 1000) + 3600 } } as RoomDescriptor)
     await broker.publish()
     expect(r.published.length, 'nor the withdrawn one taken back from an old descriptor').toBe(count)
+  } finally { broker.close() }
+})
+
+it.each([403, 503])('handles a renewal response of %s while an earlier login is still live', async status => {
+  vi.useFakeTimers()
+  const offer = { v: 1 as const, endpoint: ENDPOINT, token: TOKEN, expiresAt: Math.floor(Date.now() / 1000) + 86400 }
+  const r = room([me], { descriptor: { spry: offer } as RoomDescriptor })
+  const { state, fetcher } = node()
+  const apply = vi.fn()
+  const broker = new SpryRoom(r.session, undefined, apply, fetcher, deviceSk)
+  try {
+    await broker.prepare()
+    expect(apply.mock.lastCall?.[0]).toHaveLength(1)
+    vi.setSystemTime(Date.now() + 215_000)
+    state.status['/v1/credentials'] = [status]
+    if (status === 403) {
+      await expect(broker.refresh()).rejects.toThrow()
+      expect(apply).toHaveBeenLastCalledWith([])
+      await broker.refresh()
+      expect(apply.mock.lastCall?.[0]).toHaveLength(1)
+    } else {
+      await broker.refresh()
+      expect(apply).toHaveBeenCalledTimes(1)
+    }
   } finally { broker.close() }
 })
 
@@ -450,6 +552,29 @@ it('vouches once, after a delay, for devices admitted after it, up to two per pa
     r.change(); await vi.advanceTimersByTimeAsync(3000)
     expect(vouches().map(post => post.body.add)).toEqual([[key(5)], [key(6)]])
     expect(vouches().every(post => post.signer === OWN)).toBe(true)
+  } finally { broker.close() }
+})
+
+it.each(['removed', 'left', 'changed key', 'now an agent', 'consent withdrawn', 'expired'])('rechecks a delayed vouch before sending when %s', async reason => {
+  vi.useFakeTimers()
+  const offer = { v: 1 as const, endpoint: ENDPOINT, token: TOKEN, expiresAt: Math.floor(Date.now() / 1000) + 86400 }
+  const r = room([me], { descriptor: { spry: offer } as RoomDescriptor })
+  const { state, fetcher } = node()
+  let allowed = true
+  const broker = new SpryRoom(r.session, undefined, vi.fn(), fetcher, deviceSk, undefined, () => {}, { jitter: () => 2000, mayUse: () => allowed })
+  try {
+    await broker.prepare()
+    if (reason === 'expired') vi.setSystemTime(Date.now() + 599_000)
+    const guest = { device: 'g', participant: 'guest', spryKey: key(5), agent: false }
+    r.rows.push(guest)
+    r.change()
+    if (reason === 'removed') r.removed.add(guest.participant)
+    if (reason === 'left') r.rows.pop()
+    if (reason === 'changed key') guest.spryKey = key(6)
+    if (reason === 'now an agent') guest.agent = true
+    if (reason === 'consent withdrawn') allowed = false
+    await vi.advanceTimersByTimeAsync(2100)
+    expect(state.posts.some(post => post.path === '/v1/grants/vouch')).toBe(false)
   } finally { broker.close() }
 })
 

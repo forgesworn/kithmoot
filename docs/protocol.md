@@ -421,7 +421,9 @@ A descriptor may carry one Spry offer, `spry`:
 (`src/spry.ts`, `parseSpryOffer`). The token is a room relay grant; the
 member's own node issues it and redeems it, with `/v1/credentials`, only for
 devices whose `spryKey` it has registered or vouched for. An `https:` offer
-yields TURN only on `turn:<host>:3478` (UDP, TCP) or `turns:<host>:5349`. A
+can advertise UDP or TCP TURN on its own host, including TLS over TCP, with
+explicit listener ports. It may also front TLS at
+`turns:turn.<host>:443?transport=tcp`. Other hostnames are rejected. A
 `spry:` offer is reached over Spry's encrypted Nostr control channel (kinds
 24181 and 24182) on the relays its URI names, and `node` is that node's card,
 signed by the URI's key. A `spry-peer-v1` card names a private mesh node:
@@ -1049,12 +1051,17 @@ A device that speaks fixed media slots, reliable signalling with generations
 and pairwise health declares this on its roster entry (`callProfile: 2`), not
 on the signal wire's profile tag: `kithmoot` stays `'1'` on every signal a
 profile-2 device sends, because an unknown profile tag must not silently
-enable new semantics. A device is profile 2 for a pair once either its roster
-entry says so or a signature-valid signal carrying `gen` has arrived from it,
-whichever the reader learns first - roster presence can lag behind a signal
-that has already crossed. A profile-1-shaped signal (no `gen`) from a device
-believed profile 2 downgrades that pair back to profile 1: this is what a far
-end reloading into an old build looks like.
+enable new semantics. A new pair can use profile 2 as soon as the roster
+entry says so or a signature-valid signal carrying `gen` arrives. Roster
+presence can lag behind a signal. An existing profile-1 pair keeps its
+negotiated profile through a TURN retry even if the roster changes in the
+meantime. A valid generation on the wire can upgrade that pair immediately.
+For a profile-2 pair a fresh TURN connection advances the generation, so
+a delayed direct offer cannot undo the switch.
+
+A profile-1-shaped signal (no `gen`) can indicate that a device reloaded
+into an older build. Only pairs that allow the older profile can fall back
+to it. A required signed connection keeps its requirements on every route.
 
 Web and desktop leave a pair idle until either device has media to send.
 Either device can open the first generation when publishing. Some Android

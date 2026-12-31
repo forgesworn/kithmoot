@@ -253,7 +253,13 @@ export class SpryRoom {
       if (this.#closed) return
       this.#scheduleVouches()
       // The Spry roster also holds devices of people this device blocked.
-      const roster = (session.spryRoster ? session.spryRoster().map(row => row.device) : views.flatMap(view => view.devices)).sort().join(',')
+      // A returning device can gain a key without changing id. A member
+      // can also be removed after going offline, leaving presence unchanged.
+      // Removals only accumulate during a session.
+      const entries = session.spryRoster
+        ? session.spryRoster().map(row => `${row.device}:${row.participant}:${row.spryKey ?? ''}:${row.agent}`)
+        : views.flatMap(view => view.devices)
+      const roster = `${session.removed?.size ?? 0}/${entries.sort().join(',')}`
       if (roster === this.#roster) return
       this.#roster = roster
       // A registrar adds newcomers' keys and drops removed participants'.
@@ -388,6 +394,10 @@ export class SpryRoom {
   /** These tokens' requests went: never used or republished again. */
   #ended(tokens: readonly string[]): void {
     for (const token of tokens) { this.#blocked.delete(token); this.#withdrawn.add(token) }
+    for (const id of this.#credentials.keys()) {
+      if (tokens.includes(id.slice(id.lastIndexOf(':') + 1))) this.#credentials.delete(id)
+    }
+    this.#applyCredentials()
     if (this.#recorded && tokens.includes(this.#recorded.token)) this.#recorded = undefined
     if (this.#own && tokens.includes(this.#own.token)) this.#own = undefined
     if (this.#offer && tokens.includes(this.#offer.token)) { this.#offer = this.#shared && !this.#withdrawn.has(this.#shared.token) ? this.#shared : undefined; this.#offerPairing = undefined }
@@ -565,16 +575,21 @@ export class SpryRoom {
     if (pairing === this.#pairRevision) this.#peersSent = { list: fingerprint, pairing }
   }
   /** One registration request, retried once with a fresh revision when the
-   *  node says it is out of date. Every answer re-decides the seal. */
-  async #send(pair: SpryPairing, offer: SpryOffer, change: { add?: string[]; remove?: string[]; seal?: boolean }): Promise<void> {
+   *  node says it is out of date. Stop the whole batch if a withdrawal or
+   *  pairing change overtakes the answer, including before a retry. */
+  async #send(pair: SpryPairing, offer: SpryOffer, change: { add?: string[]; remove?: string[]; seal?: boolean }): Promise<boolean> {
+    const revision = this.#pairRevision
+    const current = () => !this.#closed && revision === this.#pairRevision && this.pairing === pair && this.#own?.token === offer.token
     for (let attempt = 0; ; attempt++) {
       this.#revision = Math.max(Date.now(), this.#revision + 1)
       try {
         const answer = await spryRegisterDevices(pair, offer, change, this.#revision, this.fetcher)
+        if (!current()) return false
         this.#sealed = answer.sealed
         this.#grantDevices = answer.devices
-        return
+        return true
       } catch (error) {
+        if (!current()) return false
         if (error instanceof SpryRequestError && error.status === 409 && attempt === 0) continue
         if (error instanceof SpryRequestError && error.status === 404) this.#unsupportedUntil = Date.now() + SPRY_UNSUPPORTED_MS
         throw error
@@ -602,13 +617,20 @@ export class SpryRoom {
       const keys = this.#seen.get(row.participant) ?? new Set<string>()
       keys.add(row.spryKey); this.#seen.set(row.participant, keys)
     }
-    const remove: string[] = []
-    for (const [participant, keys] of this.#seen) {
-      if (!removed.has(participant)) continue
-      for (const key of keys) { remove.push(key); this.#registered.delete(key) }
-      this.#seen.delete(participant)
+    // A timeout can mean either the request or just the answer was lost.
+    // Keep each key until the node acknowledges its batch, so the next
+    // registration pass can retry it, including after the member has left.
+    const gone = [...this.#seen].filter(([participant]) => removed.has(participant))
+    const remove = [...new Set(gone.flatMap(([, keys]) => [...keys]))]
+    for (let i = 0; i < remove.length; i += 32) {
+      const batch = remove.slice(i, i + 32)
+      if (!await this.#send(pair, offer, { remove: batch })) return
+      for (const key of batch) this.#registered.delete(key)
+      for (const [participant, keys] of gone) {
+        for (const key of batch) keys.delete(key)
+        if (!keys.size) this.#seen.delete(participant)
+      }
     }
-    for (let i = 0; i < remove.length; i += 32) await this.#send(pair, offer, { remove: remove.slice(i, i + 32) })
 
     const add: { key: string; participant: string }[] = []
     if (this.#spryPublic && !this.#registered.has(this.#spryPublic)) add.push({ key: this.#spryPublic, participant: this.session.participant })
@@ -630,7 +652,7 @@ export class SpryRoom {
       const room = own ? 32 : Math.min(32, SPRY_GRANT_HEADROOM - this.#grantDevices)
       if (room <= 0) break
       const batch = add.splice(0, room)
-      await this.#send(pair, offer, { add: batch.map(item => item.key) })
+      if (!await this.#send(pair, offer, { add: batch.map(item => item.key) })) return
       for (const item of batch) this.#registered.set(item.key, item.participant)
     }
 
@@ -638,6 +660,14 @@ export class SpryRoom {
     // older client present keeps the grant open, as it was, until it leaves.
     const ready = roster.length > 0 && roster.every(row => row.agent || row.spryKey) && this.#registered.has(this.#spryPublic)
     if (!this.#sealed && ready) await this.#send(pair, offer, { seal: true })
+  }
+  #canVouch(offer: SpryOffer): boolean {
+    const now = Date.now()
+    const redeemed = this.#redeemedAt.get(offer.endpoint + ':' + offer.token)
+    return !this.#closed && now >= this.#unsupportedUntil && offer.expiresAt > now / 1000 &&
+      redeemed !== undefined && now >= redeemed && now - redeemed < VOUCH_FRESH_MS &&
+      offer.token !== this.#own?.token && !this.#blocked.has(offer.token) && !this.#withdrawn.has(offer.token) &&
+      !(this.#record() && this.#ownNode(offer)) && this.#usable(offer)
   }
   /**
    * Members vouch for a device admitted to the room after them, once each,
@@ -648,10 +678,8 @@ export class SpryRoom {
    * most two keys per participant, as the registrar allows.
    */
   #scheduleVouches(): void {
-    if (!this.session.spryRoster || Date.now() < this.#unsupportedUntil) return
-    const offer = [this.#shared, this.#offer].find(candidate => candidate && candidate.token !== this.#own?.token &&
-      !this.#blocked.has(candidate.token) && !this.#withdrawn.has(candidate.token) && !(this.#record() && this.#ownNode(candidate)) &&
-      Date.now() - (this.#redeemedAt.get(candidate.endpoint + ':' + candidate.token) ?? 0) < VOUCH_FRESH_MS)
+    if (!this.session.spryRoster) return
+    const offer = [this.#shared, this.#offer].find(candidate => candidate && this.#canVouch(candidate))
     if (!offer) return
     const rows = this.session.spryRoster()
     if (!this.#vouchBase) { this.#vouchBase = new Set(rows.map(row => row.device)); return }
@@ -661,11 +689,17 @@ export class SpryRoom {
       if (count >= SPRY_KEYS_PER_PARTICIPANT) continue
       this.#vouchedPer.set(row.participant, count + 1)
       this.#vouched.add(row.device)
-      const key = row.spryKey
+      const { device, participant, spryKey: key } = row
       const timer = setTimeout(() => {
         this.#vouchTimers.delete(timer)
+        // Admission, the device key or permission to use this relay can
+        // change in the seconds between seeing a newcomer and vouching.
         if (this.#closed) return
-        spryVouch(offer, this.#key, [key], this.fetcher).catch(error => {
+        const current = [this.#shared, this.#offer].find(item => item?.endpoint === offer.endpoint && item.token === offer.token)
+        if (!current || !this.#canVouch(current) || this.session.removed.has(participant)) return
+        if (!this.session.spryRoster().some(entry => !entry.agent && entry.device === device &&
+          entry.participant === participant && entry.spryKey === key)) return
+        spryVouch(current, this.#key, [key], this.fetcher).catch(error => {
           if (error instanceof SpryRequestError && error.status === 404) this.#unsupportedUntil = Date.now() + SPRY_UNSUPPORTED_MS
         })
       }, this.#jitter())
@@ -702,8 +736,13 @@ export class SpryRoom {
         this.#reread()
         this.retain(own, pairing.id, this.#shares())
         await this.publish().catch(() => {})
-      } catch (error) { failure = ownFailure = error; this.#onOwnFailure(Date.now()) }
+      } catch (error) {
+        if (this.#closed || revision !== this.#pairRevision) return
+        failure = ownFailure = error
+        this.#onOwnFailure(Date.now())
+      }
     }
+    if (this.#closed || revision !== this.#pairRevision) return
     // Registered before the first redemption, so a node that seals every
     // grant still serves this device from its first call.
     await this.#registerDevices().catch(() => {})
@@ -722,6 +761,7 @@ export class SpryRoom {
       try {
         const credential = await spryCredentials(offer, this.#key, this.fetcher, this.pairing, { loopbackTurn: this.#loopbackTurn, localTurn: this.pairing ? this.#localTurn(this.pairing.endpoint) : undefined })
         if (this.#closed || revision !== this.#pairRevision) return
+        if (this.#withdrawn.has(offer.token) || !this.#usable(offer)) continue
         this.#credentials.set(id, credential)
         this.#redeemedAt.set(id, Date.now())
         const renewed = { ...offer, expiresAt: credential.accessExpiresAt, ...(credential.node ? { node: credential.node } : {}) }
@@ -737,6 +777,7 @@ export class SpryRoom {
           const changed = credential.node?.id !== this.#own!.node?.id
           this.#own = renewed
           if (changed) await this.publish().catch(() => {})
+          if (this.#closed || revision !== this.#pairRevision) return
         }
         if (!this.#own || mine) {
           // The same grant renewed keeps where it came from.
@@ -746,7 +787,14 @@ export class SpryRoom {
         }
         this.retain(renewed, mine ? this.pairing?.id : undefined, mine ? this.#shares() : false)
       } catch (error) {
+        if (this.#closed || revision !== this.#pairRevision) return
         failure = error
+        // An explicit denial supersedes a cached login immediately. A
+        // timeout or a busy server can use it until its ordinary expiry.
+        if (error instanceof SpryRequestError && error.status === 403) {
+          this.#credentials.delete(id)
+          this.#redeemedAt.delete(id)
+        }
         if (recorded) {
           ownFailure = error
           this.#onOwnFailure(Date.now())
@@ -939,7 +987,7 @@ export class SpryRoom {
     this.#pairRevision++
     this.pairing = pair
     this.#own = undefined
-    this.#offer = this.#shared && !this.#blocked.has(this.#shared.token) ? this.#shared : undefined
+    this.#offer = this.#shared && !this.#blocked.has(this.#shared.token) && !this.#withdrawn.has(this.#shared.token) ? this.#shared : undefined
     this.#offerPairing = undefined
     this.#records = this.#withdrawals.forRoom(this.session.participant, this.session.roomId)
     for (const record of this.#records) if (record.offer) this.#blocked.add(record.offer.token)
@@ -947,8 +995,8 @@ export class SpryRoom {
     this.#readDamage()
     this.#recorded = this.#record()?.offer ?? undefined
     this.#credentials.clear()
-    this.#credentialUntil = 0
-    this.#applied = ''
+    this.#redeemedAt.clear()
+    this.#applyCredentials()
     this.#registeredFor = undefined; this.#registered.clear(); this.#sealed = false; this.#unsupportedUntil = 0
     for (const finish of this.#waiters) finish()
     if (this.#work) this.#peerUpdatePending = true

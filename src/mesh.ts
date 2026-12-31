@@ -340,6 +340,9 @@ export interface RouteView {
 
 interface Route extends RouteView {
   hasConnected?: boolean
+  /** A relay repair of a legacy pair still has legacy offers in flight.
+   *  A page change or an actual generation on the wire can upgrade it. */
+  legacy?: boolean
   /** Volunteers already tried for this device and found wanting. Both ends of
    *  the pair accumulate this independently; they converge because the roster
    *  is the shared input and a volunteer that has gone leaves it. */
@@ -1064,6 +1067,8 @@ export class Mesh {
       // which would otherwise stop the rebuilt one from being given a
       // watchdog at all.
       if (!swapped) continue
+      const current = this.#routes.get(endpoint)
+      if (current) delete current.legacy
       for (const [device, route] of this.#routes) {
         if (route.endpoint !== endpoint || !route.connected) continue
         route.connected = false
@@ -1303,7 +1308,7 @@ export class Mesh {
    * forwarder are reached through somebody else; TURN has its own, longer
    * budget; a profile-2 pair has its controller.
    */
-  #armCheckTimer(endpoint: string): void {
+  #armCheckTimer(endpoint: string, empty = false): void {
     const route = this.#routes.get(endpoint)
     if (!route || route.tier !== 'direct' || route.endpoint !== endpoint || route.connected) return
     if (this.#controlled(endpoint) || !this.#peers.has(endpoint)) return
@@ -1311,7 +1316,7 @@ export class Mesh {
     const timer = setTimeout(() => {
       this.#checkTimers.delete(endpoint)
       this.#endpointFailed(endpoint)
-    }, this.#opts.directCheckTimeoutMs ?? DEFAULT_DIRECT_CHECK_TIMEOUT_MS)
+    }, empty ? 0 : this.#opts.directCheckTimeoutMs ?? DEFAULT_DIRECT_CHECK_TIMEOUT_MS)
     ;(timer as unknown as { unref?: () => void }).unref?.()
     this.#checkTimers.set(endpoint, timer)
   }
@@ -1561,7 +1566,7 @@ export class Mesh {
    * ours, the path between - may not be wrong now, and the worst a stale
    * exclusion can do is skip the one member who could have carried them.
    */
-  #retryRoute(device: string): void {
+  #retryRoute(device: string, counted = true): void {
     if (this.#closed) return
     const route = this.#routes.get(device)
     if (!route || !route.exhausted) return
@@ -1571,7 +1576,7 @@ export class Mesh {
     route.connected = false
     route.exhausted = false
     route.failed = []
-    route.retries += 1
+    if (counted) route.retries += 1
     this.#announceRoute(device, route)
     this.#reconcile(this.#opts.session.participants())
   }
@@ -1917,7 +1922,7 @@ export class Mesh {
     if (this.#required() || this.#fleetwing.has(device)) return true
     if (this.#opts.callProfile !== 2) return false
     if (this.#downgraded.has(device)) return false
-    return this.#deviceProfiles.get(device) === 2 || this.#profile2Evidence.has(device)
+    return this.#profile2Evidence.has(device) || (!this.#routes.get(device)?.legacy && this.#deviceProfiles.get(device) === 2)
   }
 
   /**
@@ -1933,14 +1938,20 @@ export class Mesh {
   #noteProfile2Evidence(device: string, body: SignalBody): void {
     if (this.#closed || this.#quiet) return
     if (this.#opts.callProfile !== 2 || this.#downgraded.has(device)) return
-    if (this.#deviceProfiles.get(device) === 2) return
-    if (this.#profile2Evidence.has(device)) return
     if (!this.#deviceToParticipant.has(device)) return
-    this.#profile2Evidence.add(device)
-    this.#diagnose({ kind: 'signal-received', device, detail: `${body.type}: far end is on call profile 2; upgrading` })
+    // A roster change alone keeps an open peer alive. A generation on the
+    // wire has to upgrade that peer even if the roster already says 2.
     const existing = this.#peers.get(device)
+    const route = this.#routes.get(device)
+    if (route) delete route.legacy
+    if (this.#deviceProfiles.get(device) !== 2) this.#profile2Evidence.add(device)
     if (!existing || existing instanceof SlotPeer) return
+    this.#diagnose({ kind: 'signal-received', device, detail: `${body.type}: far end is on call profile 2; upgrading` })
     this.#closePeer(device, existing)
+    if (body.type === 'offer' && body.tier === 'turn') {
+      this.#followRung(device)
+      if (this.#peers.has(device)) return
+    }
     const peer = this.#createEndpointPeer(device)
     this.#peers.set(device, peer)
     this.#rebalanceCamera()
@@ -1959,6 +1970,11 @@ export class Mesh {
     const controller = new PairController({
       device,
       advertised: () => this.#advertisedRoles(device),
+      initialRelay: this.#opts.factory.relayAvailable && {
+        available: this.#opts.factory.relayAvailable,
+        unavailable: this.#opts.factory.onRelayUnavailable,
+        afterMs: this.#opts.directCheckTimeoutMs ?? DEFAULT_DIRECT_CHECK_TIMEOUT_MS,
+      },
       onNextTier: () => this.#nextRungForPair(device),
       onRestOver: () => this.#restartPair(device),
       onDiagnostic: (detail) => this.#diagnose({ kind: 'pair-ladder', device, detail }),
@@ -2017,8 +2033,13 @@ export class Mesh {
     route.connected = false
     this.#announceRoute(device, route)
     const peer = this.#peers.get(device)
-    if (peer) this.#closePeer(device, peer)
-    this.#reconcile(this.#opts.session.participants())
+    // Retain the channel's generation history. Starting again at generation
+    // one lets a delayed direct offer displace the new relay connection.
+    if (peer instanceof SlotPeer) peer.rebuild('turn')
+    else {
+      if (peer) this.#closePeer(device, peer)
+      this.#reconcile(this.#opts.session.participants())
+    }
     return true
   }
 
@@ -2090,11 +2111,41 @@ export class Mesh {
     return true
   }
 
+  /**
+   * A relay login has arrived for pairs that ran out of rungs without one.
+   *
+   * Their connections were closed when the ladder ran out, so there is
+   * nothing left to install the login on, and the rest they are sitting out
+   * was chosen when no rung could have worked. They start again from the top
+   * now. Pairs that are connected or still climbing are not touched, and the
+   * early start is not counted against the pair's backoff. Returns whether
+   * any pair was started.
+   */
+  retryExhausted(): boolean {
+    if (this.#closed || this.#quiet) return false
+    let retried = false
+    for (const [device, route] of [...this.#routes]) {
+      const controller = this.#controllers.get(device)
+      if (controller?.active) {
+        if (controller.endRest()) retried = true
+        continue
+      }
+      if (!route.exhausted) continue
+      this.#retryRoute(device, false)
+      retried = true
+    }
+    return retried
+  }
+
   /** The peer for an ordinary room device, on whichever profile the pair
    *  speaks. Never a forwarder: that path stays profile 1 in phase 1. */
   #createEndpointPeer(endpoint: string): NegotiatingPeer {
     const tier = this.#tierOfEndpoint(endpoint)
-    if (!this.#speaksProfile2(endpoint)) return this.#createPeer(endpoint, false, tier)
+    if (!this.#speaksProfile2(endpoint)) {
+      const route = this.#routes.get(endpoint)
+      if (route) route.legacy = true
+      return this.#createPeer(endpoint, false, tier)
+    }
     const controller = this.#controllerFor(endpoint)
     const fleetwing = this.#fleetwing.get(endpoint)
     if (this.#required() && !fleetwing) throw new Error('Fleetwing requires a matching call join')
@@ -2120,6 +2171,14 @@ export class Mesh {
         this.#diagnose({ kind: 'connection-state-change', device: endpoint, detail: state })
         if (state === 'connected') this.#endpointConnected(endpoint)
         else if (state === 'failed' || state === 'closed') this.#endpointFailed(endpoint)
+      },
+      onAdoptTier: tier => {
+        const route = this.#routes.get(endpoint)
+        if (!route || this.#peers.get(endpoint) !== peer || route.endpoint !== endpoint ||
+            route.tier === tier || (tier !== 'turn' && tier !== 'direct')) return
+        route.tier = tier
+        route.connected = false
+        this.#announceRoute(endpoint, route)
       },
       onDowngrade: (body) => this.#downgradePeer(endpoint, body),
       // The far end says a slot of ours is dead. Believed only where this
@@ -2257,6 +2316,11 @@ export class Mesh {
         return sequence
       },
       context: { tier: forwarder ? 'forwarder' : tier, remoteDevice },
+      onDirectCheck: empty => {
+        if (!forwarder && this.#peers.get(remoteDevice) === peer && this.#opts.factory.relayAvailable?.()) {
+          this.#armCheckTimer(remoteDevice, empty)
+        }
+      },
       iceRestart: this.#opts.iceRestart,
       offerRetry: this.#opts.offerRetry,
       onSignal: (body) => {
@@ -2485,7 +2549,9 @@ export class Mesh {
     }
     if ((this.#required() || !!pair) !== (unwrapped.body.fleetwing !== undefined)) return
     if (pair && unwrapped.body.fleetwing !== pair.binding) return
-    if (unwrapped.body.type === 'offer' && unwrapped.body.tier === 'turn') this.#followRung(unwrapped.from)
+    // A slotted peer can reject a stale generation or a crossed offer.
+    // Only follow its choice once it has actually adopted the offer.
+    if (unwrapped.body.gen === undefined && unwrapped.body.type === 'offer' && unwrapped.body.tier === 'turn') this.#followRung(unwrapped.from)
 
     // §2.3's roster-lag rule, and it has to run before the peer is looked up:
     // the whole point is that the peer this signal reaches may be the wrong

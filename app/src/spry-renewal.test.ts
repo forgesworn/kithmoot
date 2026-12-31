@@ -1,7 +1,7 @@
 import { afterEach, expect, it, vi } from 'vitest'
 import type { RTCPeerConnectionLike } from '../../src/peer.js'
 import { ROTATION_PROOF_MAX_MS } from '../../src/node-call-rotation.js'
-import { SpryRenewals } from './spry-renewal.js'
+import { relayLoginDelayMs, SpryRenewals } from './spry-renewal.js'
 
 function fixture() {
   vi.useFakeTimers()
@@ -19,15 +19,45 @@ function fixture() {
   })
   const restart = vi.fn(), settled = vi.fn(), rebuild = vi.fn()
   renewals.register(pc as unknown as RTCPeerConnectionLike, restart, settled, rebuild, true)
-  const renew = (defer = false, relayOnly = true) => renewals.renew(pc as unknown as RTCPeerConnection, defer, relayOnly)
+  const renewAfter = (wait: number, relayOnly = true) => renewals.renew(pc as unknown as RTCPeerConnection, wait, relayOnly)
+  const renew = (defer = false, relayOnly = true) => renewAfter(defer ? 2000 : 0, relayOnly)
   const signal = (state: string) => {
     pc.signalingState = state
     pc.dispatchEvent(new Event('signalingstatechange'))
   }
-  return { pc, selected, restart, settled, rebuild, signal, renew }
+  return { pc, selected, restart, settled, rebuild, signal, renew, renewAfter }
 }
 
 afterEach(() => { vi.useRealTimers() })
+
+it('separates connected restart offers even when the two logins arrive two seconds apart', () => {
+  const first = '0123'.padEnd(64, '0'), second = 'abce'.padEnd(64, '0')
+  // Shared examples with Android, including the wrap to the next cycle.
+  expect(relayLoginDelayMs(first, second, true, 5_500)).toBe(6_773)
+  expect(relayLoginDelayMs(second, first, true, 5_500)).toBe(2_773)
+  for (const split of [-5_000, -2_000, 0, 2_000, 3_500, 8_000]) {
+    const a = 10_000, b = a + split
+    const left = relayLoginDelayMs(first, second, true, a), right = relayLoginDelayMs(second, first, true, b)
+    expect(Math.abs((a + left) - (b + right))).toBeGreaterThanOrEqual(4_000)
+    expect(ROTATION_PROOF_MAX_MS - Math.max(left, right)).toBeGreaterThan(6_000)
+  }
+  expect(relayLoginDelayMs(first, second, false, 5_500)).toBe(2_000)
+  expect(relayLoginDelayMs(second, first, false, 5_500)).toBe(0)
+})
+
+it('lets a restart from a later login move both ends before offering again', async () => {
+  const f = fixture()
+  f.renewAfter(6_773)
+  await vi.advanceTimersByTimeAsync(4_100)
+  expect(f.restart).not.toHaveBeenCalled()
+  f.pc.localDescription.sdp = 'a=ice-ufrag:remote'
+  f.signal('stable')
+  f.selected.usernameFragment = 'remote'
+  await vi.advanceTimersByTimeAsync(ROTATION_PROOF_MAX_MS)
+  expect(f.settled).toHaveBeenCalledOnce()
+  expect(f.restart).not.toHaveBeenCalled()
+  expect(f.rebuild).not.toHaveBeenCalled()
+})
 
 it('waits for stable signalling, then rearms recovery only on the new selected relay', async () => {
   const f = fixture()
@@ -131,5 +161,5 @@ it('leaves an ordinary connection to offer by itself', () => {
   const renewals = new SpryRenewals()
   const pc = new EventTarget()
   renewals.register(pc as unknown as RTCPeerConnectionLike, vi.fn(), vi.fn(), vi.fn())
-  expect(renewals.renew(pc as unknown as RTCPeerConnection, false, false)).toBe(false)
+  expect(renewals.renew(pc as unknown as RTCPeerConnection, 0, false)).toBe(false)
 })

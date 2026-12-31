@@ -9,32 +9,37 @@ an unlisted page that search engines are asked not to index
 
 ## Why a call needs a relay here
 
-KithMoot calls connect directly between devices when they can. Two people
-behind VPNs usually can't: each VPN hides its users behind a shared exit
-that won't accept a connection it didn't start, so neither side can reach
-the other. The call then needs a TURN relay that both devices can reach.
+KithMoot calls normally try a direct connection between devices. A VPN,
+firewall or shared connection can block that path. In that case you need a
+reachable TURN relay. If the network also blocks TURN over TLS on port 443,
+chat may still work while calls cannot connect.
 
 KithMoot's makers no longer run a public call relay. Ours closed on
 8 November 2026 (see the privacy notice, section 4.5). The relay has to
 come from you, the room or one of its members.
 
-A relay passes the call along but can't see or hear it: WebRTC encrypts
-the media between the devices and the relay is never given the keys. It
+WebRTC encrypts the call between devices. A TURN relay forwards the
+packets without the keys to hear or see the call. It
 does see the IP address each device connects from (with a VPN, the VPN's
 exit), the call's timing and how much data it carries.
 
 ## Choose a relay
 
-In order of preference:
+If everyone is behind a VPN, use a server outside those networks that
+each device can reach.
 
-1. **The room starter's Spry node.** If the person who starts the room has
-   paired a Spry node under **Settings → Calls → Your Spry node**, rooms
-   they start share it with everyone in them. Guests set nothing up.
+1. **The room starter's Spry node.** Pair a standard Spry node under
+   **Settings → Calls → Your Spry node** on the device that started the
+   room. Open any new or existing room you own there. Guests can use the
+   original invitation and get temporary relay logins automatically. Your
+   pairing and saved password stay out of their settings. In another
+   person's room, choose **Share my call relay here** under **Privacy and
+   connection**.
 2. **The room starter's desktop app.** If one of you uses the desktop app
    on home broadband and can turn their VPN off for the call, they can run
-   the relay built into the app: **Settings → Calls → Call relay on this
-   computer**. It is off until they turn it on. Rooms they start share
-   it, so guests set nothing up. It asks the router to open its ports
+   the relay built into the app under **Settings → Calls → Call relay on
+   this computer**. It is off until they turn it on. New and existing
+   rooms they own share it, so guests set nothing up. It asks the router to open its ports
    (UPnP or similar), so the host turns their VPN off for the call. It
    can't run behind a second router, or where the internet provider shares
    one address between many customers. The page says which. Once
@@ -48,10 +53,15 @@ In order of preference:
    call](private-call-relay.md)) or a managed TURN service. Each person
    gets their own login, usually as a connection file, and keeps it
    private. Either can cost money.
-4. **Public call relays.** Off by default. They are run by strangers who
-   advertise them on Nostr. Use them only as a last resort.
+4. **Public call relays.** Before you join, or after leaving a stalled
+   call, you can turn on discovery under **Settings → Calls → Public call
+   relays**. Choose an independent operator you trust with your IP address
+   and call timing. This is optional. Each person who needs it chooses on
+   their own device.
 
-**Your KithMoot node** on the same page isn't covered here.
+For private hosting of chat and calls together, use **Your KithMoot node**.
+The owner can also move an existing room to a node. Pairing Spry alone
+leaves the room's chat settings unchanged.
 
 ## Each person, before the call
 
@@ -67,23 +77,22 @@ These are the web and desktop labels.
    Nothing is saved until you choose **Save**.
 3. Once it's saved, choose **Test**. It contacts only the relay and uses
    no camera or microphone. Don't go on until it passes.
-4. For the first call, leave **Hide my IP address on calls** off, and leave
-   **Hide my IP address from other people in this call** unticked when you
-   join. With it on, the call is refused if the relay doesn't work.
-   Without it, the others on the call can see your device's local network
-   addresses as well as the address you connect from, which on a VPN is the
-   VPN's exit.
+4. **Hide my IP address on calls** requires a working relay. If someone in
+   the room offers theirs, check the name before you agree. The operator
+   sees your network address. With this setting off, people on the call may
+   also see your address.
 
 On Android, the relay is under **Settings → Calls**. If there is no
 import option, enter the details from the file by hand.
 
 ## The person starting the room
 
-1. Choose **Start a room**. Tick **Ask me before anyone joins**, because an
-   invite link can be forwarded. Then choose **Start a room** again.
+1. Open your existing room, or choose **Start a room**. For a new
+   private gathering, tick **Ask me before anyone joins** because invite
+   links can be forwarded. Then choose **Start a room** again.
 2. Choose **Copy invite link** and send it privately. Never put a relay
-   password in a link or in the room's chat; KithMoot never adds one.
-3. Stay in the room. You let each person in yourself.
+   password in a link or in the room's chat. KithMoot never adds one.
+3. If your room requires approval, stay in the room to let people in.
 
 ## Joining and calling
 
@@ -94,12 +103,15 @@ import option, enter the details from the file by hand.
    let in.
 3. Either person chooses **Start call**. The others get a ring and choose
    **Answer**, or **Join**. Answering turns the microphone on and leaves the
-   camera off; turn the camera on with **Camera**.
+   camera off. Turn the camera on with **Camera**.
+4. Choose **Screen share** and confirm what you want to show in the system
+   picker. Stop sharing when you finish.
 
 ## When it doesn't work
 
-- **The relay changed while a room was open.** Leave the room and open it
-  again; a new relay is used only after that.
+- **The relay changed while a room was open.** Pairing Spry can take effect
+  in an open room. If you changed a manually saved relay, reopen the same
+  room to use the new settings.
 - **Test fails, or the call starts but never connects.** The VPN may be
   blocking UDP. Try another server or protocol in the VPN app. A relay that
   offers only UDP can't help on a network that blocks it. One with a
