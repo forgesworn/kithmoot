@@ -1,5 +1,6 @@
 import { gatheredNothing } from '../../src/ice-gathering.js'
 import { localUfrag } from '../../src/node-call-rotation.js'
+import { gainsRelay } from './ice-resolve.js'
 
 /** A saved server gets the first attempt on each pair. Only a pair whose
  * offer and answer have crossed but still cannot connect may ask for the
@@ -8,6 +9,9 @@ export class SavedRelayFallback {
   readonly #waiting = new WeakSet<RTCPeerConnection>()
   readonly #using = new WeakSet<RTCPeerConnection>()
   #servers: RTCIceServer[] = []
+  // The room's servers each connection holds, to tell a relay that is new
+  // to it from a renewed login.
+  readonly #held = new WeakMap<RTCPeerConnection, RTCIceServer[]>()
   // A crossed offer can replace the transport just as it switches. Give
   // that replacement the same login without trying the failed route again.
   readonly #devices = new WeakMap<RTCPeerConnection, string>()
@@ -15,11 +19,15 @@ export class SavedRelayFallback {
   #join?: string
   #permission: 'unchecked' | 'asking' | 'allowed' | 'declined' | 'unnamed' = 'unchecked'
 
+  /** `apply` returns false when it left the connection as it was. `gained`
+   * is told the device whose connection has just taken a room relay it did
+   * not hold, and no other. The device's own standby is not one. */
   constructor(
     private readonly request: (join: string) => Promise<boolean | 'unnamed'>,
-    private readonly apply: (pc: RTCPeerConnection, servers: RTCIceServer[]) => void,
+    private readonly apply: (pc: RTCPeerConnection, servers: RTCIceServer[]) => boolean | void,
     private readonly connections: () => Iterable<RTCPeerConnection>,
     private readonly tryStandby?: (pc: RTCPeerConnection) => boolean,
+    private readonly gained?: (device: string) => void,
   ) {}
 
   // A caller can send an offer while the recipient is still reading chat.
@@ -33,6 +41,7 @@ export class SavedRelayFallback {
       if (pc.signalingState === 'closed') continue
       if (this.#using.delete(pc)) {
         this.apply(pc, [])
+        this.#held.delete(pc)
         this.watch(pc, this.#devices.get(pc))
       }
       if (this.#waiting.has(pc)) this.#consider(pc)
@@ -69,7 +78,7 @@ export class SavedRelayFallback {
 
   watch(pc: RTCPeerConnection, device?: string, switched = false): void {
     if (device) this.#devices.set(pc, device)
-    if (switched) { this.#using.add(pc); return }
+    if (switched) { this.#using.add(pc); this.#held.set(pc, this.#servers); return }
     this.#watchAttempt(pc)
   }
 
@@ -140,6 +149,10 @@ export class SavedRelayFallback {
       const device = this.#devices.get(pc)
       if (device) this.#switched.add(device)
     }
-    this.apply(pc, this.#servers)
+    if (this.apply(pc, this.#servers) === false) return
+    const before = this.#held.get(pc) ?? []
+    this.#held.set(pc, this.#servers)
+    const device = this.#devices.get(pc)
+    if (device && gainsRelay(before, this.#servers)) this.gained?.(device)
   }
 }

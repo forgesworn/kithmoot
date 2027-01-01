@@ -3316,6 +3316,13 @@ export class RoomSession {
     return this.#mesh?.retryExhausted() ?? false
   }
 
+  /** A login for a relay not held before is now on the connection to this
+   * device. A pair already trying TURN gets its whole timeout again, once in
+   * each attempt. See `Mesh.extendTurnAttempt`. */
+  extendTurnCallAttempt(device: string): boolean {
+    return this.#mesh?.extendTurnAttempt(device) ?? false
+  }
+
   /** Renew node allocations, or repair only the named participant. Node
    * rooms have endpoint pairs and no forwarding routes. */
   refreshNodeCallConnections(remoteDevice?: string, recovery?: { rearmExhausted: true }, keep?: ReadonlySet<string>): boolean {

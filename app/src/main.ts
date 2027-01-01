@@ -22437,6 +22437,12 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       const wait = relayLoginDelayMs(deviceId, connectionDevices.get(pc) ?? '', pc.connectionState === 'connected', Date.now())
       if (!hasRelay(servers) || !spryRenewals?.renew(pc, wait, relayOnly)) pc.restartIce()
     }
+    // A pair already trying TURN has a relay it did not hold before, and gets
+    // a fresh clock to use it. Only after it is installed on that connection.
+    const extendTurnAttempt = (s: RoomSession | undefined, pc: RTCPeerConnection) => {
+      const device = connectionDevices.get(pc)
+      if (device) s?.extendTurnCallAttempt(device)
+    }
     let pendingIceRefresh: Promise<void> | undefined
     const refreshIce = (): Promise<void> => {
       if (roomNode || deviceRelay) return Promise.resolve()
@@ -22460,6 +22466,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // good credential is safe until it expires; replacing it would
           // silently defeat the person's explicit IP-privacy choice.
           if (relayOnly) relayOnlyIceConfiguration(fresh)
+          const gained = gainsRelay(resolvedIceServers, fresh)
           resolvedIceServers = fresh
           stunOnly = withoutTurn(fresh)
           turnRelayConfigured = hasRelay(fresh)
@@ -22470,8 +22477,10 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           // gathering; healthy direct media is left alone.
           for (const [key, pc] of latestConnections) {
             if ((!relayOnly && !key.startsWith('turn:')) || pc.signalingState === 'closed') continue
-            try { installRelay(pc, fresh, pc.connectionState !== 'connected') }
-            catch { /* A later route attempt uses the fresh list. */ }
+            try {
+              installRelay(pc, fresh, pc.connectionState !== 'connected')
+              if (gained) extendTurnAttempt(created, pc)
+            } catch { /* A later route attempt uses the fresh list. */ }
           }
         })
         .catch(() => {})
@@ -22894,8 +22903,10 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       // arrives. They can still restart until this room replaces them.
       for (const [key, pc] of latestConnections) {
         if (pc.signalingState === 'closed' || (!relayOnly && !key.startsWith('turn:'))) continue
-        try { installRelay(pc, resolvedIceServers) }
-        catch { failed = true /* Existing media keeps its current allocation until reconnect. */ }
+        try {
+          installRelay(pc, resolvedIceServers)
+          if (gained) extendTurnAttempt(s, pc)
+        } catch { failed = true /* Existing media keeps its current allocation until reconnect. */ }
       }
       // A pair that ran out of routes before the login arrived has no
       // connection left to install it on, and would rest out its retry.
@@ -22922,7 +22933,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           standbyServers = servers
           savedFallback?.update(servers)
           // A pair resting between attempts has no connection to take it.
-          // Its renewals leave a resting pair to its own timer.
+          // Its renewals leave every pair to its own timer. A pair trying
+          // TURN is extended when its own connection takes the login.
           if (gained) s.retryExhaustedCallRoutes()
           return
         }
@@ -22980,18 +22992,19 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           return true
         })
         savedFallback = new SavedRelayFallback(request, (pc, servers) => {
-          if (!alive()) return
+          if (!alive()) return false
           const savedRoute = standbyIce && standbyConnections.has(pc) ? standbyIce.iceServers! : resolvedIceServers
           try {
             if (!s.callJoin || fallbackJoin !== s.callJoin) {
               // Leaving a call keeps the chat open. Forget its borrowed
               // login without starting a negotiation on the way out.
               if (!servers.length) installRelay(pc, savedRoute, false)
-              return
+              return false
             }
             installRelay(pc, servers.length ? withDeviceStun(servers, deviceStun) : savedRoute)
-          } catch { /* A future renewal can still repair this connection. */ }
-        }, () => latestConnections.values(), tryStandby)
+            return true
+          } catch { return false /* A future renewal can still repair this connection. */ }
+        }, () => latestConnections.values(), tryStandby, device => { s.extendTurnCallAttempt(device) })
         if (relayOnly) {
           // The host can pair while this call is waiting. RoomSession
           // reports peer descriptors just before the room descriptor.
