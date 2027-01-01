@@ -356,6 +356,9 @@ interface Route extends RouteView {
   /** How far past that moment the early attempt ran, in milliseconds. It
    *  comes off the next rest, so both ends wake together again. */
   late?: number
+  /** True once a new relay login has restarted the clock on this walk's TURN
+   *  attempt. It does so once in a walk. See `extendTurnAttempt`. */
+  turnExtended?: boolean
 }
 
 export interface RemoteTrack {
@@ -1532,10 +1535,12 @@ export class Mesh {
 
   /** Drop what an early start remembered of the rest it cut short. The old
    *  wake only holds while this pair and the far end it shared that rest
-   *  with carry on undisturbed. */
+   *  with carry on undisturbed. The attempt is over too, so the next one may
+   *  be extended in its turn. */
   #forgetEarlyStart(route: Route): void {
     route.resumeAt = undefined
     route.late = undefined
+    route.turnExtended = undefined
   }
 
   #armRetryTimer(device: string): void {
@@ -1562,13 +1567,14 @@ export class Mesh {
       // attempt ran past the wake, it goes again at once, as the timer
       // would have, and takes its lateness off the rest after.
       rest = Math.max(0, route.resumeAt - now)
-      // One walk of the ladder is as late as an attempt made alone can run.
-      // Later than that, the pair was held open by something else, and there
-      // is no shared step left to be late for.
+      // One walk of the ladder, with the one extra TURN timeout a new relay
+      // login can add, is as late as an attempt made alone can run. Later
+      // than that, the pair was held open by something else, and there is no
+      // shared step left to be late for.
       const late = now - route.resumeAt
       const span =
         (this.#opts.routeTimeoutMs ?? DEFAULT_ROUTE_TIMEOUT_MS) +
-        (this.#opts.turnRouteTimeoutMs ?? DEFAULT_TURN_ROUTE_TIMEOUT_MS)
+        (this.#opts.turnRouteTimeoutMs ?? DEFAULT_TURN_ROUTE_TIMEOUT_MS) * (route.turnExtended ? 2 : 1)
       route.late = rest === 0 && late <= span ? late : undefined
       route.resumeAt = undefined
     } else if (route?.late !== undefined) {
@@ -1640,6 +1646,7 @@ export class Mesh {
     route.connected = false
     route.exhausted = false
     route.failed = []
+    route.turnExtended = undefined
     if (counted) route.retries += 1
     this.#announceRoute(device, route)
     this.#reconcile(this.#opts.session.participants())
@@ -2182,11 +2189,10 @@ export class Mesh {
    * Their connections were closed when the ladder ran out, so there is
    * nothing left to install the login on, and the rest they are sitting out
    * was chosen when no rung could have worked. They start again from the top
-   * now. Pairs that are connected or still climbing are not touched, and the
-   * early start is not counted against the pair's backoff. Nor does it move
-   * an ordinary pair's wake: the far end may have no such login and still be
-   * resting, so a failed early start returns to the rest it left. Returns
-   * whether any pair was started.
+   * now. The early start is not counted against the pair's backoff. Nor does
+   * it move an ordinary pair's wake: the far end may have no such login and
+   * still be resting, so a failed early start returns to the rest it left.
+   * Returns whether any pair was started.
    */
   retryExhausted(): boolean {
     if (this.#closed || this.#quiet) return false
@@ -2202,6 +2208,35 @@ export class Mesh {
       retried = true
     }
     return retried
+  }
+
+  /**
+   * A login for a relay not held before is now on the connection to this
+   * device. If that is an ordinary pair already trying TURN, it gets the
+   * whole TURN timeout again on the connection it has.
+   *
+   * The clock started before there was a relay to try, and used to close the
+   * connection moments after the login landed on it, with the far end's
+   * offer on its way.
+   *
+   * Once in each walk of the ladder, however often a relay comes and goes,
+   * so a pair that cannot connect still runs out and rests. Call it only
+   * after the login is installed on this device's own connection, and not
+   * for a relay that is only announced or a login that is only renewed.
+   * Connected and resting pairs, other rungs, pairs with no clock running and
+   * every other device are not touched. Returns whether the clock started
+   * again.
+   */
+  extendTurnAttempt(device: string): boolean {
+    if (this.#closed || this.#quiet || this.#controlled(device)) return false
+    const route = this.#routes.get(device)
+    if (!route || route.tier !== 'turn' || route.connected || route.exhausted || route.turnExtended) return false
+    // The peer check matters once a forwarder is carrying the room: the
+    // pair's connection is gone by then, but a clock can outlive it.
+    if (!this.#routeTimers.has(device) || !this.#peers.has(device)) return false
+    route.turnExtended = true
+    this.#armRouteTimer(device)
+    return true
   }
 
   /** The peer for an ordinary room device, on whichever profile the pair
