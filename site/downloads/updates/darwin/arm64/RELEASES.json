@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.309",
+  "currentRelease": "0.1.310",
   "releases": [
     {
-      "version": "0.1.309",
+      "version": "0.1.310",
       "updateTo": {
-        "version": "0.1.309",
-        "name": "0.1.309",
-        "pub_date": "2026-12-31T08:06:11Z",
-        "notes": "Fixed a drop about five minutes into some audio and video calls. KithMoot now switches to the new relay login before the old one expires. This also works when only one caller requires Fleetwing or when the network needs a relay even with Hide my IP turned off.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.309/KithMoot-0.1.309-mac-arm64.zip",
-        "sha256": "733fe999f46dc15aca5417f0cdfc64851d7040a0f96863dc209899c284935867",
-        "size": 220025159
+        "version": "0.1.310",
+        "name": "0.1.310",
+        "pub_date": "2027-01-01T00:08:35Z",
+        "notes": "Pair a standard Spry node to let guests in ordinary rooms you created on this device request temporary call logins. Keep using the same invitation and chat history. If your saved relay can’t connect you to someone, KithMoot can try the room’s relay for that connection. With Hide my IP address on, you choose whether to trust the host. A stalled call can recover when a relay becomes available. Fixed a camera freeze when both ends tried to reconnect together.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.310/KithMoot-0.1.310-mac-arm64.zip",
+        "sha256": "f7f094fef33db767f44f93281f17757e0f4a00ac19a79b1c2a5d653a75aa1b18",
+        "size": 220027437
       }
     }
   ]
