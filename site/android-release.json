@@ -6,8 +6,8 @@
   "versionCode": 310,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93576647,
-  "apkSha256": "7a6d8f6cc019ac59fdb6680a13daf95b3183e6318019c4d34dc6a9c10a105cbf",
+  "apkBytes": 93597127,
+  "apkSha256": "999abb1e4eb0522031684cf961e282258a7074dcfa54e060cba56e635ea70efd",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -28,8 +28,8 @@
   "releaseNotes": [
     "Guests can use a room’s temporary call relay login in new and saved rooms. Your own relay password stays on this device.",
     "If your saved relay can’t connect you to someone, KithMoot can try the room’s relay for that person while other connections carry on.",
-    "A call that stalled while waiting for a relay can now recover when the host pairs a standard Spry node."
+    "Calls can recover when the host pairs Spry late or a camera freezes as screen sharing starts."
   ],
   "applyWhenIdle": true,
-  "published": "2027-01-01T03:41:14Z"
+  "published": "2027-01-01T07:30:22Z"
 }
