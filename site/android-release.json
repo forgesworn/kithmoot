@@ -6,8 +6,8 @@
   "versionCode": 310,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93572551,
-  "apkSha256": "197f4c894bcbc2ad880156d800f69d8157c470e62187b37673ac36b13e3f088c",
+  "apkBytes": 93576647,
+  "apkSha256": "7a6d8f6cc019ac59fdb6680a13daf95b3183e6318019c4d34dc6a9c10a105cbf",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -31,5 +31,5 @@
     "A call that stalled while waiting for a relay can now recover when the host pairs a standard Spry node."
   ],
   "applyWhenIdle": true,
-  "published": "2027-01-01T00:08:36Z"
+  "published": "2027-01-01T03:41:14Z"
 }
