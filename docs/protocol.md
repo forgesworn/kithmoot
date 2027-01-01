@@ -659,6 +659,32 @@ Clients that cannot follow an epoch must say so rather than display a quiet,
 empty room. Android capability gaps are recorded in the compatibility ledger;
 passing M2 codecs does not implement features it did not previously support.
 
+## Long conversation text
+
+The original chat text field remains limited to 2,000 UTF-16 code units.
+For longer messages the encrypted object may also carry a string named
+`longText`. This holds the complete well-formed original, up to 32,000
+UTF-8 bytes. The byte limit for the plaintext passed to NIP-44 with this
+field is 40,960, including the outer JSON in envelope 2.
+
+The original text field must then contain exactly the following sentence,
+two LF characters, the first 480 UTF-16 units of the original (dropping a
+final unmatched high surrogate) and one U+2026 ellipsis.
+
+> Long message. Update KithMoot to read the full text.
+
+Check both fields before presenting, saving or acting on the full text.
+Reject a missing or mismatched preview, a malformed or redundant extension
+or an oversized envelope. Readers present the full text in place of the
+preview. Older readers see the preview as ordinary text.
+
+This applies to ordinary conversation, including replies, mentions and
+edits. Reactions, retractions, invitation cards, polls, assignments, logos,
+board updates and messages with a kind cannot carry this field. Control,
+assignments, board, boards, agents, minutes, transcript, diagnostics,
+broadcast-preparation, broadcast-live and call-studio are excluded channel
+names after trimming and lowercasing. Quiet rooms keep the original limit.
+
 ## Chat envelope 2
 
 Readers shipped; writers stay on envelope 1 until every client's reader has

@@ -1351,6 +1351,7 @@ for (const mode of groupModes) for (const existing of [false, true]) test(`priva
 // starts from the ordinary invitation without a pairing, grant or login.
 for (const scenario of ['new', 'saved', 'stalled', 'group']) test(`Android guest uses the original invitation in a ${scenario} room`, async ({ browser, baseURL, request }) => {
   const existing = scenario !== 'new'
+  const longChat = process.env.E2E_SPRY_LONG_CHAT === '1' && (scenario === 'new' || scenario === 'saved')
   const late = scenario === 'stalled'
   const serial = process.env.E2E_SPRY_EMULATOR
   test.skip(!serial, 'needs an isolated AOSP emulator with synthetic cameras')
@@ -1390,11 +1391,12 @@ for (const scenario of ['new', 'saved', 'stalled', 'group']) test(`Android guest
     port = adb('reverse', '--no-rebind', 'tcp:0', 'tcp:' + new URL(TEST_RELAY_WS).port)
     expect(port).toMatch(/^\d+$/)
     const input = JSON.stringify({ link, certificate, relayPort: Number(port), httpsPort: Number(new URL(FACADE).port),
-      savedFirst: existing, late, peerCount: participants.length })
+      savedFirst: existing, late, peerCount: participants.length, longChat })
     execFileSync('adb', [...target, 'shell', '-T', `run-as ${app} sh -c 'mkdir -p files && cat > files/invited-spry.json'`], { input, timeout: 20_000 })
     const native = promisify(execFile)('adb', [...target, 'shell', 'am', 'instrument', '-w', '-e', 'invitedSpry', 'true',
       '-e', 'class', app + '.media.InvitedSpryCallTest', app + '.test/androidx.test.runner.AndroidJUnitRunner'], { timeout: 180_000 }).then(({ stdout }) => {
       const progress = stdout.split(/\r?\n/).filter(line => /Invited call|Exception|Error|Failure|OK \(|InvitedSpryCallTest\.kt/.test(line)).join('\n')
+      if (longChat) expect(progress).toContain('Invited call exchanged long prompts')
       expect(progress).toContain('Invited call verified media')
       expect(progress).toContain('OK (1 test)')
     })
@@ -1408,6 +1410,16 @@ for (const scenario of ['new', 'saved', 'stalled', 'group']) test(`Android guest
         await pairInOpenRoom(page, request)
       }
       await expect(page.locator('#chatLog')).toContainText('Android joined through the room relay', { timeout: 100_000 })
+      if (longChat) {
+        // A single encrypted event each way during the call. Cross a preview
+        // boundary with a surrogate pair and check whitespace at both ends.
+        const prompt = '  '.padEnd(479, 'x') + '🦊\n' + 'let café = "π"\n'.repeat(1_200) + 'END  \n'
+        await send(prompt)
+        const bubble = page.locator('#chatLog .longMessage').filter({ hasText: 'Android read the full prompt' })
+        await bubble.getByRole('button', { name: 'Read more' }).click({ timeout: 30_000 })
+        expect(await bubble.locator('.text').textContent()).toBe('Android read the full prompt\n' + prompt)
+        await expect(page.locator('#chatLog .attachment')).toHaveCount(0)
+      }
       await page.locator('#toggleScreen').click()
       await send('Sharing now')
       await Promise.all(participants.map(async ({ page }) => {

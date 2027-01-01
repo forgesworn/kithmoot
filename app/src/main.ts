@@ -281,6 +281,7 @@ import {
 import { archiveOnlyTransport, renderSavedMessages, savedEpochReadable } from './saved-chat-reader.js'
 import { nearbyChatAvailable, openNearbyChat } from './nearby-chat.js'
 import { ChatLog } from '../../src/chat.js'
+import { fitsInlineDraft } from '../../src/inline-chat.js'
 import { evaluateAccess } from '../../src/access.js'
 import { verifyDeviceCredential } from '../../src/credential.js'
 import { BrowserRoomArchiveStorage, RoomArchive, deleteRoomArchive, reseedRelays, type ReseedTarget } from './room-archive.js'
@@ -32376,7 +32377,7 @@ function insertShortcut(box: HTMLTextAreaElement, choice: Shortcut, closing = fa
   if (!completion?.options.some(row => row === choice)) { closeMentionPicker(); return false }
   const { start, end } = completion
   const inserted = shortcutText(choice, preferredSkinTone())
-  if (box.value.length - (end - start) + inserted.length > MAX_CHAT_TEXT_LENGTH) {
+  if (!fitsComposerText(box.value.slice(0, start) + inserted + box.value.slice(end))) {
     setStatus('There is no room for that emoji. Shorten your message first.')
     return false
   }
@@ -32645,7 +32646,7 @@ async function openChatArt(mode: 'emoji' | 'stickers' | 'gifs'): Promise<void> {
   for (const event of ['input', 'click', 'keyup', 'select']) input.addEventListener(event, rememberSelection, { signal: selectionEvents.signal })
   picker.openComposer($('emojiToggle'), input, mode, emoji => {
     if (roomGeneration !== generation || currentChannel !== channel || input.readOnly) return
-    if (input.value.length - (end - start) + emoji.length > MAX_CHAT_TEXT_LENGTH) {
+    if (!fitsComposerText(input.value.slice(0, start) + emoji + input.value.slice(end))) {
       setStatus('There is no room for that emoji. Shorten your message first.')
       return
     }
@@ -32760,7 +32761,9 @@ function editUnchanged(draft: ConversationDraft, typed: string): boolean {
   if (!editing || draft.pendingFiles?.length) return false
   const shown = resolveConversation(activeChat()?.messages() ?? []).byKey.get(refKey({ messageId: editing.id, participant: editing.participant }))?.shown ?? editing
   const same = <T>(a: readonly T[], b: readonly T[] | undefined) => a.length === (b?.length ?? 0) && a.every((item, i) => item === b![i])
-  return typed.trim() === artworkMessageText(shown.text, shown.artwork).trim() &&
+  const before = artworkMessageText(shown.text, shown.artwork)
+  const sameText = Math.max(before.length, typed.length) > MAX_CHAT_TEXT_LENGTH ? typed === before : typed.trim() === before.trim()
+  return sameText &&
     same(draft.attachments, shown.attachments) && same(draft.artwork, shown.artwork)
 }
 
@@ -32853,8 +32856,14 @@ $('chatForm').addEventListener('submit', async (event) => {
       restoreDraft()
     }
   }
-  if (input.value.length > MAX_CHAT_TEXT_LENGTH) { void sendLongText(draft, input.value); return }
+  if (!fitsComposerText(input.value)) {
+    if (draft.editing) { setStatus('This edit is too long. Shorten it or share the text as a new message.', 'problem'); return }
+    void sendLongText(draft, input.value)
+    return
+  }
   let typed = input.value.trim()
+  // Keep indentation, trailing spaces and final newlines in a pasted prompt.
+  if (typed && input.value.length > MAX_CHAT_TEXT_LENGTH) typed = input.value
   try {
     typed = prepareModelMessage(typed, availableComposerModels(), modelClerkNames())
   } catch (err) {
@@ -34593,12 +34602,20 @@ $('discardDraft').addEventListener('click', async () => {
 
 // Never let maxlength silently discard the tail of a paste.
 ;($('chatInput') as HTMLTextAreaElement).removeAttribute('maxlength')
+function fitsComposerText(text: string): boolean {
+  if (quietTransport) return text.length <= MAX_CHAT_TEXT_LENGTH
+  return fitsInlineDraft(text, currentChannel)
+}
+
 function showPasteSize(): void {
   const input = $('chatInput') as HTMLTextAreaElement
   const note = $('pasteSizeNote')
   const over = input.value.length > MAX_CHAT_TEXT_LENGTH
   note.hidden = !over
-  note.textContent = over ? `${input.value.length.toLocaleString()} characters pasted. Send will share a short preview and the complete encrypted text document.` : ''
+  note.textContent = !over ? '' : fitsComposerText(input.value)
+    ? 'Send as one encrypted message. People using older versions will see a preview.'
+    : drafts.get(currentChannel).editing ? 'This edit is too long. Shorten it or share the text as a new message.'
+    : `${input.value.length.toLocaleString()} characters pasted. Send will share a short preview and the complete encrypted text document.`
   input.removeAttribute('aria-invalid')
 }
 $('chatInput').addEventListener('input', showPasteSize)

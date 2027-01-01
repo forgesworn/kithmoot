@@ -1,4 +1,5 @@
 import { describe, it, expect, vi } from 'vitest'
+import { fitsInlineChat, fitsInlineDraft, MAX_INLINE_CHAT_BYTES } from './inline-chat.js'
 import { chatEventDeadline } from './chat-expiry.js'
 import { finalizeEvent, generateSecretKey, getPublicKey, verifiedSymbol, type Event } from 'nostr-tools/pure'
 import { nip44 } from 'nostr-tools'
@@ -327,13 +328,75 @@ describe('encodeChatEvent / decodeChatEvent', () => {
     })
   })
 
-  it('refuses an oversized message at the encrypted protocol boundary', async () => {
-    const { roomId, roomKey, deviceSk, msg } = await fixture()
-    const event = encodeChatEvent(
-      { ...msg, text: 'x'.repeat(MAX_CHAT_TEXT_LENGTH + 1) },
-      { roomId, roomKey, deviceSk },
-    )
-    expect(decodeChatEvent(event, { roomId, roomKey, now: NOW })).toBeNull()
+  it('keeps ordinary messages on the old wire format, even at the old limit', async () => {
+    const f = await fixture()
+    const text = 'x'.repeat(MAX_CHAT_TEXT_LENGTH)
+    const message = { ...f.msg, text, longText: 'ignore a stray wire field' }
+    const event = encodeChatEvent(message, f)
+    const wire = JSON.parse(nip44.v2.decrypt(event.content, f.roomKey))
+    expect(wire.text).toBe(text)
+    expect(wire).not.toHaveProperty('longText')
+    expect(decodeChatEvent(event, { ...f, now: NOW })?.text).toBe(text)
+  })
+
+  it.each([undefined, 2] as const)('delivers one encrypted message, with a safe old-client preview (envelope %s)', async envelope => {
+    const f = await fixture()
+    const start = '  '.padEnd(479, 'x')
+    const text = start + '🎉' + '\n'.repeat(100) + 'π'.repeat(15_700) + ' END '
+    const opts = { ...f, envelope, channel: 'reviews' }
+    const event = encodeChatEvent({ ...f.msg, text, mentions: [f.msg.participant], replaces: '3'.repeat(32) }, opts)
+    const channel = deriveChannel(f.roomId, f.roomKey, opts.channel)
+    const outer = JSON.parse(nip44.v2.decrypt(event.content, channel.key))
+    const wire = envelope ? JSON.parse(outer.body) : outer
+    expect(wire.text).toBe('Long message. Update KithMoot to read the full text.\n\n' + start + '…')
+    expect(wire.longText).toBe(text)
+    expect(JSON.stringify(event)).not.toContain(start)
+    expect(new TextEncoder().encode(JSON.stringify(event)).length).toBeLessThan(65_536)
+    const read = decodeChatEvent(event, { ...opts, now: NOW })
+    expect(read).toMatchObject({ text, mentions: [f.msg.participant], replaces: '3'.repeat(32) })
+    expect(read).not.toHaveProperty('longText')
+  })
+
+  it('checks the legacy field and the full message independently, including hostile extensions', async () => {
+    const f = await fixture()
+    const text = 'x'.repeat(MAX_CHAT_TEXT_LENGTH + 1)
+    const preview = 'Long message. Update KithMoot to read the full text.\n\n' + text.slice(0, 480) + '…'
+    for (const fields of [
+      { text }, { longText: null }, { longText: [text] }, { longText: 'short' }, { longText: text, text: 'different' },
+      { longText: text + '\ud800' }, { longText: text + '🐈'.repeat(7_500) }, { longText: text, reaction: null },
+      { longText: text, retracts: '3'.repeat(32) }, { longText: text, kind: 'directive' },
+      { longText: text, kind: 'transcript' }, { longText: text, poll: {} }, { longText: text, board: {} },
+      { longText: text, invite: {} }, { longText: text, roomLogo: null }, { longText: text, assignment: {} },
+      { longText: text, padding: 'z'.repeat(40_960) },
+    ]) {
+      const content = nip44.v2.encrypt(JSON.stringify({ ...f.msg, text: preview, ...fields }), f.roomKey)
+      const event = finalizeEvent({ kind: KINDS.CHAT, created_at: f.msg.sentAt, tags: [['d', f.roomId]], content }, f.deviceSk)
+      expect(decodeChatEvent(event, { ...f, now: NOW })).toBeNull()
+    }
+  })
+
+  it('limits bytes after escaping too, and never extends room control or other reserved streams', async () => {
+    const f = await fixture()
+    const text = '🦊'.repeat(8_000)
+    expect(fitsInlineChat(text)).toBe(true)
+    expect(fitsInlineDraft(text)).toBe(true)
+    expect(fitsInlineDraft('x'.repeat(32_000))).toBe(true)
+    expect(fitsInlineDraft('"'.repeat(22_000))).toBe(false)
+    expect(fitsInlineDraft('\n'.repeat(22_000))).toBe(false)
+    expect(fitsInlineDraft('x'.repeat(2_001), 'control')).toBe(false)
+    expect(fitsInlineChat(text + 'a')).toBe(false)
+    expect(fitsInlineChat(text + '\udc00')).toBe(false)
+    expect(fitsInlineChat('a'.repeat(2001) + '\udc00')).toBe(false)
+    expect(() => encodeChatEvent({ ...f.msg, text: '"'.repeat(15_000) }, { ...f, envelope: 2 })).toThrow(/too large/)
+    expect(() => encodeChatEvent({ ...f.msg, text: '\n'.repeat(25_000) }, f)).toThrow(/too large/)
+    for (const channel of [' Control ', 'assignments', 'boards', 'board', 'agents', 'minutes', 'transcript',
+      'diagnostics', 'broadcast-preparation', 'broadcast-live', 'call-studio']) {
+      expect(() => encodeChatEvent({ ...f.msg, text }, { ...f, channel })).toThrow(/exceeds/)
+      const { id, key } = deriveChannel(f.roomId, f.roomKey, channel)
+      const wire = nip44.v2.decrypt(encodeChatEvent({ ...f.msg, text }, f).content, f.roomKey)
+      const event = finalizeEvent({ kind: KINDS.CHAT, created_at: f.msg.sentAt, tags: [['d', id]], content: nip44.v2.encrypt(wire, key) }, f.deviceSk)
+      expect(decodeChatEvent(event, { ...f, channel, now: NOW })).toBeNull()
+    }
   })
 })
 
@@ -782,7 +845,7 @@ describe('ChatLog', () => {
     })
     const clock = NOW + 40_000
     const log = new ChatLog({ transport: new SimTransport(relay), roomId, roomKey, credential, deviceSk, now: () => clock })
-    await expect(log.send('x'.repeat(MAX_CHAT_TEXT_LENGTH + 1))).rejects.toThrow(/exceeds/)
+    await expect(log.send('x'.repeat(MAX_INLINE_CHAT_BYTES + 1))).rejects.toThrow(/exceeds/)
     expect(relay.published).toHaveLength(0)
 
     const base = {

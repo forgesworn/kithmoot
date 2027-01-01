@@ -378,11 +378,14 @@ describe('ModelBrain', () => {
     const brain = new ScriptedBrain(['/quiet'])
     const stop = await brain.start(runtime)
     try {
-      const message = 'Ada, inspect the turbine. ' + 'inspection detail '.repeat(40) + ' Preserve this final constraint.'
+      const message = 'Ada, inspect the turbine. ' + 'inspection detail '.repeat(1_500) + ' Preserve this final constraint.'
       await keeper.chat.send(message)
       await vi.waitFor(() => expect(brain.prompts).toHaveLength(1))
       expect(brief).toHaveBeenCalledWith(message.slice(0, 500))
       expect(brain.prompts[0]).toContain(message)
+      expect(runtime.history('chat').at(-1)?.text).toBe(message)
+      expect(runtime.describe()).toContain('[long message excerpt]')
+      expect(runtime.describe()).not.toContain('Preserve this final constraint.')
     } finally { await stop(); await runtime.close(); keeper.leave() }
   })
 

@@ -302,13 +302,24 @@ does not draw tables shows them as they were written. The parser is
   inbox, search in a room, history search and screen-reader arrival
   lines) show a table as its rows, cells separated by " · ". Search
   matches the text as typed.
-- A message over the 2,000-character limit is sent as an encrypted text
-  file with the first 600 characters as its message (see `sendLongText`
-  in `app/src/main.ts`). A table that long, about fourteen ruled rows of
-  a terminal's box drawing, therefore arrives as a cut-off preview shown
-  in a fixed-width font, and the file opens in full, also fixed-width.
+- Long tables can stay in the conversation. **Read more** opens the
+  folded rows and **Copy** takes the whole message, including indentation.
 
 The Android app shows the text as typed.
+
+## Pasting a long prompt
+
+Ordinary and node rooms can carry a prompt as one encrypted chat message
+without a file server. The limit is 32,000 UTF-8 bytes, about 32,000 characters
+of plain English. Emoji and many other characters take more than one byte.
+A message with unusually heavy escaping or many attachments may hit the
+encrypted envelope limit earlier. If that happens, split the message or
+attach a text file. The draft stays in the composer.
+
+Use **Copy** even while the message is folded. An older version shows the
+opening lines and asks the reader to update. Larger pastes still use an
+encrypted text document and a preview where file sharing is available.
+Quiet, Nearby and Tor conversations retain their existing transport limits.
 
 ## Emoji, GIFs, stickers and participant details
 

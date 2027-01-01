@@ -2,7 +2,7 @@ import { appendFile, mkdir } from 'node:fs/promises'
 import { join } from 'node:path'
 import { randomFraction } from '../random.js'
 import type { ApprovalOutcome, ApprovalRequestOptions, RoomAgent } from '../agent.js'
-import type { ChatLog, ChatMessage } from '../chat.js'
+import { MAX_CHAT_TEXT_LENGTH, type ChatLog, type ChatMessage } from '../chat.js'
 import type { ParticipantView } from '../session.js'
 import { listenToTrack } from './audio.js'
 import type { RtpTrackLike } from './audio.js'
@@ -347,17 +347,24 @@ export class AgentRuntime {
       const tracks = view.tracks.map((t) => t.role).join(', ')
       lines.push(`- ${this.nameOf(view.participant)}${tracks ? ` [${tracks}]` : ''}`)
     }
+    // Preserve the previous per-message history budget. New instructions
+    // reach the model in full through line(), and the source stays intact.
+    const historyLine = (m: ChatMessage) => {
+      if (m.text.length <= MAX_CHAT_TEXT_LENGTH) return this.line(m)
+      const opening = m.text.slice(0, MAX_CHAT_TEXT_LENGTH).replace(/[\ud800-\udbff]$/, '')
+      return this.line({ ...m, text: opening + '… [long message excerpt]' })
+    }
     const render = (title: string, channel: Channel, limit: number) => {
       const messages = this.history(channel, limit)
       lines.push('')
       lines.push(`${title}:`)
       if (messages.length === 0) lines.push('(nothing yet)')
-      for (const m of messages) lines.push(this.line(m))
+      for (const m of messages) lines.push(historyLine(m))
     }
     render('Chat', 'chat', limits.chat ?? 40)
     render('Agents, among themselves', 'backchannel', limits.backchannel ?? 20)
     render('Said aloud (transcript)', 'transcript', limits.transcript ?? 30)
-    for (const [name, entry] of this.#named) lines.push('', `${name}:`, ...entry.log.messages().filter(m => !m.reaction).slice(-20).map(m => this.line(m)))
+    for (const [name, entry] of this.#named) lines.push('', `${name}:`, ...entry.log.messages().filter(m => !m.reaction).slice(-20).map(historyLine))
     return lines.join('\n')
   }
 

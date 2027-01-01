@@ -14,11 +14,12 @@ async function setup(browser: Browser, baseURL: string, beforeJoin?: (context: B
   await context.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
   await beforeJoin?.(context, relay.href)
   const page = await context.newPage()
-  await page.goto(encodeJoinUrl(baseURL, generateRoomSecret(), [relay.href]))
+  const link = encodeJoinUrl(baseURL, generateRoomSecret(), [relay.href])
+  await page.goto(link)
   await page.locator('#displayName').fill('Ada')
   await page.locator('#join').click()
   await expect(page.locator('#roomArea')).toBeVisible()
-  return { page, context }
+  return { page, context, link }
 }
 
 const DEFAULT_ORIGIN = 'https://blossom.ditto.pub'
@@ -495,6 +496,61 @@ test('notification defaults and room overrides remain separate after reload', as
 })
 
 
+test('a long prompt arrives whole, copies and reopens without a file server', async ({ browser, baseURL }) => {
+  const { page, context, link } = await setup(browser, baseURL!)
+  const guest = await browser.newContext({ ignoreHTTPSErrors: true, serviceWorkers: 'block' })
+  const seen = await guardDefaultServer(context)
+  const fetched = await guardDefaultServer(guest)
+  try {
+    const relay = new URL('/__test-relay', baseURL); relay.protocol = 'wss:'
+    await guest.routeWebSocket(url => url.href !== relay.href, ws => ws.close())
+    await guest.route('**/turn', route => route.fulfill({ status: 503, body: '' }))
+    const reader = await guest.newPage()
+    await reader.goto(link)
+    await reader.locator('#displayName').fill('Bryn')
+    await reader.locator('#join').click()
+    await expect(reader.locator('#roomArea')).toBeVisible()
+    const prompt = '  First line\n' + 'Check the code 🦊\n\t"hello"  \n'.repeat(620) + 'THE EXACT END  \n'
+    await page.locator('#chatInput').fill('"'.repeat(22_000))
+    await expect(page.locator('#pasteSizeNote')).toContainText('complete encrypted text document')
+    await page.locator('#chatInput').fill(prompt)
+    await expect(page.locator('#pasteSizeNote')).toContainText('one encrypted message')
+    await page.locator('#chatForm button[type=submit]').click()
+    await expect(page.locator('#chatInput')).toHaveValue('')
+    await expect(page.locator('#fileNotice')).toBeHidden()
+    const bubble = reader.locator('#chatLog .longMessage').filter({ hasText: 'First line' })
+    await expect(bubble).toHaveCount(1)
+    await expect(bubble).not.toContainText('THE EXACT END')
+    await reader.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { (window as any).__copied = text } } }))
+    await bubble.getByRole('button', { name: 'Copy', exact: true }).click()
+    await expect.poll(() => reader.evaluate(() => (window as any).__copied)).toBe(prompt)
+    await reader.reload()
+    await expect(reader.locator('#roomArea')).toBeVisible({ timeout: 60_000 })
+    await bubble.getByRole('button', { name: 'Read more' }).click()
+    expect(await bubble.locator('.text').textContent()).toBe(prompt)
+    const input = page.locator('#chatInput')
+    await input.press('ArrowUp')
+    await expect(input).toHaveValue(prompt)
+    await input.fill('x'.repeat(32_001))
+    await expect(page.locator('#pasteSizeNote')).toContainText('edit is too long')
+    await input.press('Enter')
+    await expect(input).toHaveValue('x'.repeat(32_001))
+    await expect(page.locator('#fileNotice')).toBeHidden()
+    const edited = prompt + '\n  '
+    await input.fill(edited)
+    await input.press('Enter')
+    await expect(input).toHaveValue('')
+    await expect(reader.locator('#chatLog .chip.edited')).toBeVisible()
+    await reader.evaluate(() => Object.defineProperty(navigator, 'clipboard', { configurable: true, value: { writeText: async (text: string) => { (window as any).__copied = text } } }))
+    await bubble.getByRole('button', { name: 'Copy', exact: true }).click()
+    await expect.poll(() => reader.evaluate(() => (window as any).__copied)).toBe(edited)
+    await expect(reader.locator('#chatLog .attachment')).toHaveCount(0)
+    expect(await readConsent(page)).toBeNull()
+    expect(seen).toEqual([])
+    expect(fetched).toEqual([])
+  } finally { await guest.close(); await context.close() }
+})
+
 test('long paste preserves its tail, encrypts a full document, expands and copies exactly', async ({ browser, baseURL }) => {
   const { page, context } = await setup(browser, baseURL!)
   const full = '  Leading spaces\n' + 'A detailed task 🐱 with newlines.\n'.repeat(2400) + '\nTHE EXACT END  '
@@ -529,7 +585,7 @@ test('long paste preserves its tail, encrypts a full document, expands and copie
 test('long text upload failure keeps the whole draft; edits during upload are not sent', async ({ browser, baseURL }) => {
   const { page, context } = await setup(browser, baseURL!)
   const origin = new URL(baseURL!).origin
-  const full = 'Original text. '.repeat(200) + 'THE END'
+  const full = 'Original text. '.repeat(2_200) + 'THE END'
   try {
     await allowTestFileStorage(page, origin)
     await context.route(`${origin}/upload`, route => route.fulfill({ status: 503, body: 'Unavailable' }))
