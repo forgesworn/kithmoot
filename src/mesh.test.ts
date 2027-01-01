@@ -310,6 +310,29 @@ describe('Mesh', () => {
     mesh.close()
   })
 
+  it.each(['presence', 'call'] as const)('waiting for a new call and yielding to another tab both hold the mesh closed (%s resumes first)', async first => {
+    const session = new FakeSession()
+    const factory = createFakeFactory()
+    const local = device()
+    const mesh = new Mesh({ session, factory, localDevice: local.pub, localParticipant: device().pub,
+      deviceSk: local.sk, transport: new SimTransport(new SimRelay()), roomId: ROOM_ID })
+    try {
+      session.setViews([view(device().pub, [device().pub])])
+      await settle()
+      const old = factory.instances.at(-1)!
+      mesh.standDown('call')
+      expect(old.closed).toBe(true)
+      mesh.standDown()
+      mesh.standUp(first)
+      await settle()
+      expect(mesh.directPeers).toBe(0)
+      mesh.standUp(first === 'call' ? 'presence' : 'call')
+      await settle()
+      expect(mesh.directPeers).toBe(1)
+      expect(factory.instances.at(-1)).not.toBe(old)
+    } finally { mesh.close() }
+  })
+
   it('connects our other device without connecting this device to itself', () => {
     const session = new FakeSession()
     const factory = createFakeFactory()

@@ -476,7 +476,7 @@ import {
 import { diagnosticConnections, recordConnection } from './connection-recorder.js'
 import { installDiagnosticsPanel, type DiagnosticsPanel, type DiagnosticsScope } from './diagnostics-panel.js'
 import { CALL_RELAY_KEY, CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
-import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PublicRelayContacts, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, PUBLIC_RELAY_START_FAILED, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, queryPublicRelayAdverts } from './public-call-relays.js'
+import { PUBLIC_CALL_RELAY_SCOPE, PUBLIC_CALL_RELAYS_KEY, PublicCallRelays, PublicRelayCall, PublicRelayContacts, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, PUBLIC_RELAY_START_FAILED, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, queryPublicRelayAdverts } from './public-call-relays.js'
 import type { PublicRelayLogin } from '../../src/public-call-relays.js'
 import { completeSpryPairing, parseSpryPairingInput, loadSpryPairing, saveSpryPairing, removeSpryPairing, loadSavedSpryOffer, saveSpryOffer, loadSpryShare, saveSpryShare, loadSpryConsent, saveSpryConsent, parseAccountSpryPairing, adoptAccountSpryPairing } from './spry-pairing.js'
 import { SpryWithdrawals, SPRY_TEXT, spryRemedy, closedRoomWithdrawal, unpairSpryHere, finishSpryUnpair } from './spry-withdrawals.js'
@@ -1264,6 +1264,7 @@ const publicRelayRoutes = new WeakMap<RoomSession, {
   start(): Promise<string | undefined>
   configured(): boolean
   usingPublic(): boolean
+  activate(): boolean
   reserveCheck(key: string): boolean
   recover(login: PublicRelayLogin): boolean
   end(options?: { keepMissing?: boolean }): void
@@ -9344,14 +9345,15 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack }, 
   }
   // Below the room's own TURN or Spry offer, above the default: a relay
   // the person chose from public adverts, asked for a login now.
-  const publicProblem = await progress.wait('relay', Promise.resolve(publicRelayRoutes.get(s)?.start())).catch(() => undefined)
+  const publicRoute = publicRelayRoutes.get(s)
+  const publicProblem = await progress.wait('relay', Promise.resolve(publicRoute?.start())).catch(() => undefined)
   if (moved()) return stopped()
   await progress.wait('servers', Promise.resolve(sessionIcePrepare.get(s)?.()))
   if (moved()) return stopped()
   await waitForExistingCall(s, callPresenceReadyAt.get(s) ?? 0)
   if (moved()) return stopped()
   // “Hide my IP address” with no relay: refuse the call, never fall back to direct.
-  if (sessionRelayBlocked.get(s) === true) {
+  if (sessionRelayBlocked.get(s) === true && !publicRoute?.usingPublic()) {
     noteRelayMissing(true)
     // The call screen is not open, so the status line carries both.
     throw new Error(`${RELAY_ONLY_NO_RELAY} ${publicProblem ?? RELAY_MISSING_NOTICE}`)
@@ -9382,6 +9384,16 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack }, 
   pendingCallJoin = pending
   try {
     await s.setCallAway(document.hidden)
+    if (moved()) return stopped()
+    // A pending login is private to this join. Do not put it on an
+    // existing connection while waiting for recording consent.
+    if (publicRoute && !publicRoute.activate()) {
+      if (sessionRelayBlocked.get(s)) {
+        noteRelayMissing(true)
+        throw new Error(RELAY_ONLY_NO_RELAY)
+      }
+      throw new PersonError('Your call relay choice changed. Join again to use the current settings.')
+    }
     const announced = s.setCall({ id, since: nowSeconds() }, { rollbackOnFailure: true })
     // This device is on the call from here, and the relay may take its time
     // to confirm it. Say so now: a button still reading Join would leave. A
@@ -23148,7 +23160,11 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       !spryActive && !spryRooms.get(s)?.hasRoomRelay && !roomTurn && !ownCallRelayConfigured() &&
       !deviceRelay
     const publicRoute = (failed?: (text: string) => void) => new PublicRelayCall(publicCallRelays, {
-      apply: applyPublicRelay, contacts,
+      apply: (login, why) => {
+        // Recover an existing call immediately. A new call checks the
+        // login again after any prompts, just before announcing itself.
+        if (s.call || publicRelayInUse) applyPublicRelay(login, why)
+      }, contacts,
       relayOnly,
       superseded: () => !canChoose(),
       stopRenewing: () => !alive() || spryActive || !accountNetwork.nostr || ownCallRelayConfigured(),
@@ -23163,6 +23179,12 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       canChoose,
       configured: () => !!roomNode || hasRelay(resolvedIceServers),
       usingPublic: () => !!publicCall?.active,
+      activate: () => {
+        if (!publicCall) return true
+        if (!publicCall.readyToJoin) return false
+        if (!publicRelayInUse) applyPublicRelay(publicCall.login, 'start')
+        return true
+      },
       reserveCheck: key => contacts.reserve(key),
       start: async () => {
         if (!canChoose() || publicCall || !publicCallRelays.enabled) return
@@ -23191,7 +23213,9 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         call?.end()
         lostRelayNotices.delete(s)
         if (publicRelayInUse && !spryActive && beforePublicRelay) {
-          // The call is over: back to what the room had, with no restart.
+          // RTCConfiguration alone cannot release an active allocation.
+          // Drop these transports and keep the room and chat open.
+          s.releaseCallConnections()
           resolvedIceServers = liveIceServers(beforePublicRelay)
           stunOnly = withoutTurn(resolvedIceServers)
           sessionRelayBlocked.set(s, relayOnly && !relayOnlyAvailable(resolvedIceServers))
@@ -29634,6 +29658,19 @@ function findPublicRelays(trigger: PublicRelayDiscoveryTrigger = 'automatic'): P
     view: { status: message => { $('publicRelaysStatus').textContent = message }, render: renderPublicRelays },
   }, trigger)
 }
+window.addEventListener('storage', event => {
+  if (event.key !== PUBLIC_CALL_RELAYS_KEY && event.key !== null) return
+  if (event.storageArea && event.storageArea !== localStorage) return
+  if (!publicCallRelays.refreshFromStorage(event.newValue === null)) return
+  if (event.newValue === null || !publicCallRelays.enabled || !publicCallRelays.lastGood) {
+    cancelPublicRelayCheck()
+    $('publicRelaysStatus').textContent = publicCallRelays.enabled
+      ? 'The public relay choice was cleared in another tab.'
+      : 'Public call relays were turned off in another tab.'
+  }
+  renderRelayMissing()
+  renderPublicRelays()
+})
 $('publicRelaysOn').addEventListener('change', () => {
   cancelPublicRelayCheck()
   const on = ($('publicRelaysOn') as HTMLInputElement).checked

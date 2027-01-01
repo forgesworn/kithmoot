@@ -625,9 +625,10 @@ export class Mesh {
    * part of `SlotPeer`.
    */
   readonly #controllers = new Map<string, PairController>()
-  /** Another page session of this device is speaking for it. See
-   *  `standDown`. */
-  #quiet = false
+  // A sibling tab owning presence and a finished call that used a
+  // temporary relay are independent reasons to keep transports closed.
+  readonly #pauses = new Set<'presence' | 'call'>()
+  get #quiet(): boolean { return this.#pauses.size !== 0 }
   /** Every other admitted room device, including another device belonging
    *  to our own participant. Room signalling such as screen annotations
    *  reaches these devices even before their media connects. */
@@ -771,9 +772,10 @@ export class Mesh {
    * roster, and `RosterEntry.sid`, which is how everybody else tells the
    * two page sessions apart.
    */
-  standDown(): void {
-    if (this.#quiet) return
-    this.#quiet = true
+  standDown(reason: 'presence' | 'call' = 'presence'): void {
+    const alreadyQuiet = this.#quiet
+    this.#pauses.add(reason)
+    if (alreadyQuiet) return
     // Whatever rest an early start cut short is no guide to the far end by
     // the time this page speaks for the device again.
     for (const route of this.#routes.values()) this.#forgetEarlyStart(route)
@@ -783,9 +785,8 @@ export class Mesh {
 
   /** This page session speaks for the device again: rebuild the mesh from
    *  the roster as it stands. Safe to call when it never stood down. */
-  standUp(): void {
-    if (!this.#quiet) return
-    this.#quiet = false
+  standUp(reason: 'presence' | 'call' = 'presence'): void {
+    if (!this.#pauses.delete(reason) || this.#quiet) return
     this.#reconcile(this.#opts.session.participants())
   }
 

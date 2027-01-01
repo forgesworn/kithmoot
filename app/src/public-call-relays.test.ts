@@ -40,14 +40,14 @@ function loginReply(host: string, at = NOW) {
   { status: 200, headers: { 'content-type': 'application/json' } })
 }
 
-function setup(events: unknown[], options: { store?: MemoryStore; fetch?: (url: string) => Promise<Response>; clock?: { now: number } } = {}) {
+function setup(events: unknown[], options: { store?: MemoryStore; fetch?: (url: string) => Promise<Response>; onSearch?: () => void; clock?: { now: number } } = {}) {
   const store = options.store ?? new MemoryStore()
   const clock = options.clock ?? { now: NOW }
   const searches: number[] = []
   const fetched: string[] = []
   const relays = new PublicCallRelays({
     store, now: () => clock.now,
-    search: async now => { searches.push(now); return events },
+    search: async now => { searches.push(now); options.onSearch?.(); return events },
     fetch: async url => { fetched.push(url); return options.fetch ? options.fetch(url) : loginReply(new URL(url).hostname, clock.now) },
   })
   return { relays, store, searches, fetched, clock }
@@ -612,6 +612,264 @@ describe('a call on a discovered relay', () => {
   })
 })
 
+describe('a change made in another tab', () => {
+  it('honours a queued removal even when the switch is on again by the time the tab wakes', async () => {
+    const a = setup([advert(keyA, 'relay.example.org')])
+    a.relays.setEnabled(true)
+    await a.relays.discover()
+    a.relays.select(pub(keyA))
+    const login = await a.relays.login(pub(keyA))
+    const previous = a.relays.permissionVersion
+    const b = setup([], { store: a.store })
+    b.relays.setEnabled(false)
+    b.relays.setEnabled(true)
+    expect(a.relays.refreshFromStorage(true)).toBe(true)
+    expect(a.relays.enabled).toBe(true)
+    expect(a.relays.permissionVersion).not.toBe(previous)
+    expect(a.relays.currentChoice(login)).toBe(false)
+    expect(a.relays.callCandidates()).toEqual([])
+  })
+
+  type Stop = [string, (relays: PublicCallRelays) => void]
+  const OPTS_OUT = 'opts out'
+  const stops: Stop[] = [
+    [OPTS_OUT, relays => relays.setEnabled(false)],
+    ['forgets the relay', relays => relays.forgetChoice()],
+  ]
+
+  /** Two tabs on one storage, with no storage event between them. Tab A has
+   *  found two relays, remembers the second and has picked the first. */
+  async function twoTabs() {
+    const events = [advert(keyA, 'one.example.org'), advert(keyB, 'two.example.org')]
+    const during: { search?: () => void; fetch?: () => void } = {}
+    const a = setup(events, {
+      onSearch: () => during.search?.(),
+      fetch: async url => { during.fetch?.(); return loginReply(new URL(url).hostname) },
+    })
+    a.relays.setEnabled(true)
+    await a.relays.discover()
+    a.relays.markGood(pub(keyB))
+    a.relays.select(pub(keyA))
+    const b = setup([...events, advert(keyC, 'three.example.org')], { store: a.store })
+    return { a, b, during, events }
+  }
+
+  function expectStillStopped(store: MemoryStore, what: string) {
+    const saved = store.getItem(PUBLIC_CALL_RELAYS_KEY)
+    if (what === OPTS_OUT) { expect(saved).toBeNull(); return }
+    expect(JSON.parse(saved!)).toMatchObject({ v: 1, on: true })
+    expect(JSON.parse(saved!)).not.toHaveProperty('lastGood')
+  }
+
+  it.each<Stop>(stops)('restores nothing from a search in flight when the other tab %s', async (what, stop) => {
+    const { a, b, during } = await twoTabs()
+    during.search = () => stop(b.relays)
+    expect(await a.relays.discover()).toEqual([])
+    expectStillStopped(a.store, what)
+    expect(a.relays.enabled).toBe(what !== OPTS_OUT)
+    expect(a.relays.selected).toBeUndefined()
+    expect(a.relays.lastGood).toBeUndefined()
+    expect(a.relays.callCandidates()).toEqual([])
+    expect(a.fetched).toEqual([])
+  })
+  it.each<Stop>(stops)('checks again before saving, in case the other tab %s while adverts are verified', async (what, stop) => {
+    const { a, b, during } = await twoTabs()
+    let verifying = false
+    during.search = () => { verifying = true }
+    // The clock is next read for the first advert, after the search's own check.
+    Object.defineProperty(a.clock, 'now', { get: () => {
+      if (verifying) { verifying = false; stop(b.relays) }
+      return NOW
+    } })
+    await a.relays.discover()
+    expect(verifying).toBe(false)
+    expectStillStopped(a.store, what)
+    expect(a.relays.callCandidates()).toEqual([])
+  })
+  it.each<Stop>(stops)('discards a check’s login in flight when the other tab %s', async (what, stop) => {
+    const { a, b, during } = await twoTabs()
+    during.fetch = () => stop(b.relays)
+    await expect(a.relays.login(pub(keyA))).rejects.toThrow()
+    expectStillStopped(a.store, what)
+    expect(a.relays.selected).toBeUndefined()
+    during.fetch = undefined
+    // The late login was not kept: only a fresh request can supply one.
+    if (what === OPTS_OUT) await expect(a.relays.login(pub(keyA))).rejects.toThrow()
+    else await a.relays.login(pub(keyA))
+    expect(a.fetched).toHaveLength(what === OPTS_OUT ? 1 : 2)
+  })
+  it.each<Stop>(stops)('starts no call and contacts no fallback when the other tab %s during login', async (what, stop) => {
+    const { a, b, during } = await twoTabs()
+    const { call, applied, notices } = callHarness(a.relays, a.clock, true)
+    during.fetch = () => stop(b.relays)
+    expect(await call.start()).toBe(false)
+    expect(a.fetched).toEqual(['https://one.example.org/v1/public/credentials'])
+    expect(applied).toEqual([])
+    expect(notices).toEqual([])
+    expectStillStopped(a.store, what)
+  })
+  it.each<Stop>(stops)('contacts no remembered operator when the other tab %s during the call’s search', async (what, stop) => {
+    const { b, events } = await twoTabs()
+    const late = setup(events, { store: b.store, onSearch: () => stop(b.relays) })
+    const { call, applied, notices } = callHarness(late.relays, late.clock, true)
+    expect(await call.start()).toBe(false)
+    expect(late.searches).toHaveLength(1)
+    expect(late.fetched).toEqual([])
+    expect(applied).toEqual([])
+    expect(notices).toEqual([])
+    expectStillStopped(b.store, what)
+  })
+  it.each<Stop>(stops)('does not use a login already held once the other tab %s', async (what, stop) => {
+    const { a, b } = await twoTabs()
+    const login = await a.relays.login(pub(keyA))
+    const { call, applied } = callHarness(a.relays, a.clock, true)
+    stop(b.relays)
+    expect(a.relays.currentChoice(login)).toBe(false)
+    expect(call.useChecked(login)).toBe(false)
+    expect(applied).toEqual([])
+    expectStillStopped(a.store, what)
+  })
+  it.each<Stop>(stops)('does not save a working relay after the other tab %s', async (what, stop) => {
+    const { a, b } = await twoTabs()
+    stop(b.relays)
+    a.relays.markGood(pub(keyA))
+    expectStillStopped(a.store, what)
+    expect(a.relays.lastGood).toBeUndefined()
+  })
+  it('does not switch discovery back on by forgetting a choice after an opt-out', async () => {
+    const { a, b } = await twoTabs()
+    b.relays.setEnabled(false)
+    a.relays.forgetChoice()
+    expect(a.store.map.size).toBe(0)
+    expect(a.relays.enabled).toBe(false)
+  })
+  it.each<Stop>([...stops, ['switches off and on', relays => { relays.setEnabled(false); relays.setEnabled(true) }]])(
+    'keeps the call but does not renew it once the other tab %s', async (_what, stop) => {
+      const { a, b } = await twoTabs()
+      const { call, applied, notices } = callHarness(a.relays, a.clock, true)
+      expect(await call.start()).toBe(true)
+      stop(b.relays)
+      await call.renew(3_600_000)
+      expect(a.fetched).toHaveLength(1)
+      expect(applied.map(([, why]) => why)).toEqual(['start'])
+      expect(notices).toEqual([])
+      expect(call.active).toBe(true)
+      call.end()
+    })
+  it.each<Stop>(stops)('discards a renewal in flight when the other tab %s', async (what, stop) => {
+    const { a, b, during } = await twoTabs()
+    const { call, applied, notices } = callHarness(a.relays, a.clock, true)
+    expect(await call.start()).toBe(true)
+    const login = call.login
+    during.fetch = () => stop(b.relays)
+    await call.renew(3_600_000)
+    expect(a.fetched).toHaveLength(2)
+    expect(applied.map(([, why]) => why)).toEqual(['start'])
+    expect(notices).toEqual([])
+    expect(call.login).toBe(login)
+    expectStillStopped(a.store, what)
+    call.end()
+  })
+  it('keeps the call, its choice and its renewals through another tab’s search and success', async () => {
+    const { a, b } = await twoTabs()
+    const { call, applied } = callHarness(a.relays, a.clock, false)
+    expect(await call.start()).toBe(true)
+    expect(a.relays.refreshFromStorage()).toBe(false)
+    const before = a.store.getItem(PUBLIC_CALL_RELAYS_KEY)
+    await b.relays.discover()
+    expect(a.store.getItem(PUBLIC_CALL_RELAYS_KEY)).not.toBe(before)
+    expect(a.relays.refreshFromStorage()).toBe(false)
+    expect(a.relays.lastGood?.key).toBe(pub(keyA))
+    b.relays.markGood(pub(keyC))
+    expect(a.relays.refreshFromStorage()).toBe(true)
+    expect(a.relays.refreshFromStorage()).toBe(false)
+    expect(a.relays.lastGood?.key).toBe(pub(keyC))
+    expect(a.relays.selected).toBe(pub(keyA))
+    await call.renew(3_600_000)
+    expect(applied.map(([, why]) => why)).toEqual(['start', 'renew'])
+    call.end()
+  })
+  it.each(['search', 'login'])('still starts on its remembered relay when another tab’s success replaces it during the %s', async stage => {
+    const { b, events } = await twoTabs()
+    await b.relays.discover()
+    const replace = () => b.relays.markGood(pub(keyC))
+    const late = setup(events, {
+      store: b.store,
+      onSearch: () => { if (stage === 'search') replace() },
+      fetch: async url => { if (stage === 'login') replace(); return loginReply(new URL(url).hostname) },
+    })
+    const { call, applied, notices } = callHarness(late.relays, late.clock, false)
+    expect(await call.start()).toBe(true)
+    expect(late.fetched).toEqual(['https://two.example.org/v1/public/credentials'])
+    expect(applied.map(([login, why]) => [login?.host, why])).toEqual([['two.example.org', 'start']])
+    expect(notices).toEqual([])
+    call.end()
+  })
+  it('reports each change once, even when a guard noticed it first, and never this tab’s own', async () => {
+    const { a, b } = await twoTabs()
+    expect(a.relays.refreshFromStorage()).toBe(false)
+    b.relays.setEnabled(false)
+    expect(a.relays.enabled).toBe(false)
+    expect(a.relays.refreshFromStorage()).toBe(true)
+    expect(a.relays.refreshFromStorage()).toBe(false)
+    b.relays.setEnabled(true)
+    expect(a.relays.refreshFromStorage()).toBe(true)
+    expect(a.relays.enabled).toBe(true)
+    expect(a.relays.listing()).toEqual([])
+    expect(a.relays.selected).toBeUndefined()
+    a.store.map.clear()
+    expect(a.relays.refreshFromStorage()).toBe(true)
+    expect(a.relays.enabled).toBe(false)
+    a.store.map.set(PUBLIC_CALL_RELAYS_KEY, 'not json')
+    expect(a.relays.refreshFromStorage()).toBe(false)
+    a.relays.setEnabled(true)
+    a.relays.setEnabled(false)
+    expect(a.relays.refreshFromStorage()).toBe(false)
+    expect(a.searches).toHaveLength(1)
+    expect(a.fetched).toEqual([])
+  })
+  it.each<[string, (store: MemoryStore) => void]>([
+    ['cannot be read', store => { store.getItem = () => { throw new Error('denied') } }],
+    ['reads as empty', () => {}],
+  ])('works for this visit when storage %s and cannot be written', async (_how, breakReads) => {
+    const store = new MemoryStore()
+    breakReads(store)
+    store.setItem = () => { throw new Error('full') }
+    store.removeItem = () => { throw new Error('denied') }
+    const { relays, clock } = setup([advert(keyA, 'relay.example.org')], { store })
+    relays.setEnabled(true)
+    await relays.discover()
+    relays.select(pub(keyA))
+    const { call, applied } = callHarness(relays, clock, false)
+    expect(await call.start()).toBe(true)
+    await call.renew(3_600_000)
+    expect(applied.map(([, why]) => why)).toEqual(['start', 'renew'])
+    expect(relays.lastGood?.key).toBe(pub(keyA))
+    expect(relays.refreshFromStorage()).toBe(false)
+    call.end()
+    relays.setEnabled(false)
+    expect(relays.enabled).toBe(false)
+    expect(relays.refreshFromStorage()).toBe(false)
+  })
+  it('keeps this visit’s state when storage stops answering', async () => {
+    const { a } = await twoTabs()
+    a.store.getItem = () => { throw new Error('denied') }
+    expect(a.relays.refreshFromStorage()).toBe(false)
+    expect(a.relays.enabled).toBe(true)
+    expect(a.relays.callCandidates()).toEqual([pub(keyA), pub(keyB)])
+  })
+  it('stays off for this visit when its own opt-out could not be stored', async () => {
+    const { a, b } = await twoTabs()
+    await b.relays.discover()
+    a.store.removeItem = () => { throw new Error('denied') }
+    a.relays.setEnabled(false)
+    b.relays.markGood(pub(keyC))
+    expect(a.relays.refreshFromStorage()).toBe(false)
+    expect(a.relays.enabled).toBe(false)
+    a.relays.setEnabled(true)
+    expect(a.relays.enabled).toBe(true)
+  })
+})
 
 describe('Connections discovery action composition', () => {
   function view() { return { status: vi.fn<(message: string) => void>(), render: vi.fn() } }

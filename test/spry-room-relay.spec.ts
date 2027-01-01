@@ -1547,7 +1547,14 @@ for (const signed of [false, true]) test(`an ordinary room can choose a public r
       expect(await stored(after, 'kithmoot.public-call-relays.v1')).toBeNull()
     }
     const counts = [first, second].map(d => d.spryPosts.get(loginPath) ?? 0)
+    const openPublicRoutes = (page: Page) => page.evaluate(() =>
+      (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.filter(pc =>
+        pc.signalingState !== 'closed' && pc.getConfiguration().iceServers?.some(server => server.username?.includes(':pub-'))).length)
+    for (const page of [before, after]) expect(await openPublicRoutes(page)).toBeGreaterThan(0)
     for (const page of [before, after]) await page.locator('#leaveCall').click()
+    for (const page of [before, after]) {
+      await expect.poll(() => openPublicRoutes(page), 'leaving releases the public route').toBe(0)
+    }
     if (signed) {
       // Model the operator reaching its source-address limit. Shared VPN
       // exits can reach this limit even when no individual device has.
@@ -1590,11 +1597,28 @@ for (const signed of [false, true]) test(`an ordinary room can choose a public r
     await expect(before.locator('#actionTitle')).toHaveText('This call is being recorded')
     await before.locator('#actionCancel').click()
     await expect(before.locator('#actionDialog')).toBeHidden()
+    await expect.poll(() => openPublicRoutes(before), 'a declined join releases its public route').toBe(0)
+    // A second tab withdraws consent after the login is ready but while
+    // the first tab is deciding whether to join a recorded call.
+    await before.locator('#callToggle').click()
+    await expect(before.locator('#actionTitle')).toHaveText('This call is being recorded')
+    expect(await openPublicRoutes(before), 'no public route before consent').toBe(0)
+    const settings = await first.context.newPage()
+    await settings.goto(baseURL!)
+    await openCallSettings(settings, 'Public call relays')
+    await expect(settings.locator('#publicRelaysOn')).toBeChecked()
+    await settings.locator('#publicRelaysOn').uncheck()
+    await settings.close()
+    await before.locator('#actionConfirm').click()
+    await expect(before.locator('#status')).toContainText('no usable TURN relay')
+    expect(await stored(before, 'kithmoot.public-call-relays.v1')).toBeNull()
     await openCallSettings(before, 'Public call relays')
-    await before.locator('#publicRelaysOn').uncheck()
+    await expect(before.locator('#publicRelaysOn')).not.toBeChecked()
     await closeSettings(before)
+    const attempts = first.spryPosts.get(loginPath)
     await before.locator('#callToggle').click()
     await expect(before.locator('#status')).toContainText('no usable TURN relay')
+    expect(first.spryPosts.get(loginPath)).toBe(attempts)
     await expect(before.locator('#actionDialog')).toBeHidden()
     await expect(before.locator('#deviceControls')).toBeHidden()
   } finally {
