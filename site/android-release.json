@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.287",
-  "versionCode": 310,
+  "versionName": "0.6.288",
+  "versionCode": 311,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93597127,
-  "apkSha256": "999abb1e4eb0522031684cf961e282258a7074dcfa54e060cba56e635ea70efd",
+  "apkBytes": 93572551,
+  "apkSha256": "9997a5a64ccaa0eb68f490864d87fed6723102def70d13ede6018c98ec2d0d2b",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.287-production.apk",
+  "downloadFilename": "kithmoot-0.6.288-production.apk",
   "releaseNotes": [
-    "Guests can use a room’s temporary call relay login in new and saved rooms. Your own relay password stays on this device.",
-    "If your saved relay can’t connect you to someone, KithMoot can try the room’s relay for that person while other connections carry on.",
-    "Calls can recover when the host pairs Spry late or a camera freezes as screen sharing starts."
+    "Ordinary calls give the pictures more room. Open More for the mixer and meeting controls.",
+    "Check signed media in More → Connection details. Recording notices, broadcast requests and connection warnings stay on the call.",
+    "When Android reports heat, camera video uses less detail sooner. Quality returns after 90 seconds of cooler readings."
   ],
   "applyWhenIdle": true,
-  "published": "2027-01-01T11:10:46Z"
+  "published": "2027-01-01T16:16:22Z"
 }
