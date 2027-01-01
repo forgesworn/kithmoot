@@ -465,6 +465,20 @@ it every thirty seconds. The connection is kept, because it costs nothing
 idle and it is where the media goes the moment either side has some, but the
 clock on it does not start until there is something for it to carry.
 
+A relay login can arrive while TURN is already being tried. The clock on that
+attempt started before there was a relay to try, so a login landing just before
+the deadline was installed on a connection that closed moments later, and the
+far end's offer went unanswered. A login for a relay this device did not hold
+before now gives that attempt its whole timeout again, on the same connection.
+It does so once in each attempt, so a relay that comes and goes cannot hold a
+failing pair open, and only for the pair whose own connection took the login. A
+device with saved servers of its own takes the room's login one connection at a
+time, after that connection has stalled and any consent has been given. Each
+pair is extended when the login is installed on its connection, which can be
+later than the login arrived. A renewed login, or a relay that has only been
+announced, does not extend an attempt. The pair's backoff is unchanged, and a
+pair started early still returns to the step it shares with the far end.
+
 ## A credential is renewed before it lapses
 
 A credential was minted once, at join, for twelve hours. A room open longer

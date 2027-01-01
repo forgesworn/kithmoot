@@ -738,8 +738,7 @@ describe('the route timeout', () => {
 
   /** A direct rung with a negotiation under way: a camera to send, one open
    *  connection, and the long budget far away. */
-  async function checking(over: Partial<MeshOptions> = {}) {
-    const remote = device()
+  async function checking(over: Partial<MeshOptions> = {}, remote = device()) {
     const h = harness({ routeTimeoutMs: 10_000, directCheckTimeoutMs: 1_000, ...over })
     h.session.setViews([person(remote.pub)])
     h.mesh.publish([{ id: 'cam', kind: 'video' } as unknown as MediaStreamTrack])
@@ -872,6 +871,209 @@ describe('the route timeout', () => {
       h.state(remote.pub, 'connecting')
       await vi.advanceTimersByTimeAsync(5_000)
       expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('BUG: a new relay login just before the TURN deadline keeps the connection it landed on', async () => {
+    // Measured between a browser and the Android client: the login arrived
+    // a third of a second before the deadline, the connection closed anyway,
+    // and the offer the far end then made on it was never answered.
+    vi.useFakeTimers()
+    try {
+      // The side with the lower key gives way when offers cross. This side
+      // has one out already, so only then does it owe the far end an answer.
+      const a = device(), b = device()
+      const local = a.pub < b.pub ? a : b
+      const remote = local === a ? b : a
+      const { h } = await checking({ turnRouteTimeoutMs: 20_000, localDevice: local.pub, deviceSk: local.sk }, remote)
+      h.state(remote.pub, 'connecting')
+      await vi.advanceTimersByTimeAsync(1_000)
+      const relayed = h.factory.to(remote.pub)!
+      expect(relayed.context?.tier).toBe('turn')
+      const opened = h.factory.instances.length
+
+      await vi.advanceTimersByTimeAsync(19_900)
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(true)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(relayed.closed).toBe(false)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: false, connected: false })
+
+      h.relay.publish(wrapSignal({ type: 'offer', roomId: ROOM_ID, sdp: 'v=0 offer', tier: 'turn', seq: 1 },
+        { senderSk: remote.sk, recipientPubkey: local.pub }))
+      await vi.advanceTimersByTimeAsync(500)
+      const answers = h.relay.published.map(event => unwrap(event, remote.sk)?.body).filter(body => body?.type === 'answer')
+      expect(answers).toContainEqual(expect.objectContaining({ re: 1 }))
+      expect(h.factory.to(remote.pub)).toBe(relayed)
+      expect(h.factory.instances.length).toBe(opened)
+
+      // One fresh timeout from the login, and no more: 19.9 s, then 20.1 s.
+      await vi.advanceTimersByTimeAsync(19_200)
+      expect(relayed.closed).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(relayed.closed).toBe(true)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: true })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not extend the TURN rung for a relay that is only announced', async () => {
+    vi.useFakeTimers()
+    try {
+      const { h, remote } = await checking({ turnRouteTimeoutMs: 20_000 })
+      h.state(remote.pub, 'connecting')
+      await vi.advanceTimersByTimeAsync(1_000)
+      const relayed = h.factory.to(remote.pub)!
+      expect(relayed.context?.tier).toBe('turn')
+
+      await vi.advanceTimersByTimeAsync(19_900)
+      expect(h.mesh.retryExhausted()).toBe(false)
+      expect(relayed.closed).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(relayed.closed).toBe(true)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: true })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('leaves a connected TURN pair alone when a new relay login arrives', async () => {
+    vi.useFakeTimers()
+    try {
+      const { h, remote } = await checking({ turnRouteTimeoutMs: 5_000 })
+      h.state(remote.pub, 'connecting')
+      await vi.advanceTimersByTimeAsync(1_000)
+      const relayed = h.factory.to(remote.pub)!
+      expect(relayed.context?.tier).toBe('turn')
+      h.state(remote.pub, 'connected')
+      await vi.advanceTimersByTimeAsync(0)
+      const opened = h.factory.instances.length
+      const calls = relayed.calls.length
+
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(false)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(relayed.calls.length).toBe(calls)
+      // Nor was a clock started that would close it a TURN timeout later.
+      await vi.advanceTimersByTimeAsync(5_500)
+      expect(h.factory.to(remote.pub)).toBe(relayed)
+      expect(h.factory.instances.length).toBe(opened)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', connected: true })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not move the direct deadline when a new relay login arrives', async () => {
+    vi.useFakeTimers()
+    try {
+      const { h, remote } = await checking()
+      await vi.advanceTimersByTimeAsync(9_900)
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(false)
+      expect(h.mesh.routes.get(remote.pub)?.tier).toBe('direct')
+      await vi.advanceTimersByTimeAsync(200)
+      expect(h.mesh.routes.get(remote.pub)?.tier).toBe('turn')
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('does not start a clock on an idle TURN pair when a new relay login arrives', async () => {
+    vi.useFakeTimers()
+    try {
+      const remote = device()
+      const h = harness({ initialTier: 'turn', turnRouteTimeoutMs: 1_000 })
+      h.session.setViews([person(remote.pub)])
+      await vi.advanceTimersByTimeAsync(0)
+      const idle = h.factory.to(remote.pub)!
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(false)
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(h.factory.to(remote.pub)).toBe(idle)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('extends a TURN attempt once, however often a relay arrives, and the next attempt once again', async () => {
+    vi.useFakeTimers()
+    try {
+      const { h, remote } = await checking({ turnRouteTimeoutMs: 20_000, exhaustedRetryMs: 1_000 })
+      h.state(remote.pub, 'connecting')
+      await vi.advanceTimersByTimeAsync(1_000)
+      const relayed = h.factory.to(remote.pub)!
+      expect(relayed.context?.tier).toBe('turn')
+
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(true)
+      // A relay that went and came back is new again. The deadline is not.
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(false)
+      await vi.advanceTimersByTimeAsync(4_900)
+      expect(relayed.closed).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(relayed.closed).toBe(true)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: true })
+      // A resting pair is neither extended nor woken by this.
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(false)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      h.state(remote.pub, 'connecting')
+      await vi.advanceTimersByTimeAsync(1_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: false })
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(true)
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(false)
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('extends only the device whose connection took the relay', async () => {
+    vi.useFakeTimers()
+    try {
+      const took = device(), without = device(), resting = device()
+      const h = harness({ turnRouteTimeoutMs: 20_000, exhaustedRetryMs: 300_000 })
+      h.session.setViews([person(took.pub), person(without.pub), person(resting.pub)])
+      h.mesh.publish([{ id: 'cam', kind: 'video' } as unknown as MediaStreamTrack])
+      await vi.advanceTimersByTimeAsync(0)
+      for (const pub of [took.pub, without.pub, resting.pub, resting.pub]) {
+        h.state(pub, 'failed')
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      const extended = h.factory.to(took.pub)!, other = h.factory.to(without.pub)!
+      expect(extended.context?.tier).toBe('turn')
+      expect(other.context?.tier).toBe('turn')
+      expect(h.mesh.routes.get(resting.pub)).toMatchObject({ tier: 'turn', exhausted: true })
+      const opened = h.factory.instances.length
+
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(h.mesh.extendTurnAttempt(took.pub)).toBe(true)
+      await vi.advanceTimersByTimeAsync(4_900)
+      expect(other.closed).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      // The other pair keeps the deadline it had.
+      expect(other.closed).toBe(true)
+      expect(h.mesh.routes.get(without.pub)).toMatchObject({ tier: 'turn', exhausted: true })
+      expect(extended.closed).toBe(false)
+      expect(h.mesh.routes.get(took.pub)).toMatchObject({ tier: 'turn', exhausted: false })
+      expect(h.mesh.routes.get(resting.pub)).toMatchObject({ tier: 'turn', exhausted: true })
+
+      await vi.advanceTimersByTimeAsync(14_800)
+      expect(extended.closed).toBe(false)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(extended.closed).toBe(true)
+      // Nobody was given a new connection along the way.
+      expect(h.factory.instances.length).toBe(opened)
       h.close()
     } finally {
       vi.useRealTimers()
@@ -1055,6 +1257,61 @@ describe('after the ladder runs out', () => {
       await vi.advanceTimersByTimeAsync(238_000)
       expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
       await vi.advanceTimersByTimeAsync(2_500)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('an early start given a fresh TURN timeout by a new relay login keeps the step', async () => {
+    vi.useFakeTimers()
+    try {
+      const remote = device()
+      const h = harness({ exhaustedRetryMs: 30_000, routeTimeoutMs: 10_000, turnRouteTimeoutMs: 20_000 })
+      h.session.setViews([person(remote.pub)])
+      h.mesh.publish([{ id: 'cam', kind: 'video' } as unknown as MediaStreamTrack])
+      await vi.advanceTimersByTimeAsync(0)
+      // Judged by what was announced: a rest of nothing is over in the same tick.
+      const exhaust = async () => {
+        const from = h.routes.length
+        const ranOut = () => h.routes.slice(from).some(r => r.route.exhausted)
+        for (let rung = 0; rung < 3 && !ranOut(); rung++) {
+          h.state(remote.pub, 'failed')
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(ranOut()).toBe(true)
+      }
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(30_000)
+      await exhaust()
+
+      // Five seconds before the minute is up it starts early and reaches
+      // TURN, whose deadline is then fifteen seconds after the shared wake.
+      await vi.advanceTimersByTimeAsync(55_000)
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      h.state(remote.pub, 'failed')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: false })
+      await vi.advanceTimersByTimeAsync(19_900)
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(true)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'turn', exhausted: false })
+      // A second arrival would carry it past the far end's next step.
+      expect(h.mesh.extendTurnAttempt(remote.pub)).toBe(false)
+
+      // It gives up 34.9 s after the wake, and goes again at once.
+      const announced = h.routes.length
+      await vi.advanceTimersByTimeAsync(19_900)
+      expect(h.routes.slice(announced).some(r => r.route.exhausted)).toBe(true)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+
+      // All 34.9 s come off the two minutes, so both ends wake together.
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(84_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(1_500)
       expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
       h.close()
     } finally {

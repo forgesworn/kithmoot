@@ -7,26 +7,26 @@ const login = [{ urls: 'turns:room.example:443', username: 'temporary', credenti
 const renewed = [{ ...login[0]!, username: 'renewed' }]
 function setup(tryStandby?: (pc: RTCPeerConnection) => boolean) {
   vi.useFakeTimers()
-  const apply = vi.fn(), request = vi.fn(async () => true)
+  const apply = vi.fn(), request = vi.fn(async () => true), gained = vi.fn()
   const connections: RTCPeerConnection[] = []
-  const fallback = new SavedRelayFallback(request, apply, () => connections, tryStandby)
+  const fallback = new SavedRelayFallback(request, apply, () => connections, tryStandby, gained)
   fallback.setJoin('active')
-  const peer = (device?: string) => {
+  const peer = (device?: string, switched = false) => {
     const pc = Object.assign(new EventTarget(), {
       signalingState: 'stable', connectionState: 'new',
       currentLocalDescription: {}, currentRemoteDescription: {},
       localDescription: { sdp: 'a=ice-ufrag:primary' },
     }) as unknown as RTCPeerConnection
     connections.push(pc)
-    fallback.watch(pc, device)
+    fallback.watch(pc, device, switched)
     return pc
   }
-  return { peer, fallback, apply, request }
+  return { peer, fallback, apply, request, gained }
 }
 
 it.each([true, false])('waits for the standby to negotiate before offering a room login (connected %s)', async connected => {
   const standby = vi.fn().mockReturnValueOnce(true).mockReturnValue(false)
-  const { peer, fallback, apply, request } = setup(standby)
+  const { peer, fallback, apply, request, gained } = setup(standby)
   fallback.update(login)
   fallback.setJoin(undefined)
   const pc = peer('visitor')
@@ -53,6 +53,65 @@ it.each([true, false])('waits for the standby to negotiate before offering a roo
   await vi.advanceTimersByTimeAsync(1)
   expect(request).toHaveBeenCalledTimes(connected ? 0 : 1)
   expect(apply).toHaveBeenCalledTimes(connected ? 0 : 1)
+  // The standby is this device's own, so only the room's login is reported.
+  expect(gained).toHaveBeenCalledTimes(connected ? 0 : 1)
+})
+
+it('reports a new relay after consent, and only for the connection that took it', async () => {
+  const { peer, fallback, apply, request, gained } = setup()
+  let approve!: (yes: boolean) => void
+  request.mockImplementationOnce(() => new Promise(resolve => { approve = resolve }))
+  const stalled = peer('stalled'), good = peer('good')
+  Object.assign(good, { connectionState: 'connected' })
+  good.dispatchEvent(new Event('connectionstatechange'))
+  await vi.advanceTimersByTimeAsync(3000)
+  const trying = peer('trying')
+  fallback.update(login)
+  expect(apply).not.toHaveBeenCalled()
+  expect(gained).not.toHaveBeenCalled()
+  approve(true)
+  await vi.advanceTimersByTimeAsync(0)
+  expect(apply).toHaveBeenCalledExactlyOnceWith(stalled, login)
+  expect(gained).toHaveBeenCalledExactlyOnceWith('stalled')
+  // The next one is reported when its own attempt stalls and takes it.
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(apply).toHaveBeenLastCalledWith(trying, login)
+  expect(gained.mock.calls).toEqual([['stalled'], ['trying']])
+  // A renewed login reaches both and is news to neither.
+  fallback.update(renewed)
+  expect(apply).toHaveBeenCalledTimes(4)
+  expect(gained).toHaveBeenCalledTimes(2)
+})
+
+it('does not report a relay that was refused or not installed until an install succeeds', async () => {
+  const { peer, fallback, apply, request, gained } = setup()
+  request.mockResolvedValueOnce(false)
+  const stalled = peer('stalled')
+  fallback.update(login)
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(apply).not.toHaveBeenCalled()
+  expect(gained).not.toHaveBeenCalled()
+  apply.mockReturnValueOnce(false)
+  fallback.setJoin('next')
+  await vi.advanceTimersByTimeAsync(0)
+  expect(apply).toHaveBeenCalledExactlyOnceWith(stalled, login)
+  expect(gained).not.toHaveBeenCalled()
+  fallback.update(renewed)
+  expect(gained).toHaveBeenCalledExactlyOnceWith('stalled')
+})
+
+it('does not report the renewal of a login a replacement connection started with', async () => {
+  const { peer, fallback, apply, gained } = setup()
+  fallback.update(login)
+  const first = peer('guest')
+  await vi.advanceTimersByTimeAsync(3000)
+  expect(gained).toHaveBeenCalledExactlyOnceWith('guest')
+  Object.assign(first, { signalingState: 'closed' })
+  const replacement = peer('guest', true)
+  fallback.update(renewed)
+  expect(apply).toHaveBeenLastCalledWith(replacement, renewed)
+  expect(gained).toHaveBeenCalledTimes(1)
 })
 
 it('keeps a working saved server and upgrades only the stalled pair, including at renewal', async () => {
