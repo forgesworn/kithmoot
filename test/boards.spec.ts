@@ -584,6 +584,10 @@ test('two agents handle separate cards while a second person edits the shared bo
     await ada.page.locator('#roomList').getByRole('button', {name: 'Open Delivery chat', exact: true}).click()
     if (await ada.page.locator('#join').isVisible()) {await ada.page.locator('#displayName').fill('Ada'); await ada.page.locator('#join').click()}
     await expect(ada.page.locator('#chatInput')).toBeEditable()
+    // The chat input can be editable before the room switch finishes.
+    // Opening Boards too early lets that switch hide the panel again.
+    await expect(ada.page.locator('#roomArea')).toBeVisible()
+    await expect(ada.page.locator('#roomArea')).toHaveJSProperty('inert', false)
     await openRoomBoards(ada.page)
     await expect.poll(() => keeper.roster().find(person => person.participant === ada.pubkey)?.devices.length).toBe(1)
     const originalDevices = keeper.roster().find(person => person.participant === ada.pubkey)!.devices

@@ -899,7 +899,11 @@ async function sustainGroup(participants: Device[], minutes: number) {
 const groupMinutes = Number(process.env.E2E_SPRY_GROUP_MINUTES ?? 0)
 if (groupMinutes !== 0 && (!Number.isInteger(groupMinutes) || groupMinutes < 6 || groupMinutes > 60)) throw Error('Group duration must be 6..60 minutes')
 const groupModes = ['default', 'signed host']
-if (groupMinutes) groupModes.push('all signed')
+// The long check runs on an all-signed call unless a run names another mode,
+// such as the ordinary default profile across the same login lifetimes.
+const sustainMode = process.env.E2E_SPRY_GROUP_SUSTAIN ?? 'all signed'
+if (![...groupModes, 'all signed'].includes(sustainMode)) throw Error('Unknown group mode to sustain')
+if (groupMinutes && !groupModes.includes(sustainMode)) groupModes.push(sustainMode)
 
 // The browser launch policy blocks direct UDP for every participant. Leave
 // Hide my IP at its ordinary default so this also exercises direct-to-relay
@@ -907,7 +911,8 @@ if (groupMinutes) groupModes.push('all signed')
 for (const mode of groupModes) for (const existing of [false, true]) test(`private group call in a ${existing ? 'saved' : 'new'} room works on restricted networks (${mode})`, async ({ browser, baseURL, request }) => {
   const signed = mode !== 'default'
   const all = mode === 'all signed'
-  if (all) test.setTimeout(240_000 + groupMinutes * 60_000)
+  const sustain = groupMinutes > 0 && mode === sustainMode
+  if (sustain) test.setTimeout(240_000 + groupMinutes * 60_000)
   const [owner, guest, third] = await Promise.all([
     device(browser, baseURL!, false, { ...(signed ? SIGNED : {}), ...(existing ? OWN_SERVER_STORE : {}) }),
     device(browser, baseURL!, false, all ? SIGNED : {}),
@@ -980,7 +985,7 @@ for (const mode of groupModes) for (const existing of [false, true]) test(`priva
       }), { timeout: 15_000 }).toBeGreaterThan(65)
     }))
     await Promise.all(participants.map(d => movingRelayedMedia(d.page, 2, 15_000)))
-    if (all) await sustainGroup(participants, groupMinutes)
+    if (sustain) await sustainGroup(participants, groupMinutes)
     if (signed) for (const d of participants) {
       // Both host links have to keep protection on all four slots,
       // including the screen. Guests can still use ordinary media together.

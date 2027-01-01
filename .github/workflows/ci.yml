@@ -649,7 +649,14 @@ jobs:
     # by 15 December 2026 rooms had taken up to 19.2 minutes of its 20 on
     # main, and call-surface up to 16.8, the margin media had when it was
     # stopped at 20 with no test failed.
-    timeout-minutes: ${{ (startsWith(matrix.name, 'chromium rest ') || startsWith(matrix.name, 'chromium desktop ')) && 55 || ((startsWith(matrix.name, 'firefox ') || startsWith(matrix.name, 'webkit ') || startsWith(matrix.name, 'chromium media ') || matrix.name == 'chromium rooms' || matrix.name == 'chromium call-surface') && 30 || 20) }}
+    # WebKit's second half ran into the 30-minute job limit twice on
+    # 31 December, once with 197 of 204 cases complete and none failed.
+    # Give both halves headroom on slower runners. Keep per-test limits.
+    timeout-minutes: >-
+      ${{ (startsWith(matrix.name, 'chromium rest ') || startsWith(matrix.name, 'chromium desktop ')) && 55 ||
+          startsWith(matrix.name, 'webkit ') && 45 ||
+          (startsWith(matrix.name, 'firefox ') || startsWith(matrix.name, 'chromium media ') ||
+           matrix.name == 'chromium rooms' || matrix.name == 'chromium call-surface') && 30 || 20 }}
     strategy:
       fail-fast: false
       matrix:

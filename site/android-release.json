@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.286",
-  "versionCode": 309,
+  "versionName": "0.6.287",
+  "versionCode": 310,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93560263,
-  "apkSha256": "0668155b0d906b267099ea2709b5e5fd0600b82d2d0171b1b2d698b76a1b480f",
+  "apkBytes": 93572551,
+  "apkSha256": "197f4c894bcbc2ad880156d800f69d8157c470e62187b37673ac36b13e3f088c",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.286-production.apk",
+  "downloadFilename": "kithmoot-0.6.287-production.apk",
   "releaseNotes": [
-    "If one caller requires Fleetwing, compatible devices sign audio and video automatically. Your call setting stays the same.",
-    "Android stops sending a second copy of the microphone. Calls move to a renewed relay login before the old one expires.",
-    "New rooms sync first. KithMoot explains how to finish room setup and checks for missed messages when a relay reconnects."
+    "Guests can use a room’s temporary call relay login in new and saved rooms. Your own relay password stays on this device.",
+    "If your saved relay can’t connect you to someone, KithMoot can try the room’s relay for that person while other connections carry on.",
+    "A call that stalled while waiting for a relay can now recover when the host pairs a standard Spry node."
   ],
   "applyWhenIdle": true,
-  "published": "2026-12-31T01:11:20Z"
+  "published": "2027-01-01T00:08:36Z"
 }
