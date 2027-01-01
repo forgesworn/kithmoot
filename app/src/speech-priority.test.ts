@@ -616,3 +616,235 @@ it('lifts the uplink pause on Show camera anyway, and only a new call can bring 
   for (const reduce of calls.values()) expect(reduce.mock.calls.at(-1)).toEqual([true])
   expect(changed).toHaveBeenLastCalledWith('uplink')
 })
+
+// A processor-bound camera can degrade well before the microphone starts
+// falling behind. Check the actual per-connection limits, including on mute.
+function encoderReports(n: number, reason: string | undefined, track = 'cam', encoded = n * 30) {
+  const rows = camera(n * 2000, n * 20_000, 300_000, track)
+  return [rows[0]!, { ...rows[1]!, framesEncoded: encoded, qualityLimitationReason: reason }]
+}
+
+it('eases just the busy camera before speech breaks up and restores it in steps', () => {
+  const { priority, changed, connections, calls } = setup(['a', 'b'])
+  const busy = calls.get('a')!
+  const update = (n: number, reason: string) => {
+    for (const key of ['a', 'b']) {
+      priority.update(key, connections.get(key), [
+        ...reports(n * 2000, n * 100, 0), ...encoderReports(n, key === 'a' ? reason : 'bandwidth'),
+      ], 'mic', 'cam')
+    }
+  }
+  update(0, 'cpu'); update(1, 'cpu'); update(1, 'cpu')
+  expect(busy).not.toHaveBeenCalled()
+  update(2, 'cpu')
+  expect(busy.mock.calls).toEqual([[false, 'medium']])
+  for (let n = 3; n <= 10; n++) update(n, 'cpu')
+  expect(busy.mock.calls).toEqual([[false, 'medium'], [false, 'low']])
+  for (let n = 11; n <= 39; n++) update(n, 'none')
+  expect(busy).toHaveBeenCalledTimes(2)
+  for (let n = 40; n <= 73; n++) update(n, 'none')
+  expect(busy.mock.calls).toEqual([[false, 'medium'], [false, 'low'], [false, 'medium'], [false]])
+  expect(calls.get('b')).not.toHaveBeenCalled()
+  expect(changed).not.toHaveBeenCalled()
+})
+
+it('ignores screen shares, frozen counters, gaps and missing CPU stats, and respects mute and override', () => {
+  const { priority, reduce, connections } = setup()
+  const pc = connections.get('a')!
+  const send = (n: number, reason?: string, track = 'cam', frames?: number) =>
+    priority.update('a', pc, encoderReports(n, reason, track, frames), undefined, 'cam')
+  for (let n = 0; n < 6; n++) send(n, 'cpu', 'screen')
+  for (let n = 6; n < 10; n++) send(n, 'cpu', 'cam', 120)
+  send(10); send(11, 'other'); send(12, 'cpu'); send(13, 'cpu'); send(45, 'cpu')
+  expect(reduce).not.toHaveBeenCalled()
+  send(46, 'cpu'); send(47, 'cpu')
+  expect(reduce.mock.calls).toEqual([[false, 'medium']])
+  send(80, 'none')
+  expect(reduce).toHaveBeenCalledTimes(1)
+  priority.override()
+  for (let n = 81; n < 90; n++) send(n, 'cpu')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false]])
+})
+
+it('does not let CPU pressure weaken the speech limit or affect a forwarded screen', () => {
+  const { priority, reduce, connections } = setup(['a', 'b'])
+  const peer = connections.get('a')!
+  const publisher = new SpeechPriority(vi.fn(), false), control = vi.fn()
+  publisher.register(peer, control)
+  for (let n = 0; n < 4; n++) {
+    const video = encoderReports(n, 'cpu')
+    publisher.update('a', peer, [...reports(n * 2000, n * 100, 0), ...video], 'mic', 'cam')
+    priority.update('a', peer, [...reports(n * 2000, n * 100, Math.max(0, n - 1) * 6), ...video], 'mic', 'cam')
+  }
+  expect(reduce.mock.calls).toEqual([[false, 'low'], [true]])
+  expect(control).not.toHaveBeenCalled()
+  priority.clear()
+  expect(reduce).toHaveBeenLastCalledWith(false)
+})
+
+it('keeps CPU caps without extra calls across mute, unmute and live mic replacement', () => {
+  const { priority, reduce, connections, changed } = inGroup()
+  const pc = connections.get('a')!
+  const step = (n: number, lost: number, reason: string, mic: string | null = 'mic') => {
+    const audio = mic ? reports(n * 2000, n * 100, lost, mic) : []
+    priority.update('a', pc, [...audio, ...encoderReports(n, reason)], mic ?? undefined, 'cam')
+  }
+  step(0, 0, 'cpu'); step(1, 0, 'cpu'); step(2, 0, 'cpu')
+  expect(reduce.mock.calls).toEqual([[false, 'medium']])
+  // Mute, unmute and replace the live microphone while only the CPU cap applies.
+  step(3, 0, 'cpu', null)
+  step(4, 0, 'cpu', 'mic-2')
+  step(5, 0, 'cpu', 'mic-3')
+  expect(reduce.mock.calls).toEqual([[false, 'medium']])
+  // Speech pressure tightens to low; mute relaxes straight back to the CPU cap
+  // and unmute tightens again with a single call each time.
+  step(6, 10, 'none', 'mic-3')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false, 'low']])
+  step(7, 10, 'none', null)
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false, 'low'], [false, 'medium']])
+  step(8, 10, 'none', 'mic-4')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false, 'low'], [false, 'medium'], [false, 'low']])
+  // Replacing the live microphone after a bad report keeps low with no release
+  // and resets loss samples so the next bad report does not pause at once.
+  step(9, 20, 'none', 'mic-4')
+  step(10, 20, 'none', 'mic-5')
+  step(11, 30, 'none', 'mic-5')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false, 'low'], [false, 'medium'], [false, 'low']])
+  expect(changed).not.toHaveBeenCalled()
+})
+
+it('keeps a loss pause across live mic replacement and unpauses once onto a CPU cap on mute', () => {
+  const { priority, reduce, connections, changed } = inGroup()
+  const pc = connections.get('a')!
+  const step = (n: number, lost: number, reason: string, mic: string | null = 'mic') => {
+    const audio = mic ? reports(n * 2000, n * 100, lost, mic) : []
+    priority.update('a', pc, [...audio, ...encoderReports(n, reason)], mic ?? undefined, 'cam')
+  }
+  step(0, 0, 'cpu'); step(1, 0, 'cpu'); step(2, 0, 'cpu')
+  step(3, 10, 'none'); step(4, 20, 'none')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false, 'low'], [true]])
+  expect(changed).toHaveBeenLastCalledWith('connection')
+  const notices = changed.mock.calls.length
+  // Four clean polls, then a live mic replacement: stays paused with no calls
+  // and needs a fresh clean window before resuming.
+  for (let n = 5; n <= 8; n++) step(n, 20, 'none')
+  step(9, 20, 'none', 'mic-2')
+  step(10, 20, 'none', 'mic-2')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false, 'low'], [true]])
+  expect(changed).toHaveBeenCalledTimes(notices)
+  expect(priority.pause).toBe('connection')
+  // Muting unpauses once straight onto the CPU cap; unmuting pauses once.
+  step(11, 20, 'none', null)
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false, 'low'], [true], [false, 'medium']])
+  expect(changed).toHaveBeenLastCalledWith(undefined)
+  step(12, 20, 'none', 'mic-3')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false, 'low'], [true], [false, 'medium'], [true]])
+  expect(changed).toHaveBeenLastCalledWith('connection')
+})
+
+it('clears a busy timer on mic change, avoids peer flicker, and still releases on link replacement', () => {
+  const { priority, calls, connections, changed } = setup(['a', 'b'])
+  const a = calls.get('a')!, b = calls.get('b')!
+  let sent = 0
+  const send = (key: string, n: number, packets: number, reason: string, mic: string | null = 'mic') => {
+    const audio = mic ? reports(n * 2000, packets, 0, mic) : []
+    priority.update(key, connections.get(key)!, [...audio, ...encoderReports(n, reason)], mic ?? undefined, 'cam')
+  }
+  for (let n = 0; n <= 2; n++) {
+    sent = n * 100
+    send('a', n, sent, 'cpu')
+    send('b', n, sent, 'none')
+  }
+  expect(a.mock.calls).toEqual([[false, 'medium']])
+  expect(b).not.toHaveBeenCalled()
+  // Two slow polls pause both cameras for device load.
+  for (const n of [3, 4]) {
+    sent += 10
+    send('a', n, sent, 'none')
+    send('b', n, sent, 'none')
+  }
+  expect(a.mock.calls).toEqual([[false, 'medium'], [true]])
+  expect(b.mock.calls).toEqual([[true]])
+  expect(changed).toHaveBeenLastCalledWith('device')
+  expect(vi.getTimerCount()).toBe(2)
+  // Replacing the live mic on a while b is still busy keeps a paused with no flicker.
+  send('a', 5, sent + 100, 'none', 'mic-2')
+  expect(a.mock.calls).toEqual([[false, 'medium'], [true]])
+  expect(b.mock.calls).toEqual([[true]])
+  expect(vi.getTimerCount()).toBe(1)
+  // Muting b clears the remaining busy timer and restores a straight onto its CPU cap.
+  send('b', 5, sent + 100, 'none', null)
+  expect(a.mock.calls).toEqual([[false, 'medium'], [true], [false, 'medium']])
+  expect(b.mock.calls).toEqual([[true], [false]])
+  expect(changed).toHaveBeenLastCalledWith(undefined)
+  expect(vi.getTimerCount()).toBe(0)
+  vi.advanceTimersByTime(12_000)
+  expect(a.mock.calls).toHaveLength(3)
+  expect(b.mock.calls).toHaveLength(2)
+  // Replacing the connection still releases the old handle and starts a fresh encoder.
+  const next = {}, nextReduce = vi.fn()
+  priority.register(next, nextReduce)
+  priority.update('a', next, encoderReports(6, 'cpu'), 'mic-2', 'cam')
+  expect(a.mock.calls).toEqual([[false, 'medium'], [true], [false, 'medium'], [false]])
+  expect(nextReduce).not.toHaveBeenCalled()
+})
+
+it('resets the CPU limit when the camera changes after missing stats', () => {
+  const { priority, reduce, connections } = setup()
+  const pc = connections.get('a')!
+  const send = (stats: ReturnType<typeof encoderReports>, track: string) =>
+    priority.update('a', pc, stats, undefined, track)
+  for (let n = 0; n <= 2; n++) send(encoderReports(n, 'cpu', 'cam-1'), 'cam-1')
+  expect(reduce.mock.calls).toEqual([[false, 'medium']])
+  // Missing stats for the same camera keep the limit.
+  send([], 'cam-1')
+  expect(reduce.mock.calls).toEqual([[false, 'medium']])
+  // Switching camera after missing stats drops the old limit and starts fresh.
+  send(encoderReports(4, 'cpu', 'cam-2'), 'cam-2')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false]])
+  send(encoderReports(5, 'cpu', 'cam-2'), 'cam-2')
+  expect(reduce).toHaveBeenCalledTimes(2)
+  send(encoderReports(6, 'cpu', 'cam-2'), 'cam-2')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false], [false, 'medium']])
+  // Switching camera even while stats are still missing also drops the limit.
+  send([], 'cam-2')
+  send([], 'cam-3')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false], [false, 'medium'], [false]])
+})
+
+it('requires two advancing intervals as well as 4 s before cutting for CPU, and recovers cleanly', () => {
+  const { priority, reduce, connections } = setup()
+  const pc = connections.get('a')!
+  const send = (at: number, reason: string | undefined, frames: number, track = 'cam') => {
+    const rows = camera(at, frames * 1000, 300_000, track)
+    priority.update('a', pc, [rows[0]!, { ...rows[1]!, framesEncoded: frames, qualityLimitationReason: reason }], undefined, track)
+  }
+  // One delayed 5 s poll is only a single advancing interval, not two.
+  send(0, 'cpu', 30)
+  send(5_000, 'cpu', 105)
+  send(5_000, 'cpu', 105)
+  expect(reduce).not.toHaveBeenCalled()
+  // A frozen frame resets the interval count so the next delayed poll still cannot cut.
+  send(7_000, 'cpu', 105)
+  send(12_000, 'cpu', 180)
+  expect(reduce).not.toHaveBeenCalled()
+  send(14_000, 'cpu', 210)
+  expect(reduce.mock.calls).toEqual([[false, 'medium']])
+  // Two short advancing intervals under 4 s on a fresh camera wait until 4 s have elapsed.
+  send(16_000, 'cpu', 30, 'cam-2')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false]])
+  send(17_500, 'cpu', 60, 'cam-2')
+  send(19_000, 'cpu', 90, 'cam-2')
+  expect(reduce).toHaveBeenCalledTimes(2)
+  send(20_500, 'cpu', 120, 'cam-2')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false], [false, 'medium']])
+  // Recovery needs a continuous 60 s clean run; missing stats reset it.
+  send(22_500, 'none', 150, 'cam-2')
+  for (let i = 1; i <= 20; i++) send(22_500 + i * 2000, 'none', 150 + i * 30, 'cam-2')
+  priority.update('a', pc, [], undefined, 'cam-2')
+  send(66_500, 'none', 800, 'cam-2')
+  for (let i = 1; i <= 29; i++) send(66_500 + i * 2000, 'none', 800 + i * 30, 'cam-2')
+  expect(reduce).toHaveBeenCalledTimes(3)
+  send(66_500 + 30 * 2000, 'none', 800 + 30 * 30, 'cam-2')
+  expect(reduce.mock.calls).toEqual([[false, 'medium'], [false], [false, 'medium'], [false]])
+})

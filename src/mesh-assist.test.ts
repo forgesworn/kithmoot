@@ -29,6 +29,7 @@ function offer(over: Partial<AssistOffer> = {}): AssistOffer {
 }
 
 class FakeSession implements MeshSession {
+  call?: { id: string }
   #views: ParticipantView[] = []
   #listeners = new Set<(views: ParticipantView[]) => void>()
 
@@ -1643,6 +1644,37 @@ describe('meeting the far end on its rung', () => {
     )
   }
 
+  it('accepts a late direct offer in a later rest only when recovering the same call', async () => {
+    vi.useFakeTimers()
+    const remote = device()
+    const h = harness({ iceRestart: { graceMs: 10, timeoutMs: 20 } })
+    try {
+      h.session.call = { id: 'ours' }
+      h.session.setViews([{ ...person(remote.pub), call: { id: 'ours', since: 1, devices: [remote.pub] } }])
+      await vi.advanceTimersByTimeAsync(0)
+      h.state(remote.pub, 'connected')
+      for (let i = 0; i < 2; i++) {
+        h.state(remote.pub, 'failed')
+        await vi.advanceTimersByTimeAsync(50)
+        h.state(remote.pub, 'failed')
+        await vi.advanceTimersByTimeAsync(0)
+        expect(h.mesh.routes.get(remote.pub)?.exhausted).toBe(true)
+        if (!i) await vi.advanceTimersByTimeAsync(24_000)
+      }
+      await vi.advanceTimersByTimeAsync(15_900)
+      h.relay.publish(offerFrom(remote, h.local.pub, 'direct'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.factory.to(remote.pub)).toBeUndefined()
+      await vi.advanceTimersByTimeAsync(1_000)
+      h.relay.publish(offerFrom(remote, h.local.pub, 'direct'))
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.factory.to(remote.pub)?.calls.some(call => call.method === 'setRemoteDescription')).toBe(true)
+    } finally {
+      h.close()
+      vi.useRealTimers()
+    }
+  })
+
   it('answers a direct offer near the end of the first rest and keeps the next retry on its timer', async () => {
     vi.useFakeTimers()
     const remote = device()
@@ -1818,6 +1850,43 @@ describe('the TURN rung gets longer', () => {
 })
 
 describe('resting longer each time', () => {
+  it('keeps trying a lost call promptly while both devices remain on it', async () => {
+    vi.useFakeTimers()
+    const remote = device()
+    const h = harness({ iceRestart: { graceMs: 10, timeoutMs: 20 } })
+    try {
+      h.session.call = { id: 'ours' }
+      const view = { ...person(remote.pub), call: { id: 'ours', since: 1, devices: [remote.pub] } }
+      h.session.setViews([view])
+      await vi.advanceTimersByTimeAsync(0)
+      h.state(remote.pub, 'connected')
+      expect(h.mesh.routes.get(remote.pub)?.connected).toBe(true)
+      const exhaust = async () => {
+        h.state(remote.pub, 'failed')
+        await vi.advanceTimersByTimeAsync(50)
+        h.state(remote.pub, 'failed')
+        await vi.advanceTimersByTimeAsync(0)
+        expect(h.mesh.routes.get(remote.pub)?.exhausted).toBe(true)
+      }
+      for (let n = 0; n < 6; n++) {
+        await exhaust()
+        await vi.advanceTimersByTimeAsync(23_999)
+        expect(h.mesh.routes.get(remote.pub)?.exhausted).toBe(true)
+        await vi.advanceTimersByTimeAsync(1)
+        expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      }
+      // Another device of the same person is still here. The device that
+      // left must no longer get the short rest, even if it stays in chat.
+      h.session.setViews([{ ...view, call: { ...view.call, devices: [device().pub] } }])
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(120_000)
+      expect(h.mesh.routes.get(remote.pub)?.exhausted).toBe(true)
+    } finally {
+      h.close()
+      vi.useRealTimers()
+    }
+  })
+
   it('BUG: doubles the rest after each failed retry, up to a cap, and forgets it on a connection', async () => {
     // A member with no WebRTC stack at all - an agent that only reads the
     // chat - never answers an offer. Retried every thirty seconds, that is

@@ -255,9 +255,62 @@ class Hold {
   release(now: number): void { this.#restored = now }
 }
 
+// Use only the local camera encoder's own CPU reports. They describe load,
+// not temperature. A constrained upload, a stalled sender or a background
+// tab that missed its polls is not evidence in either direction.
+class EncoderLoad {
+  limit?: SpeechLimit
+  #camera?: string
+  #last?: { id: string; at: number; frames: number; reason: string }
+  #duration = 0
+  #intervals = 0
+
+  observe(camera: string | undefined, out?: StatLike): void {
+    if (camera !== this.#camera) {
+      this.#camera = camera
+      this.limit = undefined
+      this.#last = undefined
+      this.#duration = 0
+      this.#intervals = 0
+    }
+    const at = out?.timestamp, frames = out?.framesEncoded, reason = out?.qualityLimitationReason
+    if (!camera || typeof out?.id !== 'string' || typeof at !== 'number' || !Number.isFinite(at) ||
+        typeof frames !== 'number' || !Number.isSafeInteger(frames) || frames < 0) {
+      this.#last = undefined
+      this.#duration = 0
+      this.#intervals = 0
+      return
+    }
+    const before = this.#last
+    const same = before && before.id === out.id
+    if (same && at <= before.at) return
+    const cause = reason === 'none' || reason === 'cpu' ? reason : ''
+    this.#last = { id: out.id, at, frames, reason: cause }
+    if (!same || !cause || before.reason !== cause || frames <= before.frames || at - before.at >= EXPIRY_MS) {
+      this.#duration = 0
+      this.#intervals = 0
+      return
+    }
+    this.#duration += at - before.at
+    this.#intervals++
+    if (cause === 'cpu') {
+      // Two advancing polling intervals to trim the picture. Give the encoder
+      // twelve seconds at the new size before asking for another reduction.
+      if (this.#intervals < 2 || this.#duration < (this.limit ? 12_000 : 4_000)) return
+      this.limit = this.limit ? 'low' : 'medium'
+    } else {
+      if (!this.limit || this.#duration < 60_000) return
+      this.limit = this.limit === 'low' ? 'medium' : undefined
+    }
+    this.#duration = 0
+    this.#intervals = 0
+  }
+}
+
 type Path = {
   reduce: CameraControl
-  mic: string
+  mic?: string
+  encoder: EncoderLoad
   applied: boolean
   loss?: Loss
   appliedLimit?: SpeechLimit
@@ -344,9 +397,9 @@ export class SpeechPriority {
   #nextProbe = 0
   readonly register = (connection: object, reduce: CameraControl): void => { this.#controls.set(connection, reduce) }
 
-  /** `judgeCuts` is for connections that each lead to one person. A forwarder's
+  /** `perPeer` is for connections that each lead to one person. A forwarder's
    * one connection carries a whole call, and keeps a cut as a group does. */
-  constructor(private readonly changed: (pause: SpeechPause | undefined) => void, private readonly judgeCuts = true) {}
+  constructor(private readonly changed: (pause: SpeechPause | undefined) => void, private readonly perPeer = true) {}
 
   get pause(): SpeechPause | undefined { return this.#notice }
   get pausedKeys(): readonly string[] { return this.#pausedKeys }
@@ -354,10 +407,19 @@ export class SpeechPriority {
 
   update(key: string, connection: object | undefined, stats: readonly StatLike[], mic?: string, camera?: string, micPacketMs?: 40 | 60): void {
     const reduce = connection && this.#controls.get(connection)
-    if (!reduce || !mic) return this.#release(key)
+    // The forwarded publisher has a combined control for camera and
+    // screen. Camera-only encoder reports must never throttle a share.
+    if (!reduce || (!mic && !(this.perPeer && camera))) return this.#release(key)
     let path = this.#paths.get(key)
-    if (path && (path.reduce !== reduce || path.mic !== mic)) { this.#release(key); path = undefined }
-    if (!path) {
+    if (path && path.reduce !== reduce) {
+      this.#release(key)
+      path = undefined
+    }
+    if (!path || path.mic !== mic) {
+      // A changed microphone resets speech samples only. Preserve the
+      // camera state so a mute transition never races two setParameters
+      // calls against each other on the same sender.
+      clearTimeout(path?.busyExpiry)
       const recovery = this.#decisions.get(key) ?? new Recovery()
       recovery.resetSamples()
       if (recovery.link !== reduce) recovery.newLink()
@@ -365,15 +427,20 @@ export class SpeechPriority {
       if (this.#uplink && !recovery.pause) recovery.stop('uplink')
       this.#decisions.set(key, recovery)
       path = {
-        reduce, mic, applied: false, recovery,
+        reduce, mic, recovery, encoder: path?.encoder ?? new EncoderLoad(),
+        applied: path?.applied ?? false, appliedLimit: path?.appliedLimit,
         lowPolls: 0, goodPolls: 0, rated: false, busy: false, busyHold: new Hold(), cameraLog: [],
       }
       this.#paths.set(key, path)
     }
-    const out = outgoing(stats, mic)
-    if (out) this.#rate(path, sample(stats, out, micPacketMs))
-    this.#lossRule(path, out && reading(stats, out), roomOut(stats))
-    this.#cameraRule(path, !path.applied && camera ? cameraOut(stats, camera) : undefined)
+    const video = !path.applied && camera ? cameraOut(stats, camera) : undefined
+    if (this.perPeer && !this.#override) path.encoder.observe(camera, video)
+    if (mic) {
+      const out = outgoing(stats, mic)
+      if (out) this.#rate(path, sample(stats, out, micPacketMs))
+      this.#lossRule(path, out && reading(stats, out), roomOut(stats))
+      this.#cameraRule(path, video)
+    }
     this.#sync()
   }
 
@@ -476,7 +543,7 @@ export class SpeechPriority {
     const paused = recovery.pause
     const now = performance.now()
     const canStart = now >= this.#nextProbe
-    if (this.judgeCuts && this.#paths.size === 1) recovery.observeAlone(sent, missed, elapsed, canStart, room)
+    if (this.perPeer && this.#paths.size === 1) recovery.observeAlone(sent, missed, elapsed, canStart, room)
     else recovery.observe(sent, missed, elapsed, canStart)
     if (paused && !recovery.pause) {
       this.#nextProbe = now + STEP_MS
@@ -511,7 +578,7 @@ export class SpeechPriority {
    * targets allowed. */
   #uplinkRule(paths: readonly Path[]): void {
     if (this.#override || this.#uplink) return
-    const live = paths.filter(p => !p.applied)
+    const live = paths.filter(p => p.mic && !p.applied)
     if (!live.length || !live.every(p => p.cameraLog.length >= OVERSHOOT_POLLS)) return
     for (let back = 1; back <= OVERSHOOT_POLLS; back++) {
       let bits = 0, budget = 0
@@ -535,10 +602,12 @@ export class SpeechPriority {
     const keys: string[] = []
     let uplink = false
     for (const [key, path] of this.#paths) {
-      const paused = !this.#override && (device || !!path.recovery.pause)
-      const limit = !this.#override && !paused ? path.recovery.limit : undefined
+      const paused = !this.#override && !!path.mic && (device || !!path.recovery.pause)
+      const speech = path.mic ? path.recovery.limit : undefined
+      const cap = speech === 'low' ? speech : path.encoder.limit ?? speech
+      const limit = !this.#override && !paused ? cap : undefined
       if (paused) keys.push(key)
-      uplink ||= path.recovery.pause === 'uplink'
+      uplink ||= paused && path.recovery.pause === 'uplink'
       if (paused === path.applied && limit === path.appliedLimit) continue
       path.applied = paused
       path.appliedLimit = limit

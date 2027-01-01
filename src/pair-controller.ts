@@ -58,6 +58,10 @@ export const PAIR_REST_MS = 5_000
 export const MAX_PAIR_REST_MS = 60_000
 export const PAIR_REST_JITTER = 0.25
 
+/** Rest between attempts to recover a call that was working. With the
+ *  default jitter, even the longest profile-2 rest is thirty seconds. */
+export const CALL_RECOVERY_REST_MS = 24_000
+
 /** Where a pair is in §3.4's ladder. Diagnostics, and the one word a bug
  *  report needs for "why is this direction dead". */
 export type LadderState =
@@ -129,7 +133,13 @@ export interface PairControllerOptions {
   /** Free text for the bug report's timeline. Never anything secret. */
   onDiagnostic?: (detail: string) => void
   /** Defaults to the constants above; tests shorten them. */
-  rest?: { baseMs?: number; maxMs?: number; jitter?: number }
+  rest?: {
+    baseMs?: number
+    maxMs?: number
+    jitter?: number
+    /** The route survives peer replacement. Consult it for each rest. */
+    recovering?: () => boolean
+  }
   /** Passed through to `PairHealth` and `PairLadder`; tests shorten them. */
   health?: {
     sampleMs?: number
@@ -506,7 +516,10 @@ export class PairController {
    *  ever - which is exactly the lockstep H2 describes. */
   #restDelay(): number {
     const doublings = Math.min(this.#restAttempt, 20)
-    const step = Math.min(this.#restMs * 2 ** doublings, this.#maxRestMs)
+    const limit = this.#opts.rest?.recovering?.()
+      ? Math.min(this.#maxRestMs, Math.max(this.#restMs, CALL_RECOVERY_REST_MS))
+      : this.#maxRestMs
+    const step = Math.min(this.#restMs * 2 ** doublings, limit)
     const spread = 1 + (this.#random() * 2 - 1) * this.#restJitter
     return Math.max(1, Math.round(step * spread))
   }

@@ -1,5 +1,16 @@
 [
   {
+    "desktopVersion": "0.1.311",
+    "date": "1 January 2027",
+    "title": "Quieter calls and quicker reconnection",
+    "changes": [
+      "On everyday calls, open More for the room mixer and meeting controls. Connection details shows signed media status. Warnings still appear on the call.",
+      "When your device struggles to encode camera video, KithMoot can lower the picture quality earlier, even with the microphone muted. Screen sharing keeps its own quality settings.",
+      "If a working call loses its connection for several minutes, KithMoot retries more often while you’re both still in the call.",
+      "In ordinary rooms without a relay, you can try a public relay already listed on your device during a stalled call. Hide my IP address stays on if you enabled it."
+    ]
+  },
+  {
     "desktopVersion": "0.1.310",
     "date": "1 January 2027",
     "title": "Invite people to calls in new and saved rooms",

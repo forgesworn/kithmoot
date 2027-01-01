@@ -8,7 +8,7 @@ import { finalizeEvent, getPublicKey } from 'nostr-tools/pure'
 import { CALL_RELAY_KEY } from './call-relay.js'
 import {
   PUBLIC_CALL_RELAYS_KEY, PUBLIC_CALL_RELAY_SCOPE, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, PUBLIC_RELAY_RENEW_FAILED, PUBLIC_RELAY_START_FAILED,
-  PublicCallRelays, PublicRelayCall, callRelaySource, cleanOperatorNote, publicRelayFilter, publicRelayIceServer, publicRelayPoolHints,
+  PublicCallRelays, PublicRelayCall, PublicRelayContacts, callRelaySource, cleanOperatorNote, publicRelayFilter, publicRelayIceServer, publicRelayPoolHints,
   publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts, shortTransportKey, type PublicRelayCallHooks,
 } from './public-call-relays.js'
 import type { PublicRelayLogin } from '../../src/public-call-relays.js'
@@ -87,6 +87,24 @@ describe('query discipline', () => {
     expect(events[0]!.created_at).toBe(NOW - 63)
     expect(events[63]!.created_at).toBe(NOW)
   })
+  it('keeps discovery between calls, including when a delayed search completes after joining', async () => {
+    let calling = false
+    const search = vi.fn(async () => [advert(keyA, 'relay.example.org')])
+    const relays = new PublicCallRelays({ store: new MemoryStore(), search, now: () => NOW, calling: () => calling })
+    relays.setEnabled(true)
+    const pending = relays.discover()
+    calling = true
+    expect(await pending).toEqual([])
+    expect(await relays.discover()).toEqual([])
+    expect(search).toHaveBeenCalledOnce()
+    calling = false
+    const approvedList = await relays.discover()
+    expect(approvedList).toHaveLength(1)
+    calling = true
+    expect(await relays.discover()).toEqual(approvedList)
+    expect(search).toHaveBeenCalledTimes(2)
+  })
+
   it('makes no query while off, and shares one query in flight', async () => {
     const { relays, searches } = setup([advert(keyA, 'relay.example.org')])
     await expect(relays.discover()).rejects.toThrow()
@@ -279,6 +297,76 @@ describe('a call on a discovered relay', () => {
     expect(later.searches).toHaveLength(1)
     expect(applied.map(([login, why]) => [login?.host, why])).toEqual([['relay.example.org', 'start']])
   })
+  it('counts setup and explicit recovery checks against the same three-operator limit', async () => {
+    const env = setup([advert(keyA, 'one.example.org'), advert(keyD, 'four.example.org')])
+    env.relays.setEnabled(true)
+    await env.relays.discover()
+    env.relays.select(pub(keyA))
+    const { hooks } = callHarness(env.relays, env.clock, false)
+    const contacts = new PublicRelayContacts()
+    const call = new PublicRelayCall(env.relays, { ...hooks, contacts })
+    expect(await call.start()).toBe(true)
+    expect(contacts.reserve(pub(keyB))).toBe(true)
+    expect(contacts.reserve(pub(keyC))).toBe(true)
+    expect(contacts.reserve(pub(keyA))).toBe(true)
+    expect(contacts.reserve(pub(keyD))).toBe(false)
+    call.end()
+    env.relays.forgetChoice()
+    env.relays.select(pub(keyD))
+    const recovery = new PublicRelayCall(env.relays, { ...hooks, contacts })
+    expect(await recovery.start()).toBe(false)
+    expect(env.fetched).toHaveLength(1)
+    expect(new PublicRelayContacts().reserve(pub(keyD))).toBe(true)
+  })
+
+  it('uses the exact login that passed the mid-call check and renews it as a normal call', async () => {
+    const env = setup([advert(keyA, 'relay.example.org'), advert(keyB, 'another.example.org')])
+    env.relays.setEnabled(true)
+    await env.relays.discover()
+    env.relays.select(pub(keyA))
+    const login = await env.relays.login(pub(keyA))
+    const { call, applied, timers } = callHarness(env.relays, env.clock, false)
+    expect(call.useChecked({ ...login })).toBe(false)
+    expect(call.useChecked(login)).toBe(true)
+    expect(call.useChecked(login)).toBe(false)
+    expect(applied).toEqual([[login, 'start']])
+    expect(env.fetched).toHaveLength(1)
+    expect(timers).toHaveLength(1)
+    call.end()
+    expect(timers[0]!.cleared).toBe(true)
+    expect(call.useChecked(login)).toBe(false)
+  })
+  it('drops a late relay check on a changed selection, room relay, expiry or opt-out', async () => {
+    const env = setup([advert(keyA, 'relay.example.org'), advert(keyB, 'another.example.org')])
+    env.relays.setEnabled(true)
+    await env.relays.discover()
+    env.relays.select(pub(keyA))
+    const login = await env.relays.login(pub(keyA))
+    const { call, hooks, applied } = callHarness(env.relays, env.clock, true)
+    env.relays.select(pub(keyB))
+    expect(call.useChecked(login)).toBe(false)
+    env.relays.select(pub(keyA))
+    expect(new PublicRelayCall(env.relays, { ...hooks, superseded: () => true }).useChecked(login)).toBe(false)
+    env.clock.now = login.expiresAt
+    expect(call.useChecked(login)).toBe(false)
+    env.clock.now = NOW
+    env.relays.setEnabled(false)
+    expect(call.useChecked(login)).toBe(false)
+    expect(applied).toEqual([])
+  })
+  it('does not contact a remembered operator if a private offer arrives during discovery', async () => {
+    const env = setup([advert(keyA, 'relay.example.org')])
+    env.relays.setEnabled(true)
+    await env.relays.discover()
+    env.relays.markGood(pub(keyA))
+    const later = setup([advert(keyA, 'relay.example.org')], { store: env.store })
+    const { hooks, applied } = callHarness(later.relays, later.clock, false)
+    const call = new PublicRelayCall(later.relays, { ...hooks, superseded: () => later.searches.length > 0 })
+    expect(await call.start()).toBe(false)
+    expect(later.searches).toHaveLength(1)
+    expect(later.fetched).toEqual([])
+    expect(applied).toEqual([])
+  })
   it('never picks a relay the person did not choose', async () => {
     const env = setup([advert(keyA, 'relay.example.org')])
     env.relays.setEnabled(true)
@@ -313,6 +401,30 @@ describe('a call on a discovered relay', () => {
     expect(env.fetched).toEqual(['https://relay.example.org/v1/public/credentials', 'https://relay.example.org/v1/public/credentials'])
     expect(applied.map(([, why]) => why)).toEqual(['start', 'renew'])
   })
+  it('renews a working login while a room relay is pending and stops after takeover or opt-out', async () => {
+    const env = setup([advert(keyA, 'relay.example.org')])
+    env.relays.setEnabled(true)
+    await env.relays.discover()
+    env.relays.select(pub(keyA))
+    const { hooks, applied } = callHarness(env.relays, env.clock, true)
+    let pending = false, takenOver = false
+    const call = new PublicRelayCall(env.relays, {
+      ...hooks, superseded: () => pending || takenOver, stopRenewing: () => takenOver,
+    })
+    expect(await call.start()).toBe(true)
+    pending = true
+    await call.renew(3_600_000)
+    expect(applied.map(([, why]) => why)).toEqual(['start', 'renew'])
+    takenOver = true
+    await call.renew(3_600_000)
+    takenOver = false
+    env.relays.setEnabled(false)
+    await call.renew(3_600_000)
+    expect(env.fetched).toHaveLength(2)
+    expect(call.active).toBe(true)
+    call.end()
+  })
+
   it('retries a 429 before the login ends', async () => {
     let busy = 2
     const env = setup([advert(keyA, 'relay.example.org')], {
@@ -371,6 +483,60 @@ describe('a call on a discovered relay', () => {
     timers.at(-1)!.run()
     expect(notices).toEqual([PUBLIC_RELAY_LOST])
   })
+  it('refuses a cached check after the signed advert changes host or closes', async () => {
+    const adverts = [advert(keyA, 'first.example.org')]
+    const env = setup(adverts)
+    env.relays.setEnabled(true)
+    await env.relays.discover()
+    env.relays.select(pub(keyA))
+    const first = await env.relays.login(pub(keyA))
+    env.clock.now += 10
+    adverts.push(advert(keyA, 'second.example.org', { at: env.clock.now }))
+    await env.relays.discover()
+    expect(env.relays.currentChoice(first)).toBe(false)
+    const second = await env.relays.login(pub(keyA))
+    expect(second.host).toBe('second.example.org')
+    expect(env.relays.currentChoice(second)).toBe(true)
+    env.clock.now += 10
+    adverts.push(advert(keyA, 'second.example.org', { at: env.clock.now, status: 'withdrawn' }))
+    await env.relays.discover()
+    await expect(env.relays.login(pub(keyA))).rejects.toThrow()
+    expect(env.fetched).toHaveLength(2)
+  })
+
+  it.each(['start', 'renew', 'takeover', 'opt-out'])('discards late results from a stopped %s', async stage => {
+    let calls = 0
+    let stop!: () => void
+    const env = setup([advert(keyA, 'relay.example.org')], {
+      fetch: async () => {
+        calls++
+        if (calls === (stage === 'start' ? 1 : 2)) stop()
+        return loginReply('relay.example.org')
+      },
+    })
+    env.relays.setEnabled(true)
+    await env.relays.discover()
+    env.relays.select(pub(keyA))
+    const { hooks, applied, notices } = callHarness(env.relays, env.clock, false)
+    let takenOver = false
+    const call = new PublicRelayCall(env.relays, { ...hooks, stopRenewing: () => takenOver })
+    stop = () => {
+      if (stage === 'opt-out') env.relays.setEnabled(false)
+      else if (stage === 'takeover') takenOver = true
+      else call.end()
+    }
+    expect(await call.start()).toBe(stage !== 'start')
+    if (stage !== 'start') await call.renew(3_600_000)
+    expect(notices).toEqual([])
+    expect(applied).toHaveLength(stage === 'start' ? 0 : 1)
+    call.end()
+    if (stage !== 'opt-out') {
+      const before = calls
+      await env.relays.login(pub(keyA))
+      expect(calls).toBe(before + 1)
+    }
+  })
+
   it('drops the login from memory when the call ends', async () => {
     const env = setup([advert(keyA, 'relay.example.org')])
     env.relays.setEnabled(true)

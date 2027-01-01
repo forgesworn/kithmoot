@@ -5,7 +5,7 @@ import { Relay } from 'nostr-tools/relay'
 import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { TEST_RELAY_WS, testRelays } from './relays.js'
-import { closeSettings, openCallSettings, createRoom, join, open, newDeviceContext, openRoomInfoPage, openSettings, requestAdmission, turnOnMedia, SYNTHETIC_MIC } from './browser.js'
+import { chooseCallMore, closeSettings, openCallSettings, createRoom, join, leaveToChats, open, newDeviceContext, openRoomInfoPage, openSettings, requestAdmission, signedMediaDetails, turnOnMedia, SYNTHETIC_MIC } from './browser.js'
 import { RELAY_ONLY_NO_RELAY } from '../app/src/relay-only.js'
 import { SHARED_RELAY_UNAVAILABLE } from '../src/spry.js'
 
@@ -211,6 +211,14 @@ test('an unpaired guest joins by link and calls through the creator\'s Spry node
     const link = await createRoom(a.page, baseURL!)
     await turnOnMedia(a.page)
 
+    // Returning to the live call must leave the creator able to admit a
+    // new guest. Ending the relay session here would stop registration.
+    await leaveToChats(a.page)
+    await expect(a.page.locator('#callDock')).toBeVisible()
+    await a.page.locator('#callDockBack').click()
+    await expect(a.page.locator('#callDock')).toBeHidden()
+    await expect(a.page.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+
     // The guest: fresh browser, no pairing, no relay settings, nothing imported.
     await open(b.page, link, 'Rowan')
     expect(await stored(b.page, 'kithmoot.spry-pairing.v1')).toBeNull()
@@ -337,6 +345,9 @@ const watchForDrops = (page: Page, ...peers: number[]) => page.evaluate(indices 
   ;(window as unknown as { __drops: string[] }).__drops = drops
   for (const index of indices) {
     const pc = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs[index]!
+    if (indices.length === 5) pc.addEventListener('icecandidateerror', event => {
+      if (event.errorCode === 486 || event.errorCode === 508) drops.push(`peer ${index} TURN ${event.errorCode}`)
+    })
     pc.addEventListener('connectionstatechange', () => {
       if (pc.connectionState !== 'connected') drops.push(`peer ${index} ${pc.connectionState} after ${Math.round(performance.now() - start)}ms`)
     })
@@ -443,7 +454,7 @@ for (const { title, hide, b: other } of [
       expect([after!.policy, after!.local, after!.remote]).toEqual([hide ? 'relay' : 'all', 'relay', 'relay'])
       expect(after!.url).toMatch(TURN_URL)
       expect(await drops(page), 'the call must not drop when a login ends').toEqual([])
-      await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+      await signedMediaDetails(page, 'Received signed media')
       expect(denied).toEqual([])
     }))
   } finally { await Promise.all([a, b].map(d => d.context.close())) }
@@ -773,6 +784,7 @@ for (const [signed, slow] of [[false, false], [false, true], [true, false]]) tes
     await turnOnMedia(owner.page)
     await turnOnMedia(guest.page)
     await expect(guest.page.locator('#relayFindAfterCall')).toBeVisible({ timeout: 50_000 })
+    await expect(guest.page.locator('#relayFindAfterCall')).toHaveText('Leave call and choose a public relay')
     expect(guest.spryPosts.size).toBe(0)
     expect(await sample(guest.page)).toEqual([])
     if (slow) {
@@ -789,7 +801,7 @@ for (const [signed, slow] of [[false, false], [false, true], [true, false]]) tes
       const [row] = await movingRelayedMedia(d.page, 1, 20_000)
       expect([row!.local, row!.remote, row!.protocol]).toEqual(['relay', 'relay', tlsOnly ? 'tls' : 'tcp'])
       await expect(d.page.locator('#relayFindAfterCall')).toBeHidden()
-      if (signed) await expect(d.page.locator('#fleetwingCall')).toContainText('Received signed media')
+      if (signed) await signedMediaDetails(d.page, 'Received signed media')
       expect(d.denied).toEqual([])
     }))
     expect(await stored(guest.page, 'kithmoot.spry-pairing.v1')).toBeNull()
@@ -848,6 +860,7 @@ for (const [standby, resting] of [[false, false], [true, false], [false, true]])
 // Collect counts only. Neither TURN logins nor candidate addresses belong in
 // the test report. A repair must not disguise a connection that dropped.
 async function sustainGroup(participants: Device[], minutes: number) {
+  const peers = participants.length - 1
   const initial = await Promise.all(participants.map(d => sample(d.page)))
   const logins = initial.flatMap(rows => rows.map(() => new Set<string>()))
   // The camera can keep advancing while a screen freezes. Count presented
@@ -865,14 +878,31 @@ async function sustainGroup(participants: Device[], minutes: number) {
   do {
     await new Promise(resolve => setTimeout(resolve, 10_000))
     await Promise.all(participants.map(async ({ page }, i) => {
-      const rows = await movingRelayedMedia(page, 2, 10_000)
-      expect(rows.map(row => row.peer)).toEqual(initial[i]!.map(row => row.peer))
+      let rows = await movingRelayedMedia(page, peers, 10_000)
+      // During a restart Chrome can learn a peer-reflexive candidate from
+      // a check just before the matching relay candidate is signalled.
+      // Demand relay-only TLS locally throughout and require the far end's
+      // relay classification too. Never accept a peer-reflexive result.
+      if (participants.length === 6 && rows.some(row => row.remote === 'prflx')) {
+        const until = Date.now() + 5_000
+        do {
+          expect(rows.map(row => row.peer)).toEqual(initial[i]!.map(row => row.peer))
+          for (const row of rows) {
+            expect([row.policy, row.local, row.protocol]).toEqual(['relay', 'relay', 'tls'])
+            expect(['relay', 'prflx']).toContain(row.remote)
+          }
+          await new Promise(resolve => setTimeout(resolve, 250))
+          rows = await sample(page)
+        } while (rows.some(row => row.remote === 'prflx') && Date.now() < until)
+      }
+      expect(rows.map(row => row.peer), `participant ${i}, probe ${probes + 1}`).toEqual(initial[i]!.map(row => row.peer))
       expect(await drops(page), `participant ${i}, probe ${probes + 1}, last interval ${Date.now() - last}ms`).toEqual([])
       for (const [j, row] of rows.entries()) {
+        if (participants.length === 6) expect(row.policy).toBe('relay')
         expect([row.local, row.remote, row.protocol]).toEqual(['relay', 'relay', tlsOnly ? 'tls' : 'tcp'])
         const login = row.servers.find(server => server.urls.some(url => TURN_URL.test(url)))?.username
         expect(SPRY_USERNAME.test(login ?? '')).toBe(true)
-        logins[i * 2 + j]!.add(login!)
+        logins[i * peers + j]!.add(login!)
       }
       if (i !== 0) {
         await expect(page.locator('video.screenPreview').first()).toBeVisible()
@@ -893,11 +923,285 @@ async function sustainGroup(participants: Device[], minutes: number) {
   expect(Math.min(...distinct)).toBeGreaterThanOrEqual(Math.ceil(minutes / 5))
   const report = { ms: last - start, probes, longestIntervalMs: longest, loginsPerLeg: distinct,
     presentationFrames: screenFrames.map((n, i) => n - first[i]!) }
+  console.log('Sustained group', JSON.stringify(report))
   await test.info().attach('sustained-group', { contentType: 'application/json', body: JSON.stringify(report) })
 }
 
+// Opt-in lab check: six ordinary private publishers over the pinned TLS-only
+// Spry fixture, all with Hide my IP and Fleetwing enabled.
 const groupMinutes = Number(process.env.E2E_SPRY_GROUP_MINUTES ?? 0)
 if (groupMinutes !== 0 && (!Number.isInteger(groupMinutes) || groupMinutes < 6 || groupMinutes > 60)) throw Error('Group duration must be 6..60 minutes')
+
+if (process.env.E2E_SPRY_SIX === '1') test('six private publishers call over TLS-only Spry in a saved room with late join and screen share', async ({ browser, baseURL, request }) => {
+  test.setTimeout(360_000 + groupMinutes * 60_000)
+  expect(tlsOnly, 'run with E2E_SPRY_TLS_ONLY=1').toBe(true)
+  expect(process.env.E2E_SPRY_PUBLIC).toBeUndefined()
+  const testStart = Date.now()
+  const names = ['Ada', 'Rowan', 'Cleo', 'Dev', 'Sam', 'Nora'] as const
+  const participants = await Promise.all(names.map(() => device(browser, baseURL!, true, SIGNED)))
+  const [owner, ...guests] = participants as [Device, ...Device[]]
+  const early = guests.slice(0, 4)
+  const late = guests[4]!
+  const firstFive = [owner, ...early]
+  await Promise.all(participants.map(d => d.page.addInitScript(observeCallRoutes)))
+  const send = async (sender: Page, text: string) => {
+    await sender.locator('#chatInput').fill(text)
+    await sender.locator('#chatInput').press('Enter')
+  }
+  const logins = new Set<string>()
+  const assertRelayedPaths = (pathsByDevice: Row[][], expectedPeers: number) => {
+    expect(pathsByDevice.flat(), 'every directed path must be measured').toHaveLength(pathsByDevice.length * expectedPeers)
+    for (const [index, rows] of pathsByDevice.entries()) {
+      const who = names[index]!
+      expect(new Set(rows.map(row => row.peer)).size, `${who} distinct connected peers`).toBe(expectedPeers)
+      for (const row of rows) {
+        expect(row.policy, `${who} iceTransportPolicy`).toBe('relay')
+        expect([row.local, row.remote, row.protocol], `${who} relay-only TLS pair`).toEqual(['relay', 'relay', 'tls'])
+        expect(row.url, `${who} relay server URL`).toMatch(TURN_URL)
+        expect(row.sentBytes, `${who} sent bytes`).toBeGreaterThan(0)
+        expect(row.audioBytes, `${who} audio bytes`).toBeGreaterThan(0)
+        expect(row.videoBytes, `${who} video bytes`).toBeGreaterThan(0)
+        expect(row.servers.length, `${who} ICE servers`).toBeGreaterThan(0)
+        for (const server of row.servers) {
+          expect(server.urls.length, `${who} ICE URLs`).toBeGreaterThan(0)
+          if (process.env.E2E_SPRY_CONNECT_PORT) expect(server.urls, `${who} TLS URL advertised`).toContain(`turns:turn.${HOST}:443?transport=tcp`)
+          else for (const url of server.urls) expect(url, `${who} ICE URL`).toMatch(TURN_URL)
+          expect(server.username, `${who} Spry username`).toMatch(SPRY_USERNAME)
+          if (server.username) logins.add(server.username)
+        }
+      }
+    }
+  }
+  const checkGreenStripe = async (page: Page) => {
+    const screen = page.locator('video.screenPreview').first()
+    await expect(screen).toBeVisible({ timeout: 30_000 })
+    await expect.poll(() => screen.evaluate((video: HTMLVideoElement) => {
+      const canvas = document.createElement('canvas')
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(video, 0, 0, 64, 36)
+      const [red, green] = ctx.getImageData(62, 18, 1, 1).data
+      return green! - red!
+    }), { timeout: 20_000, message: 'received presentation must show the green test stripe' }).toBeGreaterThan(65)
+  }
+  const inboundVideoFrames = (page: Page) => page.evaluate(async () => {
+    const counts: Record<string, number> = {}
+    const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+    for (let peer = 0; peer < pcs.length; peer++) {
+      const pc = pcs[peer]!
+      if (pc.connectionState !== 'connected') continue
+      ;(await pc.getStats()).forEach(stat => {
+        if (stat.type === 'inbound-rtp' && stat.kind === 'video') counts[`${peer}:${stat.id}`] = stat.framesDecoded ?? 0
+      })
+    }
+    return counts
+  })
+  try {
+    expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
+    const link = await createRoom(owner.page, baseURL!)
+    await open(early[0]!.page, link, names[1]!)
+    await join(early[0]!.page)
+    await send(early[0]!.page, 'Before pairing')
+    await expect(owner.page.locator('#chatLog')).toContainText('Before pairing', { timeout: 20_000 })
+
+    // Pair Spry inside the existing room after chat, keeping the original link.
+    await pairInOpenRoom(owner.page, request)
+    for (const d of [owner, early[0]!]) await expect(d.page.locator('#chatLog')).toContainText('Before pairing')
+    await expect.poll(async () => (await fixtureStats(request)).sealed, { timeout: 30_000 }).toBe(true)
+    await expect.poll(() => savedToken(early[0]!.page), { timeout: 30_000 }).toBeTruthy()
+
+    for (const [index, guest] of early.slice(1).entries()) {
+      const registered = owner.page.waitForResponse(
+        response => response.url() === ENDPOINT + '/v1/grants/devices' && response.status() === 200,
+        { timeout: 30_000 },
+      )
+      await open(guest.page, link, names[index + 2]!)
+      await join(guest.page)
+      await expect(guest.page.locator('#chatLog')).toContainText('Before pairing', { timeout: 20_000 })
+      await registered
+      await expect.poll(() => savedToken(guest.page), { timeout: 30_000 }).toBeTruthy()
+    }
+    for (const guest of early) {
+      expect(await stored(guest.page, 'kithmoot.spry-pairing.v1')).toBeNull()
+      expect(await stored(guest.page, 'kithmoot.call-relay.v1')).toBeNull()
+      expect(guest.spryPosts.get('/v1/credentials') ?? 0, 'Hide my IP must ask before contacting the relay').toBe(0)
+    }
+
+    const fiveStart = Date.now()
+    await turnOnMedia(owner.page)
+    for (const guest of early) await Promise.all([answerRelayChoice(guest.page, 'Ada'), turnOnMedia(guest.page)])
+    const fivePaths = await Promise.all(firstFive.map(d => movingRelayedMedia(d.page, 4, 90_000)))
+    const fiveReadyMs = Date.now() - fiveStart
+    assertRelayedPaths(fivePaths, 4)
+
+    // Bring in the sixth publisher late using the original room link.
+    const lateStart = Date.now()
+    const lateRegistered = owner.page.waitForResponse(
+      response => response.url() === ENDPOINT + '/v1/grants/devices' && response.status() === 200,
+      { timeout: 30_000 },
+    )
+    await open(late.page, link, names[5]!)
+    await join(late.page)
+    await expect(late.page.locator('#chatLog')).toContainText('Before pairing', { timeout: 20_000 })
+    await lateRegistered
+    await expect.poll(() => savedToken(late.page), { timeout: 30_000 }).toBeTruthy()
+    expect(await stored(late.page, 'kithmoot.spry-pairing.v1')).toBeNull()
+    expect(await stored(late.page, 'kithmoot.call-relay.v1')).toBeNull()
+    expect(late.spryPosts.get('/v1/credentials') ?? 0, 'late guest must ask before contacting the relay').toBe(0)
+    await Promise.all([answerRelayChoice(late.page, 'Ada'), turnOnMedia(late.page)])
+    const sixPaths = await Promise.all(participants.map(d => movingRelayedMedia(d.page, 5, 90_000)))
+    const lateJoinMs = Date.now() - lateStart
+    assertRelayedPaths(sixPaths, 5)
+
+    for (const [index, d] of participants.entries()) {
+      const who = names[index]!
+      const connections = await d.page.evaluate(() =>
+        (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+          .filter(pc => pc.connectionState === 'connected')
+          .map(pc => {
+            const slots = pc.getTransceivers()
+            return {
+              bundle: pc.getConfiguration().bundlePolicy,
+              signed: slots.length === 4 && slots.every(t => !!t.sender.transform && !!t.receiver.transform),
+            }
+          }))
+      expect(connections, `${who} connected peers`).toHaveLength(5)
+      expect(connections.every(c => c.bundle === 'max-bundle' && c.signed), `${who} all five links max-bundle and Fleetwing signed`).toBe(true)
+      await expect(d.page.locator('#fleetwingCall'), `${who} no Fleetwing warning`).toBeHidden()
+      await signedMediaDetails(d.page, 'Received signed media')
+    }
+
+    await send(late.page, 'During the six-way call')
+    for (const d of participants) {
+      await expect(d.page.locator('#chatLog')).toContainText('Before pairing', { timeout: 20_000 })
+      await expect(d.page.locator('#chatLog')).toContainText('During the six-way call', { timeout: 20_000 })
+    }
+
+    // Screen share while all six cameras stay active to all five recipients.
+    const shareStart = Date.now()
+    await owner.page.locator('#toggleScreen').click()
+    await Promise.all(guests.map(d => checkGreenStripe(d.page)))
+    const shareVisibleMs = Date.now() - shareStart
+    // Share view scrolls a six-person strip at 1280x800 and pauses off-screen
+    // cameras; Gallery keeps all six cameras and the share visible on page one.
+    await Promise.all(guests.map(async ({ page }) => {
+      await page.locator('#callView button[data-view="gallery"]').click()
+      await expect(page.locator('#room video[data-gallery-off-page]')).toHaveCount(0, { timeout: 15_000 })
+    }))
+    const sharePaths = await Promise.all(participants.map(d => movingRelayedMedia(d.page, 5, 60_000)))
+    const shareMediaMs = Date.now() - shareStart
+    assertRelayedPaths(sharePaths, 5)
+    expect(await owner.page.locator('#toggleCamera').getAttribute('data-on')).toBe('true')
+    expect(await owner.page.locator('#toggleScreen').getAttribute('data-on')).toBe('true')
+    const recipientVideoStreams = await Promise.all(guests.map(async ({ page }) => {
+      await checkGreenStripe(page)
+      const before = await inboundVideoFrames(page)
+      let advancing = 0
+      await expect.poll(async () => {
+        const now = await inboundVideoFrames(page)
+        advancing = Object.entries(now).filter(([id, frames]) => {
+          const prev = before[id]
+          if (prev === undefined || frames < prev) { before[id] = frames; return false }
+          return frames > prev + 2
+        }).length
+        return advancing
+      }, { timeout: 30_000, message: 'each recipient must decode advancing video for five cameras plus the shared screen' }).toBeGreaterThanOrEqual(6)
+      return advancing
+    }))
+    if (groupMinutes) await sustainGroup(participants, groupMinutes)
+    await owner.page.locator('#toggleScreen').click()
+
+    expect(logins.size, 'distinct Spry TURN usernames across six devices').toBeGreaterThanOrEqual(6)
+    for (const username of logins) expect(await seenByNode(request, username), 'username issued by the node').toBe(true)
+    const signers = participants.map(credentialSigner)
+    expect(new Set(signers.filter(Boolean)).size, 'six distinct credential-signing device keys').toBe(6)
+    for (const signer of signers) expect(await registeredOnNode(request, signer!), 'device key registered on node').toBe(true)
+    expect(owner.spryPosts.get('/v1/pairings/claim') ?? 0).toBe(1)
+    expect(owner.spryPosts.get('/v1/grants') ?? 0).toBeGreaterThanOrEqual(1)
+    expect(owner.spryPosts.get('/v1/grants/devices') ?? 0).toBeGreaterThanOrEqual(1)
+
+    const stats = await fixtureStats(request)
+    expect(stats.nodeBinarySha256).toMatch(/^[a-f0-9]{64}$/)
+    expect(stats.distinctClaimSigners).toBe(1)
+    expect(stats.distinctGrantSigners).toBe(1)
+    expect(stats.distinctCredentialSigners).toBe(6)
+    expect(stats.sealed).toBe(true)
+    for (const key of ['cookies', 'referrer', 'query']) expect(stats[key], key).toBe(false)
+    if (process.env.E2E_SPRY_CONNECT_PORT) expect(stats.tunnels).toBeGreaterThanOrEqual(30)
+
+    const leakedToken = await savedToken(guests[0]!.page)
+    expect(leakedToken).toMatch(/^[A-Za-z0-9_-]{43}$/)
+    const leakStatus = (await (await request.post(`${FACADE}/fixture/leak`, { data: { token: leakedToken } })).json()).status as number
+    expect(leakStatus, 'leaked room token must be refused').toBe(403)
+
+    // Per-guest isolation: no guest inherits the owner's pairing or carries
+    // this room's relay grant into an unrelated room.
+    await Promise.all(guests.map(async (guest, index) => {
+      const who = names[index + 1]!
+      expect(await stored(guest.page, 'kithmoot.spry-pairing.v1'), `${who} pairing`).toBeNull()
+      expect(await stored(guest.page, 'kithmoot.call-relay.v1'), `${who} relay settings`).toBeNull()
+      expect(JSON.parse(await stored(guest.page, 'kithmoot.spry-consent.v1') ?? '[]'), `${who} relay consent`).toHaveLength(1)
+      expect(guest.spryPosts.get('/v1/credentials') ?? 0, `${who} credential requests`).toBeGreaterThanOrEqual(1)
+      expect(guest.spryPosts.get('/v1/grants') ?? 0, `${who} grant requests`).toBe(0)
+      expect(guest.spryPosts.get('/v1/pairings/claim') ?? 0, `${who} pairing claims`).toBe(0)
+      expect(guest.spryPosts.get('/v1/grants/devices') ?? 0, `${who} device registrations`).toBe(0)
+      const token = await savedToken(guest.page)
+      expect(token, `${who} room token`).toMatch(/^[A-Za-z0-9_-]{43}$/)
+      const credsBefore = guest.spryPosts.get('/v1/credentials') ?? 0
+      await guest.page.goto('about:blank')
+      const unrelated = await createRoom(guest.page, baseURL!, undefined, who)
+      expect(unrelated).not.toBe(link)
+      expect(Buffer.from(unrelated.split('#')[1]!, 'base64url').toString()).not.toContain(token!)
+      await guest.page.locator('#callToggle:visible').click()
+      await expect(guest.page.locator('#status'), `${who} unrelated room must refuse relay-only call`).toContainText(RELAY_ONLY_NO_RELAY, { timeout: 30_000 })
+      expect(await guest.page.evaluate(() => (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.length), `${who} no peer connections in unrelated room`).toBe(0)
+      expect(guest.spryPosts.get('/v1/credentials') ?? 0, `${who} no Spry contact from unrelated room`).toBe(credsBefore)
+      expect(guest.spryPosts.get('/v1/grants') ?? 0, `${who} no grants in unrelated room`).toBe(0)
+      expect(await stored(guest.page, 'kithmoot.spry-pairing.v1'), `${who} remains unpaired`).toBeNull()
+    }))
+    for (const d of participants) expect(d.denied).toEqual([])
+
+    const summary = {
+      participants: participants.length,
+      directedPaths: sixPaths.flat().length,
+      pathsDuringShare: sharePaths.flat().length,
+      distinctPeersPerDevice: sixPaths.map(rows => new Set(rows.map(row => row.peer)).size),
+      screenRecipients: guests.length,
+      advancingVideoStreamsPerRecipient: recipientVideoStreams,
+      hideMyIp: true,
+      fleetwingAllSigned: true,
+      existingRoomPairedAfterChat: true,
+      lateJoinerIndex: 6,
+      retainedChatVerified: true,
+      guestsIsolated: guests.length,
+      relayOnly: true,
+      selectedPair: 'relay/relay',
+      transport: 'tls',
+      distinctCredentialSigners: stats.distinctCredentialSigners,
+      distinctUsernames: logins.size,
+      sealed: stats.sealed,
+      leakedTokenStatus: leakStatus,
+      tunnels: stats.tunnels, peakTunnels: stats.peakTunnels,
+      timingMs: { fiveReadyMs, lateJoinMs, shareVisibleMs, shareMediaMs, totalMs: Date.now() - testStart },
+      nodeBinarySha256: stats.nodeBinarySha256,
+      relayBinarySha256: stats.relayBinarySha256,
+      externalRequests: participants.flatMap(d => d.denied),
+      separateNetworks: false,
+      publicPkiQualified: false,
+      physicalDevices: false,
+    }
+    if (process.env.E2E_CALL_TRACE) await reportCallRoutes(participants.map(d => d.page))
+    console.log('Six-publisher Spry TLS summary', JSON.stringify({
+      participants: summary.participants, directedPaths: summary.directedPaths, pathsDuringShare: summary.pathsDuringShare,
+      screenRecipients: summary.screenRecipients, guestsIsolated: summary.guestsIsolated, tunnels: summary.tunnels, peakTunnels: summary.peakTunnels, timingMs: summary.timingMs,
+    }))
+    await test.info().attach('private-group-six', { contentType: 'application/json', body: JSON.stringify(summary, null, 2) })
+  } catch (error) {
+    await reportCallRoutes(participants.map(d => d.page))
+    await reportCallMedia(participants.map(d => d.page))
+    throw error
+  } finally { await Promise.all(participants.map(d => d.context.close())) }
+})
+
 const groupModes = ['default', 'signed host']
 // The long check runs on an all-signed call unless a run names another mode,
 // such as the ordinary default profile across the same login lifetimes.
@@ -996,7 +1300,7 @@ for (const mode of groupModes) for (const existing of [false, true]) test(`priva
             slots.every(t => t.sender.transform && t.receiver.transform)
         }).length)
       expect(protectedLinks).toBeGreaterThanOrEqual(all || d === owner ? 2 : 1)
-      await expect(d.page.locator('#fleetwingCall')).toContainText('Received signed media')
+      await signedMediaDetails(d.page, 'Received signed media')
     }
     await owner.page.locator('#toggleScreen').click()
     for (const d of participants) {
@@ -1116,7 +1420,7 @@ for (const scenario of ['new', 'saved', 'stalled', 'group']) test(`Android guest
           return row.local === 'relay' && row.remote === 'relay' && row.protocol === 'tcp' &&
             row.audioBytes > before.audioBytes && row.frames > before.frames + 5
         }).length, { timeout: 20_000 }).toBe(participants.length)
-        await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+        await signedMediaDetails(page, 'Received signed media')
         await expect(page.locator('#chatLog')).toContainText('Android receives voice, camera and screen', { timeout: 30_000 })
       }))
       if (other) await expect(other.page.locator('video.screenPreview').first()).toBeVisible()
@@ -1144,7 +1448,7 @@ for (const scenario of ['new', 'saved', 'stalled', 'group']) test(`Android guest
 // A separate, unlisted local operator. No pairing, no default mint and no
 // outside service. The signed advert goes to the test relay alone.
 const publicFixtureKey = generateSecretKey()
-for (const signed of [false, true]) test(`an ordinary room can choose a public relay before joining or after leaving a stalled call (${signed ? 'signed' : 'default'})`, async ({ browser, baseURL }) => {
+for (const signed of [false, true]) test(`an ordinary room can choose a public relay before joining or during a stalled call (${signed ? 'signed' : 'default'})`, async ({ browser, baseURL }) => {
   test.skip(process.env.E2E_SPRY_PUBLIC !== '1', 'uses the unlisted public fixture on loopback')
   expect(LOOPBACK).toContain(new URL(TEST_RELAY_WS).hostname)
   const now = Math.floor(Date.now() / 1000)
@@ -1159,16 +1463,31 @@ for (const signed of [false, true]) test(`an ordinary room can choose a public r
   try { await relay.publish(advert) } finally { relay.close() }
   const [first, second] = await Promise.all([device(browser, baseURL!), device(browser, baseURL!, false, signed ? SIGNED : {})])
   const before = first.page, after = second.page
-  const choose = async (d: Device) => {
+  const choose = async (d: Device, rescue = false) => {
     const { page } = d
-    await expect(page.locator('#publicRelaysOn')).not.toBeChecked()
     await expect(page.locator('#publicRelaysNote')).toContainText('IP address')
-    await page.locator('#publicRelaysOn').check()
+    if (rescue) {
+      await expect(page.locator('#publicRelaysOn')).toBeChecked()
+      await expect(page.locator('#publicRelaysFind')).toBeHidden()
+    } else {
+      await expect(page.locator('#publicRelaysOn')).not.toBeChecked()
+      await page.locator('#publicRelaysOn').check()
+    }
     const item = page.locator('#publicRelaysList li', { hasText: HOST })
-    await item.getByRole('radio').check({ timeout: 20_000 })
-    expect(d.spryPosts.size, 'no operator contact until the user calls').toBe(0)
+    await item.locator(`input[type="radio"][value="${getPublicKey(key)}"]`).check({ timeout: 20_000 })
+    expect(d.spryPosts.size, 'no operator contact until the user checks or calls').toBe(0)
+    if (rescue) {
+      await expect(page.locator('#publicRelaysCheckNote')).toContainText('later calls')
+      const check = page.getByRole('button', { name: 'Check and use for calls' })
+      await check.focus()
+      await check.press('Enter')
+      await expect(page.locator('#publicRelaysStatus')).toContainText('Retrying this call', { timeout: 30_000 })
+      await expect(page.locator('#publicRelaysStatus')).toContainText('later calls')
+      await expect(page.locator('#settingsTitle')).toBeFocused()
+      expect(d.spryPosts.get(loginPath), 'use exactly the tested login').toBe(1)
+    }
     await closeSettings(page)
-    await turnOnMedia(page)
+    if (!rescue) await turnOnMedia(page)
   }
   try {
     const link = await createRoom(before, baseURL!)
@@ -1177,12 +1496,33 @@ for (const signed of [false, true]) test(`an ordinary room can choose a public r
     await before.locator('#callToggle').click()
     await expect(before.locator('#status')).toContainText('no usable TURN relay')
     await before.locator('#relayFindBeforeCall').click()
+    // Search between calls. Do not select any operator on the second
+    // device until a real call has failed to find a route.
+    await openCallSettings(after, 'Public call relays')
+    await expect(after.locator('#publicRelaysOn')).not.toBeChecked()
+    await after.locator('#publicRelaysOn').check()
+    await expect(after.locator('#publicRelaysList').getByRole('radio').first()).toBeVisible({ timeout: 20_000 })
+    await closeSettings(after)
+    expect(second.spryPosts.size).toBe(0)
     await choose(first)
     await turnOnMedia(after)
     await expect(after.locator('#relayFindAfterCall')).toBeVisible({ timeout: 60_000 })
     expect(second.spryPosts.size).toBe(0)
+    // Keep both original tracks live through the repair. No second Join,
+    // camera request or microphone click can mask an accidental hang-up.
+    const capture = await after.evaluateHandle(() => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      return [...new Set(pcs.flatMap(pc => pc.getSenders().map(s => s.track))
+        .filter((t): t is MediaStreamTrack => t?.readyState === 'live'))]
+    })
+    await expect(after.locator('#relayFindAfterCall')).toHaveText('Choose a public relay for this call')
     await after.locator('#relayFindAfterCall').click()
-    await choose(second)
+    await choose(second, true)
+    await expect(after.locator('#toggleCamera')).toHaveAttribute('data-on', 'true')
+    await expect(after.locator('#toggleMic')).toHaveAttribute('data-on', 'true')
+    expect(await capture.evaluate(tracks => tracks.filter(t => t.readyState === 'live').map(t => t.kind).sort()))
+      .toEqual(['audio', 'video'])
+    await capture.dispose()
     for (const d of [first, second]) {
       const [row] = await movingRelayedMedia(d.page, 1)
       expect([row!.local, row!.remote, row!.protocol]).toEqual(['relay', 'relay', 'tcp'])
@@ -1192,12 +1532,20 @@ for (const signed of [false, true]) test(`an ordinary room can choose a public r
       const selection = JSON.parse((await stored(d.page, 'kithmoot.public-call-relays.v1'))!)
       expect(selection.lastGood).toMatchObject({ key: getPublicKey(key), host: HOST })
       expect(JSON.stringify(selection)).not.toMatch(/credential|username|pub-/)
-      if (signed) await expect(d.page.locator('#fleetwingCall')).toContainText('Received signed media')
+      if (signed) await signedMediaDetails(d.page, 'Received signed media')
     }
     await openCallSettings(before, 'Public call relays')
     await expect(before.locator('#publicRelaysPicker')).toBeHidden()
     await expect(before.locator('#publicRelaysBlocked')).toContainText('Leave the call')
     await closeSettings(before)
+    if (signed) {
+      await openCallSettings(after, 'Public call relays')
+      await after.locator('#publicRelaysOn').uncheck()
+      await expect(after.locator('#publicRelaysStatus')).toContainText('This call keeps using its relay')
+      await closeSettings(after)
+      await movingRelayedMedia(after, 1)
+      expect(await stored(after, 'kithmoot.public-call-relays.v1')).toBeNull()
+    }
     const counts = [first, second].map(d => d.spryPosts.get(loginPath) ?? 0)
     for (const page of [before, after]) await page.locator('#leaveCall').click()
     if (signed) {
@@ -1222,7 +1570,89 @@ for (const signed of [false, true]) test(`an ordinary room can choose a public r
       expect(d.spryPosts.get(loginPath)).toBeGreaterThan(counts[i]!)
       expect(d.denied).toEqual([])
     }
+
+    // The relay login arrives before the recording prompt. A declined
+    // join must release it even though the person stays in the room.
+    await before.locator('#leaveCall').click()
+    await expect(before.locator('#deviceControls')).toBeHidden()
+    await chooseCallMore(after, 'Record call…')
+    await after.locator('#actionConfirm').click()
+    await expect(before.locator('#recordingBanner')).toBeVisible()
+    // Stay within the fixture's real six-login source-address limit.
+    // This extra credential must never be used to establish a connection.
+    const expiresAt = Math.floor(Date.now() / 1000) + 3600
+    await before.route(`https://${HOST}${loginPath}`, route => route.fulfill({
+      headers: { 'Access-Control-Allow-Origin': '*' },
+      json: { urls: [`turn:${HOST}:3478?transport=udp`], expiresAt,
+        username: `${expiresAt}:pub-0123456789abcdef01234567`, credential: 'c2VjcmV0LXNlY3JldC1zZWNyZXQtMTI=' },
+    }))
+    await before.locator('#callToggle').click()
+    await expect(before.locator('#actionTitle')).toHaveText('This call is being recorded')
+    await before.locator('#actionCancel').click()
+    await expect(before.locator('#actionDialog')).toBeHidden()
+    await openCallSettings(before, 'Public call relays')
+    await before.locator('#publicRelaysOn').uncheck()
+    await closeSettings(before)
+    await before.locator('#callToggle').click()
+    await expect(before.locator('#status')).toContainText('no usable TURN relay')
+    await expect(before.locator('#actionDialog')).toBeHidden()
+    await expect(before.locator('#deviceControls')).toBeHidden()
   } finally {
     await Promise.all([first, second].map(d => d.context.close()))
+  }
+})
+
+// Keep signalling and the credential service alive while the only possible
+// media path is unavailable for more than one complete relay login.
+if (process.env.E2E_SPRY_OUTAGE === '1') test('a six-minute TLS outage recovers without rejoining', async ({ browser, baseURL, request }) => {
+  test.setTimeout(780_000)
+  expect(tlsOnly && !!process.env.E2E_SPRY_CONNECT_PORT).toBe(true)
+  expect(process.env.E2E_SPRY_PUBLIC).toBeUndefined()
+  const a = await device(browser, baseURL!), b = await device(browser, baseURL!)
+  const both = [a, b]
+  const reset = async (action: string) => {
+    const response = await request.post(`${FACADE}/fixture/${action}`)
+    expect(response.ok()).toBe(true)
+    return response.json()
+  }
+  const calls = () => both.map(d => d.spryPosts.get('/v1/credentials') ?? 0)
+  const checkPair = async () => Promise.all(both.map(async d => {
+    const [row] = await movingRelayedMedia(d.page, 1, 300_000)
+    expect([row.policy, row.local, row.remote, row.protocol]).toEqual(['relay', 'relay', 'relay', 'tls'])
+    expect(row.url).toMatch(TURN_URL)
+  }))
+  try {
+    await reset('reset')
+    await pairThisBrowser(a.page, baseURL!, request)
+    const link = await createRoom(a.page, baseURL!)
+    await turnOnMedia(a.page)
+    await open(b.page, link, 'Rowan')
+    await join(b.page)
+    await Promise.all([answerRelayChoice(b.page, 'Ada'), turnOnMedia(b.page)])
+    await checkPair()
+
+    const previous = calls()
+    const { tunnels } = await reset('pause-turn')
+    expect(tunnels).toBeGreaterThan(0)
+    const start = performance.now()
+    console.log('Suspended the only TURN listener for 366 seconds', { tunnels, previous })
+    await new Promise(resolve => setTimeout(resolve, 366_000))
+    const interrupted = await Promise.all(both.map(d => sample(d.page)))
+    expect(interrupted.every(rows => !rows.length)).toBe(true)
+    const back = await reset('resume-turn')
+    const restored = performance.now()
+    expect(back.tunnels).toBe(tunnels)
+    expect(back.refused).toBeGreaterThan(0)
+    console.log('Restored TURN', { afterMs: Math.round(restored - start), refused: back.refused, requests: calls() })
+    await checkPair()
+    const recoveryMs = Math.round(performance.now() - restored)
+    console.log('Both receivers have advancing audio and video over TLS again', { recoveryMs, requests: calls() })
+    for (const [i, d] of both.entries()) {
+      expect(calls()[i]).toBeGreaterThan(previous[i])
+      expect(d.denied).toEqual([])
+    }
+    expect(recoveryMs).toBeLessThan(60_000)
+  } finally {
+    await Promise.allSettled([request.post(`${FACADE}/fixture/resume-turn`), ...both.map(d => d.context.close())])
   }
 })

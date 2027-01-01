@@ -6,7 +6,7 @@ import { fileURLToPath } from 'node:url'
 import WebSocket from 'ws'
 import {
   chooseCallMore, closeSettings, createRoom, expectToSeeAndHear, inbound, INSTRUMENT, join as joinRoom,
-  open, openCall, openSettings, roomMenuItem, SYNTHETIC_MIC, SYNTHETIC_SCREEN, turnOnMedia,
+  open, openCall, openSettings, roomMenuItem, signedMediaDetails, SYNTHETIC_MIC, SYNTHETIC_SCREEN, turnOnMedia,
 } from '../../test/browser.js'
 import { callAndroid } from '../../test/call-android.js'
 import { rtpLab } from '../../test/rtp-stage.lab.mjs'
@@ -102,7 +102,7 @@ test('Mac desktop and browser retain video, audio and chat through a desktop sig
     const checkSigned = async () => {
       if (!required) return
       for (const page of [mac, web]) {
-        await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+        await signedMediaDetails(page, 'Received signed media')
         const signed = await page.evaluate(() => {
           const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }
           return __pcs.filter(pc => pc.connectionState === 'connected')

@@ -12,6 +12,9 @@ off and belongs to this browser on this site. Responding to another caller
 does not change that preference. Older versions may need the requirement
 enabled on both devices before reopening the room.
 
+Open **More → Connection details** for the signed media status. A problem
+that needs your attention still appears on the call.
+
 - **Waiting for signed media** means a signed connection is expected and
   this device has yet to verify an incoming frame.
 - **Received signed media** means this device has verified at least one

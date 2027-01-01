@@ -134,6 +134,10 @@ test('a live audio room opens with levels, mixer and host moderation without the
     await expect(b.locator('#callSurface')).toHaveAttribute('data-gallery-collapsed', '')
     await expect(b.locator('#toggleMic')).toHaveAttribute('aria-disabled', 'true')
     await expect(b.locator('#openCallModeration')).toBeHidden()
+    // Bob is listening, not running it: his mixer is in More, not on the stage.
+    await expect.poll(() => callMoreState(b, 'Room mixer…')).not.toBeNull()
+    await expect(b.locator('#openCallStudio')).toBeHidden()
+    await expect(b.locator('#callRaiseHand')).toBeVisible()
     await a.locator('#toggleMic').click()
     await expect(b.locator('#room .participant[data-name="Ada"] audio')).toHaveCount(1, { timeout: 60_000 })
 
@@ -146,6 +150,84 @@ test('a live audio room opens with levels, mixer and host moderation without the
     await expect(b.locator('#callSurface')).toHaveAttribute('data-gallery-collapsed', '')
     await b.locator('#callAudioGallery').click()
     await expect(b.locator('#callSurface')).not.toHaveAttribute('data-gallery-collapsed', '')
+  } finally {
+    await Promise.all([host.close(), guest.close()])
+  }
+})
+
+test('mixer and moderation come onto the call for a meeting, and go back to More when it ends', async ({ browser, baseURL }) => {
+  test.skip(!baseURL, 'no baseURL resolved from playwright.config.ts')
+  test.setTimeout(120_000)
+  const host = await newDeviceContext(browser, baseURL!)
+  const guest = await newDeviceContext(browser, baseURL!)
+  try {
+    const a = await host.newPage()
+    const b = await guest.newPage()
+    for (const page of [a, b]) await page.setViewportSize({ width: 1440, height: 900 })
+    const url = await createRoom(a, baseURL!)
+    await joinWithMedia(a, url, 'Ada')
+    await joinWithMedia(b, url, 'Bob')
+    const mixer = a.locator('#openCallStudio')
+    const moderation = a.locator('#openCallModeration')
+    const more = a.locator('#callExtras')
+    const panel = a.getByRole('dialog', { name: 'Run as a meeting' })
+    const closePanel = () => panel.getByRole('button', { name: 'Close Run as a meeting' }).click()
+
+    // An ordinary call: Ada has both, in More and only there.
+    await expect.poll(() => callMoreState(a, 'Room mixer…')).not.toBeNull()
+    expect(await callMoreState(a, 'Run as a meeting…')).not.toBeNull()
+    await expect(mixer).toBeHidden()
+    await expect(moderation).toBeHidden()
+
+    await openMeetingPanel(a)
+    await a.locator('#meetingModeToggle').click()
+    await expect(a.locator('#meetingModeToggle')).toHaveText('End meeting mode')
+    await closePanel()
+    await expect(more).toBeFocused()
+    await expect(mixer).toBeVisible()
+    await expect(moderation).toBeVisible()
+    await expect(moderation).toHaveAccessibleName('Moderation')
+
+    // Bob runs nothing: his hand is on the call, the mixer stays in More.
+    await expect(b.locator('#callRaiseHand')).toBeVisible()
+    await expect(b.locator('#openCallStudio')).toBeHidden()
+    expect(await callMoreState(b, 'Room mixer…')).not.toBeNull()
+    expect(await callMoreState(b, 'Run as a meeting…')).toBeNull()
+
+    // A narrow call has room for what needs an answer, and nothing else.
+    await a.setViewportSize({ width: 960, height: 650 })
+    await expect(a.locator('#chatInput')).toBeVisible()
+    await a.getByRole('separator', { name: 'Resize chat' }).press('End')
+    await expect(moderation).toBeHidden()
+    await expect(mixer).toBeHidden()
+    await b.locator('#callRaiseHand').click()
+    await expect(moderation).toBeVisible()
+    await expect(moderation).toHaveAccessibleName('Moderation, 1 hand raised')
+    await expect(mixer).toBeHidden()
+    await moderation.click()
+    await panel.locator('#meetingPeople').getByRole('button', { name: 'Make speaker' }).click()
+    await expect(b.locator('#toggleMic')).not.toHaveClass(/meetingLocked/)
+    await expect(moderation).toBeHidden()
+    // The button that opened the panel has gone, so focus goes to More.
+    await closePanel()
+    await expect(more).toBeFocused()
+
+    // Ended from its own button, with room for both again once chat is shut.
+    await a.locator('#callChatToggle').click()
+    await expect(a.locator('#chatInput')).toBeHidden()
+    await a.setViewportSize({ width: 1440, height: 900 })
+    await expect(mixer).toBeVisible()
+    await expect(moderation).toBeVisible()
+    await moderation.click()
+    await expect(panel).toBeVisible()
+    await a.locator('#meetingModeToggle').click()
+    await expect(a.locator('#meetingModeToggle')).toHaveText('Start meeting mode')
+    await expect(moderation).toBeHidden()
+    await expect(mixer).toBeHidden()
+    await closePanel()
+    await expect(more).toBeFocused()
+    expect(await callMoreState(a, 'Room mixer…')).not.toBeNull()
+    expect(await callMoreState(a, 'Run as a meeting…')).not.toBeNull()
   } finally {
     await Promise.all([host.close(), guest.close()])
   }

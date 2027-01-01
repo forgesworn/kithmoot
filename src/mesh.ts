@@ -5,7 +5,7 @@ import { Peer } from './peer.js'
 import type { NegotiatingPeer, PeerFactory } from './peer.js'
 import { SlotPeer } from './slot-peer.js'
 import type { FleetwingPair } from './fleetwing.js'
-import { PairController } from './pair-controller.js'
+import { CALL_RECOVERY_REST_MS, PairController } from './pair-controller.js'
 import type { PairDiagnostics } from './pair-controller.js'
 import type { RoleResolver } from './peer-slots.js'
 import { wrapSignal, unwrapSignalEvent, SIGNAL_MAX_AGE_SECONDS } from './signal.js'
@@ -31,6 +31,7 @@ import { normaliseHex } from './hex.js'
  * controllable double.
  */
 export interface MeshSession {
+  readonly call?: { id: string }
   participants(): ParticipantView[]
   onChange(cb: (views: ParticipantView[]) => void): () => void
 }
@@ -1543,6 +1544,16 @@ export class Mesh {
     route.turnExtended = undefined
   }
 
+  /** Only a working route lost during a shared call merits shorter rests.
+   *  A person may be on another device, or may have gone back to chat.
+   *  A fresh peer has no history, so consult the route across rebuilds. */
+  #recoveringCall(device: string): boolean {
+    if (this.#quiet || !this.#routes.get(device)?.hasConnected) return false
+    const id = this.#opts.session.call?.id
+    return !!id && this.#opts.session.participants().some(view =>
+      view.call?.id === id && view.call.devices.includes(device))
+  }
+
   #armRetryTimer(device: string): void {
     this.#clearRetryTimer(device)
     // §3.4: for a profile-2 pair the controller owns the rest between walks
@@ -1554,10 +1565,13 @@ export class Mesh {
       controller.exhausted()
       return
     }
-    const base = this.#opts.exhaustedRetryMs ?? EXHAUSTED_RETRY_MS
+    const recovering = this.#recoveringCall(device)
+    const base = this.#opts.exhaustedRetryMs ?? (recovering ? CALL_RECOVERY_REST_MS : EXHAUSTED_RETRY_MS)
+    const ceiling = this.#opts.maxExhaustedRetryMs ?? MAX_EXHAUSTED_RETRY_MS
+    const limit = recovering ? Math.min(ceiling, CALL_RECOVERY_REST_MS) : ceiling
     const route = this.#routes.get(device)
     const retries = route?.retries ?? 0
-    const full = Math.min(base * 2 ** retries, Math.max(base, this.#opts.maxExhaustedRetryMs ?? MAX_EXHAUSTED_RETRY_MS))
+    const full = Math.min(base * 2 ** retries, Math.max(base, limit))
     const now = performance.now()
     let rest = full
     if (route?.resumeAt !== undefined) {
@@ -1583,9 +1597,10 @@ export class Mesh {
     }
     const wakeAt = now + rest
     // If the far end's rest expires first, meet its fresh direct attempt
-    // near the end of ours. Keep at least two thirds of the initial rest
-    // and the full backoff on subsequent failures.
-    const acceptOfferAt = retries === 0
+    // near the end of ours. Allow the same bounded window on later
+    // attempts only for a call we are recovering. An older peer can still
+    // be waking on the long schedule. Never skip the first two thirds.
+    const acceptOfferAt = retries === 0 || recovering
       ? wakeAt - Math.min(full / 3, DEFAULT_ROUTE_TIMEOUT_MS)
       : undefined
     const timer = setTimeout(() => {
@@ -1623,7 +1638,7 @@ export class Mesh {
     const route = this.#routes.get(device)
     if (!route || !route.exhausted) return
     const resting = this.#retryTimers.get(device)
-    // Late in the first rest the far end takes a direct offer as its own
+    // Late in an eligible rest the far end takes a direct offer as its own
     // retry and counts it (`#retryRouteForDirectOffer`). An early start then
     // is that offer, so it is this end's retry too and both rest in full
     // after it. Left uncounted, this end went back to the old wake alone.
@@ -2052,6 +2067,7 @@ export class Mesh {
       rest: {
         baseMs: this.#opts.exhaustedRetryMs,
         maxMs: this.#opts.maxExhaustedRetryMs,
+        recovering: () => this.#recoveringCall(device),
       },
       health: this.#opts.pairHealth,
     })

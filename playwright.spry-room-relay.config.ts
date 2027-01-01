@@ -24,6 +24,8 @@ import publisher from './playwright.publisher.config.js'
 //
 //   npm run test:spry-room-relay
 //   E2E_SPRY_TLS_ONLY=1 E2E_SPRY_CONNECT_PORT=7799 npm run test:spry-room-relay -- --grep 'private group call'
+//   E2E_SPRY_OUTAGE=1 E2E_SPRY_TLS_ONLY=1 E2E_SPRY_CONNECT_PORT=7799 npm run test:spry-room-relay -- --grep 'six-minute TLS outage'
+//   E2E_SPRY_SIX=1 E2E_SPRY_GROUP_MINUTES=20 E2E_SPRY_TLS_ONLY=1 E2E_SPRY_CONNECT_PORT=7799 npm run test:spry-room-relay -- --grep 'six private publishers'
 //   E2E_SPRY_PUBLIC=1 E2E_SPRY_HOST=relay.example.org npm run test:spry-room-relay -- --grep 'ordinary room can choose'
 //   E2E_SPRY_GROUP_MINUTES=20 E2E_SPRY_TLS_ONLY=1 E2E_SPRY_CONNECT_PORT=7799 npm run test:spry-room-relay -- --grep 'saved room .*all signed'
 //

@@ -38,6 +38,8 @@ export async function checkCallRelayPath(servers: RTCIceServer[], signal: AbortS
   const peers: RTCPeerConnection[] = []
   const channels: RTCDataChannel[] = []
   let timer: ReturnType<typeof setTimeout> | undefined
+  let retry: ReturnType<typeof setTimeout> | undefined
+  let finished = false
   let rejectStopped: (reason: Error) => void = () => {}
   const stopped = new Promise<never>((_, reject) => { rejectStopped = reject })
   const stop = () => rejectStopped(new Error(CALL_RELAY_CHECK_FAILED))
@@ -59,14 +61,11 @@ export async function checkCallRelayPath(servers: RTCIceServer[], signal: AbortS
       b.onicecandidate = event => candidate(a, pendingA, event.candidate)
       const sent = 'kithmoot-relay-check'
       const channel = a.createDataChannel('relay-check'); channels.push(channel)
-      const echoed = new Promise<void>(resolve => {
-        channel.onopen = () => channel.send(sent)
-        channel.onmessage = event => { if (event.data === sent) resolve() }
-        b.ondatachannel = event => {
-          const remote = event.channel; channels.push(remote)
-          remote.onmessage = message => { if (message.data === sent) remote.send(sent) }
-        }
-      })
+      const opened = new Promise<void>(resolve => { channel.onopen = () => resolve() })
+      b.ondatachannel = event => {
+        const remote = event.channel; channels.push(remote)
+        remote.onmessage = message => { if (message.data === sent) remote.send(sent) }
+      }
       await a.setLocalDescription(await a.createOffer())
       if (signal.aborted || a.signalingState === 'closed') throw new Error()
       await b.setRemoteDescription(a.localDescription!)
@@ -78,10 +77,22 @@ export async function checkCallRelayPath(servers: RTCIceServer[], signal: AbortS
       // A working relay pair can exchange data while other candidates are
       // still gathering or timing out. Prove that path without waiting for
       // every network interface to finish its ICE probes.
-      await echoed
-      for (const pc of peers) {
-        if (!hasRelayedPath(await pc.getStats())) throw new Error()
+      await opened
+      // Chromium can switch pairs during the first echo. The old pair has
+      // bytes but the selected one has none yet. Send again on the live
+      // channel and require both current paths to pass in the same round.
+      for (const delay of [0, 150, 300]) {
+        if (finished || signal.aborted) throw new Error()
+        if (delay) await new Promise<void>(resolve => { retry = setTimeout(resolve, delay) })
+        if (finished || signal.aborted) throw new Error()
+        await new Promise<void>(resolve => {
+          channel.onmessage = event => { if (event.data === sent) resolve() }
+          channel.send(sent)
+        })
+        const reports = await Promise.all(peers.map(pc => pc.getStats()))
+        if (reports.every(hasRelayedPath)) return
       }
+      throw new Error(CALL_RELAY_CHECK_FAILED)
     }
     signal.addEventListener('abort', stop, { once: true })
     timer = setTimeout(stop, timeoutMs)
@@ -89,6 +100,8 @@ export async function checkCallRelayPath(servers: RTCIceServer[], signal: AbortS
     return { allocated: true, path: true }
   } catch { return { allocated, path: false } }
   finally {
+    finished = true
+    clearTimeout(retry)
     clearTimeout(timer)
     signal.removeEventListener('abort', stop)
     for (const pc of peers) { pc.onicecandidate = null; pc.close() }

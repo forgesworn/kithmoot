@@ -81,12 +81,15 @@ html[data-call-first] #callStage > #callAudio:not([hidden]) {
   margin: 0;
 }
 @container call-stage (max-width: 520px) {
-  /* Mixer and Moderation are in More. Keep the full row for the meters
-     and give any gallery or raise-hand action its own space. */
+  /* Mixer and Moderation are in More, even in a meeting. Keep the full row
+     for the meters and give any gallery, raise-hand or raised-hands action
+     its own space. */
   #callStage > #callAudio:not([hidden]) { flex-direction: column; align-items: stretch; }
   #callStage #callAudioControls { justify-content: end; padding-inline: .5rem; }
-  #callAudioControls:not(:has(> :is(#callAudioGallery, #callRaiseHand):not([hidden]))),
-  #callAudioControls > :is(#openCallStudio, #openCallModeration) { display: none; }
+  #callAudioControls:not(:has(> :is(#callAudioGallery, #callRaiseHand, #openCallModeration[data-hands]):not([hidden]))),
+  #callAudio:not(:has(#callAudioActivity > *, #callAudioControls > :is(#callAudioGallery, #callRaiseHand, #openCallModeration[data-hands]):not([hidden]))),
+  html:is([data-tight-width], [data-tight-height]) #callAudio:not(:has(#callAudioControls > :is(#callAudioGallery, #callRaiseHand, #openCallModeration[data-hands]):not([hidden]))),
+  #callAudioControls > :is(#openCallStudio, #openCallModeration:not([data-hands])) { display: none; }
   #callAudioActivity {
     grid-auto-columns: minmax(min(9rem, calc((100% - .4rem) / 2)), 1fr);
   }
@@ -858,6 +861,8 @@ html[data-tight-width][data-call-bar] #deviceControls :is(.toggles > button, .ca
   html[data-tight-height][data-call-bar] #deviceControls :is(.toggles > button, .callBarEnd > button, #callExtras, #leaveCall) :is(.callLabel, .callFull, .callShort, span) { font-size: inherit; }
 }
 html:is([data-tight-width], [data-tight-height]) :is(#callAudioActivity, #callView, #openCallStudio) { display: none; }
+/* With the meters put away, no empty bar in their place. */
+html:is([data-tight-width], [data-tight-height]) #callAudio:not(:has(#callAudioControls > :not([hidden], [data-idle], #openCallStudio))) { display: none; }
 html:is([data-tight-width], [data-tight-height]) #speakingLine,
 html:is([data-tight-width], [data-tight-height]) #deviceControls .callBarStatus > :is(#speakingNow, #micIndicator) {
   display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden;

@@ -95,6 +95,20 @@ original owner can choose **Move room to your node** in Room info. Finish
 the call first and read the move confirmation. Other devices need admission
 at the destination. Pairing a call relay alone leaves chat where it is.
 
+## Plan relay capacity for a group
+
+A six-person mesh has 15 pairs. If both ends of every connection need a
+relay, each person needs paths to five others. Browsers may also allocate
+several candidates per connection, especially while joining or renewing
+logins. Test with the group size and networks you expect.
+
+In a six-person TLS-only test with Spry 0.5.9 we reached the default
+allocation limit and then ran out of relay ports. Even a pool of 128
+allocations and 24 per user hit a quota on renewal. The longer loopback
+test uses 256 relay ports, 256 total allocations, 48 allocations per user
+and 320 TCP connections. Choose limits to suit your bandwidth and abuse controls.
+Check the firewall covers the relay port range as well as the listener.
+
 ## When direct calls fail
 
 For networks that block UDP, run TURN over TCP and TLS. Give the standard
@@ -106,16 +120,24 @@ and the [WebRTC transport requirements](https://www.rfc-editor.org/rfc/rfc8835.h
 Test the call from outside the host network. A network that permits only
 inspected web traffic may still block TURN on port 443.
 
-In an ordinary room without a configured relay, choose **Public call
-relays** under **Settings → Calls** before joining, or leave a stalled call
-and choose a relay. Discovery is optional. Choose an operator you trust,
-then join again. The device remembers a successful choice. Other people
-may need to choose their own operator. Private node rooms and devices
-with a paired or manually saved relay do not switch to public discovery
-when their relay fails. Availability depends on the operators
-advertising to your Nostr relays. If no reachable relay is available and
-direct connections are blocked, chat can continue but the call cannot
-connect.
+In an ordinary room without a configured relay, open **Settings → Calls →
+Public call relays** before joining. Turn on discovery, select an operator
+you trust and press **Check and use**. If you already have a list of
+operators on this device and a call stalls without a relay, select
+**Choose a public relay for this call** and **Check and use for calls**.
+A successful check lets the call retry with your microphone, camera and
+screen share still open. A fresh search requires leaving the call first.
+With **Hide my IP address** on, a device that cannot start a call can
+choose a relay before trying again.
+
+Public discovery is optional. This device remembers a successful choice
+for other calls where it has no relay. Each guest can choose their own
+operator. A room relay awaiting your approval takes priority. Private
+node rooms and devices with a paired or manually saved relay do not switch
+to public discovery when their relay fails. Availability depends on the
+operators advertising to your Nostr relays. If no reachable relay is
+available and direct connections are blocked, chat can continue but the
+call cannot connect.
 
 A TURN operator can see network addresses, timing and traffic volumes.
 WebRTC encrypts the audio, video and screen sharing between the endpoints

@@ -32,7 +32,8 @@ its existing mute, voice masking and WebRTC noise-control settings.
 
 ## Room mixer
 
-Open **Mixer** beside the live microphone levels, or **More → Room mixer**.
+Open **More → Room mixer**. When you run a meeting you can also open
+**Mixer** beside the live microphone levels.
 Choose **Whole room** or one of
 the microphone and screen-audio sources. The **Channels** list puts each
 source's gain and mute beside the master. A person's mix mute silences their
@@ -66,8 +67,8 @@ Each listener's headphone volume remains a device setting.
 ## Live audio rooms
 
 Select **Live audio** under **Call mode** when creating a room on desktop, web
-or Android. On desktop and web, you can also open **Moderation → Start live audio**
-in a call you own. People join with their microphone off and see live microphone
+or Android. In a call you own on desktop or web, open **More → Run as a
+meeting** and choose **Start live audio**. People join with their microphone off and see live microphone
 levels in place of the gallery. **Show gallery** opens the pictures when you
 need them.
 

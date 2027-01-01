@@ -569,7 +569,7 @@
             <div class="relayActions"><button id="publicRelaysFind" type="button">Look again</button></div>
             <p class="note">Region and notes are what each operator says about itself. Nothing here is checked.</p>
             <ul id="publicRelaysList" class="publicRelaysList" aria-label="Public call relays found"></ul>
-            <p class="note" id="publicRelaysCheckNote">Checking contacts only the relay you selected. Its operator learns your IP address, the time and which web app asked, and gives this device a login for an hour. No camera or microphone is used.</p>
+            <p class="note" id="publicRelaysCheckNote">This device remembers a successful choice for later calls without their own relay. Checking contacts only the relay you selected. Its operator learns your IP address, the time and which web app asked, and gives this device a login for an hour. No camera or microphone is used.</p>
             <div class="relayActions">
               <button id="publicRelaysCheck" type="button" class="primary" aria-describedby="publicRelaysCheckNote" disabled>Check and use</button>
               <button id="publicRelaysForget" type="button" hidden>Stop using it</button>
@@ -687,8 +687,8 @@
           <div id="callAudioActivity" data-audio-activity hidden></div>
           <div id="callAudioControls">
             <button id="callAudioGallery" type="button" class="quiet" aria-expanded="false" aria-controls="whoIsHere" hidden>Show gallery</button>
-            <button id="openCallStudio" type="button" aria-label="Room mixer" aria-haspopup="dialog" aria-controls="callStudio" hidden>Mixer</button>
-            <button id="openCallModeration" type="button" class="quiet" aria-haspopup="dialog" aria-controls="meetingPanel" hidden>Moderation<span id="callRaisedHands" hidden></span></button>
+            <button id="openCallStudio" type="button" aria-label="Room mixer" aria-haspopup="dialog" aria-controls="callStudio" data-idle hidden>Mixer</button>
+            <button id="openCallModeration" type="button" class="quiet" aria-haspopup="dialog" aria-controls="meetingPanel" data-idle hidden>Moderation<span id="callRaisedHands" hidden></span></button>
             <button id="callRaiseHand" type="button" class="quiet" aria-pressed="false" hidden>Raise your hand</button>
           </div>
         </div>
@@ -783,7 +783,7 @@
             <!-- No TURN relay is configured, or the credential mint failed. Set by
                  `noteRelayMissing` in app/src/main.ts. Calls still try peer to peer. -->
             <p id="relayMissingNote" class="indicator" role="status" hidden></p>
-            <button id="relayFindAfterCall" type="button" hidden>Leave call and choose a public relay</button>
+            <button id="relayFindAfterCall" type="button" hidden>Choose a public relay for this call</button>
             <button id="relayDiagnostics" type="button" aria-haspopup="dialog" hidden>Run diagnostics</button>
             <!-- The node's call relay has no ports left for this call. Set by
                  `renderNodeCallsFull` in app/src/main.ts. -->

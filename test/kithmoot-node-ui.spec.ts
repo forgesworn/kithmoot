@@ -6,7 +6,7 @@ import { join as joinPath } from 'node:path'
 import { tmpdir } from 'node:os'
 import { finalizeEvent, generateSecretKey, getPublicKey, type Event, type EventTemplate } from 'nostr-tools/pure'
 import { encrypt, decrypt, getConversationKey } from 'nostr-tools/nip44'
-import { newDeviceContext, openCallSettings, closeSettings, openRoomDetails, openRoomInfoPage, openCall, openCallMeeting, chooseCallMore, turnOnMedia, remotePictures, inbound, SYNTHETIC_MIC, join, openNewRoomForm, roomMenuItem, TEST_RELAY_WS } from './browser.js'
+import { newDeviceContext, openCallSettings, closeSettings, openRoomDetails, openRoomInfoPage, openCall, openCallMeeting, chooseCallMore, signedMediaDetails, turnOnMedia, remotePictures, inbound, SYNTHETIC_MIC, join, openNewRoomForm, roomMenuItem, TEST_RELAY_WS } from './browser.js'
 import { accountDevice, signInAccount } from './nostr-account.js'
 import { nodeBrowserFixture } from './node-browser-fixture.js'
 import { openRoomUrl } from './relays.js'
@@ -478,7 +478,7 @@ test('a paired owner admits a guest without typing, exchanges chat and moving ca
       await expect.poll(async () => (await page.evaluate(remotePictures)).length,
         { message: 'Node call must attach a decoded remote video to its visible tile', timeout: 20000 }).toBeGreaterThan(0)
       if (['1', 'owner', 'guest'].includes(process.env.E2E_NODE_FLEETWING ?? '')) {
-        await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+        await signedMediaDetails(page, 'Received signed media', 30_000)
       }
       const first = (await page.evaluate(remotePictures))[0]!
       await page.waitForTimeout(2000)

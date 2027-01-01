@@ -457,6 +457,14 @@ export class SpryRoom {
     if (!this.#foreign(offer)) return true
     return (!this.#foreignControl(offer) || isSpryStandardOffer(offer)) && this.#mayUse(this.#hostOf(offer))
   }
+  /** Give an invitation priority even while the owner is registering this
+   *  device or its relay is waiting for consent. This grants no access. */
+  get hasRoomRelay(): boolean {
+    const now = Date.now() / 1000
+    return [this.#own, this.#offer, this.#shared, this.#recorded].some(offer =>
+      !!offer && offer.expiresAt > now && !this.#withdrawn.has(offer.token) && !this.#blocked.has(offer.token))
+  }
+
   /**
    * Another member's relay this device holds an offer for but may not use
    * yet, and who offers it (undefined when no single participant does):

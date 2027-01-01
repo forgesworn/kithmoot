@@ -141,6 +141,8 @@ export interface PublicRelayListing {
 
 export interface PublicCallRelaysOptions {
   store: Store
+  /** A live or docked call can only use adverts already held on this device. */
+  calling?: () => boolean
   /** Runs the one discovery query and returns the raw events. */
   search: (nowSeconds: number) => Promise<unknown[]>
   fetch?: PublicRelayLoginOptions['fetch']
@@ -187,11 +189,12 @@ export class PublicCallRelays {
   /** One discovery query; a second caller shares the one in flight. */
   discover(): Promise<PublicRelayListing[]> {
     if (!this.enabled) return Promise.reject(new Error('Public call relays are off.'))
+    if (this.options.calling?.()) return Promise.resolve(this.listing())
     if (this.#searching) return this.#searching
     const generation = this.#generation
     const work = (async () => {
       const events = await this.options.search(this.#now())
-      if (generation !== this.#generation) return []
+      if (generation !== this.#generation || this.options.calling?.()) return []
       for (const event of events) { try { this.#book.accept(event, this.#now()) } catch { /* Refused: not shown. */ } }
       this.#searchedAt = Date.now()
       this.#persist()
@@ -232,19 +235,37 @@ export class PublicCallRelays {
   }
   /** A login from the chosen operator: the one already held (from the
    *  check) while it is still good, otherwise a fresh one. */
-  async login(key: string, fresh = false): Promise<PublicRelayLogin> {
+  async login(key: string, use: 'check' | 'start' | 'renew' = 'check'): Promise<PublicRelayLogin> {
     if (!this.enabled) throw new PublicRelayLoginFailed()
-    const held = this.#logins.get(key)
-    if (!fresh && held && held.expiresAt - this.#now() > LOGIN_REUSE_MARGIN_SECONDS) return held
     const advert = this.advert(key)
     if (!advert) throw new PublicRelayLoginFailed()
+    const held = this.#logins.get(key)
+    if (held && use !== 'renew') {
+      const reuse = held.expiresAt - this.#now() > LOGIN_REUSE_MARGIN_SECONDS && this.#matches(held, advert)
+      if (!reuse || use === 'start') this.#logins.delete(key)
+      if (reuse) return held
+    }
     const generation = this.#generation
     const login = await fetchPublicRelayLogin(advert, { fetch: this.options.fetch, now: () => this.#now() })
-    if (generation !== this.#generation) throw new PublicRelayLoginFailed()
-    this.#logins.set(key, login)
+    if (generation !== this.#generation || !this.#matches(login, this.advert(key))) throw new PublicRelayLoginFailed()
+    // Only a check can leave a login for a later join. The call owns its
+    // starts and renewals, including replies arriving after it has ended.
+    if (use === 'check') this.#logins.set(key, login)
     return login
   }
-  dropLogin(key: string): void { this.#logins.delete(key) }
+  #matches(login: PublicRelayLogin, advert: PublicRelayAdvert | undefined): boolean {
+    return advert?.host === login.host && login.urls.every(url => advert.offer?.urls.includes(url))
+  }
+  /** A late check must still refer to the live, chosen login, including
+   *  after a new choice, an opt-out or a replacement advert. */
+  currentChoice(login: PublicRelayLogin): boolean {
+    const chosen = this.#selected ?? this.lastGood?.key
+    return this.enabled && chosen === login.key && this.#logins.get(chosen) === login &&
+      login.expiresAt - this.#now() > LOGIN_REUSE_MARGIN_SECONDS && this.#matches(login, this.advert(chosen))
+  }
+  dropLogin(login: PublicRelayLogin): void {
+    if (this.#logins.get(login.key) === login) this.#logins.delete(login.key)
+  }
   /** The relay worked: remember it, on this device only, as the last good one. */
   markGood(key: string): void {
     const advert = this.advert(key)
@@ -254,6 +275,8 @@ export class PublicCallRelays {
   }
   /** Stop using a public relay, keeping the switch on. */
   forgetChoice(): void {
+    this.#generation++
+    this.#searching = undefined
     this.#selected = undefined
     this.#logins.clear()
     if (!this.#saved) return
@@ -285,7 +308,20 @@ export function publicRelayIceServer(login: PublicRelayLogin): RTCIceServer {
   return { urls: [...login.urls], username: login.username, credential: login.credential }
 }
 
+/** The same call can check another published relay after setup. Count
+ * attempts before any network contact, including checks that fail. */
+export class PublicRelayContacts {
+  #keys = new Set<string>()
+  reserve(key: string): boolean {
+    if (this.#keys.has(key)) return true
+    if (this.#keys.size >= PUBLIC_RELAY_CALL_OPERATORS) return false
+    this.#keys.add(key)
+    return true
+  }
+}
+
 export interface PublicRelayCallHooks {
+  contacts?: PublicRelayContacts
   /** Puts the login's relay in the call, renews it in place, or (undefined)
    *  removes it. Must go through `callRelayPeerConnection` and the same
    *  WebKit filter for `setConfiguration`. */
@@ -295,6 +331,9 @@ export interface PublicRelayCallHooks {
   relayOnly: boolean
   /** Whether a higher-precedence relay has taken over (a Spry offer). */
   superseded?: () => boolean
+  /** An offer awaiting consent blocks a new choice, but the original
+   *  operator must carry on until the room's relay actually takes over. */
+  stopRenewing?: () => boolean
   now?: () => number
   random?: () => number
   setTimer?: (run: () => void, ms: number) => unknown
@@ -306,7 +345,7 @@ export interface PublicRelayCallHooks {
  * One call's use of a discovered relay. Started when the call starts,
  * renewed by the call's existing ICE refresh, dropped when the login lapses
  * or the call ends. Never fails over to anything but the relays this person
- * chose (at most three operators), never searches again mid-call and never
+ * chose (at most three operators), never searches on its own mid-call and never
  * turns a relay-only call direct.
  */
 export class PublicRelayCall {
@@ -314,8 +353,10 @@ export class PublicRelayCall {
   #lapse?: unknown
   #renewing?: Promise<void>
   #ended = false
-  #contacted = new Set<string>()
-  constructor(private relays: PublicCallRelays, private hooks: PublicRelayCallHooks) {}
+  readonly #contacts: PublicRelayContacts
+  constructor(private relays: PublicCallRelays, private hooks: PublicRelayCallHooks) {
+    this.#contacts = hooks.contacts ?? new PublicRelayContacts()
+  }
   #now(): number { return (this.hooks.now ?? (() => Math.floor(Date.now() / 1000)))() }
   get active(): boolean { return this.#login !== undefined }
   get login(): PublicRelayLogin | undefined { return this.#login }
@@ -329,9 +370,23 @@ export class PublicRelayCall {
     if (this.#ended || this.#login !== login) return
     this.#login = undefined
     this.#lapse = undefined
-    this.relays.dropLogin(login.key)
     this.hooks.apply(undefined, 'lost')
     this.hooks.notice(this.hooks.relayOnly ? PUBLIC_RELAY_LOST_RELAY_ONLY : PUBLIC_RELAY_LOST)
+  }
+  /** Explicit recovery, using only the login that just carried the test
+   *  bytes. No second request, discovery or alternate operator. */
+  useChecked(login: PublicRelayLogin): boolean {
+    if (this.#ended || this.#login || this.hooks.superseded?.() || !this.relays.currentChoice(login)) return false
+    if (!this.#contacts.reserve(login.key)) return false
+    this.relays.dropLogin(login)
+    this.#install(login)
+    return true
+  }
+  #install(login: PublicRelayLogin): void {
+    this.#login = login
+    this.relays.markGood(login.key)
+    this.hooks.apply(login, 'start')
+    this.#schedule(login)
   }
   /** Tries the chosen relays in order. A relay whose advert is not in hand
    *  costs one discovery query for the whole start, never one per relay. */
@@ -341,25 +396,21 @@ export class PublicRelayCall {
     let searched = false
     for (const key of candidates) {
       if (this.#ended || this.hooks.superseded?.()) return false
-      if (!this.#contacted.has(key) && this.#contacted.size >= PUBLIC_RELAY_CALL_OPERATORS) break
       if (!this.relays.advert(key) && !searched) {
         searched = true
         try { await this.relays.discover() } catch { /* Shown below if nothing works. */ }
-        if (this.#ended) return false
+        if (this.#ended || this.hooks.superseded?.()) return false
       }
       if (!this.relays.advert(key)) continue
-      this.#contacted.add(key)
+      if (!this.#contacts.reserve(key)) continue
       try {
-        const login = await this.relays.login(key)
+        const login = await this.relays.login(key, 'start')
         if (this.#ended || this.hooks.superseded?.()) return false
-        this.#login = login
-        this.relays.markGood(key)
-        this.hooks.apply(login, 'start')
-        this.#schedule(login)
+        this.#install(login)
         return true
       } catch { /* Next chosen relay, if any. */ }
     }
-    if (!this.#ended) this.hooks.notice(PUBLIC_RELAY_START_FAILED)
+    if (!this.#ended && !this.hooks.superseded?.() && this.relays.enabled) this.hooks.notice(PUBLIC_RELAY_START_FAILED)
     return false
   }
   /** Called from the call's ICE refresh. Renews from the same operator when
@@ -370,24 +421,27 @@ export class PublicRelayCall {
     const login = this.#login
     if (!login || this.#ended) return Promise.resolve()
     if (login.expiresAt - this.#now() > refreshIntervalMs / 1000 + 600) return Promise.resolve()
+    const stopped = () => this.#ended || this.#login !== login || !this.relays.enabled ||
+      (this.hooks.stopRenewing ?? this.hooks.superseded)?.()
     const sleep = this.hooks.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
     const random = this.hooks.random ?? Math.random
     const work = (async () => {
       await sleep(Math.floor(random() * 30_000))
       let wait = 10_000
       for (;;) {
-        if (this.#ended || this.#login !== login || this.hooks.superseded?.()) return
+        if (stopped()) return
         try {
-          const fresh = await this.relays.login(login.key, true)
-          if (this.#ended || this.#login !== login || this.hooks.superseded?.()) return
+          const fresh = await this.relays.login(login.key, 'renew')
+          if (stopped()) return
           this.#login = fresh
           this.hooks.apply(fresh, 'renew')
           this.#schedule(fresh)
           return
         } catch (error) {
+          if (stopped()) return
           const busy = error instanceof PublicRelayLoginFailed && error.busy
           if (!busy || this.#now() + wait / 1000 >= login.expiresAt - 30) {
-            if (!this.#ended && this.#login === login) this.hooks.notice(PUBLIC_RELAY_RENEW_FAILED)
+            this.hooks.notice(PUBLIC_RELAY_RENEW_FAILED)
             return
           }
           await sleep(wait)
@@ -405,7 +459,6 @@ export class PublicRelayCall {
     this.#ended = true
     if (this.#lapse !== undefined) (this.hooks.clearTimer ?? ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>)))(this.#lapse)
     this.#lapse = undefined
-    if (this.#login) this.relays.dropLogin(this.#login.key)
     this.#login = undefined
   }
 }
