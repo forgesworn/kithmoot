@@ -4,6 +4,7 @@ import { signNodeRoom, readNodeRoom, type NodeRoomRecord, type NodeJoinRequest }
 import { deriveRoom } from '../../src/room.js'
 import { localIdentity, type ParticipantIdentity } from '../../src/identity.js'
 import { createDeviceCredential, verifyDeviceCredential } from '../../src/credential.js'
+import { nodeEpochTiming } from '../../src/node-event-expiry.js'
 import { hostRoomEpoch } from '../../src/epoch.js'
 import type { RoomSession } from '../../src/session.js'
 import type { PeerContext } from '../../src/peer.js'
@@ -383,7 +384,7 @@ export async function openBrowserNodeRoom(store: DeviceStore, state: BrowserNode
         pqSealFor: device => s?.pqSealFor(device),
         known: person => journal?.members.includes(person) === true && !removed().has(person),
         members: () => journal?.members ?? [state.participant], closed: () => stopped,
-        expiresAt: () => Math.min(now() + 30 * 86400, state.node.endsAt ?? Infinity) })
+        ...nodeEpochTiming(clock, state.node.endsAt) })
       session.rememberMembers(journal?.members ?? [state.participant]); session.forgetParticipants(journal?.removed ?? [])
       void learnMembers().catch(() => {})
     }

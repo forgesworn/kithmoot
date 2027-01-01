@@ -4,6 +4,7 @@ import { matchFilters, type Filter } from 'nostr-tools/filter'
 import { generateSecretKey, getPublicKey, type Event } from 'nostr-tools/pure'
 import { signNodeRoom, readNodeRoom } from '@forgesworn/fold-kit/node-room'
 import { nodeRoomTransport } from './kithmoot-node.js'
+import { KINDS } from './kinds.js'
 import { RoomSession } from './session.js'
 import { deriveRoom } from './room.js'
 import { localIdentity } from './identity.js'
@@ -29,7 +30,7 @@ describe('node room sessions', () => {
       expect(() => new RoomSession({ ...f, transport, peerAssist: true })).toThrow('own call relay')
     } finally { transport.close() }
   })
-  it('keeps a retained chat desk inside the sole authenticated relay and advances its expiry after 31 days', async () => {
+  it.each([0, 1])('keeps each signed expiry within the node limit after 31 days (clock advances %i seconds per read)', async step => {
     let clock = Math.floor(Date.now() / 1000)
     const f = fixture(() => clock), server = new WebSocketServer({ port: 0, host: '127.0.0.1' })
     const events: Event[] = [], auths: Event[] = [], opened: string[] = []
@@ -59,19 +60,24 @@ describe('node room sessions', () => {
     // Only the fixture maps the pinned production URL onto a loopback socket.
     class Socket extends WebSocket { constructor(url: string) { opened.push(url); super(`ws://127.0.0.1:${port}`) } }
     const transport = nodeRoomTransport(f.node, localIdentity(f.deviceSk), 'room', { now: () => clock, websocketImplementation: Socket as unknown as typeof globalThis.WebSocket })
-    const session = new RoomSession({ ...f, transport })
+    // Even a fast signature can cross a whole-second boundary. Move the
+    // session clock independently of the relay and capture the actual wire tags.
+    const session = new RoomSession({ ...f, transport, now: () => { clock += step; return clock } })
     vi.spyOn(Date, 'now').mockImplementation(() => clock * 1000)
     try {
       await session.join([], {})
       await session.chat.send('first')
-      expect(events.length).toBeGreaterThan(0)
+      expect(events.some(e => e.kind === KINDS.ROSTER)).toBe(true)
+      expect(events.some(e => e.kind === KINDS.CHAT)).toBe(true)
       const before = events.length
       clock += 31 * 86400
       await session.chat.send('later')
-      expect(events.length).toBeGreaterThan(before)
-      for (const event of events.slice(before)) {
+      expect(events.slice(before).some(e => e.kind === KINDS.CHAT)).toBe(true)
+      await session.announce()
+      await session.channel('notes').send('side channel')
+      for (const event of events) {
         expect(verifyEventUncached(event)).toBe(true)
-        expect(event.tags.filter(t => t[0] === 'expiration')).toEqual([['expiration', String(clock + 30 * 86400)]])
+        expect(event.tags.filter(t => t[0] === 'expiration')).toEqual([['expiration', String(event.created_at + 30 * 86400)]])
       }
       expect(new Set(opened)).toEqual(new Set([f.node.relay]))
       expect(auths.length).toBeGreaterThan(0)

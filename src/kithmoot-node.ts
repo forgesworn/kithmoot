@@ -520,9 +520,16 @@ export function nodeRoomTransport(record: NodeRoomRecord, identity: ParticipantI
       const expiration = event.tags.filter(t => t[0] === 'expiration')
       const existingRoom = node.existing && mode === 'room'
       if (existingRoom && expiration.length === 0) return
-      const limit = existingRoom ? node.endsAt ?? Infinity : Math.min(now() + 30 * 86400, node.endsAt ?? Infinity)
+      const at = now()
+      // In an untimed node room the relay limits each event from its
+      // original timestamp, including when it is published later.
+      if (mode === 'room' && !existingRoom && node.endsAt === undefined && !Number.isSafeInteger(event.created_at)) return invalid()
+      const horizon = 30 * 86400
+      const limit = existingRoom ? node.endsAt ?? Infinity : Math.min(
+        at + horizon, node.endsAt ?? Infinity,
+        mode === 'room' && node.endsAt === undefined ? event.created_at + horizon : Infinity)
       if (expiration.length !== 1 || expiration[0]!.length !== 2 || !/^[1-9][0-9]*$/.test(expiration[0]![1]!)
-        || !Number.isSafeInteger(Number(expiration[0]![1])) || Number(expiration[0]![1]) <= now() || Number(expiration[0]![1]) > limit
+        || !Number.isSafeInteger(Number(expiration[0]![1])) || Number(expiration[0]![1]) <= at || Number(expiration[0]![1]) > limit
         || mode === 'ask' && event.kind !== 1059) return invalid()
   }
   const transport: RelayPoolClient = {
