@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { fetchTurnCredential, hasRelay, liveIceServers, resolveIceServers } from './ice-resolve.js'
+import { fetchTurnCredential, gainsRelay, hasRelay, liveIceServers, resolveIceServers } from './ice-resolve.js'
 import { relayOnlyIceConfiguration } from './relay-only.js'
 import { withDeviceStun } from './call-stun.js'
 
@@ -117,5 +117,43 @@ describe('independent issuer boundary', () => {
     expect(relay).toBeDefined()
     now = 3600 * 1000
     expect(liveIceServers([relay!])).toEqual([])
+  })
+})
+
+describe('a relay newly within reach', () => {
+  const login = (username: string, ...urls: string[]): RTCIceServer => ({ urls, username, credential: `${username}-secret` })
+  const stun: RTCIceServer = { urls: 'stun:chosen.example:3478' }
+
+  it('is a first relay, or another address beside the one already held', () => {
+    expect(gainsRelay([], [login('a', 'turns:room.example:443?transport=tcp')])).toBe(true)
+    expect(gainsRelay([stun], [stun, login('a', 'turns:room.example:443?transport=tcp')])).toBe(true)
+    expect(gainsRelay(
+      [login('d', 'turn:deployment.example:3478')],
+      [login('d', 'turn:deployment.example:3478'), login('a', 'turns:room.example:443?transport=tcp')],
+    )).toBe(true)
+  })
+
+  it('is not a renewed login for the same relay', () => {
+    const urls = ['turn:room.example:3478', 'turns:room.example:443?transport=tcp']
+    expect(gainsRelay([stun, login('a', ...urls)], [stun, login('b', ...urls)])).toBe(false)
+    expect(gainsRelay([login('a', ...urls)], [login('b', urls[1]!)])).toBe(false)
+  })
+
+  it('is not a relay being taken away, and is one when it comes back', () => {
+    const held = [stun, login('a', 'turns:room.example:443?transport=tcp')]
+    expect(gainsRelay(held, [stun])).toBe(false)
+    expect(gainsRelay([stun], held)).toBe(true)
+  })
+
+  it('counts a login that has run out as no longer held', async () => {
+    let now = 100
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const options = { endpoint: '/turn', location: { protocol: 'https:', hostname: 'caller.example' } }
+    const first = await resolveIceServers([], { ...options, fetch: async () => response() })
+    const renewed = await resolveIceServers([], { ...options, fetch: async () => response() })
+    expect(gainsRelay(first, renewed)).toBe(false)
+    now += 2 * 3600 * 1000
+    const late = await resolveIceServers([], { ...options, fetch: async () => response() })
+    expect(gainsRelay(first, late)).toBe(true)
   })
 })

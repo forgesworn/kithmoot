@@ -466,7 +466,7 @@ import { inheritedRoomLogo, projectAdmissionBrand } from './room-logo-inheritanc
 import { followRoomLogo, compareRoomLogos, type RoomLogoRecord, type RoomLogoFollower } from '../../src/room-logo.js'
 import { roomStreamName } from '../../src/channel-names.js'
 import { DEFAULT_ICE_URLS, LEGACY_DEFAULT_ICE_URLS, isDefaultIceUrls, originStunGuess, stunFromTurnUrl } from '../../src/ice-defaults.js'
-import { resolveIceServers as resolveIceServersFor, hasRelay, liveIceServers, RELAY_MISSING_NOTICE } from './ice-resolve.js'
+import { resolveIceServers as resolveIceServersFor, gainsRelay, hasRelay, liveIceServers, RELAY_MISSING_NOTICE } from './ice-resolve.js'
 import { callRelayPeerConnection, callRelaySetConfiguration } from '../../src/turn-configuration.js'
 import { buildAgentDiagnostics, hostOf, redactNames, scrub, sampleCallMedia, type PictureSample, sharedFactsFrom, summariseStats, type AgentDiagnosticsInput, type ConnectionFacts, type OtherDevice } from './agent-diagnostics.js'
 import {
@@ -22862,6 +22862,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     if (lastHiddenAt >= poolCreatedAt) await pool.probe().catch((err) => callTimeline.record('probe-failed', undefined, describeError(err)))
     // Apply new servers to this session and restart its live connections.
     const applyCallServers = (servers: RTCIceServer[]): boolean => {
+      const gained = gainsRelay(resolvedIceServers, servers)
       resolvedIceServers = servers
       stunOnly = withoutTurn(resolvedIceServers)
       turnRelayConfigured = hasRelay(resolvedIceServers)
@@ -22877,7 +22878,11 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       }
       // A pair that ran out of routes before the login arrived has no
       // connection left to install it on, and would rest out its retry.
-      if (turnRelayConfigured) s.retryExhaustedCallRoutes()
+      // Only for a relay address this device did not hold before: a renewed
+      // login for the same one changes nothing for a resting pair, and the
+      // far end, which renews on a clock of its own, would not be awake to
+      // meet it. A login replaced at an address already held waits the rest.
+      if (gained) s.retryExhaustedCallRoutes()
       return !failed
     }
     if (deviceRelay) sessionHasRelayServer.add(s)
@@ -22888,12 +22893,16 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       let chosen = false
       try { chosen = loadSpryShare(localStorage, s.participant, s.roomId) } catch { /* Storage blocked: not shared. */ }
       const saved = loadSavedSpryOffer(localStorage, s.participant, s.roomId)
+      let standbyServers: RTCIceServer[] = []
       const relay = new SpryRoom(s, spryPairing, servers => {
         if (!alive()) return
         if (deviceRelay) {
+          const gained = gainsRelay(standbyServers, servers)
+          standbyServers = servers
           savedFallback?.update(servers)
           // A pair resting between attempts has no connection to take it.
-          if (hasRelay(servers)) s.retryExhaustedCallRoutes()
+          // Its renewals leave a resting pair to its own timer.
+          if (gained) s.retryExhaustedCallRoutes()
           return
         }
         spryActive = true

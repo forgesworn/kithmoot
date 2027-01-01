@@ -350,6 +350,12 @@ interface Route extends RouteView {
   /** How many times the ladder has been retried from the top for this
    *  device without a connection in between. Sets the rest. */
   retries: number
+  /** When the rest an early start cut short was due to end. The far end is
+   *  still resting towards that moment. See `retryExhausted`. */
+  resumeAt?: number
+  /** How far past that moment the early attempt ran, in milliseconds. It
+   *  comes off the next rest, so both ends wake together again. */
+  late?: number
 }
 
 export interface RemoteTrack {
@@ -662,7 +668,7 @@ export class Mesh {
    *  `DEFAULT_DIRECT_CHECK_TIMEOUT_MS`. */
   readonly #checkTimers = new Map<string, ReturnType<typeof setTimeout>>()
   /** One timer per exhausted device, with the earliest a direct offer can wake it. */
-  readonly #retryTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; acceptOfferAt?: number }>()
+  readonly #retryTimers = new Map<string, { timer: ReturnType<typeof setTimeout>; wakeAt: number; acceptOfferAt?: number }>()
   /** One timer per endpoint with a negotiation outstanding on a connection
    *  that is already up. The route timers deliberately stop at `connected`;
    *  this is what watches what happens after. See
@@ -764,6 +770,9 @@ export class Mesh {
   standDown(): void {
     if (this.#quiet) return
     this.#quiet = true
+    // Whatever rest an early start cut short is no guide to the far end by
+    // the time this page speaks for the device again.
+    for (const route of this.#routes.values()) this.#forgetEarlyStart(route)
     this.#teardownForwarder()
     this.#reconcile(this.#opts.session.participants())
   }
@@ -1068,7 +1077,11 @@ export class Mesh {
       // watchdog at all.
       if (!swapped) continue
       const current = this.#routes.get(endpoint)
-      if (current) delete current.legacy
+      if (current) {
+        delete current.legacy
+        // The page answering now shared no rest with this end.
+        this.#forgetEarlyStart(current)
+      }
       for (const [device, route] of this.#routes) {
         if (route.endpoint !== endpoint || !route.connected) continue
         route.connected = false
@@ -1427,6 +1440,7 @@ export class Mesh {
       route.hasConnected = true
       // A connection resets the rest: whatever was wrong is not wrong now.
       route.retries = 0
+      this.#forgetEarlyStart(route)
       this.#announceRoute(device, route)
     }
   }
@@ -1516,6 +1530,14 @@ export class Mesh {
     this.#armRetryTimer(device)
   }
 
+  /** Drop what an early start remembered of the rest it cut short. The old
+   *  wake only holds while this pair and the far end it shared that rest
+   *  with carry on undisturbed. */
+  #forgetEarlyStart(route: Route): void {
+    route.resumeAt = undefined
+    route.late = undefined
+  }
+
   #armRetryTimer(device: string): void {
     this.#clearRetryTimer(device)
     // §3.4: for a profile-2 pair the controller owns the rest between walks
@@ -1528,20 +1550,44 @@ export class Mesh {
       return
     }
     const base = this.#opts.exhaustedRetryMs ?? EXHAUSTED_RETRY_MS
-    const retries = this.#routes.get(device)?.retries ?? 0
-    const rest = Math.min(base * 2 ** retries, Math.max(base, this.#opts.maxExhaustedRetryMs ?? MAX_EXHAUSTED_RETRY_MS))
+    const route = this.#routes.get(device)
+    const retries = route?.retries ?? 0
+    const full = Math.min(base * 2 ** retries, Math.max(base, this.#opts.maxExhaustedRetryMs ?? MAX_EXHAUSTED_RETRY_MS))
+    const now = performance.now()
+    let rest = full
+    if (route?.resumeAt !== undefined) {
+      // An early start failed. The far end is still resting towards the old
+      // wake, and two ordinary ends only meet when they wake together, so
+      // this end sits out what was left of that rest and no more. If the
+      // attempt ran past the wake, it goes again at once, as the timer
+      // would have, and takes its lateness off the rest after.
+      rest = Math.max(0, route.resumeAt - now)
+      // One walk of the ladder is as late as an attempt made alone can run.
+      // Later than that, the pair was held open by something else, and there
+      // is no shared step left to be late for.
+      const late = now - route.resumeAt
+      const span =
+        (this.#opts.routeTimeoutMs ?? DEFAULT_ROUTE_TIMEOUT_MS) +
+        (this.#opts.turnRouteTimeoutMs ?? DEFAULT_TURN_ROUTE_TIMEOUT_MS)
+      route.late = rest === 0 && late <= span ? late : undefined
+      route.resumeAt = undefined
+    } else if (route?.late !== undefined) {
+      rest = Math.max(0, full - route.late)
+      route.late = undefined
+    }
+    const wakeAt = now + rest
     // If the far end's rest expires first, meet its fresh direct attempt
     // near the end of ours. Keep at least two thirds of the initial rest
     // and the full backoff on subsequent failures.
     const acceptOfferAt = retries === 0
-      ? performance.now() + rest - Math.min(rest / 3, DEFAULT_ROUTE_TIMEOUT_MS)
+      ? wakeAt - Math.min(full / 3, DEFAULT_ROUTE_TIMEOUT_MS)
       : undefined
     const timer = setTimeout(() => {
       this.#retryTimers.delete(device)
       this.#retryRoute(device)
     }, rest)
     ;(timer as unknown as { unref?: () => void }).unref?.()
-    this.#retryTimers.set(device, { timer, acceptOfferAt })
+    this.#retryTimers.set(device, { timer, wakeAt, acceptOfferAt })
   }
 
   #clearRetryTimer(device: string): void {
@@ -1570,6 +1616,24 @@ export class Mesh {
     if (this.#closed) return
     const route = this.#routes.get(device)
     if (!route || !route.exhausted) return
+    const resting = this.#retryTimers.get(device)
+    // Late in the first rest the far end takes a direct offer as its own
+    // retry and counts it (`#retryRouteForDirectOffer`). An early start then
+    // is that offer, so it is this end's retry too and both rest in full
+    // after it. Left uncounted, this end went back to the old wake alone.
+    if (
+      !counted &&
+      resting?.acceptOfferAt !== undefined &&
+      performance.now() >= resting.acceptOfferAt &&
+      (this.#opts.initialTier ?? 'direct') === 'direct' &&
+      this.#forwarding !== 'up'
+    ) counted = true
+    // An early start remembers when the rest it cuts short was due to end,
+    // by the far end's clock if this end was already running late.
+    if (!counted) {
+      route.resumeAt = resting === undefined ? undefined : resting.wakeAt - (route.late ?? 0)
+      route.late = undefined
+    }
     this.#clearRetryTimer(device)
     route.tier = this.#opts.initialTier ?? 'direct'
     route.endpoint = device
@@ -2060,6 +2124,7 @@ export class Mesh {
     route.exhausted = false
     route.failed = []
     route.retries += 1
+    this.#forgetEarlyStart(route)
     this.#announceRoute(device, route)
     const peer = this.#peers.get(device)
     if (peer) this.#closePeer(device, peer, retainMedia)
@@ -2118,8 +2183,10 @@ export class Mesh {
    * nothing left to install the login on, and the rest they are sitting out
    * was chosen when no rung could have worked. They start again from the top
    * now. Pairs that are connected or still climbing are not touched, and the
-   * early start is not counted against the pair's backoff. Returns whether
-   * any pair was started.
+   * early start is not counted against the pair's backoff. Nor does it move
+   * an ordinary pair's wake: the far end may have no such login and still be
+   * resting, so a failed early start returns to the rest it left. Returns
+   * whether any pair was started.
    */
   retryExhausted(): boolean {
     if (this.#closed || this.#quiet) return false

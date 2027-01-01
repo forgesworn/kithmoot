@@ -125,3 +125,17 @@ export async function resolveIceServers(urls: string[], options: IceResolveOptio
 export function hasRelay(servers: RTCIceServer[]): boolean {
   return liveIceServers(servers).some(server => toUrlList(server.urls).some(url => url.startsWith('turn')))
 }
+
+const relayUrls = (servers: RTCIceServer[]): string[] =>
+  liveIceServers(servers).flatMap(server => toUrlList(server.urls).filter(url => url.startsWith('turn')))
+
+/**
+ * True when `after` holds a relay address that `before` did not: a relay
+ * this device could not reach a moment ago. A renewed login for the same
+ * relay is not one, whatever its new name and password, and nor is a relay
+ * being taken away.
+ */
+export function gainsRelay(before: RTCIceServer[], after: RTCIceServer[]): boolean {
+  const held = new Set(relayUrls(before))
+  return relayUrls(after).some(url => !held.has(url))
+}
