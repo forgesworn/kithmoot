@@ -770,6 +770,9 @@ export class Mesh {
   standDown(): void {
     if (this.#quiet) return
     this.#quiet = true
+    // Whatever rest an early start cut short is no guide to the far end by
+    // the time this page speaks for the device again.
+    for (const route of this.#routes.values()) this.#forgetEarlyStart(route)
     this.#teardownForwarder()
     this.#reconcile(this.#opts.session.participants())
   }
@@ -1074,7 +1077,11 @@ export class Mesh {
       // watchdog at all.
       if (!swapped) continue
       const current = this.#routes.get(endpoint)
-      if (current) delete current.legacy
+      if (current) {
+        delete current.legacy
+        // The page answering now shared no rest with this end.
+        this.#forgetEarlyStart(current)
+      }
       for (const [device, route] of this.#routes) {
         if (route.endpoint !== endpoint || !route.connected) continue
         route.connected = false
@@ -1433,8 +1440,7 @@ export class Mesh {
       route.hasConnected = true
       // A connection resets the rest: whatever was wrong is not wrong now.
       route.retries = 0
-      route.resumeAt = undefined
-      route.late = undefined
+      this.#forgetEarlyStart(route)
       this.#announceRoute(device, route)
     }
   }
@@ -1524,6 +1530,14 @@ export class Mesh {
     this.#armRetryTimer(device)
   }
 
+  /** Drop what an early start remembered of the rest it cut short. The old
+   *  wake only holds while this pair and the far end it shared that rest
+   *  with carry on undisturbed. */
+  #forgetEarlyStart(route: Route): void {
+    route.resumeAt = undefined
+    route.late = undefined
+  }
+
   #armRetryTimer(device: string): void {
     this.#clearRetryTimer(device)
     // §3.4: for a profile-2 pair the controller owns the rest between walks
@@ -1548,7 +1562,14 @@ export class Mesh {
       // attempt ran past the wake, it goes again at once, as the timer
       // would have, and takes its lateness off the rest after.
       rest = Math.max(0, route.resumeAt - now)
-      route.late = rest === 0 ? now - route.resumeAt : undefined
+      // One walk of the ladder is as late as an attempt made alone can run.
+      // Later than that, the pair was held open by something else, and there
+      // is no shared step left to be late for.
+      const late = now - route.resumeAt
+      const span =
+        (this.#opts.routeTimeoutMs ?? DEFAULT_ROUTE_TIMEOUT_MS) +
+        (this.#opts.turnRouteTimeoutMs ?? DEFAULT_TURN_ROUTE_TIMEOUT_MS)
+      route.late = rest === 0 && late <= span ? late : undefined
       route.resumeAt = undefined
     } else if (route?.late !== undefined) {
       rest = Math.max(0, full - route.late)
@@ -1595,11 +1616,22 @@ export class Mesh {
     if (this.#closed) return
     const route = this.#routes.get(device)
     if (!route || !route.exhausted) return
+    const resting = this.#retryTimers.get(device)
+    // Late in the first rest the far end takes a direct offer as its own
+    // retry and counts it (`#retryRouteForDirectOffer`). An early start then
+    // is that offer, so it is this end's retry too and both rest in full
+    // after it. Left uncounted, this end went back to the old wake alone.
+    if (
+      !counted &&
+      resting?.acceptOfferAt !== undefined &&
+      performance.now() >= resting.acceptOfferAt &&
+      (this.#opts.initialTier ?? 'direct') === 'direct' &&
+      this.#forwarding !== 'up'
+    ) counted = true
     // An early start remembers when the rest it cuts short was due to end,
     // by the far end's clock if this end was already running late.
     if (!counted) {
-      const wakeAt = this.#retryTimers.get(device)?.wakeAt
-      route.resumeAt = wakeAt === undefined ? undefined : wakeAt - (route.late ?? 0)
+      route.resumeAt = resting === undefined ? undefined : resting.wakeAt - (route.late ?? 0)
       route.late = undefined
     }
     this.#clearRetryTimer(device)
@@ -2092,6 +2124,7 @@ export class Mesh {
     route.exhausted = false
     route.failed = []
     route.retries += 1
+    this.#forgetEarlyStart(route)
     this.#announceRoute(device, route)
     const peer = this.#peers.get(device)
     if (peer) this.#closePeer(device, peer, retainMedia)

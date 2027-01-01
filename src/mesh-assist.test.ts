@@ -1062,6 +1062,162 @@ describe('after the ladder runs out', () => {
     }
   })
 
+  it('BUG: an early start the far end would take up is the retry both ends count', async () => {
+    // Found in review. Late in its first rest a pair takes the far end's
+    // offer and counts that as the retry. An early start then is such an
+    // offer to the far end, so this end counts it too. Uncounted, it went
+    // back to the old wake while the far end rested in full: a rest apart.
+    vi.useFakeTimers()
+    try {
+      const remote = device()
+      const h = harness({ exhaustedRetryMs: 30_000 })
+      h.session.setViews([person(remote.pub)])
+      await vi.advanceTimersByTimeAsync(0)
+      // Judged by what was announced: a rest of nothing is over in the same tick.
+      const exhaust = async () => {
+        const from = h.routes.length
+        const ranOut = () => h.routes.slice(from).some(r => r.route.exhausted)
+        for (let rung = 0; rung < 3 && !ranOut(); rung++) {
+          h.state(remote.pub, 'failed')
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(ranOut()).toBe(true)
+      }
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(25_000)
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+
+      await exhaust()
+      // Not the five seconds left of the first rest: a minute from here.
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(48_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(2_500)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('BUG: standing down during an early start forgets the rest it cut short', async () => {
+    // Found in review. The old wake said nothing by the time this page spoke
+    // for the device again, yet it made two rests in a row nothing at all.
+    vi.useFakeTimers()
+    try {
+      const remote = device()
+      const h = harness({ exhaustedRetryMs: 30_000 })
+      h.session.setViews([person(remote.pub)])
+      await vi.advanceTimersByTimeAsync(0)
+      // Judged by what was announced: a rest of nothing is over in the same tick.
+      const exhaust = async () => {
+        const from = h.routes.length
+        const ranOut = () => h.routes.slice(from).some(r => r.route.exhausted)
+        for (let rung = 0; rung < 3 && !ranOut(); rung++) {
+          h.state(remote.pub, 'failed')
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(ranOut()).toBe(true)
+      }
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      h.mesh.standDown()
+      await vi.advanceTimersByTimeAsync(10 * 60_000)
+      h.mesh.standUp()
+      await vi.advanceTimersByTimeAsync(0)
+
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(28_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(2_500)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('BUG: another page taking over the far end during an early start forgets the rest it cut short', async () => {
+    vi.useFakeTimers()
+    try {
+      const remote = device()
+      const h = harness({ exhaustedRetryMs: 30_000 })
+      const as = (sid: string) => [{ ...person(remote.pub), sids: { [remote.pub]: sid } }]
+      h.session.setViews(as('aaaaaaaa'))
+      await vi.advanceTimersByTimeAsync(0)
+      // Judged by what was announced: a rest of nothing is over in the same tick.
+      const exhaust = async () => {
+        const from = h.routes.length
+        const ranOut = () => h.routes.slice(from).some(r => r.route.exhausted)
+        for (let rung = 0; rung < 3 && !ranOut(); rung++) {
+          h.state(remote.pub, 'failed')
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(ranOut()).toBe(true)
+      }
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      // That page starts from nothing: it has no rest this end could share.
+      h.session.setViews(as('bbbbbbbb'))
+      await vi.advanceTimersByTimeAsync(40_000)
+
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(28_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(2_500)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('BUG: an early start that ran for minutes does not count as running late', async () => {
+    // Found in review. Nothing to send means no stopwatch, so an attempt can
+    // sit open long past the wake. That is not a pair a few seconds late for
+    // a shared step, and it must not turn the next rest into nothing too.
+    vi.useFakeTimers()
+    try {
+      const remote = device()
+      const h = harness({ exhaustedRetryMs: 30_000 })
+      h.session.setViews([person(remote.pub)])
+      await vi.advanceTimersByTimeAsync(0)
+      // Judged by what was announced: a rest of nothing is over in the same tick.
+      const exhaust = async () => {
+        const from = h.routes.length
+        const ranOut = () => h.routes.slice(from).some(r => r.route.exhausted)
+        for (let rung = 0; rung < 3 && !ranOut(); rung++) {
+          h.state(remote.pub, 'failed')
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(ranOut()).toBe(true)
+      }
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(5 * 60_000)
+
+      // Past the wake, so it goes again at once, as the timer would have.
+      await exhaust()
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      // And then rests the whole minute.
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(58_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(2_500)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('a connection after an early start forgets the rest it cut short', async () => {
     vi.useFakeTimers()
     try {

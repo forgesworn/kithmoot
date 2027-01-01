@@ -22878,9 +22878,10 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       }
       // A pair that ran out of routes before the login arrived has no
       // connection left to install it on, and would rest out its retry.
-      // Only a relay it could not have tried: a renewed login for the same
-      // one changes nothing for a resting pair, and the far end, which
-      // renews on a clock of its own, would not be awake to meet it.
+      // Only for a relay address this device did not hold before: a renewed
+      // login for the same one changes nothing for a resting pair, and the
+      // far end, which renews on a clock of its own, would not be awake to
+      // meet it. A login replaced at an address already held waits the rest.
       if (gained) s.retryExhaustedCallRoutes()
       return !failed
     }
