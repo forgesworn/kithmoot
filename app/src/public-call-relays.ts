@@ -163,6 +163,8 @@ export class PublicCallRelays {
   }
   #now(): number { return (this.options.now ?? (() => Math.floor(Date.now() / 1000)))() }
   get enabled(): boolean { return this.#saved !== undefined }
+  /** A stopped or forgotten choice cannot be revived by enabling discovery again. */
+  get permissionVersion(): number { return this.#generation }
   get lastGood(): { key: string; host: string } | undefined { return this.#saved?.lastGood }
   get selected(): string | undefined { return this.#selected }
   get searchedAt(): number { return this.#searchedAt }
@@ -354,8 +356,13 @@ export class PublicRelayCall {
   #renewing?: Promise<void>
   #ended = false
   readonly #contacts: PublicRelayContacts
+  readonly #permission: number
   constructor(private relays: PublicCallRelays, private hooks: PublicRelayCallHooks) {
     this.#contacts = hooks.contacts ?? new PublicRelayContacts()
+    this.#permission = relays.permissionVersion
+  }
+  #permitted(): boolean {
+    return !this.#ended && this.relays.enabled && this.relays.permissionVersion === this.#permission
   }
   #now(): number { return (this.hooks.now ?? (() => Math.floor(Date.now() / 1000)))() }
   get active(): boolean { return this.#login !== undefined }
@@ -376,7 +383,7 @@ export class PublicRelayCall {
   /** Explicit recovery, using only the login that just carried the test
    *  bytes. No second request, discovery or alternate operator. */
   useChecked(login: PublicRelayLogin): boolean {
-    if (this.#ended || this.#login || this.hooks.superseded?.() || !this.relays.currentChoice(login)) return false
+    if (!this.#permitted() || this.#login || this.hooks.superseded?.() || !this.relays.currentChoice(login)) return false
     if (!this.#contacts.reserve(login.key)) return false
     this.relays.dropLogin(login)
     this.#install(login)
@@ -392,25 +399,27 @@ export class PublicRelayCall {
    *  costs one discovery query for the whole start, never one per relay. */
   async start(): Promise<boolean> {
     const candidates = this.relays.callCandidates()
-    if (this.#ended || candidates.length === 0) return false
+    const selected = this.relays.selected
+    const cancelled = () => !this.#permitted() || this.relays.selected !== selected || this.hooks.superseded?.()
+    if (!candidates.length) return false
     let searched = false
     for (const key of candidates) {
-      if (this.#ended || this.hooks.superseded?.()) return false
+      if (cancelled()) return false
       if (!this.relays.advert(key) && !searched) {
         searched = true
         try { await this.relays.discover() } catch { /* Shown below if nothing works. */ }
-        if (this.#ended || this.hooks.superseded?.()) return false
+        if (cancelled()) return false
       }
-      if (!this.relays.advert(key)) continue
+      if (!this.relays.advert(key) || !this.relays.callCandidates().includes(key)) continue
       if (!this.#contacts.reserve(key)) continue
       try {
         const login = await this.relays.login(key, 'start')
-        if (this.#ended || this.hooks.superseded?.()) return false
+        if (cancelled() || !this.relays.callCandidates().includes(key)) return false
         this.#install(login)
         return true
       } catch { /* Next chosen relay, if any. */ }
     }
-    if (!this.#ended && !this.hooks.superseded?.() && this.relays.enabled) this.hooks.notice(PUBLIC_RELAY_START_FAILED)
+    if (!cancelled()) this.hooks.notice(PUBLIC_RELAY_START_FAILED)
     return false
   }
   /** Called from the call's ICE refresh. Renews from the same operator when
@@ -421,7 +430,7 @@ export class PublicRelayCall {
     const login = this.#login
     if (!login || this.#ended) return Promise.resolve()
     if (login.expiresAt - this.#now() > refreshIntervalMs / 1000 + 600) return Promise.resolve()
-    const stopped = () => this.#ended || this.#login !== login || !this.relays.enabled ||
+    const stopped = () => !this.#permitted() || this.#login !== login ||
       (this.hooks.stopRenewing ?? this.hooks.superseded)?.()
     const sleep = this.hooks.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
     const random = this.hooks.random ?? Math.random

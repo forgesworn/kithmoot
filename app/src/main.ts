@@ -9206,6 +9206,7 @@ function clearJoinWords(): void {
 async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promise<JoinOutcome> {
   const s = session
   if (s && joinUnderWay?.session === s) return joinUnderWay.outcome
+  joinUnderWay?.abandon()
   clearJoinWords()
   const progress = new JoinProgress({
     slow: message => { if (session === s) setStatus(joinWords = message, 'progress') },
@@ -9224,8 +9225,17 @@ async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promi
       callJoinsInProgress--
     }
   }
+  // A refused or abandoned join must leave no login or contact budget
+  // for the next attempt, even if the room itself remains open.
+  const releaseUnusedRelay = () => {
+    if (s && !s.call) publicRelayRoutes.get(s)?.end({ keepMissing: true })
+  }
   const outcome = run()
-  const mine = s ? { session: s, outcome, abandon: () => { progress.end(); clearJoinWords() } } : undefined
+  const mine = s ? { session: s, outcome, abandon: () => {
+    progress.end()
+    releaseUnusedRelay()
+    clearJoinWords()
+  } } : undefined
   joinUnderWay = mine
   // Abandoned, it leaves the status line to whatever came after it.
   const current = (): boolean => joinUnderWay === mine
@@ -9251,9 +9261,7 @@ async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promi
   } finally {
     progress.end()
     if (current()) {
-      // A refused or abandoned join must leave no login or contact budget
-      // for the next attempt, even if the room itself remains open.
-      if (s && !s.call) publicRelayRoutes.get(s)?.end({ keepMissing: true })
+      releaseUnusedRelay()
       joinUnderWay = undefined
       renderRelayMissing()
     }
