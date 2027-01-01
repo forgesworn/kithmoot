@@ -1,12 +1,12 @@
 [
   {
     "desktopVersion": "0.1.310",
-    "date": "31 December 2026",
+    "date": "1 January 2027",
     "title": "Invite people to calls in new and saved rooms",
     "changes": [
       "Pair a standard Spry node to let guests in ordinary rooms you created on this device request temporary call logins. Keep using the same invitation and chat history.",
       "If your saved relay can’t connect you to someone, KithMoot can try the room’s relay for that connection. With Hide my IP address on, you choose whether to trust the host.",
-      "A stalled call can recover when a relay becomes available. Fixed a camera freeze when both ends tried to reconnect together."
+      "A stalled call can recover when a relay becomes available. Fixed camera pictures that could stay blank or freeze when joining or reconnecting."
     ]
   },
   {

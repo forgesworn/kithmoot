@@ -300,7 +300,7 @@ import { fourMemberPolicy, maySendNamedInvite } from './named-room.js'
 import { inviteLinks, shortLinkPageFor } from './share-link.js'
 import { describeFailure as describeFailureForPerson, isNetworkFailure, isRetryableNodeFailure, nodeCreateRetryDelay, nodeRetryCopy, NODE_CREATE_ATTEMPTS, PersonError,
   NODE_CALLS_FULL_COPY, NODE_CALLS_FULL_GRACE_MS, refuseNodeCallStart, showNodeCallsFull, nodeOwnerUnrecognised } from './error-copy.js'
-import { bindRoles, isReceiving, judgePicture, pictureAdvanced, kindOf, ROLES_BY_KIND, RTP_GRACE_MS, TileLiveness, tileDevice, tileKey, tileRole, type MediaKind, type ReceiverFacts } from './remote-tiles.js'
+import { bindRoles, isReceiving, judgePicture, pictureAdvanced, kindOf, ROLES_BY_KIND, RTP_GRACE_MS, TileLiveness, tileDevice, tileKey, tileRole, type MediaKind, type PictureState, type ReceiverFacts } from './remote-tiles.js'
 import { RemoteVolume } from './remote-volume.js'
 import { AutoplayBannerState } from './autoplay-banner.js'
 import { CallTabLock, type CallTabLockHandlers } from './call-tab-lock.js'
@@ -20416,7 +20416,7 @@ function renderLog(logId: string, countId: string | undefined, messages: ChatMes
  * nothing for an element that has been taken off screen, so it builds a new
  * one and puts the stale picture back.
  */
-interface RemoteVideo {
+interface RemoteVideo extends Pick<PictureState, 'startupRetry'> {
   el: HTMLVideoElement
   container: HTMLDivElement
   track: MediaStreamTrack
@@ -20428,6 +20428,8 @@ interface RemoteVideo {
   last: number
   /** Decoded frames are independent evidence when a browser's clock stalls. */
   lastFrames?: number
+  /** The last packet observation seen by the one-second picture check. */
+  lastVideoRtp?: number
   /** Consecutive checks with no new frame. */
   stalled: number
   /**
@@ -21134,6 +21136,10 @@ function setRemoteVideoSource(entry: RemoteVideo, track: MediaStreamTrack): void
     entry.previous = { el: old, graceUntil: performance.now() + UNCONFIRMED_PICTURE_GRACE_MS }
     entry.el = next
   }
+  if (entry.track !== track) {
+    entry.startupRetry = undefined
+    entry.lastVideoRtp = undefined
+  }
   entry.track = track
   entry.el.dataset.track = track.id
   awaitRemotePicture(entry)
@@ -21383,7 +21389,8 @@ function syncRemoteVideos(): void {
     // detached. Once we've seen RTP timestamps, a withdrawn picture needs
     // fresh packets or a new frame to keep its place on the stage.
     const useClock = publishing !== false || !rtpAt.has(entry.track)
-    const moving = pictureAdvanced(entry.last, clock, hasFrame, entry.lastFrames, frames, useClock, tileRole(key))
+    const role = tileRole(key)
+    const moving = pictureAdvanced(entry.last, clock, hasFrame, entry.lastFrames, frames, useClock, role)
     entry.last = clock
     entry.lastFrames = frames
     if (moving) {
@@ -21414,19 +21421,33 @@ function syncRemoteVideos(): void {
     // must never trigger a decoder repair. Audio and shares stay live.
     if (entry.el.hasAttribute('data-gallery-off-page')) {
       entry.el.pause(); entry.stalled = 0; entry.frozenSince = undefined
+      if (entry.startupRetry === 'watching') entry.startupRetry = undefined
       continue
     }
     // What to do about this picture is decided in app/src/remote-tiles.ts,
     // which owns the rule and is tested without a browser. Packets are read
     // off the receiver rather than off the element: a parked element's clock
     // stops, and so does a wedged decoder's while the packets keep coming.
+    // Other receiver checks can observe packets between sweeps. Compare
+    // against the preceding sweep even when this one found no newer packet.
+    const packetAt = rtpAt.get(entry.track)
+    const fresh = packetAt !== undefined && packetAt !== entry.lastVideoRtp && now - packetAt < 2000
+    entry.lastVideoRtp = packetAt
     const { action, state } = judgePicture(
-      { stalled: entry.stalled, played: entry.played, onScreen: onScreen(entry), frozenSince: entry.frozenSince },
-      { moving, arriving: trackReceivingRtp(entry.track, now), advertised: publishing, visible: !document.hidden && entry.el.checkVisibility({ checkVisibilityCSS: true }), at: now },
+      {
+        stalled: entry.stalled, played: entry.played, onScreen: onScreen(entry),
+        frozenSince: entry.frozenSince, startupRetry: entry.startupRetry,
+      },
+      {
+        moving, arriving: trackReceivingRtp(entry.track, now), advertised: publishing, at: now,
+        visible: !document.hidden && entry.el.checkVisibility({ checkVisibilityCSS: true }),
+        startingCamera: role === 'camera' && fresh && (!entry.played || (frames !== undefined && frames > 0 && frames <= 2)),
+      },
     )
     entry.stalled = state.stalled
     entry.played = state.played
     entry.frozenSince = state.frozenSince
+    entry.startupRetry = state.startupRetry
     if (action === 'restore' && !leftCall && !meetingGated(tileDevice(key))) {
       restoreRemoteElement(entry.el, entry.container)
       changed = true

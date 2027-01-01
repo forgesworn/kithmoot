@@ -522,7 +522,45 @@ describe('judgePicture', () => {
     expect(actions.filter(a => a === 'rebind'), 'the frozen window was not measured from the last frame').toHaveLength(1)
   })
 
-  it('leaves a picture that has never had a frame alone, however long it takes', () => {
+  it.each([false, true])('retries a stuck camera once at startup, played = %s', played => {
+    let s = state({ played })
+    const retries: number[] = []
+    for (let at = 0; at <= 2 * FROZEN_REBIND_MS; at += 1000) {
+      const result = judgePicture(s, look({ at, startingCamera: true, advertised: true, arriving: true }))
+      if (result.action === 'rebind') retries.push(at)
+      else expect(result.action).toBe('none')
+      s = result.state
+    }
+    expect(retries).toEqual([1000, 2000 + FROZEN_REBIND_MS])
+  })
+
+  it.each([
+    { moving: true }, { startingCamera: false }, { advertised: false }, { visible: false }, { arriving: false },
+  ])('requires consecutive visible, stuck camera checks with fresh packets across %o', interruption => {
+    const live = look({ startingCamera: true, advertised: true, arriving: true })
+    let s = state({ played: false })
+    for (const check of [live, { ...live, ...interruption, at: 1000 }, { ...live, at: 2000 }]) {
+      const result = judgePicture(s, check)
+      expect(result.action).toBe('none')
+      s = result.state
+    }
+    expect(judgePicture(s, { ...live, at: 3000 }).action).toBe('rebind')
+  })
+
+  it('restores the tile before assessing startup and leaves first frames of shares alone', () => {
+    const media = look({ arriving: true, advertised: true })
+    const restored = judgePicture(state({ onScreen: false, played: false }), { ...media, startingCamera: true })
+    expect(restored.action).toBe('restore')
+    expect(restored.state.startupRetry).toBeUndefined()
+    let s = restored.state
+    for (let at = 1000; at < 30_000; at += 1000) {
+      const result = judgePicture(s, { ...media, at })
+      expect(result.action).toBe('none')
+      s = result.state
+    }
+  })
+
+  it('waits for a first frame while there are no packets', () => {
     let s = state({ played: false })
     const actions: PictureAction[] = []
     for (let at = 0; at < 30_000; at += 1000) {

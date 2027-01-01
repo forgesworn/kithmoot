@@ -254,6 +254,8 @@ export interface PictureState {
   onScreen: boolean
   /** When it was first seen frozen with its packets still arriving. */
   frozenSince?: number
+  /** Two successive checks with fresh camera packets permit one early retry per track. */
+  startupRetry?: 'watching' | 'tried'
 }
 
 /** One second's worth of facts about a picture. */
@@ -267,6 +269,8 @@ export interface PictureLook {
   /** Missing packets are a transient gap while the sender still advertises
    *  this role. Undefined presence is not an instruction to hide it either. */
   advertised?: boolean
+  /** The camera has yet to play steadily and its RTP advanced in this check. */
+  startingCamera?: boolean
   /** Whether the call is on screen at all. */
   visible: boolean
   at: number
@@ -322,6 +326,7 @@ export function pictureAdvanced(
 export function judgePicture(state: PictureState, look: PictureLook): { action: PictureAction; state: PictureState } {
   const next: PictureState = { ...state }
   let action: PictureAction = 'none'
+  if (next.startupRetry === 'watching') next.startupRetry = undefined
 
   if (look.moving) {
     next.stalled = 0
@@ -342,12 +347,25 @@ export function judgePicture(state: PictureState, look: PictureLook): { action: 
     next.stalled = 0
     return { action, state: next }
   }
-  // Not moving yet is not the same as no longer moving. A picture that has
-  // never had a frame is still on its way, and it is given as long as it
-  // needs.
-  if (!next.played) return { action, state: next }
+  // A receiver can be delivering pictures to a camera element stuck on
+  // its first frame or still blank. Retry once on two consecutive sweeps
+  // with new packets. The usual arrival grace period alone is too weak
+  // here, as it also covers a single burst followed by silence.
+  const starting = look.startingCamera && look.arriving && look.advertised !== false && state.onScreen
+  if (starting && !next.startupRetry) {
+    if (state.startupRetry === 'watching') {
+      return { action: 'rebind', state: { onScreen: true, played: false, stalled: 0, startupRetry: 'tried' } }
+    }
+    next.startupRetry = 'watching'
+  }
 
-  next.stalled += 1
+  // Never park a picture before it starts. If the fresh sink is also
+  // blank, keep the normal long retry interval while media advances.
+  if (!next.played && (!starting || next.startupRetry !== 'tried')) {
+    next.frozenSince = undefined
+    return { action, state: next }
+  }
+  if (next.played) next.stalled += 1
   if (next.stalled >= STALLED_CHECKS && next.onScreen && !look.arriving && look.advertised === false) {
     next.onScreen = false
     return { action: 'park', state: next }
@@ -359,6 +377,7 @@ export function judgePicture(state: PictureState, look: PictureLook): { action: 
   next.frozenSince ??= look.at
   if (look.at - next.frozenSince < FROZEN_REBIND_MS) return { action, state: next }
   next.frozenSince = look.at
+  next.startupRetry = 'tried'
   next.stalled = 0
   next.played = false
   return { action: 'rebind', state: next }

@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test'
-import { createRoom, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, turnOnMicrophone } from './browser.js'
+import { createRoom, expectToSeeAndHear, inbound, join, joinWithMedia, newDeviceContext, open, openCall, SYNTHETIC_MIC, turnOnMicrophone } from './browser.js'
 import { generateSecretKey, getPublicKey } from 'nostr-tools/pure'
 import { bytesToHex } from '@noble/hashes/utils'
 
@@ -79,6 +79,111 @@ test('a remote camera becomes visible when its first frame is ready', async ({ b
     const camera = bob.locator('#room .participant[data-self="false"] video:not(.screenPreview)').first()
     await expect.poll(() => camera.evaluate(el => (el as HTMLVideoElement).videoWidth)).toBeGreaterThan(0)
     await expect(camera).not.toHaveClass(/\bawaitingFrame\b/, { timeout: 2_000 })
+  } finally { await a.close(); await b.close() }
+})
+
+interface StuckSink {
+  /** The receiver behind the first remote camera: its track is the one that must come back. */
+  receiver?: RTCRtpReceiver
+  sink?: HTMLVideoElement
+  /** What the app assigned, and still reads back, while the sink really plays nothing or one held picture. */
+  masked?: MediaProvider
+  since: number
+  rebinds: number
+  /** The stuck sink as it stood when the app next changed its source. */
+  before?: { width: number; frames: number; arriving: boolean; stuckFor: number }
+}
+
+for (const held of [false, true]) test(`a remote camera whose first sink ${held ? 'stalls on its opening picture' : 'never paints'} is handed the same track again`, async ({ browser, baseURL }) => {
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  try {
+    for (const context of [a, b]) await context.addInitScript(SYNTHETIC_MIC)
+    await b.addInitScript(held => {
+      const page = window as unknown as { __pcs: RTCPeerConnection[]; __stuckSink: StuckSink }
+      const fault: StuckSink = { since: 0, rebinds: 0 }
+      page.__stuckSink = fault
+      const native = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'srcObject')!
+      // Drawn once and never again, so the picture cannot move.
+      const heldPicture = (sink: HTMLMediaElement) => {
+        const canvas = document.createElement('canvas')
+        canvas.width = 320; canvas.height = 180
+        const paint = canvas.getContext('2d')!, stream = canvas.captureStream(0)
+        // Wait until the sink is loading the stream, or it could miss the only frame.
+        sink.addEventListener('loadstart', () => {
+          paint.fillStyle = '#efb64c'; paint.fillRect(0, 0, 320, 180)
+          paint.fillStyle = '#26765b'; paint.fillRect(80, 40, 100, 100)
+          ;(stream.getVideoTracks()[0] as CanvasCaptureMediaStreamTrack).requestFrame()
+        }, { once: true })
+        return stream
+      }
+      Object.defineProperty(HTMLMediaElement.prototype, 'srcObject', {
+        ...native,
+        get(this: HTMLMediaElement) {
+          return this === fault.sink && fault.masked ? fault.masked : native.get!.call(this)
+        },
+        set(this: HTMLMediaElement, source: MediaProvider | null) {
+          const track = source instanceof MediaStream ? source.getVideoTracks()[0] : undefined
+          // Only a tile's camera sink is labelled with a receiver's track.
+          // Local previews, shares and detached videos are left alone.
+          const receiver = this instanceof HTMLVideoElement && track && this.dataset.track === track.id && !this.classList.contains('screenPreview')
+            ? page.__pcs.flatMap(pc => pc.getReceivers()).find(candidate => candidate.track === track) : undefined
+          if (receiver && source && !fault.receiver) {
+            fault.receiver = receiver
+            fault.sink = this as HTMLVideoElement
+            fault.masked = source
+            fault.since = performance.now()
+            native.set!.call(this, held ? heldPicture(this) : new MediaStream())
+            return
+          }
+          // A sink with a picture is emptied before a new one takes the
+          // track, so look at it on its first change, whatever that is.
+          if (this === fault.sink && fault.masked) {
+            const { totalVideoFrames, droppedVideoFrames } = fault.sink!.getVideoPlaybackQuality()
+            fault.before = {
+              width: fault.sink!.videoWidth,
+              frames: totalVideoFrames - droppedVideoFrames,
+              arriving: fault.receiver!.getSynchronizationSources().length > 0,
+              stuckFor: performance.now() - fault.since,
+            }
+            fault.masked = undefined
+          }
+          if (receiver && receiver === fault.receiver) fault.rebinds++
+          native.set!.call(this, source)
+        },
+      })
+    }, held)
+    const ada = await a.newPage(), bob = await b.newPage()
+    const url = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, url, 'Ada')
+    await joinWithMedia(bob, url, 'Bob')
+    const state = () => bob.evaluate(async () => {
+      const { receiver, rebinds, before } = (window as unknown as { __stuckSink: StuckSink }).__stuckSink
+      let packets = 0
+      if (receiver) (await receiver.getStats()).forEach(row => { if (row.type === 'inbound-rtp') packets += row.packetsReceived ?? 0 })
+      const sameTrack = receiver !== undefined
+        && [...document.querySelectorAll<HTMLVideoElement>('#room .participant[data-self="false"] video:not(.screenPreview)')]
+          .some(video => (video.srcObject as MediaStream | null)?.getVideoTracks()[0] === receiver.track)
+      return { injected: receiver !== undefined, packets, arriving: (receiver?.getSynchronizationSources().length ?? 0) > 0, rebinds, before, sameTrack }
+    })
+    // The fault is in place, on a receiver that real camera packets reach.
+    await expect.poll(async () => (await state()).injected, { message: 'the stuck sink was never injected' }).toBe(true)
+    await expect.poll(async () => (await state()).packets, { message: 'no camera packets reach the stuck sink\'s receiver' }).toBeGreaterThan(0)
+    await expect.poll(async () => (await state()).arriving, { message: 'the stuck sink\'s receiver delivers no frames' }).toBe(true)
+    await expect.poll(async () => (await bob.evaluate(inbound)).audioEnergy, { message: 'Bob hears nothing' }).toBeGreaterThan(0)
+
+    await expect.poll(async () => (await state()).rebinds, {
+      message: 'the stuck sink was never given its track again', timeout: 45_000,
+    }).toBeGreaterThan(0)
+    const before = (await state()).before!
+    expect(before, `the sink was not ${held ? 'holding its picture' : 'blank'} when its track came back`).toMatchObject({ width: held ? 320 : 0, arriving: true })
+    expect(held ? [1, 2] : [0], 'the stuck sink painted the wrong number of frames').toContain(before.frames)
+    // A frozen picture is repaired after 15 seconds in any case. That must
+    // not be what rescued this one.
+    if (held) expect(before.stuckFor, 'only the slow freeze repair brought the track back').toBeLessThan(15_000)
+    const heard = (await bob.evaluate(inbound)).audioEnergy
+    await expectToSeeAndHear(bob, 'Bob')
+    expect((await state()).sameTrack, 'the picture came back on a different track').toBe(true)
+    await expect.poll(async () => (await bob.evaluate(inbound)).audioEnergy, { message: 'the sound stopped' }).toBeGreaterThan(heard)
   } finally { await a.close(); await b.close() }
 })
 
