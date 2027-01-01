@@ -383,7 +383,8 @@ describe('ModelBrain', () => {
       await vi.waitFor(() => expect(brain.prompts).toHaveLength(1))
       expect(brief).toHaveBeenCalledWith(message.slice(0, 500))
       expect(brain.prompts[0]).toContain(message)
-      expect(runtime.history('chat').at(-1)?.text).toBe(message)
+      // The agent may already have posted its own acknowledgement.
+      expect(runtime.history('chat').find(m => m.participant === keeper.participant)?.text).toBe(message)
       expect(runtime.describe()).toContain('[long message excerpt]')
       expect(runtime.describe()).not.toContain('Preserve this final constraint.')
     } finally { await stop(); await runtime.close(); keeper.leave() }
