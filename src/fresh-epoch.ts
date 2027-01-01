@@ -1,3 +1,4 @@
+import { expiryForEvent } from './node-event-expiry.js'
 import { getPublicKey } from 'nostr-tools/pure'
 import { encodeEpochRequest, decodeEpochGrant, EpochRefusedError, type EncodeEpochRequestOptions, type EpochGrant } from './epoch.js'
 import type { PqSealDecryptKey } from './seal.js'
@@ -60,7 +61,7 @@ export function requestFreshRootEpoch(opts: FreshEpochOptions): Promise<Grant> {
         if (opts.protocol && !live()) return undefined
         // The root desk answers each ID once. A fresh sealed request recovers
         // a lost grant without changing that desk's replay policy.
-        request = encodeEpochRequest({ ...opts, now: wall })
+        request = encodeEpochRequest({ ...opts, now: wall, expiresAt: expiryForEvent(opts.expiresAt, wall) })
         return JSON.parse(JSON.stringify(request)) as NonNullable<typeof request>
       }
       if (opts.protocol) {

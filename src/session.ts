@@ -4,6 +4,7 @@ import { base64urlnopad } from '@scure/base'
 import { readNodeRoom, type NodeRoomRecord } from '@forgesworn/fold-kit/node-room'
 import { assertNodeRoomTransport, assertNodeCallFactory } from './kithmoot-node.js'
 import type { ExpirationDeadline } from './expiration.js'
+import { expiryForEvent, nodeEpochTiming, rollingNodeExpiry } from './node-event-expiry.js'
 import type { SpryOffer } from './spry.js'
 import type { ProtocolExecution } from './protocol-execution.js'
 import { captureProtocolData, protocolTask } from './protocol-execution.js'
@@ -1927,13 +1928,10 @@ export class RoomSession {
     return this.#opts.endsAt
   }
 
-  #eventExpiration(): ExpirationDeadline | undefined {
+  #eventExpiration(createdAt?: number): ExpirationDeadline | undefined {
     if (!this.#opts.node || this.#opts.node.existing) return this.#opts.endsAt
-    return () => {
-      const now = this.#now(), ends = this.#opts.endsAt
-      if (ends !== undefined && ends <= now) throw new Error('This room has ended')
-      return Math.min(now + 30 * 86400, ends ?? Infinity)
-    }
+    const deadline = rollingNodeExpiry(this.#now, this.#opts.endsAt)
+    return createdAt === undefined ? deadline : expiryForEvent(deadline, createdAt)
   }
 
   #credentialTtl(): number {
@@ -2489,9 +2487,10 @@ export class RoomSession {
           roomKey: this.#roomKey,
           credential: self.credential,
           proof: this.#opts.proof,
-          now: this.#now,
+          ...(this.#opts.node && !this.#opts.node.existing
+            ? nodeEpochTiming(this.#now, this.#opts.endsAt)
+            : { now: this.#now, expiresAt: this.#opts.endsAt }),
           timeoutMs: this.#opts.epochRequestTimeoutMs ?? DEFAULT_EPOCH_REQUEST_TIMEOUT_MS,
-          expiresAt: this.#eventExpiration(),
           onUnknown: () => {
             this.#unknownHere = true
           },
@@ -2933,7 +2932,7 @@ export class RoomSession {
       // key (#207).
       members,
       now,
-      expiresAt: this.#eventExpiration(),
+      expiresAt: this.#eventExpiration(now),
     })
     const event = events[0]!
     const shards = events.slice(1)
@@ -3387,6 +3386,7 @@ export class RoomSession {
     if (!self) throw new Error('join the room before publishing its descriptor')
     if (this.#left || this.#closed) throw new Error('room admission cancelled')
 
+    const updatedAt = config.updatedAt ?? this.#now()
     const event = encodeDescriptorEvent(
       {
         device: this.device,
@@ -3396,9 +3396,9 @@ export class RoomSession {
         forwarders: config.forwarders ?? [],
         iceServers: config.iceServers ?? [],
         ...(config.spry ? { spry: config.spry } : {}),
-        updatedAt: config.updatedAt ?? this.#now(),
+        updatedAt,
       },
-      { roomId: this.roomId, roomKey: this.#roomKey, deviceSk: this.#opts.deviceSk, ...(this.#epochRoot() ? { epoch: this.#epochRoot() } : {}), expiresAt: this.#eventExpiration() },
+      { roomId: this.roomId, roomKey: this.#roomKey, deviceSk: this.#opts.deviceSk, ...(this.#epochRoot() ? { epoch: this.#epochRoot() } : {}), expiresAt: this.#eventExpiration(updatedAt) },
     )
     return event
     }
@@ -3660,7 +3660,7 @@ export class RoomSession {
       roomKey: this.#roomKey,
       deviceSk: this.#opts.deviceSk,
       ...(this.#epochRoot() ? { epoch: this.#epochRoot() } : {}),
-      expiresAt: this.#eventExpiration(),
+      expiresAt: this.#eventExpiration(entry.updatedAt),
     })
     let pending: Promise<void> | undefined
     if (execution && !allowed) {
