@@ -946,9 +946,153 @@ describe('after the ladder runs out', () => {
       expect(h.factory.instances.length).toBe(before + 1)
       expect(h.mesh.retryExhausted()).toBe(false)
 
-      // Failing again costs the first rest, not a doubled one.
+      // The early attempt outlived the rest it cut short, so failing now
+      // goes again at once, as that rest's own timer would have.
+      const announced = h.routes.length
+      for (let rung = 0; rung < 2; rung++) {
+        h.state(remote.pub, 'failed')
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      expect(h.routes.slice(announced).some(r => r.route.exhausted)).toBe(true)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('BUG: an early start does not move the wake the far end is resting towards', async () => {
+    // Found in review. Two ordinary ends only meet when they wake together:
+    // a resting pair takes the far end's offer late in its first rest and
+    // never in a later one. A login that reached this device alone started
+    // its pair early, the attempt failed against a far end still resting,
+    // and this device then rested in full from that moment: a fixed step
+    // behind the far end, with no overlap, for as long as both stayed.
+    vi.useFakeTimers()
+    try {
+      const remote = device()
+      const h = harness({ exhaustedRetryMs: 30_000 })
+      h.session.setViews([person(remote.pub)])
+      await vi.advanceTimersByTimeAsync(0)
+      // Judged by what was announced: a rest of nothing is over in the same tick.
+      const exhaust = async () => {
+        const from = h.routes.length
+        const ranOut = () => h.routes.slice(from).some(r => r.route.exhausted)
+        for (let rung = 0; rung < 3 && !ranOut(); rung++) {
+          h.state(remote.pub, 'failed')
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(ranOut()).toBe(true)
+      }
       await exhaust()
-      await vi.advanceTimersByTimeAsync(31_000)
+      await vi.advanceTimersByTimeAsync(30_000)
+      // The second rest: a minute, which the far end is sitting out too.
+      await exhaust()
+
+      await vi.advanceTimersByTimeAsync(20_000)
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      await exhaust()
+      // Forty seconds of that minute are left, and that is what it rests.
+      await vi.advanceTimersByTimeAsync(39_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+
+      // That wake was the counted one, so the next rest is two minutes.
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(119_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('BUG: an early start still running at the wake goes again at once and keeps the step', async () => {
+    vi.useFakeTimers()
+    try {
+      const remote = device()
+      const h = harness({ exhaustedRetryMs: 30_000 })
+      h.session.setViews([person(remote.pub)])
+      await vi.advanceTimersByTimeAsync(0)
+      // Judged by what was announced: a rest of nothing is over in the same tick.
+      const exhaust = async () => {
+        const from = h.routes.length
+        const ranOut = () => h.routes.slice(from).some(r => r.route.exhausted)
+        for (let rung = 0; rung < 3 && !ranOut(); rung++) {
+          h.state(remote.pub, 'failed')
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(ranOut()).toBe(true)
+      }
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(30_000)
+      await exhaust()
+
+      // Ten seconds before the minute is up, and still trying five after.
+      await vi.advanceTimersByTimeAsync(50_000)
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(15_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: false })
+      // The far end woke five seconds ago and is trying now. Join it.
+      await exhaust()
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+
+      // Five seconds late into the attempt, so five off the two minutes:
+      // both ends wake together again.
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(114_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(1_500)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+
+      // The lateness is spent once. The rest after that is the full four minutes.
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(238_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(2_500)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
+      h.close()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a connection after an early start forgets the rest it cut short', async () => {
+    vi.useFakeTimers()
+    try {
+      const remote = device()
+      const h = harness({ exhaustedRetryMs: 30_000 })
+      h.session.setViews([person(remote.pub)])
+      await vi.advanceTimersByTimeAsync(0)
+      // Judged by what was announced: a rest of nothing is over in the same tick.
+      const exhaust = async () => {
+        const from = h.routes.length
+        const ranOut = () => h.routes.slice(from).some(r => r.route.exhausted)
+        for (let rung = 0; rung < 3 && !ranOut(); rung++) {
+          h.state(remote.pub, 'failed')
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(ranOut()).toBe(true)
+      }
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(5_000)
+      expect(h.mesh.retryExhausted()).toBe(true)
+      await vi.advanceTimersByTimeAsync(0)
+      h.state(remote.pub, 'connected')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ connected: true })
+
+      // Much later it fails afresh: a first rest of its own, in full.
+      await vi.advanceTimersByTimeAsync(120_000)
+      await exhaust()
+      await vi.advanceTimersByTimeAsync(28_000)
+      expect(h.mesh.routes.get(remote.pub)).toMatchObject({ exhausted: true })
+      await vi.advanceTimersByTimeAsync(2_500)
       expect(h.mesh.routes.get(remote.pub)).toMatchObject({ tier: 'direct', exhausted: false })
       h.close()
     } finally {
