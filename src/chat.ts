@@ -15,6 +15,7 @@ import { sha256 } from '@noble/hashes/sha2'
 import { schnorr } from '@noble/curves/secp256k1.js'
 import { KINDS } from './kinds.js'
 import { withExpiration } from './expiration.js'
+import { expiryForEvent } from './node-event-expiry.js'
 import { normaliseReaction, type ChatReaction } from './reactions.js'
 import { normaliseArtwork, normaliseOutgoingArtwork, MAX_CHAT_ARTWORK, type ChatArtwork } from './artwork.js'
 import { roomLogoPayload } from './room-logo-payload.js'
@@ -1798,8 +1799,8 @@ export class ChatLog {
       if (!target && timers) throw Error('The original message is unavailable')
       if (target?.disappearsAt !== undefined) deadlineForSend = Math.min(deadlineForSend, target.disappearsAt)
     }
+    const end = expiryForEvent(this.#opts.expiresAt, msg.sentAt)
     if (deadlineForSend !== Infinity) {
-      const end = this.#opts.expiresAt
       msg.disappearsAt = Math.min(deadlineForSend, typeof end === 'function' ? end() : end ?? Infinity)
       if (msg.disappearsAt <= msg.sentAt) throw Error('The original message or room has expired')
     }
@@ -1809,7 +1810,7 @@ export class ChatLog {
       deviceSk,
       channel: this.#opts.channel,
       ...(this.#epoch ? { epoch: this.#epoch } : {}),
-      expiresAt: msg.disappearsAt ?? this.#opts.expiresAt,
+      expiresAt: msg.disappearsAt ?? end,
     })
     const disappearing = msg.disappearsAt !== undefined
     const epoch = this.#epoch
