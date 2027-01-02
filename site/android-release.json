@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.289",
-  "versionCode": 312,
+  "versionName": "0.6.290",
+  "versionCode": 313,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93605319,
-  "apkSha256": "221e44585c2b7d9ae465984d00c1dc18901dc99282a2196c13ca64c1f5b797ca",
+  "apkBytes": 93617607,
+  "apkSha256": "f0ca7ad9ba9f5f0999a0f6768575afff5739f9d0955550f0397e64c13d9b2cb2",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.289-production.apk",
+  "downloadFilename": "kithmoot-0.6.290-production.apk",
   "releaseNotes": [
-    "Paste prompts and code up to 32,000 UTF-8 bytes into ordinary chat without a file server.",
-    "Use Read more to open a long message or Copy to take the whole prompt, including its final newline.",
-    "Older versions show a preview. The composer tells you when a larger paste needs an encrypted text document."
+    "Guests in rooms hosted on your paired Spry node register before grants publish, and waiting guests reset retries if a host joins late.",
+    "Already-open ordinary persistent rooms adopt synced root ownership across your signed-in devices, keeping your relay private.",
+    "Group calls get longer TURN renewal grace, and ordinary rooms can switch to a listed public relay during a stalled call."
   ],
   "applyWhenIdle": true,
-  "published": "2027-01-02T02:13:24Z"
+  "published": "2027-01-02T14:34:41Z"
 }
