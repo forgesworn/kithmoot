@@ -1,16 +1,16 @@
 {
-  "currentRelease": "0.1.310",
+  "currentRelease": "0.1.311",
   "releases": [
     {
-      "version": "0.1.310",
+      "version": "0.1.311",
       "updateTo": {
-        "version": "0.1.310",
-        "name": "0.1.310",
-        "pub_date": "2027-01-01T11:10:53Z",
-        "notes": "Pair a standard Spry node to let guests in ordinary rooms you created on this device request temporary call logins. Keep using the same invitation and chat history. If your saved relay can’t connect you to someone, KithMoot can try the room’s relay for that connection. With Hide my IP address on, you choose whether to trust the host. A stalled call can recover when a relay becomes available. Fixed camera pictures that could stay blank or freeze when joining or reconnecting.",
-        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.310/KithMoot-0.1.310-mac-arm64.zip",
-        "sha256": "f9043a17a8590b4247ce554a38037d8736e56aa5fa93dd641f572c59f2fa5616",
-        "size": 220027693
+        "version": "0.1.311",
+        "name": "0.1.311",
+        "pub_date": "2027-01-02T02:13:04Z",
+        "notes": "Paste up to 32,000 UTF-8 bytes of text into ordinary chat without a file server. Copy the entire prompt even when it’s folded. Older versions show a preview. On everyday calls, open More for the room mixer and meeting controls. Connection details shows signed media status. Warnings still appear on the call. When your device struggles to encode camera video, KithMoot can lower the picture quality earlier, even with the microphone muted. Screen sharing keeps its own quality settings. If a working call loses its connection for several minutes, KithMoot retries more often while you’re both still in the call. In ordinary rooms without a relay, you can try a public relay already listed on your device during a stalled call. Hide my IP address stays on if you enabled it.",
+        "url": "https://kithmoot.forgesworn.dev/apk/desktop/0.1.311/KithMoot-0.1.311-mac-arm64.zip",
+        "sha256": "9de28ddd2d3916e3d6e5f6e459579a4c36f7e8f2bd8863be03594ca4d1c3c3bc",
+        "size": 220033934
       }
     }
   ]
