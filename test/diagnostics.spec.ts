@@ -287,18 +287,26 @@ test('call diagnostics counts skips in this device’s outgoing microphone audio
     await outgoing('Confirmed').click()
     await expect(dialog).toContainText(/Your microphone’s audio (has run without a skip|skipped (once|twice)) since it opened for this call\./)
 
-    // Starve the buffer behind the graph's microphone input three times: the
-    // microphone's own clock stops for about 30 ms while the graph keeps
-    // pulling, as when the device's audio arrives late.
-    await page.evaluate(async () => {
-      const { ctx } = (window as unknown as { __syntheticMic: { ctx: AudioContext } }).__syntheticMic
+    const before = await dialog.innerText()
+    const initialSkips = before.includes('audio skipped twice') ? 2 : before.includes('audio skipped once') ? 1 : 0
+
+    // The detector counts 5–100 ms of silence between live samples. Feed
+    // those samples into the real graph on the tone's clock. Suspending the
+    // source on a page timer also tests Chromium's buffering, which can
+    // absorb the gap or stretch it past 100 ms on a busy runner.
+    const finished = await page.evaluate(() => {
+      const { ctx, gain } = (window as unknown as { __syntheticMic: { ctx: AudioContext; gain: GainNode } }).__syntheticMic
+      const level = gain.gain.value
+      const start = ctx.currentTime + 0.25
       for (let i = 0; i < 3; i++) {
-        await ctx.suspend()
-        await new Promise(resolve => setTimeout(resolve, 30))
-        await ctx.resume()
-        await new Promise(resolve => setTimeout(resolve, 1_000))
+        gain.gain.setValueAtTime(0, start + i)
+        gain.gain.setValueAtTime(level, start + i + 0.03)
       }
+      return start + 2.5
     })
+    await expect.poll(() => page.evaluate(() =>
+      (window as unknown as { __syntheticMic: { ctx: AudioContext } }).__syntheticMic.ctx.currentTime,
+    )).toBeGreaterThan(finished)
     await until('Needs attention')
     await outgoing('Needs attention').click()
     await expect(dialog).toContainText(/Your microphone’s audio skipped \d+ times since it opened for this call\./)
@@ -307,7 +315,7 @@ test('call diagnostics counts skips in this device’s outgoing microphone audio
     const summary = await dialog.getByRole('textbox', { name: 'Support summary preview' }).inputValue()
     const counted = summary.match(/Outgoing audio: Needs attention \(CALL_MIC_SKIPPING\) · since the microphone opened: (\d+) skips, \d+ ms silent/)
     expect(counted, summary).not.toBeNull()
-    expect(Number(counted![1])).toBeGreaterThanOrEqual(3)
+    expect(Number(counted![1])).toBeGreaterThanOrEqual(initialSkips + 3)
     for (const hidden of ['Friend', 'Ada']) expect(summary.includes(hidden)).toBe(false)
   } finally { await Promise.all([context.close(), friendContext.close()]) }
 })

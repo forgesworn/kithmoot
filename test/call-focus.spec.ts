@@ -465,7 +465,10 @@ test('a caller’s trace returns to the foot of their picture when a screen shar
 })
 
 test('a short call window keeps its pictures above one row of controls', async ({ browser, baseURL }) => {
-  test.setTimeout(120_000)
+  // Two callers stay connected through resizes, large type, menus, screen
+  // sharing and docking. Give the whole journey the same budget as the
+  // other call journeys. Keep the individual checks on their own clocks.
+  test.setTimeout(300_000)
   const context = await newDeviceContext(browser, baseURL!)
   const contexts = [context]
   try {
@@ -491,10 +494,11 @@ test('a short call window keeps its pictures above one row of controls', async (
     await shot(page, 'short-call-toolbar')
     await expect.poll(rows).toHaveLength(1)
     expect((await page.locator('#room').boundingBox())!.height).toBeGreaterThanOrEqual(360)
-    for (const button of await controls.all()) {
-      const { height, width } = (await button.boundingBox())!
-      expect(Math.min(height, width)).toBeGreaterThanOrEqual(44)
-    }
+    const targets = await controls.evaluateAll(buttons => buttons.map(button => {
+      const { height, width } = button.getBoundingClientRect()
+      return Math.min(height, width)
+    }))
+    for (const size of targets) expect(size).toBeGreaterThanOrEqual(44)
     await expect(bar.getByRole('button', { name: 'Mic setup' })).toBeVisible()
 
     // A wide window can still have a narrow call beside chat. Test
@@ -508,16 +512,19 @@ test('a short call window keeps its pictures above one row of controls', async (
     await expect(bar.getByRole('button', { name: 'Unmute', exact: true })).toBeVisible()
     await shot(page, 'short-call-large-text')
     await expect.poll(rows).toHaveLength(1)
-    expect(await controls.count()).toBeGreaterThanOrEqual(7)
-    for (const button of await controls.all()) {
-      await expect(button).toHaveAccessibleName(/.+/)
-      expect(await button.evaluate(el => {
-        const box = el.getBoundingClientRect()
-        return box.width >= 44 && box.height >= 44 && [...el.querySelectorAll('span, svg')].every(child => {
-          const rect = child.getBoundingClientRect()
-          return rect.width <= 1 || (rect.left >= box.left && rect.right <= box.right)
-        })
-      }), await button.getAttribute('id') ?? 'call button').toBe(true)
+    // Measure every control in the same frame as the labels beside it.
+    const large = await controls.evaluateAll(buttons => buttons.map(el => {
+      const box = el.getBoundingClientRect()
+      const fits = box.width >= 44 && box.height >= 44 && [...el.querySelectorAll('span, svg')].every(child => {
+        const rect = child.getBoundingClientRect()
+        return rect.width <= 1 || (rect.left >= box.left && rect.right <= box.right)
+      })
+      return { id: el.id, fits }
+    }))
+    expect(large.length).toBeGreaterThanOrEqual(7)
+    for (const [index, { id, fits }] of large.entries()) {
+      await expect(controls.nth(index)).toHaveAccessibleName(/.+/)
+      expect(fits, id || 'call button').toBe(true)
     }
     await page.evaluate(() => {
       document.documentElement.style.removeProperty('font-size')

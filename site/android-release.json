@@ -2,12 +2,12 @@
   "schemaVersion": 1,
   "channel": "production",
   "applicationId": "dev.forgesworn.kithmoot",
-  "versionName": "0.6.288",
-  "versionCode": 311,
+  "versionName": "0.6.289",
+  "versionCode": 312,
   "minSdk": 33,
   "targetSdk": 35,
-  "apkBytes": 93572551,
-  "apkSha256": "9997a5a64ccaa0eb68f490864d87fed6723102def70d13ede6018c98ec2d0d2b",
+  "apkBytes": 93605319,
+  "apkSha256": "221e44585c2b7d9ae465984d00c1dc18901dc99282a2196c13ca64c1f5b797ca",
   "currentCertificateSha256": "135bcabf715216d13b7a596c6f891c3220a7f90826ef8e75930d51b34506a2e9",
   "signatureSchemes": {
     "v1": false,
@@ -24,12 +24,12 @@
       "auth": false
     }
   },
-  "downloadFilename": "kithmoot-0.6.288-production.apk",
+  "downloadFilename": "kithmoot-0.6.289-production.apk",
   "releaseNotes": [
-    "Ordinary calls give the pictures more room. Open More for the mixer and meeting controls.",
-    "Check signed media in More → Connection details. Recording notices, broadcast requests and connection warnings stay on the call.",
-    "When Android reports heat, camera video uses less detail sooner. Quality returns after 90 seconds of cooler readings."
+    "Paste prompts and code up to 32,000 UTF-8 bytes into ordinary chat without a file server.",
+    "Use Read more to open a long message or Copy to take the whole prompt, including its final newline.",
+    "Older versions show a preview. The composer tells you when a larger paste needs an encrypted text document."
   ],
   "applyWhenIdle": true,
-  "published": "2027-01-01T16:16:22Z"
+  "published": "2027-01-02T02:13:24Z"
 }
