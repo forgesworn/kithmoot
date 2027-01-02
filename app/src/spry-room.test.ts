@@ -114,6 +114,25 @@ const credentialFetcher = (paths: string[]): typeof fetch => async url => {
     credential: 'a'.repeat(27) + '=', expiresAt, accessExpiresAt: expiresAt + 86400 })
 }
 
+it('gives a late room offer priority while awaiting approval without redeeming it, until expiry', async () => {
+  vi.useFakeTimers()
+  const { session, deliver } = roomWithoutOffer()
+  const endpoint = 'https://relay.example:3744'
+  const paths: string[] = [], apply = vi.fn()
+  const broker = new SpryRoom(session, undefined, apply, credentialFetcher(paths), undefined, undefined, undefined, { mayUse: () => false })
+  try {
+    expect(broker.hasRoomRelay).toBe(false)
+    deliver({ v: 1, endpoint, token: 'a'.repeat(43), expiresAt: Math.floor(Date.now() / 1000) + 300 })
+    expect(broker.hasRoomRelay).toBe(true)
+    expect(broker.blocked()?.endpoint).toBe(endpoint)
+    await broker.prepare()
+    expect(paths).toEqual([])
+    expect(apply).not.toHaveBeenCalled()
+    vi.setSystemTime(Date.now() + 300_000)
+    expect(broker.hasRoomRelay).toBe(false)
+  } finally { broker.close() }
+})
+
 it('starts an ordinary call at once in a room with no relay offer, and still takes one that arrives', async () => {
   vi.useFakeTimers()
   const endpoint = 'https://relay.example:3744'

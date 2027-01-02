@@ -85,6 +85,22 @@ describe('call relay path check', () => {
     expect(Connection.instances.map(pc => pc.candidates)).toEqual([1, 1])
     expect(Connection.instances.every(pc => pc.closed && pc.onicecandidate === null)).toBe(true)
   })
+  it('sends another echo when ICE selected a fresh pair during the first exchange', async () => {
+    const fresh = selectedRelayStats({ bytesReceived: 0 })
+    fresh.set('old', { ...fresh.get('pair'), id: 'old', bytesReceived: 2048, nominated: false, state: 'waiting' })
+    Connection.reports = [fresh, selectedRelayStats()]
+    const send = Channel.prototype.send
+    let exchanges = 0
+    const spy = vi.spyOn(Channel.prototype, 'send').mockImplementation(function (this: Channel, data: string) {
+      if (Connection.instances[0]?.channel === this && ++exchanges === 2) fresh.get('pair')!.bytesReceived = 64
+      send.call(this, data)
+    })
+    try {
+      await expect(checkCallRelay(relay, new AbortController().signal, 2000)).resolves.toBeUndefined()
+      expect(exchanges).toBe(2)
+      expect(Connection.instances.every(pc => pc.closed)).toBe(true)
+    } finally { spy.mockRestore() }
+  })
   it('rejects a working data channel if the selected path is direct', async () => {
     Connection.relayed = false
     await expect(checkCallRelay(relay, new AbortController().signal, 1000)).rejects.toThrow(CALL_RELAY_CHECK_FAILED)

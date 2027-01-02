@@ -364,7 +364,9 @@ export function installCallStudioPanel(hooks: Hooks) {
     previewShare.replaceChildren()
     dragging = undefined
     roleDraft = undefined
-    if (anchor?.isConnected) anchor.focus({ preventScroll: true })
+    // The Mixer button can go while this is open; More still has it.
+    const back = anchor?.getClientRects().length ? anchor : document.getElementById('callExtras')
+    back?.focus({ preventScroll: true })
     scope = undefined
     anchor = undefined
   })

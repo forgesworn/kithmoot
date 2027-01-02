@@ -385,6 +385,75 @@ for (const { role, path } of [
   })
 }
 
+test('CPU pressure trims the camera through mute changes and leaves the shared screen alone', async ({ browser, baseURL }) => {
+  const a = await newDeviceContext(browser, baseURL!), b = await newDeviceContext(browser, baseURL!)
+  try {
+    for (const context of [a, b]) await context.addInitScript(SYNTHETIC_MIC)
+    await a.addInitScript(() => {
+      // Substitute only the cause reported by the encoder. Use the browser's
+      // own timestamps, track identifiers, frame counts and sender budgets.
+      const win = window as unknown as { __observePeer(pc: RTCPeerConnection): void; __busy?: boolean }
+      win.__observePeer = pc => {
+        const stats = pc.getStats.bind(pc)
+        pc.getStats = async selector => {
+          const report = await stats(selector)
+          if (!win.__busy) return report
+          const changed = new Map()
+          report.forEach((row, id) => changed.set(id, row.type === 'outbound-rtp' && row.kind === 'video'
+            ? { ...row, qualityLimitationReason: 'cpu' } : row))
+          return changed as RTCStatsReport
+        }
+      }
+    })
+    const ada = await a.newPage(), bob = await b.newPage()
+    const room = await createRoom(ada, baseURL!)
+    await joinWithMedia(ada, room, 'Ada')
+    await joinWithMedia(bob, room, 'Bob')
+    await expectToSeeAndHear(bob, 'Bob')
+    const senders = () => ada.evaluate(() => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      return pcs.filter(pc => pc.connectionState === 'connected').flatMap(pc => pc.getSenders())
+        .filter(s => s.track?.kind === 'video').map(s => {
+          const e = s.getParameters().encodings[0]
+          return { id: s.track!.id, active: e.active, bitrate: e.maxBitrate, fps: e.maxFramerate, scale: e.scaleResolutionDownBy }
+        })
+    })
+    const camera = (await senders())[0].id
+    await ada.locator('#toggleScreen').click()
+    await expect(bob.locator('#room .participant[data-self="false"] video.screenPreview:not(.awaitingFrame)').first()).toBeVisible()
+    const share = (await senders()).find(s => s.id !== camera)
+    expect(share?.active).toBe(true)
+    const mic = ada.locator('#toggleMic')
+    await mic.click()
+    await expect(mic).toHaveAttribute('data-on', 'false')
+    await ada.evaluate(() => { (window as unknown as { __busy: boolean }).__busy = true })
+    const budget = async () => (await senders()).find(s => s.id === camera)
+    await expect.poll(budget, { timeout: 20_000 }).toMatchObject({ active: true, bitrate: 300_000, fps: 15 })
+    await mic.click()
+    await expect(mic).toHaveAttribute('data-on', 'true')
+    await expect.poll(budget, { timeout: 25_000 }).toMatchObject({ active: true, bitrate: 120_000, fps: 10 })
+    await mic.click()
+    await expect(mic).toHaveAttribute('data-on', 'false')
+    // Both tracks must still decode through another poll with the mic off.
+    const frames = () => bob.evaluate(async () => {
+      const pcs = (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs
+      const received: Record<string, number> = {}
+      for (const pc of pcs) (await pc.getStats()).forEach(s => {
+        if (s.type === 'inbound-rtp' && s.kind === 'video' && s.framesDecoded) received[s.id] = s.framesDecoded
+      })
+      return received
+    })
+    const before = await frames()
+    expect(Object.keys(before)).toHaveLength(2)
+    await expect.poll(async () => {
+      const next = await frames()
+      return Math.min(...Object.keys(before).map(id => next[id] - before[id]))
+    }, { timeout: 15_000 }).toBeGreaterThan(22)
+    expect(await budget()).toMatchObject({ active: true, bitrate: 120_000, fps: 10 })
+    expect((await senders()).find(s => s.id === share!.id)).toEqual(share)
+  } finally { await a.close(); await b.close() }
+})
+
 test('a stopped fixed-slot share leaves the stage and can restart on the same receiver', async ({ browser, baseURL }) => {
   const sender = await newDeviceContext(browser, baseURL!)
   const receiver = await newDeviceContext(browser, baseURL!)

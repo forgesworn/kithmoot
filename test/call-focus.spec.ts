@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type Page } from '@playwright/test'
-import { SYNTHETIC_MIC, chooseCallLayout, createRoom, inbound, joinWithMedia, nameCreator, newDeviceContext, offerPairing, open, openCall, openCallMore, openNewRoomForm, join } from './browser.js'
+import { SYNTHETIC_MIC, callMoreState, chooseCallLayout, chooseCallMore, createRoom, inbound, joinWithMedia, leaveToChats, nameCreator, newDeviceContext, offerPairing, open, openCall, openCallMore, openNewRoomForm, join } from './browser.js'
 import { testRelays, testRelaysFor, withRelays } from './relays.js'
 
 /**
@@ -59,6 +59,33 @@ async function joinCall(browser: Browser, baseURL: string, url: string, name: st
   await page.locator('#toggleCamera').click()
   await expect(page.locator('#toggleCamera')).toHaveAttribute('data-on', 'true')
   return page
+}
+
+/** An ordinary call, with nobody running a meeting: Mixer and Moderation are
+ *  More's, and no gap is kept for them. More is read first, so a shortcut that
+ *  is not drawn is one this person has, not one that has yet to arrive. */
+async function expectQuietCall(page: Page, runsTheRoom: boolean): Promise<void> {
+  const studio = page.locator('#openCallStudio')
+  const moderation = page.locator('#openCallModeration')
+  await expect.poll(() => callMoreState(page, 'Room mixer…'), { message: 'More offers the mixer' }).not.toBeNull()
+  const meeting = expect(await callMoreState(page, 'Run as a meeting…'), 'More offers the meeting to whoever runs the room')
+  if (runsTheRoom) meeting.not.toBeNull()
+  else meeting.toBeNull()
+  await expect(studio).not.toHaveAttribute('hidden', '')
+  if (runsTheRoom) await expect(moderation).not.toHaveAttribute('hidden', '')
+  await expect(studio).toBeHidden()
+  await expect(moderation).toBeHidden()
+  await expect.poll(() => page.locator('#callAudio').evaluate(bar => {
+    const meters = bar.querySelector('#callAudioActivity')!.getBoundingClientRect()
+    const box = bar.getBoundingClientRect()
+    return {
+      controls: bar.querySelector('#callAudioControls')!.getClientRects().length,
+      spareWidth: Math.round(box.width - meters.width),
+      spareHeight: Math.round(box.height - meters.height),
+      // The desktop app draws camera callers' traces in their pictures.
+      emptyBar: bar.getClientRects().length > 0 && meters.height === 0,
+    }
+  }), { message: 'the meters have the whole bar, or there is no bar' }).toEqual({ controls: 0, spareWidth: 0, spareHeight: 0, emptyBar: false })
 }
 
 test('a voice call leaves messages and the composer in the window', async ({ browser, baseURL }) => {
@@ -438,7 +465,7 @@ test('a caller’s trace returns to the foot of their picture when a screen shar
 })
 
 test('a short call window keeps its pictures above one row of controls', async ({ browser, baseURL }) => {
-  test.setTimeout(90_000)
+  test.setTimeout(120_000)
   const context = await newDeviceContext(browser, baseURL!)
   const contexts = [context]
   try {
@@ -573,8 +600,9 @@ test('a short call window keeps its pictures above one row of controls', async (
         expect(await label.evaluate(el => el.scrollWidth <= el.clientWidth + 1), `the meter shows ${await label.textContent()} in full`).toBe(true)
       }
     }
-    await expect(page.locator('#openCallStudio')).toBeHidden()
-    await expect(page.locator('#openCallModeration')).toBeHidden()
+    await expectQuietCall(page, true)
+    // Bob's window is wide, and Bob runs nothing here.
+    await expectQuietCall(bob, false)
 
     const ownMic = desktop ? previewMic : traces.getByRole('button', { name: 'Microphone settings for this call' })
     const micSettings = page.getByRole('dialog', { name: 'Microphone & background noise' })
@@ -623,8 +651,36 @@ test('a short call window keeps its pictures above one row of controls', async (
     await expect.poll(() => page.evaluate(() => document.fullscreenElement?.id)).toBe('workspaceContent')
     await page.evaluate(() => document.exitFullscreen())
     await page.locator('#callChatToggle').click()
-    await expect(page.locator('#openCallStudio')).toBeVisible()
-    await expect(page.locator('#openCallModeration')).toBeVisible()
+    await expect(page.locator('#chatInput')).toBeHidden()
+    await page.setViewportSize({ width: 1440, height: 900 })
+    await expectQuietCall(page, true)
+    await shot(page, 'quiet-wide-call')
+    // Large text puts the meters away as well, and no empty bar stays behind.
+    expect(await page.evaluate(() => {
+      const root = document.documentElement
+      const tight = root.hasAttribute('data-tight-width')
+      root.setAttribute('data-tight-width', '')
+      const drawn = document.getElementById('callAudio')!.getClientRects().length
+      root.toggleAttribute('data-tight-width', tight)
+      return drawn
+    })).toBe(0)
+    await chooseCallMore(page, 'Room mixer…')
+    await expect(mixer).toBeVisible()
+    await mixer.getByRole('button', { name: 'Done' }).click()
+    await expect(more).toBeFocused()
+
+    // Carried on over the chats list the wide call has no More, so its Mixer
+    // stays in reach there, and goes again with the call back on screen.
+    await leaveToChats(page)
+    await expect(page.locator('#callDock')).toBeVisible()
+    await expect(page.locator('#callDockMore')).toBeHidden()
+    await page.locator('#openCallStudio').click()
+    await expect(mixer).toBeVisible()
+    await mixer.getByRole('button', { name: 'Done' }).click()
+    await expect(page.locator('#openCallStudio')).toBeFocused()
+    await page.locator('#callDockBack').click()
+    await expect(page.locator('#callDock')).toBeHidden()
+    await expectQuietCall(page, true)
   } finally {
     for (const context of contexts) await context.close()
   }

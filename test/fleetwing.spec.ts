@@ -1,5 +1,5 @@
 import { expect, test, type Page } from '@playwright/test'
-import { SYNTHETIC_MIC, closeSettings, createRoom, expectToSeeAndHear, inbound, join, newDeviceContext, open, openCall, openSettings, remotePictures, turnOnMedia, turnOnMicrophone } from './browser.js'
+import { SYNTHETIC_MIC, chooseCallMore, closeSettings, createRoom, expectToSeeAndHear, inbound, join, newDeviceContext, open, openCall, openSettings, remotePictures, showCallConversation, showCallStage, signedMediaDetails, turnOnMedia, turnOnMicrophone } from './browser.js'
 import { testRelays } from './relays.js'
 
 async function choose(page: Page, enabled: boolean) {
@@ -32,10 +32,23 @@ test('ordinary rooms use signed media in both directions, keep it through a shar
     await open(b, url, 'Bo')
     await join(b)
     await turnOnMedia(a)
+    // Alone: nothing has arrived. Left open, the panel follows the call.
+    await chooseCallMore(a, 'Connection details…')
+    const details = a.getByRole('dialog', { name: 'Connection details' })
+    await expect(details).toContainText('Waiting for signed media')
+    await expect(details).not.toContainText('Received signed media')
+    await expect(a.locator('#fleetwingCall')).toBeHidden()
     await turnOnMedia(b)
+    await expect(details).toContainText('Received signed media', { timeout: 20_000 })
+    await expect(details).toContainText('One frame cannot verify everyone')
+    await expect(details).not.toContainText('Waiting for signed media')
+    await details.getByRole('button', { name: 'Close Connection details' }).click()
+    await expect(a.locator('#callExtras')).toBeFocused()
     for (const page of pages) {
-      await expect(page.locator('#fleetwingCall')).toBeVisible()
-      await expect(page.locator('#fleetwingCall')).toContainText('Received signed media', { timeout: 20000 })
+      await page.locator('#toggleMic').focus()
+      await signedMediaDetails(page, 'Received signed media', 30_000)
+      await expect(page.locator('#toggleMic')).toBeFocused()
+      await expect(page.locator('#fleetwingCall')).toBeHidden()
       await expect.poll(() => page.evaluate(transports)).toEqual([true, true, true, true])
     }
     await Promise.all([expectToSeeAndHear(a, 'Ada'), expectToSeeAndHear(b, 'Bo')])
@@ -45,6 +58,19 @@ test('ordinary rooms use signed media in both directions, keep it through a shar
       await expect.poll(async () => (await receiver.evaluate(remotePictures)).filter(frame => frame.spread > 3).length).toBe(2)
       await sender.locator('#toggleScreen').click()
     }
+    // A phone reads the same from its conversation, and is left there.
+    const wide = b.viewportSize()!
+    await b.setViewportSize({ width: 390, height: 844 })
+    // Chat is a pressed state once it swaps the views, not before.
+    await expect(b.locator('#callChatToggle')).toHaveAttribute('aria-pressed', /true|false/)
+    await showCallConversation(b)
+    await expect(b.locator('#callChatBarReturn')).toBeVisible()
+    await b.locator('#chatInput').focus()
+    await signedMediaDetails(b, 'Received signed media')
+    await expect(b.locator('#roomArea')).toHaveAttribute('data-mobile-view', 'chat')
+    await expect(b.locator('#chatInput')).toBeFocused()
+    await showCallStage(b)
+    await b.setViewportSize(wide)
     await choose(a, false)
     await expect.poll(() => a.evaluate(transports)).toEqual([true, true, true, true])
     for (const page of pages) await page.locator('#leaveCall').click()
@@ -57,6 +83,7 @@ test('ordinary rooms use signed media in both directions, keep it through a shar
       await turnOnMedia(page)
     }
     for (const page of pages) {
+      await signedMediaDetails(page, undefined, 30_000)
       await expect(page.locator('#fleetwingCall')).toBeHidden()
       await expect.poll(async () => (await page.evaluate(inbound)).framesDecoded).toBeGreaterThan(2)
       const media = await page.evaluate(transports)
@@ -80,7 +107,8 @@ for (const strictFirst of [true, false]) test(`a default device exchanges signed
     for (const p of strictFirst ? [a, b] : [b, a]) await turnOnMedia(p)
     await Promise.all([expectToSeeAndHear(a, 'Ada'), expectToSeeAndHear(b, 'Bo')])
     for (const page of [a, b]) {
-      await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
+      await signedMediaDetails(page, 'Received signed media', 30_000)
+      await expect(page.locator('#fleetwingCall')).toBeHidden()
       await expect.poll(() => page.evaluate(transports)).toEqual([true, true, true, true])
       expect((await page.evaluate(inbound)).audioEnergy).toBeGreaterThan(0)
     }
@@ -156,6 +184,8 @@ for (const first of ['camera', 'microphone']) test(`two default callers keep the
     for (const [i, page] of [a, b].entries()) {
       await expect.poll(async () => (await links(page)).map(link => link.id)).toEqual(original[i].map(link => link.id))
       await expect.poll(() => working(page, together[i])).toEqual(['ordinary'])
+      // The caller who signed has gone, and what was said about them with them.
+      await signedMediaDetails(page, undefined, 30_000)
       await expect(page.locator('#fleetwingCall')).toBeHidden()
     }
   } finally { await Promise.all(devices.map(d => d.close())) }
@@ -175,6 +205,7 @@ test('an incapable device cannot cause a required device to send ordinary media'
     await join(b)
     await turnOnMedia(b)
     for (const page of [a, b]) {
+      await expect(page.locator('#fleetwingCall')).toBeVisible()
       await expect(page.locator('#fleetwingCall')).toContainText('cannot exchange media')
       expect(await page.evaluate(transports)).toEqual([])
       expect(await page.evaluate(inbound)).toMatchObject({ framesDecoded: 0, audioEnergy: 0 })

@@ -2,7 +2,7 @@ import { expect, type Page } from '@playwright/test'
 import { execFile, execFileSync } from 'node:child_process'
 import { promisify } from 'node:util'
 import { encodeJoinUrl, generateRoomSecret } from '../src/room.js'
-import { SYNTHETIC_MIC, closeSettings, inbound, join, open, openSettings, turnOnMedia } from './browser.js'
+import { SYNTHETIC_MIC, closeSettings, inbound, join, open, openSettings, signedMediaDetails, turnOnMedia } from './browser.js'
 
 const pkg = 'dev.forgesworn.kithmoot.callprobe'
 const path = 'files/browser-fleetwing.json'
@@ -78,7 +78,7 @@ export async function callAndroid(page: Page, baseURL: string, required: 'browse
       await expect(page.locator('#chatLog')).toContainText('Android connected', { timeout: 65_000 })
       await page.locator('#chatInput').fill('Desktop received')
       await page.locator('#chatInput').press('Enter')
-      await expect(page.locator('#fleetwingCall')).toContainText('Received signed media', { timeout: 65_000 })
+      await signedMediaDetails(page, 'Received signed media', 65_000)
       if (turn) {
         const routes = await page.evaluate(async () => {
           const { __pcs } = window as unknown as { __pcs: RTCPeerConnection[] }

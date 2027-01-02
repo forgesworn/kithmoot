@@ -1,7 +1,7 @@
 import { mkdir } from 'node:fs/promises'
 import { resolve } from 'node:path'
 import { test, expect, type Browser, type BrowserContext, type ElementHandle, type Page } from '@playwright/test'
-import { SYNTHETIC_MIC, closeSettings, openSettings, chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, turnOnMedia, join as joinDoor } from './browser.js'
+import { SYNTHETIC_MIC, closeSettings, openSettings, chooseCallLayout, createRoom, inbound, joinWithMedia, newDeviceContext, open, signedMediaDetails, turnOnMedia, join as joinDoor } from './browser.js'
 import { MAX_PORTRAIT_GALLERY_CROP, slotAspect, TILE_GAP, type SlotShape } from '../app/src/call-layout.js'
 
 /**
@@ -820,7 +820,7 @@ test('Fleetwing camera paging changes the actual sender and preserves speech in 
     await turnOnMedia(viewer)
     await turnOnMedia(publisher)
     for (const page of [viewer, publisher]) {
-      await expect(page.locator('#fleetwingCall')).toContainText('Received signed media', { timeout: 20000 })
+      await signedMediaDetails(page, 'Received signed media')
       await expect.poll(async () => (await page.evaluate(inbound)).framesDecoded).toBeGreaterThan(5)
     }
     await chooseView(viewer, 'Gallery')

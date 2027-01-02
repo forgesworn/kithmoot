@@ -3310,6 +3310,13 @@ export class RoomSession {
     assertNodeRoomTransport(this.#admissionTransport, this.#opts.node, this.device)
   }
 
+  /** Stop using a call-scoped relay, including the current allocations.
+   *  Chat and room presence stay up. The next local join can open fresh
+   *  connections once its own relay policy has been checked. */
+  releaseCallConnections(): void {
+    this.#mesh?.standDown('call')
+  }
+
   /** A relay login arrived mid-call: pairs resting after running out of
    * routes start again now. See `Mesh.retryExhausted`. */
   retryExhaustedCallRoutes(): boolean {
@@ -3943,6 +3950,7 @@ export class RoomSession {
       else if (this.#callMayBeRinging(next.id)) bells.push(['answer', next])
     }
     // Local call membership takes effect before a slow relay echoes it.
+    if (next) this.#mesh?.standUp('call')
     if (this.#opts.node || this.#opts.fleetwing || this.#opts.prepareFleetwing) this.#notify()
     try {
       await this.#publishEntry(true)

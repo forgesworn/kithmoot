@@ -239,7 +239,7 @@ test('a refused file can go to another public server, picked from the list the e
 test('a long paste becomes a held file with the notice, and nothing uploads until Send', async ({ browser, baseURL }) => {
   const { page, context, gate } = await setup(browser, baseURL!)
   try {
-    const long = 'word '.repeat(2600)
+    const long = 'word '.repeat(6_500)
     await page.locator('#chatInput').fill(long)
     await page.locator('#chatInput').press('Enter')
     await expect(page.locator('#attachStaged .attachChip .n')).toContainText('message-')
@@ -262,7 +262,7 @@ test('Copy text on a long paste copies the whole paste, and the server only ever
     // A mention, an emoji that straddles character 600 (where the preview is
     // cut), tabs and trailing spaces: the preview the message carries must
     // still be the start of the document, or the copy falls back.
-    const long = `@Ada ${'a'.repeat(594)}\u{1F642}\n` + Array.from({ length: 700 }, (_, i) => `Line ${i + 1}\tof the plan, all of it needed.  `).join('\n')
+    const long = `@Ada ${'a'.repeat(594)}\u{1F642}\n` + Array.from({ length: 900 }, (_, i) => `Line ${i + 1}\tof the plan, all of it needed.  `).join('\n')
     gate.mode = 'serve'
     await page.locator('#chatInput').fill(long)
     await page.locator('#chatInput').press('Enter')
@@ -292,7 +292,7 @@ test('Copy text on a long paste whose document is gone copies the preview and sa
   try {
     await context.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: new URL(baseURL!).origin })
     gate.mode = 'serve'
-    await page.locator('#chatInput').fill('word '.repeat(2600))
+    await page.locator('#chatInput').fill('word '.repeat(6_500))
     await page.locator('#chatInput').press('Enter')
     await expect(page.locator('#fileNoticeTitle')).toHaveText(NOTICE_TITLE)
     await page.locator('#chatInput').press('Enter')
@@ -305,7 +305,7 @@ test('Copy text on a long paste whose document is gone copies the preview and sa
     await page.locator('#messageActionPanel').getByRole('button', { name: 'Copy text', exact: true }).click()
     await expect(page.locator('#status')).toHaveText('Copied the preview only. This file is no longer on blossom.ditto.pub.')
     const copied = await page.evaluate(() => navigator.clipboard.readText())
-    expect(copied.startsWith('Shared full text (13,000 characters).')).toBe(true)
+    expect(copied.startsWith('Shared full text (32,500 characters).')).toBe(true)
     expect(copied.endsWith('…')).toBe(true)
   } finally { await context.close() }
 })

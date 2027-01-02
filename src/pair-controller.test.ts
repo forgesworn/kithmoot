@@ -94,7 +94,7 @@ interface Harness {
   ladder(): LadderState
 }
 
-function harness(opts: { rungLeft?: boolean; opening?: FakeRTCPeerConnection; relayReady?: () => boolean; unavailable?: () => void } = {}): Harness {
+function harness(opts: { rungLeft?: boolean; opening?: FakeRTCPeerConnection; relayReady?: () => boolean; unavailable?: () => void; recovering?: () => boolean } = {}): Harness {
   const clock = testClock()
   const log: string[] = []
   const pc = opts.opening ?? deadConnection()
@@ -131,7 +131,7 @@ function harness(opts: { rungLeft?: boolean; opening?: FakeRTCPeerConnection; re
       h.restsOver += 1
       log.push('rest-over')
     },
-    rest: { baseMs: 4_000 },
+    rest: { baseMs: 4_000, recovering: opts.recovering },
     health: opts.opening ? { ...FAST, graceMs: 8000 } : FAST,
     random: () => 0.5,
     clock,
@@ -230,6 +230,21 @@ describe('a pair that delivers nothing', () => {
 
     // And nothing is rebuilt over and over in place of that.
     expect(h.log.filter((entry) => entry === 'rebuild'), 'the pair was rebuilt in a loop').toHaveLength(1)
+  })
+
+  it('bounds the rest across replacement peers only while recovering an established call', () => {
+    let onCall = true
+    const h = harness({ recovering: () => onCall })
+    h.controller.detach()
+    for (const [n, seconds] of [4, 8, 16, 24, 24, 60].entries()) {
+      if (n === 5) onCall = false
+      h.controller.exhausted()
+      h.clock.advance(seconds * 1000 - 1)
+      expect(h.restsOver).toBe(n)
+      h.clock.advance(1)
+      expect(h.restsOver).toBe(n + 1)
+    }
+    h.controller.close()
   })
 
   it('rests when the mesh says there is no rung left, and then starts again', async () => {

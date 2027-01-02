@@ -1040,6 +1040,59 @@ export async function showCallStage(page: Page): Promise<void> {
   await expect(page.locator('#roomArea')).toHaveAttribute('data-mobile-view', 'call')
 }
 
+/** The other panels More opens, and how to open each again: opening one puts
+ *  the rest away. */
+const otherCallPanels: Record<string, (page: Page) => Promise<void>> = {
+  '#effects': page => openCallEffects(page),
+  '#meetingPanel': page => openCallMeeting(page),
+  '#sharedWindows': page => chooseCallMore(page, 'Manage windows…'),
+}
+
+/** What More > Connection details says about signed media on a call already
+ *  open, read there and nowhere else. Without `says`: that it says nothing.
+ *  The panel's own first answer is awaited, so a missing section means there
+ *  is nothing to say. Not proof that media is signed: the transforms and
+ *  decoded frames beside each use are. Leaves the phone's view, an open panel
+ *  and focus as it found them. */
+export async function signedMediaDetails(page: Page, says?: string, timeout = 20_000): Promise<void> {
+  const focused = await page.evaluateHandle(() => document.activeElement)
+  const conversation = await page.locator('#callChatBarReturn').isVisible()
+  if (conversation) await showCallStage(page)
+  // Opening More would start or join a call that is not open.
+  await expect(page.locator('#deviceControls'), 'Connection details are read on a call already open').toBeVisible()
+  let reopen: string | undefined
+  for (const id of Object.keys(otherCallPanels)) if (await page.locator(`${id}[data-panel="open"]`).count()) reopen = id
+  if (reopen) {
+    await page.locator(`${reopen} .callPanelClose`).click()
+    await expect(page.locator(`${reopen}[data-panel="open"]`)).toHaveCount(0)
+  }
+  const panel = page.getByRole('dialog', { name: 'Connection details' })
+  const close = panel.getByRole('button', { name: 'Close Connection details' })
+  const section = panel.locator('section', { has: page.getByRole('heading', { name: 'Signed media' }) })
+  try {
+    await chooseCallMore(page, 'Connection details…')
+    await expect(panel.getByRole('heading', { name: 'Media from this device' })).toBeVisible({ timeout })
+    if (says) {
+      await expect(section).toContainText(says, { timeout })
+      await expect(section).toContainText('since it joined the call', { timeout })
+    } else await expect(section).toHaveCount(0, { timeout })
+  } catch (error) {
+    // Put the panel away, but report what went wrong first.
+    await close.click({ timeout: 5_000 }).catch(() => {})
+    throw error
+  }
+  await close.click()
+  await expect(panel).toBeHidden()
+  await expect(page.locator('#callConnectionsContent')).toBeEmpty()
+  if (reopen) await otherCallPanels[reopen]!(page)
+  if (conversation) await showCallConversation(page)
+  await focused.evaluate(was => {
+    if (was === document.body) (document.activeElement as HTMLElement | null)?.blur()
+    else if (was instanceof HTMLElement && was.isConnected && was.getClientRects().length) was.focus({ preventScroll: true })
+  })
+  await focused.dispose()
+}
+
 /** Whether this build names a call relay of its own: the web acceptance build
  *  does and the desktop one doesn't (`webServer` in playwright.config.ts). */
 export const namesCallRelay = (): boolean => test.info().project.name !== 'chromium-desktop'

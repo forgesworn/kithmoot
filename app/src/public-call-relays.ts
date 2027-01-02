@@ -41,9 +41,8 @@ interface Saved { v: 1; on: true; lastGood?: { key: string; host: string }; wate
 
 const HEX64 = /^[0-9a-f]{64}$/
 
-function load(store: Store): Saved | undefined {
+function parse(text: string | null): Saved | undefined {
   try {
-    const text = store.getItem(PUBLIC_CALL_RELAYS_KEY)
     if (text === null || text.length > 262_144) return undefined
     const value = JSON.parse(text) as Partial<Saved>
     if (!value || value.v !== 1 || value.on !== true) return undefined
@@ -141,6 +140,8 @@ export interface PublicRelayListing {
 
 export interface PublicCallRelaysOptions {
   store: Store
+  /** A live or docked call can only use adverts already held on this device. */
+  calling?: () => boolean
   /** Runs the one discovery query and returns the raw events. */
   search: (nowSeconds: number) => Promise<unknown[]>
   fetch?: PublicRelayLoginOptions['fetch']
@@ -155,43 +156,121 @@ export class PublicCallRelays {
   #searching?: Promise<PublicRelayListing[]>
   #searchedAt = 0
   #generation = 0
+  /** What storage last held, as read or as written here. Another tab's change
+   *  is a difference from this, never from memory, so a write that failed
+   *  here is not mistaken for one. */
+  #stored: string | null = null
+  /** Another tab's change that `refreshFromStorage` has yet to report. */
+  #unreported = false
+  /** This tab's opt-out could not be stored, so it stands for the visit. */
+  #offForVisit = false
   constructor(private options: PublicCallRelaysOptions) {
-    this.#saved = load(options.store)
+    try { this.#stored = options.store.getItem(PUBLIC_CALL_RELAYS_KEY) } catch { /* Off until switched on for this visit. */ }
+    this.#saved = parse(this.#stored)
     this.#book = new PublicRelayAdvertBook(PUBLIC_RELAY_MAX_TRACKED, this.#saved?.watermarks ?? [])
   }
   #now(): number { return (this.options.now ?? (() => Math.floor(Date.now() / 1000)))() }
-  get enabled(): boolean { return this.#saved !== undefined }
-  get lastGood(): { key: string; host: string } | undefined { return this.#saved?.lastGood }
-  get selected(): string | undefined { return this.#selected }
-  get searchedAt(): number { return this.#searchedAt }
-  #persist(): void {
-    if (!this.#saved) return
-    this.#saved = { ...this.#saved, watermarks: this.#book.watermarks(this.#now()) }
-    try { this.options.store.setItem(PUBLIC_CALL_RELAYS_KEY, JSON.stringify(this.#saved)) } catch { /* Kept for this visit only. */ }
+  get enabled(): boolean { this.#sync(); return this.#saved !== undefined }
+  /** A stopped or forgotten choice cannot be revived by enabling discovery again. */
+  get permissionVersion(): number { this.#sync(); return this.#generation }
+  get lastGood(): { key: string; host: string } | undefined { this.#sync(); return this.#saved?.lastGood }
+  get selected(): string | undefined { this.#sync(); return this.#selected }
+  get searchedAt(): number { this.#sync(); return this.#searchedAt }
+  /** Takes up what another tab saved. True when the switch or the last good
+   *  relay has changed since this last returned true, including a change a
+   *  guard here noticed first. False for this tab's own writes, for
+   *  watermarks alone and when storage cannot be read. Never searches,
+   *  contacts an operator or writes. */
+  refreshFromStorage(withdrawn = false): boolean {
+    // Two writes can be waiting when a background tab wakes. Even if
+    // the switch is back on, honour the intervening deletion first.
+    if (withdrawn && this.#saved) {
+      this.#stored = null
+      this.#restart(undefined)
+      this.#unreported = true
+    }
+    this.#sync()
+    const changed = this.#unreported
+    this.#unreported = false
+    return changed
   }
-  /** Turning it off forgets everything it kept: watermarks, the last good
-   *  relay, adverts, the selection and any login. */
-  setEnabled(on: boolean): void {
+  /** The guard behind every use. It reads only private state, so a getter
+   *  can call it. An opt-out or a forgotten relay in another tab ends this
+   *  tab's permission as it would here. A new last good relay does not: a
+   *  call already running keeps its own. */
+  #sync(): void {
+    let text: string | null
+    try { text = this.options.store.getItem(PUBLIC_CALL_RELAYS_KEY) } catch { return }
+    if (text === this.#stored) return
+    const before = parse(this.#stored), after = parse(text)
+    this.#stored = text
+    if (!after) {
+      if (!before || !this.#saved) return
+      this.#restart(undefined)
+    } else if (!this.#saved) {
+      if (this.#offForVisit) return
+      this.#restart(after)
+    } else {
+      const was = before?.lastGood, good = after.lastGood
+      if (was?.key === good?.key && was?.host === good?.host) return
+      if (good) this.#saved = { ...this.#saved, lastGood: good }
+      else this.#forget()
+    }
+    this.#unreported = true
+  }
+  #restart(saved: Saved | undefined): void {
     this.#generation++
     this.#selected = undefined
     this.#logins.clear()
     this.#searching = undefined
     this.#searchedAt = 0
-    this.#book = new PublicRelayAdvertBook()
-    if (on) { this.#saved = { v: 1, on: true, watermarks: [] }; this.#persist() }
-    else {
-      this.#saved = undefined
-      try { this.options.store.removeItem(PUBLIC_CALL_RELAYS_KEY) } catch { /* Nothing more to clear. */ }
-    }
+    this.#saved = saved
+    this.#book = new PublicRelayAdvertBook(PUBLIC_RELAY_MAX_TRACKED, saved?.watermarks ?? [])
+  }
+  #forget(): void {
+    this.#generation++
+    this.#searching = undefined
+    this.#selected = undefined
+    this.#logins.clear()
+    if (!this.#saved) return
+    const { lastGood: _gone, ...rest } = this.#saved
+    this.#saved = rest
+  }
+  #persist(): void {
+    // Another tab may have opted out since the caller last looked.
+    this.#sync()
+    if (!this.#saved) return
+    this.#saved = { ...this.#saved, watermarks: this.#book.watermarks(this.#now()) }
+    const text = JSON.stringify(this.#saved)
+    try {
+      this.options.store.setItem(PUBLIC_CALL_RELAYS_KEY, text)
+      this.#stored = text
+    } catch { /* Kept for this visit only. */ }
+  }
+  /** Turning it off forgets everything it kept: watermarks, the last good
+   *  relay, adverts, the selection and any login. */
+  setEnabled(on: boolean): void {
+    // The person's choice here replaces anything another tab saved before it.
+    this.#sync()
+    this.#unreported = false
+    this.#offForVisit = false
+    this.#restart(on ? { v: 1, on: true, watermarks: [] } : undefined)
+    if (on) { this.#persist(); return }
+    try {
+      this.options.store.removeItem(PUBLIC_CALL_RELAYS_KEY)
+      this.#stored = null
+    } catch { this.#offForVisit = true }
   }
   /** One discovery query; a second caller shares the one in flight. */
   discover(): Promise<PublicRelayListing[]> {
     if (!this.enabled) return Promise.reject(new Error('Public call relays are off.'))
+    if (this.options.calling?.()) return Promise.resolve(this.listing())
     if (this.#searching) return this.#searching
     const generation = this.#generation
     const work = (async () => {
       const events = await this.options.search(this.#now())
-      if (generation !== this.#generation) return []
+      this.#sync()
+      if (generation !== this.#generation || this.options.calling?.()) return []
       for (const event of events) { try { this.#book.accept(event, this.#now()) } catch { /* Refused: not shown. */ } }
       this.#searchedAt = Date.now()
       this.#persist()
@@ -221,44 +300,68 @@ export class PublicCallRelays {
     }).sort((a, b) => Number(b.lastGood) - Number(a.lastGood) || a.host.localeCompare(b.host) || a.key.localeCompare(b.key))
       .slice(0, PUBLIC_RELAY_QUERY_LIMIT)
   }
-  select(key: string | undefined): void { this.#selected = key && this.#allowed().some(advert => advert.publicKey === key) ? key : undefined }
+  select(key: string | undefined): void {
+    this.#sync()
+    this.#selected = key && this.#allowed().some(advert => advert.publicKey === key) ? key : undefined
+  }
   advert(key: string): PublicRelayAdvert | undefined {
+    this.#sync()
     const advert = this.#book.openFrom(key, this.#now())
     return advert?.host && publicRelayHostAllowed(advert.host) ? advert : undefined
   }
   /** The relays this person chose that a call may use, in order, at most three. */
   callCandidates(): string[] {
-    return [...new Set([this.#selected, this.lastGood?.key].filter((key): key is string => !!key))].slice(0, PUBLIC_RELAY_CALL_OPERATORS)
+    this.#sync()
+    return [...new Set([this.#selected, this.#saved?.lastGood?.key].filter((key): key is string => !!key))].slice(0, PUBLIC_RELAY_CALL_OPERATORS)
   }
   /** A login from the chosen operator: the one already held (from the
    *  check) while it is still good, otherwise a fresh one. */
-  async login(key: string, fresh = false): Promise<PublicRelayLogin> {
+  async login(key: string, use: 'check' | 'start' | 'renew' = 'check'): Promise<PublicRelayLogin> {
     if (!this.enabled) throw new PublicRelayLoginFailed()
-    const held = this.#logins.get(key)
-    if (!fresh && held && held.expiresAt - this.#now() > LOGIN_REUSE_MARGIN_SECONDS) return held
     const advert = this.advert(key)
     if (!advert) throw new PublicRelayLoginFailed()
+    const held = this.#logins.get(key)
+    if (held && use !== 'renew') {
+      const reuse = held.expiresAt - this.#now() > LOGIN_REUSE_MARGIN_SECONDS && this.#matches(held, advert)
+      if (!reuse || use === 'start') this.#logins.delete(key)
+      if (reuse) return held
+    }
     const generation = this.#generation
     const login = await fetchPublicRelayLogin(advert, { fetch: this.options.fetch, now: () => this.#now() })
-    if (generation !== this.#generation) throw new PublicRelayLoginFailed()
-    this.#logins.set(key, login)
+    this.#sync()
+    if (generation !== this.#generation || !this.#matches(login, this.advert(key))) throw new PublicRelayLoginFailed()
+    // Only a check can leave a login for a later join. The call owns its
+    // starts and renewals, including replies arriving after it has ended.
+    if (use === 'check') this.#logins.set(key, login)
     return login
   }
-  dropLogin(key: string): void { this.#logins.delete(key) }
+  #matches(login: PublicRelayLogin, advert: PublicRelayAdvert | undefined): boolean {
+    return advert?.host === login.host && login.urls.every(url => advert.offer?.urls.includes(url))
+  }
+  /** A late check must still refer to the live, chosen login, including
+   *  after a new choice, an opt-out or a replacement advert. */
+  currentChoice(login: PublicRelayLogin): boolean {
+    this.#sync()
+    const chosen = this.#selected ?? this.#saved?.lastGood?.key
+    return !!this.#saved && chosen === login.key && this.#logins.get(chosen) === login &&
+      login.expiresAt - this.#now() > LOGIN_REUSE_MARGIN_SECONDS && this.#matches(login, this.advert(chosen))
+  }
+  dropLogin(login: PublicRelayLogin): void {
+    if (this.#logins.get(login.key) === login) this.#logins.delete(login.key)
+  }
   /** The relay worked: remember it, on this device only, as the last good one. */
   markGood(key: string): void {
+    const generation = this.#generation
     const advert = this.advert(key)
-    if (!this.#saved || !advert?.host) return
+    // Another tab has just stopped or forgotten it: that stands.
+    if (generation !== this.#generation || !this.#saved || !advert?.host) return
     this.#saved = { ...this.#saved, lastGood: { key, host: advert.host } }
     this.#persist()
   }
   /** Stop using a public relay, keeping the switch on. */
   forgetChoice(): void {
-    this.#selected = undefined
-    this.#logins.clear()
-    if (!this.#saved) return
-    const { lastGood: _gone, ...rest } = this.#saved
-    this.#saved = rest
+    this.#sync()
+    this.#forget()
     this.#persist()
   }
 }
@@ -285,7 +388,20 @@ export function publicRelayIceServer(login: PublicRelayLogin): RTCIceServer {
   return { urls: [...login.urls], username: login.username, credential: login.credential }
 }
 
+/** The same call can check another published relay after setup. Count
+ * attempts before any network contact, including checks that fail. */
+export class PublicRelayContacts {
+  #keys = new Set<string>()
+  reserve(key: string): boolean {
+    if (this.#keys.has(key)) return true
+    if (this.#keys.size >= PUBLIC_RELAY_CALL_OPERATORS) return false
+    this.#keys.add(key)
+    return true
+  }
+}
+
 export interface PublicRelayCallHooks {
+  contacts?: PublicRelayContacts
   /** Puts the login's relay in the call, renews it in place, or (undefined)
    *  removes it. Must go through `callRelayPeerConnection` and the same
    *  WebKit filter for `setConfiguration`. */
@@ -295,6 +411,9 @@ export interface PublicRelayCallHooks {
   relayOnly: boolean
   /** Whether a higher-precedence relay has taken over (a Spry offer). */
   superseded?: () => boolean
+  /** An offer awaiting consent blocks a new choice, but the original
+   *  operator must carry on until the room's relay actually takes over. */
+  stopRenewing?: () => boolean
   now?: () => number
   random?: () => number
   setTimer?: (run: () => void, ms: number) => unknown
@@ -306,7 +425,7 @@ export interface PublicRelayCallHooks {
  * One call's use of a discovered relay. Started when the call starts,
  * renewed by the call's existing ICE refresh, dropped when the login lapses
  * or the call ends. Never fails over to anything but the relays this person
- * chose (at most three operators), never searches again mid-call and never
+ * chose (at most three operators), never searches on its own mid-call and never
  * turns a relay-only call direct.
  */
 export class PublicRelayCall {
@@ -314,10 +433,22 @@ export class PublicRelayCall {
   #lapse?: unknown
   #renewing?: Promise<void>
   #ended = false
-  #contacted = new Set<string>()
-  constructor(private relays: PublicCallRelays, private hooks: PublicRelayCallHooks) {}
+  readonly #contacts: PublicRelayContacts
+  readonly #permission: number
+  constructor(private relays: PublicCallRelays, private hooks: PublicRelayCallHooks) {
+    this.#contacts = hooks.contacts ?? new PublicRelayContacts()
+    this.#permission = relays.permissionVersion
+  }
+  #permitted(): boolean {
+    return !this.#ended && this.relays.enabled && this.relays.permissionVersion === this.#permission
+  }
   #now(): number { return (this.hooks.now ?? (() => Math.floor(Date.now() / 1000)))() }
   get active(): boolean { return this.#login !== undefined }
+  /** A recording prompt may have kept the join open past an opt-out,
+   *  a room relay offer or the end of the login. */
+  get readyToJoin(): boolean {
+    return !!this.#login && this.#login.expiresAt > this.#now() && this.#permitted() && !this.hooks.superseded?.()
+  }
   get login(): PublicRelayLogin | undefined { return this.#login }
   #schedule(login: PublicRelayLogin): void {
     const clear = this.hooks.clearTimer ?? ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>))
@@ -329,37 +460,51 @@ export class PublicRelayCall {
     if (this.#ended || this.#login !== login) return
     this.#login = undefined
     this.#lapse = undefined
-    this.relays.dropLogin(login.key)
     this.hooks.apply(undefined, 'lost')
     this.hooks.notice(this.hooks.relayOnly ? PUBLIC_RELAY_LOST_RELAY_ONLY : PUBLIC_RELAY_LOST)
+  }
+  /** Explicit recovery, using only the login that just carried the test
+   *  bytes. No second request, discovery or alternate operator. */
+  useChecked(login: PublicRelayLogin): boolean {
+    if (!this.#permitted() || this.#login || this.hooks.superseded?.() || !this.relays.currentChoice(login)) return false
+    if (!this.#contacts.reserve(login.key)) return false
+    this.relays.dropLogin(login)
+    this.#install(login)
+    return true
+  }
+  #install(login: PublicRelayLogin): void {
+    this.#login = login
+    this.relays.markGood(login.key)
+    this.hooks.apply(login, 'start')
+    this.#schedule(login)
   }
   /** Tries the chosen relays in order. A relay whose advert is not in hand
    *  costs one discovery query for the whole start, never one per relay. */
   async start(): Promise<boolean> {
     const candidates = this.relays.callCandidates()
-    if (this.#ended || candidates.length === 0) return false
+    const selected = this.relays.selected
+    const cancelled = () => !this.#permitted() || this.relays.selected !== selected || this.hooks.superseded?.()
+    if (!candidates.length) return false
     let searched = false
     for (const key of candidates) {
-      if (this.#ended || this.hooks.superseded?.()) return false
-      if (!this.#contacted.has(key) && this.#contacted.size >= PUBLIC_RELAY_CALL_OPERATORS) break
+      if (cancelled()) return false
       if (!this.relays.advert(key) && !searched) {
         searched = true
         try { await this.relays.discover() } catch { /* Shown below if nothing works. */ }
-        if (this.#ended) return false
+        if (cancelled()) return false
       }
+      // Chosen when the call started. Another tab's success may since have
+      // replaced the last good relay; only `cancelled` withdraws this one.
       if (!this.relays.advert(key)) continue
-      this.#contacted.add(key)
+      if (!this.#contacts.reserve(key)) continue
       try {
-        const login = await this.relays.login(key)
-        if (this.#ended || this.hooks.superseded?.()) return false
-        this.#login = login
-        this.relays.markGood(key)
-        this.hooks.apply(login, 'start')
-        this.#schedule(login)
+        const login = await this.relays.login(key, 'start')
+        if (cancelled()) return false
+        this.#install(login)
         return true
       } catch { /* Next chosen relay, if any. */ }
     }
-    if (!this.#ended) this.hooks.notice(PUBLIC_RELAY_START_FAILED)
+    if (!cancelled()) this.hooks.notice(PUBLIC_RELAY_START_FAILED)
     return false
   }
   /** Called from the call's ICE refresh. Renews from the same operator when
@@ -370,24 +515,27 @@ export class PublicRelayCall {
     const login = this.#login
     if (!login || this.#ended) return Promise.resolve()
     if (login.expiresAt - this.#now() > refreshIntervalMs / 1000 + 600) return Promise.resolve()
+    const stopped = () => !this.#permitted() || this.#login !== login ||
+      (this.hooks.stopRenewing ?? this.hooks.superseded)?.()
     const sleep = this.hooks.sleep ?? ((ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)))
     const random = this.hooks.random ?? Math.random
     const work = (async () => {
       await sleep(Math.floor(random() * 30_000))
       let wait = 10_000
       for (;;) {
-        if (this.#ended || this.#login !== login || this.hooks.superseded?.()) return
+        if (stopped()) return
         try {
-          const fresh = await this.relays.login(login.key, true)
-          if (this.#ended || this.#login !== login || this.hooks.superseded?.()) return
+          const fresh = await this.relays.login(login.key, 'renew')
+          if (stopped()) return
           this.#login = fresh
           this.hooks.apply(fresh, 'renew')
           this.#schedule(fresh)
           return
         } catch (error) {
+          if (stopped()) return
           const busy = error instanceof PublicRelayLoginFailed && error.busy
           if (!busy || this.#now() + wait / 1000 >= login.expiresAt - 30) {
-            if (!this.#ended && this.#login === login) this.hooks.notice(PUBLIC_RELAY_RENEW_FAILED)
+            this.hooks.notice(PUBLIC_RELAY_RENEW_FAILED)
             return
           }
           await sleep(wait)
@@ -405,7 +553,6 @@ export class PublicRelayCall {
     this.#ended = true
     if (this.#lapse !== undefined) (this.hooks.clearTimer ?? ((timer: unknown) => clearTimeout(timer as ReturnType<typeof setTimeout>)))(this.#lapse)
     this.#lapse = undefined
-    if (this.#login) this.relays.dropLogin(this.#login.key)
     this.#login = undefined
   }
 }

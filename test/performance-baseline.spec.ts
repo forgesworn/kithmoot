@@ -6,7 +6,7 @@ import { mkdir, writeFile } from 'node:fs/promises'
 import { writeFileSync } from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
-import { chooseCallMore, createRoom, newDeviceContext, open, openCall, openCallMeeting, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
+import { chooseCallMore, createRoom, newDeviceContext, open, openCall, openCallMeeting, signedMediaDetails, turnOnMedia, turnOnMicrophone, SYNTHETIC_MIC, join } from './browser.js'
 import { presentationFaults, readPresentations, type PresentationFrame } from './performance-presentations.js'
 import { performanceSample, mediaFailureSnapshot } from './performance-sample.js'
 import { pairReport, matrix } from './performance-pairs.js'
@@ -687,13 +687,16 @@ for (const workload of workloads) {
           result.mediaFailure = await mediaFailureSnapshot(pages.slice(0, joinedDevices))
           throw error
         })
-        if (fleetwing && remoteSpeakers > 0) {
-          await expect(page.locator('#fleetwingCall')).toContainText('Received signed media')
-        }
         if (!isSpeaker(index)) {
           expect(await page.evaluate(() => ((window as unknown as { __pcs: RTCPeerConnection[] }).__pcs ?? [])
             .some(pc => pc.getSenders().some(sender => sender.track)))).toBe(false)
         }
+      }
+      /** Apart from `expectMedia`, so that opening a panel is in no reported
+       *  time: only a Fleetwing run would pay for it. */
+      async function expectSigned(page: Page, index: number, joinedDevices: number) {
+        const remoteSpeakers = hasCall ? Math.min(joinedDevices, speakers) - Number(isSpeaker(index)) : 0
+        if (fleetwing && remoteSpeakers > 0) await signedMediaDetails(page, 'Received signed media', 30_000)
       }
       async function startShares() {
         if (shares === 2) {
@@ -742,6 +745,7 @@ for (const workload of workloads) {
           }
           await readyPresentations(pages.slice(0, index))
           result.lateJoinReadyMs = Date.now() - started
+          for (const [existingIndex, existing] of pages.slice(0, index).entries()) await expectSigned(existing, existingIndex, index)
         }
         joinPage = page
         const started = Date.now()
@@ -851,6 +855,7 @@ for (const workload of workloads) {
       for (const [index, page] of pages.entries()) {
         await expectMedia(page, index, devices, quietJoin && index === devices - 1)
       }
+      for (const [index, page] of pages.entries()) await expectSigned(page, index, devices)
       await readyPresentations(pages)
       if (presentationCodec && result.presentationCodec) {
         for (const host of pages.slice(0, shares)) {
@@ -883,6 +888,7 @@ for (const workload of workloads) {
         await expect(last.locator('#toggleMic')).toHaveAttribute('data-on', 'false')
         expect(await last.evaluate(() => window.__performanceMicRequests)).toBe(0)
         await expectMedia(last, devices - 1, devices)
+        await expectSigned(last, devices - 1, devices)
       }
       if (studio) await openStudioPreview(pages[0]!)
       if (popout) {

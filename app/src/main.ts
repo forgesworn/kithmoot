@@ -281,6 +281,7 @@ import {
 import { archiveOnlyTransport, renderSavedMessages, savedEpochReadable } from './saved-chat-reader.js'
 import { nearbyChatAvailable, openNearbyChat } from './nearby-chat.js'
 import { ChatLog } from '../../src/chat.js'
+import { fitsInlineDraft } from '../../src/inline-chat.js'
 import { evaluateAccess } from '../../src/access.js'
 import { verifyDeviceCredential } from '../../src/credential.js'
 import { BrowserRoomArchiveStorage, RoomArchive, deleteRoomArchive, reseedRelays, type ReseedTarget } from './room-archive.js'
@@ -476,7 +477,7 @@ import {
 import { diagnosticConnections, recordConnection } from './connection-recorder.js'
 import { installDiagnosticsPanel, type DiagnosticsPanel, type DiagnosticsScope } from './diagnostics-panel.js'
 import { CALL_RELAY_KEY, CALL_RELAY_PROFILE_LIMIT, INVALID_CALL_RELAY_STANDBY, callRelayServers, loadCallRelay, parseCallRelay, saveCallRelay, withCallRelayStandby, type CallRelay, type CallRelayLogin } from './call-relay.js'
-import { PUBLIC_CALL_RELAY_SCOPE, PublicCallRelays, PublicRelayCall, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, PUBLIC_RELAY_START_FAILED, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, publicRelaysMayRun, queryPublicRelayAdverts } from './public-call-relays.js'
+import { PUBLIC_CALL_RELAY_SCOPE, PUBLIC_CALL_RELAYS_KEY, PublicCallRelays, PublicRelayCall, PublicRelayContacts, PUBLIC_RELAY_LOST, PUBLIC_RELAY_LOST_RELAY_ONLY, PUBLIC_RELAY_START_FAILED, publicRelayIceServer, publicRelayPoolHints, publicRelayQueryRelays, queryPublicRelayAdverts } from './public-call-relays.js'
 import type { PublicRelayLogin } from '../../src/public-call-relays.js'
 import { completeSpryPairing, parseSpryPairingInput, loadSpryPairing, saveSpryPairing, removeSpryPairing, loadSavedSpryOffer, saveSpryOffer, loadSpryShare, saveSpryShare, loadSpryConsent, saveSpryConsent, parseAccountSpryPairing, adoptAccountSpryPairing } from './spry-pairing.js'
 import { SpryWithdrawals, SPRY_TEXT, spryRemedy, closedRoomWithdrawal, unpairSpryHere, finishSpryUnpair } from './spry-withdrawals.js'
@@ -597,7 +598,7 @@ import { base64urlnopad } from '@scure/base'
 import { CallWakeLock } from './wake-lock.js'
 import { fleetwingProgress } from './fleetwing-progress.js'
 import { ForwardedRoomCalls } from './forwarded-room-call.js'
-import { FleetwingCalls, loadFleetwing, saveFleetwing, fleetwingNotice, REOPEN as FLEETWING_REOPEN, UNAVAILABLE as FLEETWING_UNAVAILABLE } from './fleetwing-calls.js'
+import { FleetwingCalls, loadFleetwing, saveFleetwing, fleetwingNotices, type FleetwingNotices, REOPEN as FLEETWING_REOPEN, UNAVAILABLE as FLEETWING_UNAVAILABLE } from './fleetwing-calls.js'
 import { BrowserForwarderMediaPipeline } from './forwarder-media.js'
 import { relayOnlyIceConfiguration, relayOnlyAvailable, RELAY_ONLY_NO_RELAY } from './relay-only.js'
 import { SIGNER_SILENT, SIGNER_WAITING, isSignerTimeout } from './signer-timeout.js'
@@ -1248,6 +1249,7 @@ const publicCallRelays = new PublicCallRelays({
     setItem: (key, value) => localStorage.setItem(key, value),
     removeItem: key => localStorage.removeItem(key),
   },
+  calling: () => !!mediaSession()?.call,
   // One query to this device's own default read relays, then the
   // connection is let go: no standing subscription, no relay added.
   search: async now => {
@@ -1258,9 +1260,18 @@ const publicCallRelays = new PublicCallRelays({
   },
 })
 /** Each session's use of a discovered relay for its call, if any. */
-const publicRelayRoutes = new WeakMap<RoomSession, { canChoose(): boolean; start(): Promise<string | undefined>; end(): void }>()
+const publicRelayRoutes = new WeakMap<RoomSession, {
+  canChoose(): boolean
+  start(): Promise<string | undefined>
+  configured(): boolean
+  usingPublic(): boolean
+  activate(): boolean
+  reserveCheck(key: string): boolean
+  recover(login: PublicRelayLogin): boolean
+  end(options?: { keepMissing?: boolean }): void
+}>()
 /** Said in place of the generic notice once a discovered relay is lost. */
-let callRelayLostNotice: string | undefined
+const lostRelayNotices = new WeakMap<RoomSession, string>()
 const browserLink = new BrowserLink(startBrowserLink)
 const standaloneRoom = new StandaloneRoomConnection(localStorage)
 const browserRoomConnections = new BrowserRoomConnections(browserLink, standaloneRoom)
@@ -1407,18 +1418,37 @@ function checkCredentials(): void {
  * the room's link named its own servers - and the person waited on a
  * promise nobody had made. Read by `connectingWord`.
  */
-let turnRelayConfigured = false
+function hasCallRelay(s = mediaSession()): boolean {
+  return !!s && !!publicRelayRoutes.get(s)?.configured()
+}
+const missingRelays = new WeakSet<RoomSession>()
 
 /** Says in the call that no relay is available (`missing`), or puts the note
  *  away. Shown only when it matters: a refused relay-only call, or a failed
  *  connection with no relay. */
-function noteRelayMissing(missing: boolean): void {
+function noteRelayMissing(missing: boolean, owner = mediaSession()): void {
+  if (owner) {
+    if (missing) missingRelays.add(owner)
+    else missingRelays.delete(owner)
+  }
+  if (owner === mediaSession()) renderRelayMissing()
+}
+
+function renderRelayMissing(): void {
+  const s = mediaSession()
+  const missing = !!s && missingRelays.has(s)
   const note = $('relayMissingNote')
-  note.textContent = callRelayLostNotice ?? RELAY_MISSING_NOTICE
+  note.textContent = (s && lostRelayNotices.get(s)) ?? RELAY_MISSING_NOTICE
   note.hidden = !missing
-  const canChoose = missing && !dockedCall && session && publicRelayRoutes.get(session)?.canChoose()
-  $('relayFindBeforeCall').hidden = !canChoose || !!session?.call
-  $('relayFindAfterCall').hidden = !canChoose || !session?.call
+  const canChoose = missing && !dockedCall && publicRelayRoutes.get(s)?.canChoose()
+  $('relayFindBeforeCall').hidden = !canChoose || !!s?.call
+  const after = $('relayFindAfterCall')
+  after.hidden = !canChoose || !canRescueCall(s)
+  if (!after.hidden) {
+    const listed = listedRelaysAvailable()
+    after.dataset.action = listed ? 'listed' : 'leave'
+    after.textContent = listed ? 'Choose a public relay for this call' : 'Leave call and choose a public relay'
+  }
   renderCallDiagnosticsEntry()
 }
 
@@ -8223,9 +8253,10 @@ const peerAssist = installPeerAssist({
         fast = standbyRoute.update(pc, stats)
       }
       if (speechSetting.checked) {
-        const sending = pc?.connectionState === 'connected' && cameraTrack?.readyState === 'live' &&
-          micTrack?.readyState === 'live' && micTrack.enabled
-        speechPriority.update(key, pc, stats, sending ? micTrack?.id : undefined, sending ? cameraTrack?.id : undefined)
+        const camera = pc?.connectionState === 'connected' && cameraTrack?.readyState === 'live' && cameraTrack.enabled
+          ? cameraTrack.id : undefined
+        const mic = camera && micTrack?.readyState === 'live' && micTrack.enabled ? micTrack.id : undefined
+        speechPriority.update(key, pc, stats, mic, camera)
       }
       return fast
     },
@@ -9177,6 +9208,7 @@ function clearJoinWords(): void {
 async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promise<JoinOutcome> {
   const s = session
   if (s && joinUnderWay?.session === s) return joinUnderWay.outcome
+  joinUnderWay?.abandon()
   clearJoinWords()
   const progress = new JoinProgress({
     slow: message => { if (session === s) setStatus(joinWords = message, 'progress') },
@@ -9195,8 +9227,17 @@ async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promi
       callJoinsInProgress--
     }
   }
+  // A refused or abandoned join must leave no login or contact budget
+  // for the next attempt, even if the room itself remains open.
+  const releaseUnusedRelay = () => {
+    if (s && !s.call) publicRelayRoutes.get(s)?.end({ keepMissing: true })
+  }
   const outcome = run()
-  const mine = s ? { session: s, outcome, abandon: () => { progress.end(); clearJoinWords() } } : undefined
+  const mine = s ? { session: s, outcome, abandon: () => {
+    progress.end()
+    releaseUnusedRelay()
+    clearJoinWords()
+  } } : undefined
   joinUnderWay = mine
   // Abandoned, it leaves the status line to whatever came after it.
   const current = (): boolean => joinUnderWay === mine
@@ -9221,7 +9262,11 @@ async function joinCall(options: { screenShare?: MediaStreamTrack } = {}): Promi
     throw error
   } finally {
     progress.end()
-    if (current()) joinUnderWay = undefined
+    if (current()) {
+      releaseUnusedRelay()
+      joinUnderWay = undefined
+      renderRelayMissing()
+    }
   }
 }
 
@@ -9301,14 +9346,15 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack }, 
   }
   // Below the room's own TURN or Spry offer, above the default: a relay
   // the person chose from public adverts, asked for a login now.
-  const publicProblem = await progress.wait('relay', Promise.resolve(publicRelayRoutes.get(s)?.start())).catch(() => undefined)
+  const publicRoute = publicRelayRoutes.get(s)
+  const publicProblem = await progress.wait('relay', Promise.resolve(publicRoute?.start())).catch(() => undefined)
   if (moved()) return stopped()
   await progress.wait('servers', Promise.resolve(sessionIcePrepare.get(s)?.()))
   if (moved()) return stopped()
   await waitForExistingCall(s, callPresenceReadyAt.get(s) ?? 0)
   if (moved()) return stopped()
   // “Hide my IP address” with no relay: refuse the call, never fall back to direct.
-  if (sessionRelayBlocked.get(s) === true) {
+  if (sessionRelayBlocked.get(s) === true && !publicRoute?.usingPublic()) {
     noteRelayMissing(true)
     // The call screen is not open, so the status line carries both.
     throw new Error(`${RELAY_ONLY_NO_RELAY} ${publicProblem ?? RELAY_MISSING_NOTICE}`)
@@ -9339,6 +9385,16 @@ async function joinCallNow({ screenShare }: { screenShare?: MediaStreamTrack }, 
   pendingCallJoin = pending
   try {
     await s.setCallAway(document.hidden)
+    if (moved()) return stopped()
+    // A pending login is private to this join. Do not put it on an
+    // existing connection while waiting for recording consent.
+    if (publicRoute && !publicRoute.activate()) {
+      if (sessionRelayBlocked.get(s)) {
+        noteRelayMissing(true)
+        throw new Error(RELAY_ONLY_NO_RELAY)
+      }
+      throw new PersonError('Your call relay choice changed. Join again to use the current settings.')
+    }
     const announced = s.setCall({ id, since: nowSeconds() }, { rollbackOnFailure: true })
     // This device is on the call from here, and the relay may take its time
     // to confirm it. Say so now: a button still reading Join would leave. A
@@ -9487,6 +9543,8 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
         // live with no call is exactly what `publishActiveTracks` puts back on
         // one. Moving the generation on makes it stop itself when it lands.
         endCallGeneration()
+        // A new join may start before the old leave is acknowledged.
+        if (s) publicRelayRoutes.get(s)?.end()
       },
       detachOutboundTracks: () => {
         if (reason === 'preempted') s?.publishTracks([], { audience })
@@ -9520,7 +9578,6 @@ async function leaveCall(reason: 'user' | 'preempted' = 'user'): Promise<void> {
     // repaint below is the one that draws it.
     if (leave === leaves) leavingCall = false
     if (!rejoined()) {
-      if (s) publicRelayRoutes.get(s)?.end()
       // Another room opened meanwhile has put this one's call away already.
       if (session === s) {
         putAway()
@@ -12152,15 +12209,27 @@ function render(views: ParticipantView[], me: string): void {
 /** The call's half of `render`: this device's roles, remote sound, tiles and
  *  call controls, for whichever session carries the call. */
 const convergingCalls = new WeakSet<RoomSession>()
+/** What this device's call says about its media: on the call when it needs
+ *  attention, in Connection details when it is working. A forwarded call
+ *  speaks for itself, and only on the call. */
+function callMediaNotices(owner: RoomSession | undefined, views: ParticipantView[]): FleetwingNotices {
+  const ownCall = owner?.call
+  if (!owner || !ownCall) return { stage: '', details: [] }
+  const forwarded = forwardedCalls.get(owner)
+  if (forwarded) return { stage: forwarded.notice(), details: [] }
+  const automatic = automaticFleetwing.get(owner)
+  const mode = fleetwingSessions.get(owner) ?? (automatic?.join === owner.callJoin ? automatic?.mode : undefined)
+  return fleetwingNotices(mode, views, ownCall.id, owner.device, owner.requiresFleetwing, owner.fleetwingPreparation)
+}
+/** Set once Connection details exists, further down this file. */
+let signedMediaChanged = (): void => {}
 function renderCallMedia(views: ParticipantView[], me: string): void {
   const owner = mediaSession()
   const ownCall = owner?.call
-  const automatic = owner && automaticFleetwing.get(owner)
-  const mode = owner && (fleetwingSessions.get(owner) ?? (automatic && automatic.join === owner.callJoin ? automatic.mode : undefined))
-  const notice = owner && ownCall ? forwardedCalls.get(owner)?.notice() ?? fleetwingNotice(mode, views, ownCall.id, owner.device,
-    owner.requiresFleetwing, owner.fleetwingPreparation) : ''
+  const notice = callMediaNotices(owner, views).stage
   setIfChanged($('fleetwingCall'), notice)
   $('fleetwingCall').hidden = !notice
+  signedMediaChanged()
   let declineNotice = ''
   if (owner && ownCall) {
     let shown = shownDeclines.get(owner)
@@ -13353,7 +13422,7 @@ function connectingWord(device: string): string {
   if (route.exhausted) return 'could not connect, trying again'
   switch (route.tier) {
     case 'turn':
-      return turnRelayConfigured ? 'connecting via relay…' : 'no relay server, still trying…'
+      return hasCallRelay() ? 'connecting via relay…' : 'no relay server, still trying…'
     case 'assist':
       return `connecting via ${nameOfDevice(route.endpoint)}…`
     case 'forwarder':
@@ -15092,6 +15161,7 @@ function bindCallStudio(s?: RoomSession): void {
   } catch {
     $('openCallStudio').hidden = true
   }
+  renderCallShortcuts()
 }
 
 function readCallStudio(held = studioBinding): void {
@@ -16967,6 +17037,25 @@ $('resumeStage').addEventListener('click', () => {
 })
 $('startStage').addEventListener('click', () => { startStage().catch(err => setStatus(describeError(err))) })
 
+/** Mixer and Moderation stand beside the meters only for somebody running a
+ *  meeting. On an ordinary call they are idle: not drawn, and offered by More,
+ *  which reads `hidden` for what this person may use. A call carried on over
+ *  another room has no More when it is wide, so there Mixer stays. */
+function renderCallShortcuts(): void {
+  const away = docked()
+  const s = mediaSession()
+  const meeting = !away && !!s?.call && !!roomMeeting(s)?.on
+  const mixing = meeting && studioBinding?.session === s && studioStageRole(studioRole(studioBinding))
+  for (const [id, idle] of [['openCallStudio', !away && !mixing], ['openCallModeration', !meeting]] as const) {
+    const button = $(id)
+    if (button.hasAttribute('data-idle') === idle) continue
+    // Keep a keyboard user's place when the button they are on goes.
+    const focused = idle && document.activeElement === button
+    button.toggleAttribute('data-idle', idle)
+    if (focused) $('callExtras').focus({ preventScroll: true })
+  }
+}
+
 /** Meeting mode, as each person needs it: the notice and the hand for an
  *  attendee, the stage and the recorder for whoever runs the room. */
 function renderMeeting(): void {
@@ -17016,6 +17105,9 @@ function renderMeeting(): void {
   $('callRaisedHands').textContent = String(hands.length)
   const raised = `${hands.length} ${hands.length === 1 ? 'hand' : 'hands'} raised`
   moderation.setAttribute('aria-label', hands.length ? `Moderation, ${raised}` : 'Moderation')
+  // A raised hand needs an answer, so it keeps its button on a narrow call too.
+  moderation.toggleAttribute('data-hands', hands.length > 0)
+  renderCallShortcuts()
   if (on) {
     const label = audio ? 'Live audio' : 'Meeting mode'
     $('meetingNoticeText').textContent = policy?.stage
@@ -22267,6 +22359,13 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     const allowsPublicRelay = !roomNode && !chatOnly && !isQuietPolicy(roomPolicy)
     const ownConnections = new Set<string>()
     const latestConnections = new Map<string, RTCPeerConnection>()
+    // A healthy peer in a group says nothing about the other callers.
+    const troubledDevices = new Set<string>()
+    const clearTrouble = (s: RoomSession) => {
+      if (troubledDevices.size) return
+      callConnectionTrouble.delete(s)
+      if (!lostRelayNotices.has(s)) noteRelayMissing(false, s)
+    }
     // Receiver binding, video recovery and uplink sampling share this
     // registry. Pinned node factories must register their peers here too.
     const registerConnection = (pc: RTCPeerConnection, context?: PeerContext) => {
@@ -22289,14 +22388,19 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
             // An unmute while a failed connection was absent from the registry.
             standbyMicrophone.resume(pc, micTrack)
           }
-          if (created && callConnectionTrouble.delete(created)) renderCallDiagnosticsEntry()
+          if (created?.call && latestConnections.get(key) === pc) {
+            troubledDevices.delete(context?.remoteDevice ?? key)
+            clearTrouble(created)
+          }
           // The calls-full note goes once the call reaches everybody.
           if (!$('nodeCallsFullNote').hidden) updateUi()
           return
         }
-        if (created && (pc.connectionState === 'failed' || pc.connectionState === 'disconnected')) {
+        if (created?.call && latestConnections.get(key) === pc &&
+            (pc.connectionState === 'failed' || pc.connectionState === 'disconnected')) {
+          troubledDevices.add(context?.remoteDevice ?? key)
           callConnectionTrouble.add(created)
-          if (!roomNode && !turnRelayConfigured) noteRelayMissing(true)
+          if (!roomNode && !hasCallRelay(created)) noteRelayMissing(true, created)
           else renderCallDiagnosticsEntry()
         }
         if (pc.connectionState !== 'closed' && pc.connectionState !== 'failed') return
@@ -22307,7 +22411,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     }
     let created: RoomSession | undefined
     const reportMissingRelay = () => {
-      if (created?.call && mediaSession() === created && !turnRelayConfigured) noteRelayMissing(true)
+      if (created?.call && !hasCallRelay(created)) noteRelayMissing(true, created)
     }
     let nodeRuntime: BrowserNodeRuntime | undefined
     if (roomNode) {
@@ -22382,10 +22486,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // that is not a call work. Only a call is refused (`joinCall`), and the
     // peer factory below still never builds a non-relay configuration.
     const relayBlocked = !roomNode && relayOnly && !relayOnlyAvailable(resolvedIceServers)
-    turnRelayConfigured = !!roomNode || hasRelay(resolvedIceServers)
-    // Never shown merely because no relay is configured: only when a
-    // relay-only call is refused, or a connection fails with no relay.
-    noteRelayMissing(false)
+
+    if (!dockedCall) noteRelayMissing(false)
 
     // A real RTCPeerConnection genuinely has everything RTCPeerConnectionLike
     // needs - its on* handlers just carry the full, specific DOM event type
@@ -22411,7 +22513,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // refresh that fails leaves the last good list in place.
     // A docked call keeps refreshing its own credentials while another room
     // is on screen, so the guard is the session, not the screen.
-    let spryActive = false
+    let spryActive = false, sprySeen = false
     // A relay found over Nostr for this call (app/src/public-call-relays.ts).
     // While its call lasts it stands in for the default relay, so the
     // default is not fetched over it, and once lost nothing replaces it but
@@ -22419,6 +22521,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     // for relay-only.
     let publicCall: PublicRelayCall | undefined
     let publicRelayInUse = false
+    let contacts = new PublicRelayContacts()
     let beforePublicRelay: RTCIceServer[] | undefined
     const roomTurn = !isDefaultIceUrls(roomIceUrls) && roomIceUrls.some(url => /^turns?:/i.test(url))
     const alive = (): boolean => created ? session === created || dockedCall?.session === created : generation === roomGeneration
@@ -22433,9 +22536,10 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         ? hasRelay(servers) ? relayOnlyIceConfiguration(servers) : { iceServers: [], iceTransportPolicy: 'relay' as const }
         : { iceServers: servers }
       callRelaySetConfiguration(pc, { ...config, ...next })
+      if (!restart || !hasRelay(servers)) spryRenewals?.cancel(pc)
       if (!restart) return
       const wait = relayLoginDelayMs(deviceId, connectionDevices.get(pc) ?? '', pc.connectionState === 'connected', Date.now())
-      if (!hasRelay(servers) || !spryRenewals?.renew(pc, wait, relayOnly)) pc.restartIce()
+      if (!hasRelay(servers) || !spryRenewals?.renew(pc, wait, relayOnly, config.iceServers)) pc.restartIce()
     }
     // A pair already trying TURN has a relay it did not hold before, and gets
     // a fresh clock to use it. Only after it is installed on that connection.
@@ -22446,17 +22550,18 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
     let pendingIceRefresh: Promise<void> | undefined
     const refreshIce = (): Promise<void> => {
       if (roomNode || deviceRelay) return Promise.resolve()
-      if (spryActive) return Promise.resolve()
       if (publicCall) {
         // Renewal runs only while this session has a call.
         if (publicCall.active && created?.call) void publicCall.renew(ICE_REFRESH_MS)
         return Promise.resolve()
       }
+      // A withdrawal never starts an automatic search for a replacement.
+      if (sprySeen) return Promise.resolve()
       if (pendingIceRefresh) return pendingIceRefresh
       pendingIceRefresh = resolveIceServers(roomIceUrls, deviceRelay)
         .then((resolved) => {
           if (!alive()) return
-          if (spryActive || publicCall) return
+          if (sprySeen || publicCall) return
           const fresh = withDeviceStun(resolved, deviceStun)
           // A transient mint failure must not discard a still-valid relay
           // credential, including for an ordinary call behind restrictive NAT.
@@ -22469,9 +22574,10 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           const gained = gainsRelay(resolvedIceServers, fresh)
           resolvedIceServers = fresh
           stunOnly = withoutTurn(fresh)
-          turnRelayConfigured = hasRelay(fresh)
-          if (created) sessionRelayBlocked.set(created, relayOnly && !turnRelayConfigured)
-          if (turnRelayConfigured && created === mediaSession()) noteRelayMissing(false)
+          if (created) {
+            sessionRelayBlocked.set(created, relayOnly && !hasRelay(fresh))
+            if (hasRelay(fresh)) noteRelayMissing(false, created)
+          }
           // A retry may finish after the TURN rung was created without a
           // login. Give that rung the newly available relay and restart its
           // gathering; healthy direct media is left alone.
@@ -22841,6 +22947,11 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       const isDocked = dockedCall?.session === s
       if (session !== s && !isDocked) return
       savedFallback?.setJoin(s.callJoin)
+      if (troubledDevices.size) {
+        const present = new Set(views.flatMap(v => v.devices))
+        for (const device of troubledDevices) if (!present.has(device)) troubledDevices.delete(device)
+        clearTrouble(s)
+      }
       ingestLiveRecordings(s)
       if (s === mediaSession()) {
         const byDevice = new Map<string, string[]>()
@@ -22895,9 +23006,8 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       const gained = gainsRelay(resolvedIceServers, servers)
       resolvedIceServers = servers
       stunOnly = withoutTurn(resolvedIceServers)
-      turnRelayConfigured = hasRelay(resolvedIceServers)
-      sessionRelayBlocked.set(s, relayOnly && !turnRelayConfigured)
-      if (turnRelayConfigured) noteRelayMissing(false)
+      sessionRelayBlocked.set(s, relayOnly && !hasRelay(resolvedIceServers))
+      if (hasRelay(resolvedIceServers)) noteRelayMissing(false, s)
       let failed = false
       // Failed transports leave the media registry before a late login
       // arrives. They can still restart until this room replaces them.
@@ -22938,9 +23048,17 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
           if (gained) s.retryExhaustedCallRoutes()
           return
         }
-        spryActive = true
-        // The room's Spry offer outranks a discovered relay.
-        if (publicCall) { publicCall.end(); publicCall = undefined; publicRelayInUse = false; beforePublicRelay = undefined; callRelayLostNotice = undefined }
+        sprySeen = true
+        spryActive = hasRelay(servers)
+        // Only a working room relay can take over a live public call.
+        if (!spryActive && publicCall?.active) return
+        if (spryActive && publicCall) {
+          publicCall.end()
+          publicCall = undefined
+          publicRelayInUse = false
+          beforePublicRelay = undefined
+          lostRelayNotices.delete(s)
+        }
         applyCallServers(withDeviceStun(servers, deviceStun))
       }, (input, init) => accountNetwork.fetch(input, init), deviceSk, saved?.offer,
       (offer, pairing, shared) => { try { saveSpryOffer(localStorage, s.participant, s.roomId, offer, pairing, shared) } catch { /* Kept for this visit only. */ } },
@@ -23036,48 +23154,83 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       if (relayOnly) {
         resolvedIceServers = base
         stunOnly = withoutTurn(base)
-        turnRelayConfigured = false
         sessionRelayBlocked.set(s, true)
       } else applyCallServers(base)
     }
     const canChoose = () => alive() && accountNetwork.nostr && allowsPublicRelay &&
-      !spryActive && !roomTurn && !ownCallRelayConfigured() &&
-      publicRelaysMayRun({ enabled: true, spryPairing: !!spryPairing, handEntered: !!deviceRelay })
+      !spryActive && !spryRooms.get(s)?.hasRoomRelay && !roomTurn && !ownCallRelayConfigured() &&
+      !deviceRelay
+    const publicRoute = (failed?: (text: string) => void) => new PublicRelayCall(publicCallRelays, {
+      apply: (login, why) => {
+        // Recover an existing call immediately. A new call checks the
+        // login again after any prompts, just before announcing itself.
+        if (s.call || publicRelayInUse) applyPublicRelay(login, why)
+      }, contacts,
+      relayOnly,
+      superseded: () => !canChoose(),
+      stopRenewing: () => !alive() || spryActive || !accountNetwork.nostr || ownCallRelayConfigured(),
+      notice: text => {
+        if (!alive()) return
+        if (text === PUBLIC_RELAY_START_FAILED) failed?.(text)
+        if (text === PUBLIC_RELAY_LOST || text === PUBLIC_RELAY_LOST_RELAY_ONLY) { lostRelayNotices.set(s, text); noteRelayMissing(true, s) }
+        else setStatus(text)
+      },
+    })
     publicRelayRoutes.set(s, {
       canChoose,
+      configured: () => !!roomNode || hasRelay(resolvedIceServers),
+      usingPublic: () => !!publicCall?.active,
+      activate: () => {
+        if (!publicCall) return true
+        if (!publicCall.readyToJoin) return false
+        if (!publicRelayInUse) applyPublicRelay(publicCall.login, 'start')
+        return true
+      },
+      reserveCheck: key => contacts.reserve(key),
       start: async () => {
         if (!canChoose() || publicCall || !publicCallRelays.enabled) return
         let problem: string | undefined
-        const call = new PublicRelayCall(publicCallRelays, {
-          apply: applyPublicRelay,
-          relayOnly,
-          superseded: () => !canChoose(),
-          notice: text => {
-            if (!alive()) return
-            if (text === PUBLIC_RELAY_START_FAILED) problem = text
-            if (text === PUBLIC_RELAY_LOST || text === PUBLIC_RELAY_LOST_RELAY_ONLY) { callRelayLostNotice = text; noteRelayMissing(true) }
-            else setStatus(text)
-          },
-        })
+        const call = publicRoute(text => { problem = text })
         publicCall = call
         if (!await call.start() && publicCall === call) publicCall = undefined
         return problem
       },
-      end: () => {
+      recover: login => {
+        if (!canChoose() || !canRescueCall(s) || publicCall?.active) return false
+        const next = publicRoute()
+        if (!next.useChecked(login)) return false
+        publicCall?.end()
+        publicCall = next
+        lostRelayNotices.delete(s)
+        return true
+      },
+      end: ({ keepMissing } = {}) => {
         const call = publicCall
+        contacts = new PublicRelayContacts()
+        troubledDevices.clear()
+        callConnectionTrouble.delete(s)
+        if (!keepMissing) missingRelays.delete(s)
         publicCall = undefined
         call?.end()
-        callRelayLostNotice = undefined
+        lostRelayNotices.delete(s)
         if (publicRelayInUse && !spryActive && beforePublicRelay) {
-          // The call is over: back to what the room had, with no restart.
+          // RTCConfiguration alone cannot release an active allocation.
+          // Drop these transports and keep the room and chat open.
+          s.releaseCallConnections()
           resolvedIceServers = liveIceServers(beforePublicRelay)
           stunOnly = withoutTurn(resolvedIceServers)
-          turnRelayConfigured = hasRelay(resolvedIceServers)
           sessionRelayBlocked.set(s, relayOnly && !relayOnlyAvailable(resolvedIceServers))
         }
         publicRelayInUse = false
         beforePublicRelay = undefined
+        if (s === mediaSession()) renderRelayMissing()
       },
+    })
+    s.onDescriptor(() => {
+      if (s !== session || dockedCall) return
+      if (missingRelays.has(s)) renderRelayMissing()
+      if (!$('settingsPane').hidden && !document.querySelector<HTMLElement>('[data-settings-page="callPublic"]')?.hidden &&
+          publicRelaysOutranked()) renderPublicRelays()
     })
     await s.join(chatOnly || forwarding ? [] : currentAdverts(), chatOnly || forwarding ? {} : currentClaims())
     callPresenceReadyAt.set(s, Date.now() + 2500)
@@ -25541,13 +25694,13 @@ function dockCall(room: KnownRoom): void {
 function resumeDockedCall(): void {
   const c = dockedCall
   if (!c) return
-  closeSpryRoom(c.session)
   closeAccountMessageViews()
   dockedCall = undefined
   delete document.documentElement.dataset.callDocked
   restoreRoomUi(c.ui)
   const s = c.session
   session = s
+  renderRelayMissing()
   renderApprovals()
   sessionTransport = c.transport
   quietTransport = c.quiet
@@ -25607,6 +25760,7 @@ async function endDockedCall(reason: 'user' | 'preempted' = 'user', notice?: str
   if (key && reason === 'user') callTabLock.release(key)
   if (c.iceRefreshTimer !== undefined) clearInterval(c.iceRefreshTimer)
   publicRelayRoutes.get(c.session)?.end()
+  closeSpryRoom(c.session)
   closeAuthorityDesk(c.session)
   tearDownCallMedia()
   closeRoomLogo(c.session)
@@ -25695,6 +25849,7 @@ function renderDock(): void {
     collapse.setAttribute('aria-expanded', String(!hideGallery))
   }
   dock.hidden = !c
+  renderCallShortcuts()
   if (!c) return
   const text = dockLabel(c.label)
   if ($('callDockText').textContent !== text) $('callDockText').textContent = text
@@ -26783,7 +26938,8 @@ const callConnections = new CallConnectionsPanel($('callConnectionsContent'), as
   })))
   if (mediaSession() !== s) throw Error('Call changed')
   return { room, people }
-})
+}, () => { const s = mediaSession(); return callMediaNotices(s, s?.participants() ?? []).details })
+signedMediaChanged = () => callConnections.signedChanged()
 const callMore = installCallMore({
   invitePeople: () => roomMenuModel().invite ? () => openInviteDialog(false, $('callExtras')) : undefined,
   ipHidden: () => { const s = mediaSession(); return !!s && sessionRelayOnly.get(s) === true },
@@ -29380,17 +29536,38 @@ function ownCallRelayConfigured(): boolean {
     return !!(participant && ownSpryPairing(participant)) || !!loadCallRelay(localStorage)
   } catch { return true }
 }
-// Discovery belongs between calls, including when a call is docked in
-// another room. Recheck the room after leaving before opening Settings.
-function publicRelaysOutranked(): boolean {
-  return !!mediaSession()?.call || !!joinUnderWay || ownCallRelayConfigured() ||
-    !!session && !publicRelayRoutes.get(session)?.canChoose()
+// During a call the picker can use only unexpired adverts from before
+// joining. A fresh lookup always requires an explicit exit first.
+function listedRelaysAvailable(): boolean {
+  return publicCallRelays.enabled && publicCallRelays.listing().length > 0
 }
-async function choosePublicRelay(leave: boolean): Promise<void> {
-  const owner = session
-  if (!owner || dockedCall || joinUnderWay || !publicRelayRoutes.get(owner)?.canChoose()) return
-  if (leave && owner.call) await leaveCall()
-  if (owner !== session || publicRelaysOutranked()) return
+function canRescueCall(s: RoomSession): boolean {
+  return s === session && !!s.call && !dockedCall && !joinUnderWay && !leavingCall &&
+    !hasCallRelay(s) && missingRelays.has(s) &&
+    (!anyLiveConnection() || callConnectionTrouble.has(s) || lostRelayNotices.has(s))
+}
+function publicRelayBlock(): string | undefined {
+  const live = mediaSession()
+  if (joinUnderWay || (live?.call && !canRescueCall(live))) return 'Leave the call before looking for another relay.'
+  if (ownCallRelayConfigured() || (session && !publicRelayRoutes.get(session)?.canChoose())) {
+    return 'Your device or this room has its own connection settings. Public call relays won’t be looked up.'
+  }
+  if (live?.call && !listedRelaysAvailable()) return 'Leave the call before looking for public relays.'
+}
+function publicRelaysOutranked(): boolean { return !!publicRelayBlock() }
+async function choosePublicRelay(after: boolean): Promise<void> {
+  const s = session
+  if (!s || dockedCall || joinUnderWay || !publicRelayRoutes.get(s)?.canChoose()) {
+    renderRelayMissing()
+    return
+  }
+  if (after) {
+    if (!canRescueCall(s)) { renderRelayMissing(); return }
+    // Never turn a click on a cached choice into an unexpected hang-up.
+    if ($('relayFindAfterCall').dataset.action === 'leave') await leaveCall()
+  }
+  if (s !== session) return
+  if (publicRelaysOutranked()) { renderRelayMissing(); return }
   openDestination('settings')
   showSettingsPage('callPublic')
 }
@@ -29399,14 +29576,16 @@ $('relayFindAfterCall').onclick = () => { void choosePublicRelay(true) }
 
 function renderPublicRelays(): void {
   const on = publicCallRelays.enabled
-  const outranked = publicRelaysOutranked()
+  const block = publicRelayBlock()
+  const outranked = !!block
   const toggle = $('publicRelaysOn') as HTMLInputElement
   toggle.checked = on
   toggle.disabled = !on && outranked
   $('publicRelaysBlocked').hidden = !outranked
-  $('publicRelaysBlocked').textContent = mediaSession()?.call || joinUnderWay
-    ? 'Leave the call before looking for a public relay.'
-    : 'Your device or this room has its own connection settings. Public call relays won’t be looked up.'
+  $('publicRelaysBlocked').textContent = block ?? ''
+  $('publicRelaysFind').hidden = !!mediaSession()?.call
+  const rescue = !outranked && !!session?.call
+  $('publicRelaysCheck').textContent = rescue ? 'Check and use for calls' : 'Check and use'
   $('publicRelaysPicker').hidden = !on || outranked
   const list = $('publicRelaysList')
   const listed = on && !outranked ? publicCallRelays.listing() : []
@@ -29475,16 +29654,33 @@ function renderPublicRelays(): void {
 /** One discovery query when the picker opens or is asked to look again. */
 function findPublicRelays(trigger: PublicRelayDiscoveryTrigger = 'automatic'): Promise<void> {
   return findPublicCallRelays({ network: accountNetwork, relays: publicCallRelays,
-    outranked: publicRelaysOutranked, generation: () => publicRelayGeneration,
+    outranked: () => !!mediaSession()?.call || publicRelaysOutranked(), generation: () => publicRelayGeneration,
     requireNostr: requireNostrFeature,
     view: { status: message => { $('publicRelaysStatus').textContent = message }, render: renderPublicRelays },
   }, trigger)
 }
+window.addEventListener('storage', event => {
+  if (event.key !== PUBLIC_CALL_RELAYS_KEY && event.key !== null) return
+  if (event.storageArea && event.storageArea !== localStorage) return
+  if (!publicCallRelays.refreshFromStorage(event.newValue === null)) return
+  if (event.newValue === null || !publicCallRelays.enabled || !publicCallRelays.lastGood) {
+    cancelPublicRelayCheck()
+    $('publicRelaysStatus').textContent = publicCallRelays.enabled
+      ? 'The public relay choice was cleared in another tab.'
+      : 'Public call relays were turned off in another tab.'
+  }
+  renderRelayMissing()
+  renderPublicRelays()
+})
 $('publicRelaysOn').addEventListener('change', () => {
   cancelPublicRelayCheck()
   const on = ($('publicRelaysOn') as HTMLInputElement).checked
   publicCallRelays.setEnabled(on)
-  $('publicRelaysStatus').textContent = on ? '' : 'Turned off. Everything it kept on this device has been cleared.'
+  const live = mediaSession()
+  $('publicRelaysStatus').textContent = on ? '' : live?.call && publicRelayRoutes.get(live)?.usingPublic()
+    ? 'Turned off for later calls. This call keeps using its relay until you leave or its login ends.'
+    : 'Turned off. The saved relay choice and search results have been cleared.'
+  renderRelayMissing()
   renderPublicRelays()
   if (on) void findPublicRelays('manual')
 })
@@ -29499,26 +29695,62 @@ $('publicRelaysCheck').addEventListener('click', async () => {
   if (!requireNostrFeature()) return
   cancelPublicRelayCheck()
   const key = publicCallRelays.selected ?? publicCallRelays.lastGood?.key
-  if (!key || publicRelaysOutranked()) return
+  if (!key || publicRelaysOutranked()) { renderPublicRelays(); return }
+  if (session?.call && !publicRelayRoutes.get(session)?.reserveCheck(key)) {
+    $('publicRelaysStatus').textContent = 'This call has already tried three operators. Leave the call to check another one.'
+    return
+  }
+  const hadFocus = document.activeElement === $('publicRelaysCheck')
   const generation = publicRelayGeneration
+  // A late result belongs to this room and this exact call join. Even a
+  // rejoin of the same call needs a fresh choice.
+  const owner = session, join = owner?.callJoin
+  const stillHere = (): boolean => {
+    if (generation !== publicRelayGeneration) return false
+    if (owner === session && owner?.callJoin === join && !publicRelaysOutranked()) return true
+    $('publicRelaysStatus').textContent = 'The call or room changed. The public relay was not applied.'
+    return false
+  }
   const controller = new AbortController()
   publicRelayCheckAbort = controller
   ;($('publicRelaysCheck') as HTMLButtonElement).disabled = true
   $('publicRelaysStatus').textContent = 'Asking the selected relay for a login and sending test data…'
+  let checked: PublicRelayLogin | undefined
   try {
     // Held in memory only, never saved as a call relay; a call that starts
     // while it is still good uses it.
     const login = await publicCallRelays.login(key)
-    if (generation !== publicRelayGeneration) return
+    checked = login
+    if (!stillHere()) return
     await checkCallRelay({ urls: [...login.urls], username: login.username, credential: login.credential }, controller.signal)
-    if (generation !== publicRelayGeneration) return
+    if (!stillHere()) return
+    if (owner?.call) {
+      const applied = publicRelayRoutes.get(owner)?.recover(login)
+      $('publicRelaysStatus').textContent = applied
+        ? 'Test data passed through this relay. Retrying this call with it. This device will remember it for later calls without their own relay.'
+        : 'The call or relay changed during the check. Check again if the call still needs a relay.'
+      return
+    }
+    if (!publicCallRelays.currentChoice(login)) {
+      $('publicRelaysStatus').textContent = 'The relay changed during the check. Choose a relay and try again.'
+      return
+    }
     publicCallRelays.select(key)
     publicCallRelays.markGood(key)
+    checked = undefined
     $('publicRelaysStatus').textContent = 'Test data passed through this relay. Your calls will use it when nothing you set yourself or the room’s own relay comes first.'
   } catch {
     if (generation === publicRelayGeneration) $('publicRelaysStatus').textContent = 'The check did not complete. The relay may be busy or unreachable from this network.'
   } finally {
-    if (generation === publicRelayGeneration) { publicRelayCheckAbort = undefined; renderPublicRelays() }
+    if (checked) publicCallRelays.dropLogin(checked)
+    if (generation === publicRelayGeneration) {
+      publicRelayCheckAbort = undefined
+      renderPublicRelays()
+      if (hadFocus && document.activeElement === document.body && !$('settingsPane').hidden) {
+        const target = $('publicRelaysPicker').hidden ? $('settingsTitle') : $('publicRelaysCheck')
+        target.focus({ preventScroll: true })
+      }
+    }
   }
 })
 
@@ -32145,7 +32377,7 @@ function insertShortcut(box: HTMLTextAreaElement, choice: Shortcut, closing = fa
   if (!completion?.options.some(row => row === choice)) { closeMentionPicker(); return false }
   const { start, end } = completion
   const inserted = shortcutText(choice, preferredSkinTone())
-  if (box.value.length - (end - start) + inserted.length > MAX_CHAT_TEXT_LENGTH) {
+  if (!fitsComposerText(box.value.slice(0, start) + inserted + box.value.slice(end))) {
     setStatus('There is no room for that emoji. Shorten your message first.')
     return false
   }
@@ -32414,7 +32646,7 @@ async function openChatArt(mode: 'emoji' | 'stickers' | 'gifs'): Promise<void> {
   for (const event of ['input', 'click', 'keyup', 'select']) input.addEventListener(event, rememberSelection, { signal: selectionEvents.signal })
   picker.openComposer($('emojiToggle'), input, mode, emoji => {
     if (roomGeneration !== generation || currentChannel !== channel || input.readOnly) return
-    if (input.value.length - (end - start) + emoji.length > MAX_CHAT_TEXT_LENGTH) {
+    if (!fitsComposerText(input.value.slice(0, start) + emoji + input.value.slice(end))) {
       setStatus('There is no room for that emoji. Shorten your message first.')
       return
     }
@@ -32529,7 +32761,9 @@ function editUnchanged(draft: ConversationDraft, typed: string): boolean {
   if (!editing || draft.pendingFiles?.length) return false
   const shown = resolveConversation(activeChat()?.messages() ?? []).byKey.get(refKey({ messageId: editing.id, participant: editing.participant }))?.shown ?? editing
   const same = <T>(a: readonly T[], b: readonly T[] | undefined) => a.length === (b?.length ?? 0) && a.every((item, i) => item === b![i])
-  return typed.trim() === artworkMessageText(shown.text, shown.artwork).trim() &&
+  const before = artworkMessageText(shown.text, shown.artwork)
+  const sameText = Math.max(before.length, typed.length) > MAX_CHAT_TEXT_LENGTH ? typed === before : typed.trim() === before.trim()
+  return sameText &&
     same(draft.attachments, shown.attachments) && same(draft.artwork, shown.artwork)
 }
 
@@ -32622,8 +32856,14 @@ $('chatForm').addEventListener('submit', async (event) => {
       restoreDraft()
     }
   }
-  if (input.value.length > MAX_CHAT_TEXT_LENGTH) { void sendLongText(draft, input.value); return }
+  if (!fitsComposerText(input.value)) {
+    if (draft.editing) { setStatus('This edit is too long. Shorten it or share the text as a new message.', 'problem'); return }
+    void sendLongText(draft, input.value)
+    return
+  }
   let typed = input.value.trim()
+  // Keep indentation, trailing spaces and final newlines in a pasted prompt.
+  if (typed && input.value.length > MAX_CHAT_TEXT_LENGTH) typed = input.value
   try {
     typed = prepareModelMessage(typed, availableComposerModels(), modelClerkNames())
   } catch (err) {
@@ -34362,12 +34602,20 @@ $('discardDraft').addEventListener('click', async () => {
 
 // Never let maxlength silently discard the tail of a paste.
 ;($('chatInput') as HTMLTextAreaElement).removeAttribute('maxlength')
+function fitsComposerText(text: string): boolean {
+  if (quietTransport) return text.length <= MAX_CHAT_TEXT_LENGTH
+  return fitsInlineDraft(text, currentChannel)
+}
+
 function showPasteSize(): void {
   const input = $('chatInput') as HTMLTextAreaElement
   const note = $('pasteSizeNote')
   const over = input.value.length > MAX_CHAT_TEXT_LENGTH
   note.hidden = !over
-  note.textContent = over ? `${input.value.length.toLocaleString()} characters pasted. Send will share a short preview and the complete encrypted text document.` : ''
+  note.textContent = !over ? '' : fitsComposerText(input.value)
+    ? 'Send as one encrypted message. People using older versions will see a preview.'
+    : drafts.get(currentChannel).editing ? 'This edit is too long. Shorten it or share the text as a new message.'
+    : `${input.value.length.toLocaleString()} characters pasted. Send will share a short preview and the complete encrypted text document.`
   input.removeAttribute('aria-invalid')
 }
 $('chatInput').addEventListener('input', showPasteSize)
@@ -35059,7 +35307,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
         onCall: mediaSession() === live && (onCall() || callIsLive()), id: live.call?.id, ownDevice: myDeviceId || undefined,
         joinedAt: live.participants().find(view => view.participant === live.participant)?.call?.since,
         docked: dockedCall?.session === live, relayRequired: sessionRelayBlocked.get(live) || undefined,
-        relayReady: runtime ? runtime.currentIceServers().length > 0 : turnRelayConfigured,
+        relayReady: runtime ? runtime.currentIceServers().length > 0 : hasCallRelay(),
         relayMissingShown: !$('relayMissingNote').hidden,
         iceServers: (diagnosticIceServers.get(live)?.() ?? []).map(server => ({ urls: ([] as string[]).concat(server.urls ?? []), login: !!server.username })),
         people: live.participants().map(view => ({
@@ -35078,7 +35326,7 @@ async function gatherDiagnosticsInput(scope: DiagnosticsScope, room = diagnostic
     callRelay: read('call relay', () => {
       const manual = loadCallRelay(localStorage)
       const spry = nostrSession ? loadSpryPairing(localStorage, nostrSession.pubkey) : undefined
-      return { manual: manual && { urls: manual.urls, standby: !!manual.standby }, spryHost: spry ? hostOf(spry.endpoint) : undefined, relayLost: !!callRelayLostNotice }
+      return { manual: manual && { urls: manual.urls, standby: !!manual.standby }, spryHost: spry ? hostOf(spry.endpoint) : undefined, relayLost: !!mediaSession() && lostRelayNotices.has(mediaSession()!) }
     }) ?? {},
     media: { microphone: await permissionWord('microphone'), camera: await permissionWord('camera'),
       cameraPause: speechPriority.pause,

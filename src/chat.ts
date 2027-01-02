@@ -1,5 +1,6 @@
 import type { ExpirationDeadline } from './expiration.js'
 import type { RoomMessageTimers } from './room-message-timer.js'
+import { fitsChatPlaintext, fitsInlineChat, inlineChatPreview, MAX_CHAT_TEXT_LENGTH } from './inline-chat.js'
 import { roomStreamName } from './channel-names.js'
 import { RESERVED_CHANNELS } from './epoch.js'
 import { chatEventDeadline } from './chat-expiry.js'
@@ -57,7 +58,7 @@ import { ChatIngestGuard, MAX_REJECTED_CHAT_EVENTS } from './chat-ingest-guard.j
 
 export { deriveChannel, CHANNEL_ID_INFO, CHANNEL_KEY_INFO, MAX_CHANNEL_NAME_LENGTH }
 
-export const MAX_CHAT_TEXT_LENGTH = 2_000
+export { MAX_CHAT_TEXT_LENGTH }
 export const CHAT_RETENTION_SECONDS = 30 * 24 * 60 * 60
 export const MAX_CHAT_MESSAGES = 500
 export const MAX_CHAT_MESSAGES_PER_MINUTE = 30
@@ -436,6 +437,14 @@ function rootOf(opts: { roomId: string; roomKey: Uint8Array; epoch?: EpochRoot }
   return opts.epoch ?? { id: opts.roomId, key: opts.roomKey }
 }
 
+// Inspect the raw fields before normalising them. A malformed statement
+// must not become an ordinary long message when its bad parts are discarded.
+function allowsLongText(msg: ChatMessage, text: unknown, channel?: string): text is string {
+  return typeof text === 'string' && text.length > MAX_CHAT_TEXT_LENGTH && fitsInlineChat(text, channel)
+    && [msg.kind, msg.reaction, msg.retracts, msg.invite, msg.roomLogo, msg.poll, msg.assignment, msg.board]
+      .every(value => value === undefined)
+}
+
 function mayDisappear(channel?: string): boolean {
   return channel === undefined || (!roomStreamName(channel) && !RESERVED_CHANNELS.includes(channel.trim().toLowerCase()))
 }
@@ -486,8 +495,14 @@ export function encodeChatEvent(msg: ChatMessage, opts: EncodeChatOptions): Even
   const currentOwner = suppliedOwner && verifyAgentOwnership(suppliedOwner, { agent: msg.participant, now: msg.sentAt }).ok ? suppliedOwner : undefined
   const historicalOwner = !currentOwner && suppliedOwner && inspectAgentOwnershipSignature(suppliedOwner, { agent: msg.participant, now: msg.sentAt }).ok ? suppliedOwner : undefined
   const claimedOwner = !currentOwner && msg.ownerClaim ? normaliseAgentOwnership(msg.ownerClaim) ?? undefined : undefined
+  const longText = msg.text.length > MAX_CHAT_TEXT_LENGTH ? msg.text : undefined
+  if (longText !== undefined && !allowsLongText(msg, longText, opts.channel)) {
+    throw new Error('This message exceeds the text limit for this conversation.')
+  }
   const plaintext = JSON.stringify({
     ...msg,
+    text: longText === undefined ? msg.text : inlineChatPreview(longText),
+    longText,
     name: sanitiseDisplayName(msg.name),
     kind: transcript ? 'transcript' : directive ? 'directive' : undefined,
     speaker: transcript && typeof msg.speaker === 'string' ? normaliseHex(msg.speaker) : undefined,
@@ -516,15 +531,21 @@ export function encodeChatEvent(msg: ChatMessage, opts: EncodeChatOptions): Even
       throw Error('Invalid disappearing message or unsupported content')
     }
   }
+  function encrypt(body: string): string {
+    if (longText !== undefined && !fitsChatPlaintext(body)) {
+      throw new Error('This message is too large after formatting. Split the text or attach it as a document.')
+    }
+    return nip44.v2.encrypt(body, key)
+  }
   if (opts.envelope !== 2) {
-    return finalizeEvent({ kind: KINDS.CHAT, created_at: msg.sentAt, tags, content: nip44.v2.encrypt(plaintext, key) }, opts.deviceSk)
+    return finalizeEvent({ kind: KINDS.CHAT, created_at: msg.sentAt, tags, content: encrypt(plaintext) }, opts.deviceSk)
   }
   if (!hexEquals(getPublicKey(opts.deviceSk), msg.device)) throw new Error('a chat message is signed by the device it names')
   const outerSk = chatOuterSecretKey(opts.deviceSk, id, msg.id)
   try {
     const outer = getPublicKey(outerSk)
     const sig = bytesToHex(schnorr.sign(chatEnvelope2Digest(opts.roomId, id, outer, msg.sentAt, plaintext), opts.deviceSk))
-    const content = nip44.v2.encrypt(JSON.stringify({ v: 2, body: plaintext, sig }), key)
+    const content = encrypt(JSON.stringify({ v: 2, body: plaintext, sig }))
     return finalizeEvent({ kind: KINDS.CHAT, created_at: msg.sentAt, tags, content }, outerSk)
   } finally {
     outerSk.fill(0)
@@ -659,7 +680,7 @@ export function decodeChatEvent(event: Event, opts: DecodeChatOptions): ChatMess
 
     const outerPlaintext = nip44.v2.decrypt(event.content, key)
     const envelope2 = openEnvelope2(JSON.parse(outerPlaintext))
-    const msg = JSON.parse(envelope2 ? envelope2.body : outerPlaintext) as ChatMessage
+    const msg = JSON.parse(envelope2 ? envelope2.body : outerPlaintext) as ChatMessage & { longText?: unknown }
     if (typeof msg !== 'object' || msg === null || Array.isArray(msg)) return null
 
     if (
@@ -675,6 +696,12 @@ export function decodeChatEvent(event: Event, opts: DecodeChatOptions): ChatMess
     }
     if (msg.id.length === 0 || msg.id.length > 128) return null
     if (msg.text.length === 0 || msg.text.length > MAX_CHAT_TEXT_LENGTH) return null
+    if ('longText' in msg) {
+      if (isQuietPolicy(opts.policy) || !fitsChatPlaintext(outerPlaintext) ||
+          !allowsLongText(msg, msg.longText, opts.channel) || msg.text !== inlineChatPreview(msg.longText)) return null
+      msg.text = msg.longText
+      delete msg.longText
+    }
     if (!Number.isSafeInteger(msg.sentAt)) return null
     if (opts.messageTimers && !opts.messageTimers.accepts(opts.roomId, msg.sentAt, msg.disappearsAt)) return null
     if (msg.disappearsAt !== undefined && (!opts.messageTimers || !validDisappearance(msg, opts.channel)
@@ -1707,8 +1734,8 @@ export class ChatLog {
     if (sendOpts.poll !== undefined && !poll) throw new Error('Invalid room poll message')
     if (poll) text = chatPollFallback(poll)
     if (text.length === 0) throw new Error('chat message is empty')
-    if (text.length > MAX_CHAT_TEXT_LENGTH) {
-      throw new Error(`chat message exceeds ${MAX_CHAT_TEXT_LENGTH} characters`)
+    if (!fitsInlineChat(text, this.#opts.channel) || (text.length > MAX_CHAT_TEXT_LENGTH && isQuietPolicy(this.#opts.policy))) {
+      throw new Error('This message exceeds the text limit for this conversation.')
     }
     const reaction = sendOpts.reaction === undefined ? undefined : normaliseReaction(sendOpts.reaction)
     if (sendOpts.reaction !== undefined && (!reaction || sendOpts.transcriptOf !== undefined || sendOpts.directive || sendOpts.attachments !== undefined || sendOpts.artwork !== undefined)) {

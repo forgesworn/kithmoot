@@ -120,7 +120,9 @@ export function installCallMore(hooks: CallMoreHooks): CallMore {
     if (openPanel.el.id === 'callConnections') hooks.connectionsChanged?.(false)
     delete openPanel.el.dataset.panel
     openPanel = undefined
-    if (restoreFocus && panelAnchor.isConnected) panelAnchor.focus({ preventScroll: true })
+    // Moderation goes with the meeting that is ended from its own panel: More
+    // is where it is now.
+    if (restoreFocus) (panelAnchor.getClientRects().length ? panelAnchor : opener).focus({ preventScroll: true })
   }
 
   // A panel left open while its call ends, or its controls are taken away,

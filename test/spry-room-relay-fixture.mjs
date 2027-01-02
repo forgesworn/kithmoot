@@ -59,11 +59,14 @@ let nodeChild
 let nodePort
 let facade, proxy
 let stopping = false
+let proxyPaused = false
+let refused = 0
+const tunnels = new Set()
 
 const observed = {
   nodeBinarySha256: sha256(readFileSync(binary)),
   relayBinarySha256: sha256(readFileSync(relayBinary)),
-  tunnels: 0, credentialRequests: 0, grantRequests: 0, claimRequests: 0, pairingRequests: 0,
+  tunnels: 0, peakTunnels: 0, credentialRequests: 0, grantRequests: 0, claimRequests: 0, pairingRequests: 0,
   deviceRequests: 0, vouchRequests: 0, removeRequests: 0, sealed: false, leakRefused: 0,
   cookies: false, referrer: false, query: false,
 }
@@ -136,6 +139,12 @@ async function startNode() {
       SPRY_RELAY_IP: '127.0.0.1',
       SPRY_LOCAL_TEST: 'true',
       SPRY_RELAY_BINARY: relayBinary,
+      // Six devices, five outbound paths each. Chromium can allocate twice
+      // per path over CONNECT. Budget for overlapping ICE replacement too.
+      ...(process.env.E2E_SPRY_SIX === '1' ? {
+        SPRY_RELAY_PORTS: '21280:21535', SPRY_MAX_ALLOCATIONS: '256',
+        SPRY_MAX_ALLOCATIONS_PER_USER: '48', SPRY_MAX_TCP_CONNECTIONS: '320',
+      } : {}),
       ...(tlsOnly ? {
         SPRY_TLS_CERT_FILE: join(root, 'cert.pem'),
         SPRY_TLS_KEY_FILE: join(root, 'key.pem'),
@@ -220,10 +229,24 @@ async function handle(req, res) {
       const { pairings } = await ownerRequest('/v1/pairings/list', {})
       for (const { id } of pairings) await ownerRequest('/v1/pairings/remove', { id })
       if (url.pathname === '/fixture/revoke') return reply(res, { removed: pairings.length })
-      for (const key of ['tunnels', 'credentialRequests', 'grantRequests', 'claimRequests', 'pairingRequests', 'deviceRequests', 'vouchRequests', 'removeRequests', 'leakRefused']) observed[key] = 0
+      proxyPaused = false
+      refused = 0
+      for (const key of ['tunnels', 'peakTunnels', 'credentialRequests', 'grantRequests', 'claimRequests', 'pairingRequests', 'deviceRequests', 'vouchRequests', 'removeRequests', 'leakRefused']) observed[key] = 0
       for (const key of ['cookies', 'referrer', 'query', 'sealed']) observed[key] = false
       for (const set of [...Object.values(signers), usernames, registered]) set.clear()
       return reply(res, { reset: true })
+    }
+    if (proxy && process.env.E2E_SPRY_OUTAGE === '1') {
+      if (url.pathname === '/fixture/pause-turn') {
+        proxyPaused = true
+        refused = 0
+        for (const socket of tunnels) socket.destroy()
+        return reply(res, { tunnels: observed.tunnels })
+      }
+      if (url.pathname === '/fixture/resume-turn') {
+        proxyPaused = false
+        return reply(res, { tunnels: observed.tunnels, refused })
+      }
     }
     if (url.pathname === '/fixture/stop-node') { await stopNode(); return reply(res, { nodeRunning: false }) }
     if (url.pathname === '/fixture/start-node') { if (!nodeChild) await startNode(); return reply(res, { nodeRunning: true }) }
@@ -316,8 +339,17 @@ async function startProxy() {
   proxy.on('connect', (req, client, head) => {
     client.on('error', () => client.destroy())
     if (req.url !== `turn.${HOST}:443`) { client.end('HTTP/1.1 403 Forbidden\r\nConnection: close\r\n\r\n'); return }
+    if (proxyPaused) {
+      refused++
+      client.destroy()
+      return
+    }
+    tunnels.add(client)
+    client.once('close', () => tunnels.delete(client))
     const relay = connect(tlsPort, '127.0.0.1', () => {
+      if (proxyPaused || client.destroyed) { relay.destroy(); return }
       observed.tunnels++
+      observed.peakTunnels = Math.max(observed.peakTunnels, tunnels.size)
       client.write('HTTP/1.1 200 Connection established\r\n\r\n')
       if (head.length) relay.write(head)
       client.pipe(relay).pipe(client)

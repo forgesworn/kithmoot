@@ -31,6 +31,7 @@ function device(): { sk: Uint8Array; pub: string } {
 }
 
 class FakeSession implements MeshSession {
+  call?: { id: string }
   #views: ParticipantView[] = []
   #listeners = new Set<(views: ParticipantView[]) => void>()
   participants(): ParticipantView[] {
@@ -527,6 +528,46 @@ describe('the per-pair controller owns the direct and turn rungs (§3.4)', () =>
         h.mesh.close()
       }
     } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([true, false])('bounds later signed rests only for a previously connected pair still in the call (connected %s)', async connected => {
+    vi.useFakeTimers()
+    const seen: { kind?: string; detail?: string }[] = []
+    const h = harness({ callProfile: 2, onDiagnostic: e => seen.push(e as never) })
+    try {
+      h.session.call = { id: 'ours' }
+      h.roster(2)
+      h.session.setViews(h.session.participants().map(view => ({
+        ...view, call: { id: 'ours', since: 1, devices: [h.remote.pub] },
+      })))
+      h.mesh.publish([track('mic-1')])
+      await vi.advanceTimersByTimeAsync(0)
+      if (connected) {
+        const pc = h.factory.to(h.remote.pub)!
+        pc.connectionState = 'connected'
+        pc.onconnectionstatechange?.()
+        await vi.advanceTimersByTimeAsync(0)
+      }
+      for (let attempt = 0; attempt < 6; attempt++) {
+        if (attempt === 5) h.session.call = undefined
+        for (let rung = 0; rung < 4; rung++) {
+          const pc = h.factory.to(h.remote.pub)
+          if (!pc) break
+          pc.connectionState = 'failed'
+          pc.onconnectionstatechange?.()
+          await vi.advanceTimersByTimeAsync(0)
+        }
+        expect(h.mesh.routes.get(h.remote.pub)?.exhausted).toBe(true)
+        const rest = seen.filter(e => e.kind === 'pair-ladder' && e.detail?.startsWith('resting ')).at(-1)
+        const seconds = Number(rest?.detail?.match(/resting (\d+)s/)?.[1])
+        if (attempt === 4 && connected) expect(seconds).toBeLessThanOrEqual(30)
+        else if (attempt >= 4) expect(seconds).toBeGreaterThanOrEqual(45)
+        if (attempt < 5) await vi.advanceTimersByTimeAsync(seconds * 1000 + 501)
+      }
+    } finally {
+      h.mesh.close()
       vi.useRealTimers()
     }
   })

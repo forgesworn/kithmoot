@@ -50,22 +50,38 @@ export class FleetwingCalls {
     }
   }
 
-  get status(): string {
-    if (this.#failed) return 'A Fleetwing connection failed. Leave and rejoin to retry. No automatic fallback.'
-    return this.#verified ? 'Fleetwing · Received signed media' : 'Fleetwing required · Waiting for signed media'
-  }
+  get failed(): boolean { return this.#failed }
+
+  /** One signed frame has passed its check since this join. It stays true
+   *  after its sender leaves, so it is history, not the state of the call. */
+  get received(): boolean { return this.#verified }
 }
 
-export function fleetwingNotice(mode: FleetwingCalls | undefined, views: ParticipantView[], call: string, local: string,
-  required = !!mode, preparation?: 'preparing' | 'failed' | 'ready'): string {
+export interface FleetwingNotices {
+  /** On the call itself: something is wrong, or still has to happen. */
+  stage: string
+  /** In More > Connection details: working as it should, and what that means. */
+  details: string[]
+}
+
+/** Never both: a warning on the call leaves no reassurance in the details. */
+export function fleetwingNotices(mode: Pick<FleetwingCalls, 'failed' | 'received'> | undefined, views: ParticipantView[], call: string, local: string,
+  required = !!mode, preparation?: 'preparing' | 'failed' | 'ready'): FleetwingNotices {
+  const stage = (text: string): FleetwingNotices => ({ stage: text, details: [] })
   const remoteRequires = views.some(v => v.call?.id === call && v.fleetwingDevices?.some(d => d !== local))
-  if (!required && !remoteRequires) return ''
-  if (preparation === 'preparing') return 'Preparing signed media…'
+  if (!required && !remoteRequires) return stage('')
+  if (preparation === 'preparing') return stage('Preparing signed media…')
   const mismatch = required ? views.some(view => view.call?.id === call && view.call.devices.some(device =>
     device !== local && !view.fleetwingDevices?.includes(device) && !view.fleetwingReadyDevices?.includes(device)))
     : !mode || views.some(v => v.call?.id === call && v.fleetwingDevices?.some(d => d !== local && !v.fleetwingReadyDevices?.includes(d)))
-  if (mismatch) return preparation === 'failed'
+  if (mismatch) return stage(preparation === 'failed'
     ? 'Some devices cannot exchange media with you. This device could not start Fleetwing. Try an updated app or Chromium browser.'
-    : 'Some devices cannot exchange media yet. If this continues, update KithMoot on those devices to use signed media.'
-  return mode?.status ?? ''
+    : 'Some devices cannot exchange media yet. If this continues, update KithMoot on those devices to use signed media.')
+  if (!mode) return stage('')
+  if (mode.failed) return stage('A Fleetwing connection failed. Leave and rejoin to retry. No automatic fallback.')
+  return { stage: '', details: mode.received
+    ? ['Fleetwing · Received signed media',
+      'This device has received and checked at least one signed frame since it joined the call. One frame cannot verify everyone in the call or cover every device, microphone or picture.']
+    : ['Fleetwing required · Waiting for signed media',
+      'This device has not checked a signed frame since it joined the call. That is normal until somebody else’s sound or picture arrives.'] }
 }
