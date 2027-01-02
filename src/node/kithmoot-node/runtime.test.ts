@@ -204,7 +204,7 @@ it.each([undefined, 256, 512])('launches the host-gated backend with allocation 
   try {
     for (let i = 0; i < 500 && !existsSync(capture); i++) await new Promise(r => setTimeout(r, 10))
     expect(readFileSync(capture, 'utf8').split('\n')).toEqual(['34790', '53499', `49192:${49191 + (count ?? 32)}`,
-      'true', '', '', String(count ?? 32), count === 512 ? '64' : count === 256 ? '32' : '8', String(Math.max(64, count ?? 32)), ''])
+      'true', '', '', String(count ?? 32), count === 512 ? '64' : count === 256 ? '48' : '8', String(Math.min(512, Math.max(64, Math.ceil((count ?? 32) * 1.25)))), ''])
     const info = await (await fetch(`http://127.0.0.1:${ports[0]}/node/v1/info`)).json()
     expect(info.turnPorts).toEqual({ udpTcp: 34790, tls: 53499 })
     // The client half-closes its request before the serial operation resolves.
