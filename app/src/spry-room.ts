@@ -18,6 +18,7 @@ export const SPRY_UNSUPPORTED_MS = 60 * 60 * 1000
 /** Retries after a refused redemption in the first minute of an offer or call. */
 export const SPRY_RETRY_MS: readonly number[] = [3000, 10000, 30000]
 const RETRY_WINDOW_MS = 60_000
+const SPRY_REGISTRATION_COALESCE_MS = 150
 /** A member vouches only while its own redemption of the grant is this fresh. */
 const VOUCH_FRESH_MS = 10 * 60 * 1000
 
@@ -130,6 +131,8 @@ export class SpryRoom {
   #lastPublication = 0
   #publication?: ReturnType<typeof setTimeout>
   #registration?: ReturnType<typeof setTimeout>
+  #publishAfterRegistration = false
+  #forcePublish = false
   #waiters = new Set<() => void>()
   #share: boolean
   #jitter: () => number
@@ -234,7 +237,12 @@ export class SpryRoom {
       if (this.#record()?.offer === null && this.#ownNode(next)) return
       const fresh = this.#shared?.token !== next.token
       this.#shared = next
-      if (fresh) { this.#windowStart = Date.now(); this.#retryStep = 0 }
+      const id = next.endpoint + ':' + next.token
+      const hasLiveCredential = (this.#credentials.get(id)?.expiresAt ?? 0) > Date.now() / 1000
+      if (fresh || (!hasLiveCredential && this.#retryTimer === undefined && Date.now() - this.#windowStart > RETRY_WINDOW_MS)) {
+        this.#windowStart = Date.now()
+        this.#retryStep = 0
+      }
       if (this.pairing && this.#own) return
       const same = this.#offer?.token === next.token && this.#offer.endpoint === next.endpoint
       this.#offer = same ? { ...next, expiresAt: Math.max(next.expiresAt, this.#offer!.expiresAt) } : next
@@ -263,13 +271,21 @@ export class SpryRoom {
       if (roster === this.#roster) return
       this.#roster = roster
       // A registrar adds newcomers' keys and drops removed participants'.
+      // Defer own-offer publication until registration finishes so sealed grants
+      // already include newcomers before they receive the offer.
+      const deferPublish = this.#shares() && !this.#record() && (this.#registrar() || (this.#asksOwnNode() && !!this.#work))
       if (this.#registrar() && this.#registration === undefined) {
+        if (this.#shares()) this.#publishAfterRegistration = true
         this.#registration = setTimeout(() => {
           this.#registration = undefined
           if (this.#work) this.#peerUpdatePending = true
           else void this.refresh().catch(() => {})
-        }, 1000)
+        }, SPRY_REGISTRATION_COALESCE_MS)
+      } else if (deferPublish && !this.#registrar()) {
+        this.#publishAfterRegistration = true
+        this.#peerUpdatePending = true
       }
+      if (deferPublish) return
       if (!this.#publishable() || this.#publication !== undefined) return
       this.#publication = setTimeout(() => {
         this.#publication = undefined
@@ -611,9 +627,9 @@ export class SpryRoom {
    * its own, since the node drops a whole refused request. Keys are never
    * removed because a device left: presence is not membership.
    */
-  async #registerDevices(): Promise<void> {
+  async #registerDevices(): Promise<boolean> {
     const pair = this.pairing, offer = this.#own
-    if (!pair || !offer || Date.now() < this.#unsupportedUntil || this.#closed || this.#blocked.has(offer.token) || this.#record()) return
+    if (!pair || !offer || Date.now() < this.#unsupportedUntil || this.#closed || this.#blocked.has(offer.token) || this.#record()) return false
     if (this.#registeredFor !== offer.token) {
       this.#registeredFor = offer.token
       this.#registered.clear(); this.#sealed = false; this.#grantDevices = 0
@@ -632,7 +648,7 @@ export class SpryRoom {
     const remove = [...new Set(gone.flatMap(([, keys]) => [...keys]))]
     for (let i = 0; i < remove.length; i += 32) {
       const batch = remove.slice(i, i + 32)
-      if (!await this.#send(pair, offer, { remove: batch })) return
+      if (!await this.#send(pair, offer, { remove: batch })) return false
       for (const key of batch) this.#registered.delete(key)
       for (const [participant, keys] of gone) {
         for (const key of batch) keys.delete(key)
@@ -654,13 +670,15 @@ export class SpryRoom {
       perParticipant.set(row.participant, count + 1)
       add.push({ key, participant: row.participant })
     }
+    let added = false
     while (add.length) {
       // This device's own key always goes; others only while the grant has room.
       const own = add[0]!.key === this.#spryPublic
       const room = own ? 32 : Math.min(32, SPRY_GRANT_HEADROOM - this.#grantDevices)
       if (room <= 0) break
       const batch = add.splice(0, room)
-      if (!await this.#send(pair, offer, { add: batch.map(item => item.key) })) return
+      if (!await this.#send(pair, offer, { add: batch.map(item => item.key) })) return added
+      added = true
       for (const item of batch) this.#registered.set(item.key, item.participant)
     }
 
@@ -668,6 +686,7 @@ export class SpryRoom {
     // older client present keeps the grant open, as it was, until it leaves.
     const ready = roster.length > 0 && roster.every(row => row.agent || row.spryKey) && this.#registered.has(this.#spryPublic)
     if (!this.#sealed && ready) await this.#send(pair, offer, { seal: true })
+    return added
   }
   #canVouch(offer: SpryOffer): boolean {
     const now = Date.now()
@@ -730,6 +749,7 @@ export class SpryRoom {
     const revision = this.#pairRevision
     const now = Date.now() / 1000
     let failure: unknown, ownFailure: unknown
+    let shouldPublish = false
     this.#sharedRefusal = 0
     // While this pairing holds a request, the node is never asked for the
     // room's grant: it would renew the very grant being ended.
@@ -743,7 +763,7 @@ export class SpryRoom {
         // Another tab may have changed the choice: read it again before publishing.
         this.#reread()
         this.retain(own, pairing.id, this.#shares())
-        await this.publish().catch(() => {})
+        if (this.#shares()) shouldPublish = true
       } catch (error) {
         if (this.#closed || revision !== this.#pairRevision) return
         failure = ownFailure = error
@@ -751,9 +771,26 @@ export class SpryRoom {
       }
     }
     if (this.#closed || revision !== this.#pairRevision) return
-    // Registered before the first redemption, so a node that seals every
-    // grant still serves this device from its first call.
-    await this.#registerDevices().catch(() => {})
+    const deferredPublish = this.#publishAfterRegistration
+    const forcePublish = this.#forcePublish
+    this.#publishAfterRegistration = false
+    this.#forcePublish = false
+    // Registered before the first redemption and before publishing the room
+    // offer, so a node that seals every grant serves this device and present
+    // guests from their first request.
+    const registeredNew = await this.#registerDevices().catch(() => false)
+    if (this.#closed || revision !== this.#pairRevision) return
+    if (this.#shares()) {
+      const elapsed = Date.now() - this.#lastPublication
+      if (shouldPublish || registeredNew || forcePublish || (deferredPublish && elapsed >= 1000)) {
+        await this.publish().catch(() => {})
+      } else if (deferredPublish && this.#publication === undefined) {
+        this.#publication = setTimeout(() => {
+          this.#publication = undefined
+          if (!this.#closed && this.#shares()) void this.publish().catch(() => {})
+        }, Math.max(0, 1000 - elapsed))
+      }
+    }
     if (this.#closed || revision !== this.#pairRevision) return
     const seen = new Set<string>()
     for (const offer of [this.#own, this.#recorded, this.#offer, this.#shared]) {
@@ -882,6 +919,20 @@ export class SpryRoom {
     }
     this.#applyCredentials()
   }
+  /** Another of this account's devices shared the room's root owner key after
+   *  this room opened: share the paired relay unless a stop/leave latched off
+   *  or a withdrawal record still gates this pairing. */
+  adoptOwnership(): boolean {
+    if (this.#closed || this.#latched || this.#record()) return false
+    if (this.#share) return true
+    this.#share = true
+    this.#publishAfterRegistration = true
+    this.#forcePublish = true
+    this.#changed()
+    if (this.#work) this.#peerUpdatePending = true
+    else void this.refresh().catch(() => {})
+    return true
+  }
   /**
    * Start or stop sharing this device's relay in this room. Starting
    * publishes the grant this device already holds and registers members.
@@ -900,7 +951,10 @@ export class SpryRoom {
       this.#saveShare(true)
       const mine = this.#record()
       if (mine) this.#turnOn(mine)
-      void this.refresh().catch(() => {}).then(() => this.publish()).catch(() => {})
+      this.#publishAfterRegistration = true
+      this.#forcePublish = true
+      if (this.#work) this.#peerUpdatePending = true
+      else void this.refresh().catch(() => {})
       this.#changed()
       return 'confirmed'
     }
