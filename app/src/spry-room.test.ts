@@ -622,3 +622,153 @@ it('vouch gated', async () => {
     expect(r.published.some(d => d.spry?.token === TOKEN), 'nor is it republished').toBe(false)
   } finally { broker.close(); withdrawals.stop() }
 })
+
+it('registers waiting guests on a sealed grant before publishing the room offer', async () => {
+  vi.useFakeTimers()
+  const events: string[] = []
+  const r = room([me, { device: 'guest-device', participant: 'guest', spryKey: key(1), agent: false }])
+  const origPublish = r.set.publishDescriptor
+  r.set.publishDescriptor = async d => {
+    events.push(`publish:${d.spry?.token}`)
+    return origPublish(d)
+  }
+  const { fetcher } = node()
+  const tracked: typeof fetch = async (url, options) => {
+    const path = new URL(String(url)).pathname
+    if (path === '/v1/grants/devices') {
+      const body = JSON.parse(String(options!.body))
+      events.push(`devices:${(body.add as string[]).join(',')}:${body.seal ? 'seal' : ''}`)
+    }
+    return fetcher(url, options)
+  }
+  const broker = new SpryRoom(r.session, pair, vi.fn(), tracked, deviceSk)
+  try {
+    await broker.prepare()
+    const regIdx = events.findIndex(e => e.startsWith('devices:') && e.includes(key(1)))
+    const pubIdx = events.findIndex(e => e.startsWith('publish:'))
+    expect(regIdx).toBeGreaterThanOrEqual(0)
+    expect(pubIdx).toBeGreaterThan(regIdx)
+  } finally { broker.close() }
+})
+
+it('registers a newcomer key before republishing the offer on roster change', async () => {
+  vi.useFakeTimers()
+  const events: string[] = []
+  const r = room([me])
+  const origPublish = r.set.publishDescriptor
+  r.set.publishDescriptor = async d => {
+    events.push(`publish:${d.spry?.token}`)
+    return origPublish(d)
+  }
+  const { fetcher } = node()
+  const tracked: typeof fetch = async (url, options) => {
+    const path = new URL(String(url)).pathname
+    if (path === '/v1/grants/devices') {
+      const body = JSON.parse(String(options!.body))
+      events.push(`devices:${(body.add as string[]).join(',')}`)
+    }
+    return fetcher(url, options)
+  }
+  const broker = new SpryRoom(r.session, pair, vi.fn(), tracked, deviceSk)
+  try {
+    await broker.prepare()
+    events.length = 0
+    vi.advanceTimersByTime(1500)
+    r.rows.push({ device: 'newcomer-device', participant: 'newcomer', spryKey: key(4), agent: false })
+    r.change()
+    await vi.advanceTimersByTimeAsync(1100)
+    const regIdx = events.findIndex(e => e === `devices:${key(4)}`)
+    const pubIdx = events.findIndex(e => e.startsWith('publish:'))
+    expect(regIdx).toBeGreaterThanOrEqual(0)
+    expect(pubIdx).toBeGreaterThan(regIdx)
+  } finally { broker.close() }
+})
+
+it('reopens the retry window when a descriptor for the same token arrives after the 60 s window elapsed without a live login', async () => {
+  vi.useFakeTimers()
+  const offer = { v: 1 as const, endpoint: ENDPOINT, token: TOKEN, expiresAt: Math.floor(Date.now() / 1000) + 86400 }
+  const call = { id: 'c'.repeat(32) }
+  const r = room([me], { call, descriptor: { spry: offer } as RoomDescriptor })
+  const { state, fetcher } = node()
+  state.refuse.add(OWN)
+  const apply = vi.fn()
+  const broker = new SpryRoom(r.session, undefined, apply, fetcher, deviceSk)
+  const creds = () => state.posts.filter(p => p.path === '/v1/credentials').length
+  try {
+    await vi.advanceTimersByTimeAsync(10)
+    expect(creds()).toBe(1)
+    // Exhaust the 3s, 10s, 30s retry window while the host is absent.
+    await vi.advanceTimersByTimeAsync(65_000)
+    const beforeHost = creds()
+    // Host arrives after >60s and republishes the same token; registration lands 1s later.
+    r.descriptor({ spry: offer } as RoomDescriptor)
+    await vi.advanceTimersByTimeAsync(10)
+    expect(creds()).toBe(beforeHost + 1)
+    state.refuse.clear()
+    await vi.advanceTimersByTimeAsync(3100)
+    expect(creds()).toBe(beforeHost + 2)
+    expect(apply).toHaveBeenLastCalledWith([expect.objectContaining({ urls: ['turn:relay.example:3478?transport=udp'] })])
+  } finally { broker.close() }
+})
+
+it('promotes an ordinary room to sharing via adoptOwnership without overriding withdrawals or explicit stops', async () => {
+  const r = room([me, { device: 'g', participant: 'guest', spryKey: key(1), agent: false }])
+  const { state, fetcher } = node()
+  const broker = new SpryRoom(r.session, pair, vi.fn(), fetcher, deviceSk, undefined, () => {}, { share: false })
+  try {
+    await broker.prepare()
+    expect(broker.sharing).toBe(false)
+    expect(r.published).toEqual([])
+    expect(broker.adoptOwnership()).toBe(true)
+    expect(broker.sharing).toBe(true)
+    await broker.refresh()
+    expect(devices(state).some(body => (body.add as string[]).includes(key(1)))).toBe(true)
+    expect(r.published.at(-1)?.spry?.token).toBe(TOKEN)
+
+    // Stopping explicitly latches off; adoptOwnership must not turn sharing back on.
+    expect(await broker.setShare(false)).toBe('confirmed')
+    expect(broker.adoptOwnership()).toBe(false)
+    expect(broker.sharing).toBe(false)
+  } finally { broker.close() }
+
+  // A pending or withheld withdrawal record also prevents adoptOwnership from sharing.
+  const { SpryWithdrawals } = await import('./spry-withdrawals.js')
+  const values = new Map<string, string>()
+  const { fetcher: pendingFetcher } = node()
+  const withdrawals = new SpryWithdrawals({
+    store: { getItem: k => values.get(k) ?? null, setItem: (k, v) => { values.set(k, v) }, removeItem: k => { values.delete(k) } },
+    fetch: pendingFetcher, nostr: () => true, current: () => true,
+    node: { grant: () => new Promise(() => {}), remove: () => new Promise(() => {}), devices: () => new Promise(() => {}) },
+  })
+  const gatedRoom = room([me, { device: 'g', participant: 'guest', spryKey: key(1), agent: false }])
+  withdrawals.add({ v: 1, participant: ME, room: ROOM_ID, endpoint: ENDPOINT, pairing: pair.id, secret: pair.secretKey,
+    offer: { v: 1, endpoint: ENDPOINT, token: TOKEN, expiresAt: Math.floor(Date.now() / 1000) + 3600 },
+    reason: 'stop', share: false, state: 'withheld', keys: [], revision: 0, createdAt: Date.now(), attempts: 0, nextAt: Date.now() + 3_600_000 })
+  const gated = new SpryRoom(gatedRoom.session, pair, vi.fn(), pendingFetcher, deviceSk, undefined, () => {}, { share: false, withdrawals })
+  try {
+    expect(gated.adoptOwnership()).toBe(false)
+    expect(gated.sharing).toBe(false)
+  } finally { gated.close(); withdrawals.stop() }
+})
+
+it('publishes after the 1s throttle when an already-registered guest arrives shortly after the last publication', async () => {
+  vi.useFakeTimers()
+  const { state, fetcher } = node()
+  const r = room([me, { device: 'g', participant: 'guest', spryKey: key(1), agent: false }])
+  const broker = new SpryRoom(r.session, pair, vi.fn(), fetcher, deviceSk, undefined, () => {}, { share: true })
+  try {
+    await broker.refresh()
+    expect(devices(state).some(body => (body.add as string[]).includes(key(1)))).toBe(true)
+    const before = r.published.length
+
+    // Returning guest (already registered, so registeredNew = false) arrives 200ms after the last publication.
+    vi.advanceTimersByTime(200)
+    r.rows.push({ device: 'g2', participant: 'guest', spryKey: key(1), agent: false })
+    r.change()
+    await vi.advanceTimersByTimeAsync(150)
+    // Refresh finishes at t=350ms; deferred publication fires once the 1000ms window elapses.
+    expect(r.published.length).toBe(before)
+    await vi.advanceTimersByTimeAsync(750)
+    expect(r.published.length).toBe(before + 1)
+  } finally { broker.close(); vi.useRealTimers() }
+})

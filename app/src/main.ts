@@ -3098,8 +3098,43 @@ function groupAdmissions(account: string): BookmarkAdmissions {
       // the open room itself when it is open here, else in the background.
       try { adoptSharedNodeAuthority(deviceStore, account, nowSeconds()) } catch { /* The background refresh tries again. */ }
       for (const open of [session, dockedCall?.session]) {
-        const runtime = open && nodeRuntimes.get(open)
-        if (runtime?.state.node.room === room.roomId) void runtime.adoptAuthority().then(() => { if (open === session) { renderRoomInfo(); renderHost() } }).catch(() => {})
+        if (!open || open.closed || open.roomId !== room.roomId || open.participant !== account) continue
+        const runtime = nodeRuntimes.get(open)
+        if (runtime?.state.node.room === room.roomId) {
+          void runtime.adoptAuthority().then(() => { if (open === session) { renderRoomInfo(); renderHost() } }).catch(() => {})
+          continue
+        }
+        // An ordinary persistent room already open on the owner's second
+        // device adopts the synced root owner key and starts sharing Spry
+        // unless the user already stopped sharing here.
+        if (open === session && !nodeRoom && roomInvitationCapability?.persistent && !isRoomAuthority()) {
+          const sharedSk = sharedAuthorityFor(roomInvitationCapability, roomSecret)
+          if (sharedSk) {
+            invitationAuthoritySk = sharedSk
+            invitationDelegation = []
+            const relay = spryRooms.get(open)
+            if (!relay || relay.adoptOwnership()) spryRoomMadeHere.set(open, true)
+            renderSpryShareChoice()
+            renderRoomInfo()
+            renderHost()
+            renderInvites()
+            serveCurrentInvitation()
+          }
+        } else if (open === dockedCall?.session && !dockedCall.ui.nodeRoom && dockedCall.ui.roomInvitationCapability?.persistent) {
+          const ui = dockedCall.ui
+          const dockedInvitation = ui.roomInvitationCapability!
+          const alreadyRoot = ui.invitationAuthoritySk && ui.invitationDelegation.length === 0 &&
+            getPublicKey(ui.invitationAuthoritySk) === invitationAuthority(dockedInvitation)
+          if (!alreadyRoot) {
+            const sharedSk = sharedAuthorityFor(dockedInvitation, ui.roomSecret)
+            if (sharedSk) {
+              ui.invitationAuthoritySk = sharedSk
+              ui.invitationDelegation = []
+              const relay = spryRooms.get(open)
+              if (!relay || relay.adoptOwnership()) spryRoomMadeHere.set(open, true)
+            }
+          }
+        }
       }
       closedRoomKeepers.refresh()
     },
@@ -23036,6 +23071,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       try { chosen = loadSpryShare(localStorage, s.participant, s.roomId) } catch { /* Storage blocked: not shared. */ }
       const saved = loadSavedSpryOffer(localStorage, s.participant, s.roomId)
       let standbyServers: RTCIceServer[] = []
+      spryRoomMadeHere.set(s, madeHere)
       const relay = new SpryRoom(s, spryPairing, servers => {
         if (!alive()) return
         if (deviceRelay) {
@@ -23069,7 +23105,7 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
         withdrawals: spryWithdrawals,
         shareChoice: () => {
           try { localStorage.getItem(SPRY_SHARE_PROBE) } catch { return undefined }
-          return madeHere || loadSpryShare(localStorage, s.participant, s.roomId)
+          return spryRoomMadeHere.get(s) === true || loadSpryShare(localStorage, s.participant, s.roomId)
         },
         saveShare: on => { try { saveSpryShare(localStorage, s.participant, s.roomId, on) } catch { /* Kept for this visit only. */ } },
         changed: () => { if (session === s) renderSpryShareChoice() },
@@ -23134,7 +23170,6 @@ async function startSession(asVisitor = false, retry?: { deadline: number, signe
       }
       spryRooms.set(s, relay)
       relayOutsideTests.set(s, new RelayOutsideTests(s, relay))
-      spryRoomMadeHere.set(s, madeHere)
       renderSpryShareChoice()
     }
     // A relay the person chose from public adverts, for a call only. It

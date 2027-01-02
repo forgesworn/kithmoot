@@ -1361,6 +1361,95 @@ for (const mode of groupModes) for (const existing of [false, true]) test(`priva
   } finally { await Promise.all(participants.map(d => d.context.close())) }
 })
 
+async function expectReceivedScreenStripe(page: Page) {
+  const screen = page.locator('video.screenPreview').first()
+  await expect(screen).toBeVisible({ timeout: 20_000 })
+  await expect.poll(() => screen.evaluate((video: HTMLVideoElement) => {
+    const canvas = document.createElement('canvas')
+    const ctx = canvas.getContext('2d')!
+    ctx.drawImage(video, 0, 0, 64, 36)
+    const [red, green] = ctx.getImageData(62, 18, 1, 1).data
+    return green! - red!
+  }), { timeout: 15_000 }).toBeGreaterThan(65)
+}
+
+test('late-arriving host in an existing room connects waiting guest with screen share and no sealed-grant 403s', async ({ browser, baseURL, request }) => {
+  const owner = await device(browser, baseURL!, false, { ...SIGNED, ...OWN_SERVER_STORE })
+  const guest = await device(browser, baseURL!, false)
+  const guest403s: number[] = []
+  guest.page.on('response', response => {
+    if (response.url() === ENDPOINT + '/v1/credentials' && response.status() === 403) guest403s.push(403)
+  })
+  try {
+    expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
+    const link = await createRoom(owner.page, baseURL!)
+    await open(guest.page, link, 'Rowan')
+    await join(guest.page)
+    await guest.page.locator('#chatInput').fill('Waiting before host')
+    await guest.page.locator('#chatInput').press('Enter')
+    await expect(owner.page.locator('#chatLog')).toContainText('Waiting before host')
+    // Guest begins calling while the creator is away and unpaired.
+    await owner.page.goto('about:blank')
+    await turnOnMedia(guest.page)
+    await expect.poll(() => guest.page.evaluate(() => (window as unknown as { __pcs: RTCPeerConnection[] }).__pcs.length), { timeout: 20_000 }).toBe(0)
+
+    // Creator pairs Spry, reopens the existing room, and starts calling: waiting guest is registered before publish.
+    await pairThisBrowser(owner.page, baseURL!, request)
+    await open(owner.page, link, 'Ada')
+    await join(owner.page)
+    await expect(owner.page.locator('#chatLog')).toContainText('Waiting before host')
+    await turnOnMedia(owner.page)
+
+    const [ownerRows, guestRows] = await Promise.all([movingRelayedMedia(owner.page, 1, 30_000), movingRelayedMedia(guest.page, 1, 30_000)])
+    for (const row of [...ownerRows, ...guestRows]) expect([row.local, row.remote, row.protocol]).toEqual(['relay', 'relay', tlsOnly ? 'tls' : 'tcp'])
+
+    // Guest shares screen back to the host over the sealed private relay.
+    await guest.page.locator('#toggleScreen').click()
+    await expectReceivedScreenStripe(owner.page)
+    await Promise.all([movingRelayedMedia(owner.page, 1, 15_000), movingRelayedMedia(guest.page, 1, 15_000)])
+    await guest.page.locator('#toggleScreen').click()
+
+    expect(guest403s).toEqual([])
+    expect(await registeredOnNode(request, credentialSigner(guest)!)).toBe(true)
+    expect((await fixtureStats(request)).sealed).toBe(true)
+    expect([...owner.denied, ...guest.denied]).toEqual([])
+  } catch (error) {
+    await reportCallRoutes([owner.page, guest.page])
+    await reportCallMedia([owner.page, guest.page])
+    throw error
+  } finally { await Promise.all([owner, guest].map(d => d.context.close())) }
+})
+
+test('guest joining a paired new room connects and shares screen on the sealed grant', async ({ browser, baseURL, request }) => {
+  const owner = await device(browser, baseURL!, false, SIGNED)
+  const guest = await device(browser, baseURL!, false)
+  try {
+    expect((await request.post(`${FACADE}/fixture/reset`)).ok()).toBe(true)
+    await pairThisBrowser(owner.page, baseURL!, request)
+    const link = await createRoom(owner.page, baseURL!)
+    await turnOnMedia(owner.page)
+    await open(guest.page, link, 'Rowan')
+    await join(guest.page)
+    await turnOnMedia(guest.page)
+
+    const [ownerRows, guestRows] = await Promise.all([movingRelayedMedia(owner.page, 1, 30_000), movingRelayedMedia(guest.page, 1, 30_000)])
+    for (const row of [...ownerRows, ...guestRows]) expect([row.local, row.remote, row.protocol]).toEqual(['relay', 'relay', tlsOnly ? 'tls' : 'tcp'])
+
+    await guest.page.locator('#toggleScreen').click()
+    await expectReceivedScreenStripe(owner.page)
+    await guest.page.locator('#toggleScreen').click()
+
+    expect(await stored(guest.page, 'kithmoot.spry-pairing.v1')).toBeNull()
+    expect(await registeredOnNode(request, credentialSigner(guest)!)).toBe(true)
+    expect((await fixtureStats(request)).sealed).toBe(true)
+    expect([...owner.denied, ...guest.denied]).toEqual([])
+  } catch (error) {
+    await reportCallRoutes([owner.page, guest.page])
+    await reportCallMedia([owner.page, guest.page])
+    throw error
+  } finally { await Promise.all([owner, guest].map(d => d.context.close())) }
+})
+
 // This opt-in test uses the Android app's invitation reader and room relay
 // broker. The test certificate pins the local operator. The emulator
 // starts from the ordinary invitation without a pairing, grant or login.
