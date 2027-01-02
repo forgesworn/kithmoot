@@ -1,5 +1,14 @@
 [
   {
+    "desktopVersion": "0.1.312",
+    "date": "2 January 2027",
+    "title": "Seamless invited calls across new and existing rooms",
+    "changes": [
+      "Invited callers in rooms hosted with your standard Spry node register before the room grant is published, and waiting guests reset retries when a host arrives late.",
+      "Already-open ordinary persistent rooms automatically adopt synced root ownership across your own signed-in devices, while keeping your paired relay private to rooms you host."
+    ]
+  },
+  {
     "desktopVersion": "0.1.311",
     "date": "1 January 2027",
     "title": "Longer messages and quieter calls",
