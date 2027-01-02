@@ -36,6 +36,7 @@ const SPRY_USERNAME = /^\d{1,12}:[a-f0-9]{24}$/
 // have; a room with no relay at all gives RELAY_ONLY_NO_RELAY. Either is a
 // refusal, and neither is a direct call.
 const escape = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+const EXTERNAL_SOCKET = new RegExp(`^(?!wss?://(?:${LOOPBACK.map(escape).join('|')})(?::[0-9]+)?(?:/|$))`, 'i')
 const REFUSAL = new RegExp(`${escape(SHARED_RELAY_UNAVAILABLE)}|${escape(RELAY_ONLY_NO_RELAY)}`)
 
 interface Device { context: BrowserContext; page: Page; denied: string[]; spryPosts: Map<string, number>; signers: Map<string, Set<string>> }
@@ -51,9 +52,10 @@ async function device(browser: Browser, baseURL: string, hideIp = true, storage:
     if (!allowed.includes(url.hostname)) { denied.push(url.origin); return route.abort('blockedbyclient') }
     return route.continue()
   })
-  // Let Chromium carry local signalling directly. Sending each frame
-  // through the test driver can starve a three-person negotiation.
-  await context.routeWebSocket(url => !LOOPBACK.includes(url.hostname), socket => {
+  // A URL callback makes Playwright intercept every socket, including
+  // loopback, and forward every signalling frame through the driver.
+  // A serialisable matcher lets the browser carry local traffic directly.
+  await context.routeWebSocket(EXTERNAL_SOCKET, socket => {
     denied.push(new URL(socket.url()).origin)
     socket.close()
   })
@@ -202,6 +204,19 @@ const savedToken = (page: Page) => page.evaluate(() => {
 const credentialSigner = (d: Device) => [...(d.signers.get('/v1/credentials') ?? [])][0]
 const seenByNode = async (request: APIRequestContext, username: string) =>
   (await (await request.post(`${FACADE}/fixture/username-seen?u=${encodeURIComponent(username)}`)).json()).seen as boolean
+
+test('only local WebSockets bypass the relay lab blocker', () => {
+  const hosts = [...LOOPBACK, 'localhost.example', '127.0.0.1.example', 'localhost:80@outside.example',
+    '[::2]', 'almostlocalhost', 'localhost.', 'example.test', 'localhost@outside.example', '192.0.2.1', '[::ffff:127.0.0.1]']
+  for (const scheme of ['ws', 'wss']) {
+    for (const host of hosts) {
+      for (const suffix of ['/', ':7099/', '/localhost', '?x=127.0.0.1']) {
+        const url = new URL(`${scheme}://${host}${suffix}`)
+        expect(EXTERNAL_SOCKET.test(url.href), url.href).toBe(!LOOPBACK.includes(url.hostname))
+      }
+    }
+  }
+})
 
 test('an unpaired guest joins by link and calls through the creator\'s Spry node, relay only', async ({ browser, baseURL, request }) => {
   const a = await device(browser, baseURL!), b = await device(browser, baseURL!)

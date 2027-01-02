@@ -55,7 +55,10 @@ test('opening an older conversation keeps its message time and position until a 
   const principal = await newDeviceContext(browser, baseURL!)
   try {
     const page = await principal.newPage()
-    const now = Date.now()
+    // Exercise message times on the same local day. The last step
+    // advances the clock by 130 seconds, which can otherwise turn a
+    // correctly preserved time into "Yesterday".
+    const now = await page.evaluate(() => Math.min(Date.now(), new Date().setHours(23, 57, 0, 0)))
     await page.clock.setFixedTime(now)
     const post = async (text: string) => {
       await page.locator('#chatInput').fill(text)
